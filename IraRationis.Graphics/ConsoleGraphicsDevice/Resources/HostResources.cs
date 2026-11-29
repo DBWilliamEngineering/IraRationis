@@ -373,6 +373,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             VerifyMeshStencilDispatchGpu(hostQueue);
             VerifySparseColorPassGpu(hostQueue, allocator);
             VerifyStencilDilationGpu(hostQueue);
+            VerifyWaveMipReductionGpu(hostQueue);
             VerifyTiledBc3Transfer(hostQueue);
             if (SupportsHostTextureSampling(HostTextureViewFormats.A8Unorm))
             {

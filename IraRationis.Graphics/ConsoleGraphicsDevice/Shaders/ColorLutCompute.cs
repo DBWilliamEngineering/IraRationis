@@ -338,6 +338,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             return TryRecordDecorationDilation(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
         }
 
+        if (metadata.Hash == WaveMipReductionCompiler.ContainerHash)
+        {
+            return TryRecordWaveMipReduction(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
+        }
+
         if (CurveLutCompiler.SegmentCount(metadata.Hash) != 0)
         {
             return TryRecordCurveLutCompute(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);

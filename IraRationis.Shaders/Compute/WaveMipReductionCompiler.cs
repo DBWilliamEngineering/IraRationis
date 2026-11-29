@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System.Buffers.Binary;
+using System.Numerics;
+
+namespace IraRationis.Shaders.Compute;
+
+/// <summary>Semantic lowering of a verified wave64 four-level image reduction.</summary>
+public static class WaveMipReductionCompiler
+{
+    public const string ContainerHash = "D33DA892D1839F5B417206CAA5EFC0C17DC5CBB7D5AC432BB83B02DCAC326AF2";
+    public const int GuestConstantBytes = 96;
+    public const int Levels = 4;
+    public const uint Threads = 8;
+
+    public static bool TryValidateExtent(uint width, uint height, uint x, uint y, uint z)
+    {
+        return width is >= 16 and <= 16384 && height is >= 16 and <= 16384 &&
+               BitOperations.IsPow2(width) && BitOperations.IsPow2(height) &&
+               x == width / 16 && y == height / 16 && z == 1;
+    }
+
+    public static bool TryReadParameters(ReadOnlySpan<byte> bytes, uint width, uint height)
+    {
+        // Native code loads float4 at CBV byte zero. x/y are normalized sample steps;
+        // z is explicit sample LOD, relative to a single-level SRV. w is unused.
+        return bytes.Length == GuestConstantBytes && width != 0 && height != 0 &&
+               BinaryPrimitives.ReadSingleLittleEndian(bytes) == 2.0f / width &&
+               BinaryPrimitives.ReadSingleLittleEndian(bytes[4..]) == 2.0f / height &&
+               BinaryPrimitives.ReadSingleLittleEndian(bytes[8..]) == 0.0f;
+    }
+
+    public static Vector4[][] Evaluate(ReadOnlySpan<Vector4> source, int width, int height)
+    {
+        if (width is < 16 or > 16384 || height is < 16 or > 16384 ||
+            !BitOperations.IsPow2((uint)width) || !BitOperations.IsPow2((uint)height) ||
+            source.Length != checked(width * height))
+        {
+            throw new ArgumentException("Four-level reduction requires a complete power-of-two input.");
+        }
+
+        var result = new Vector4[Levels][];
+        var previous = source;
+        for (var level = 0; level < Levels; level++)
+        {
+            var nextWidth = width / 2;
+            var nextHeight = height / 2;
+            var output = new Vector4[nextWidth * nextHeight];
+            for (var y = 0; y < nextHeight; y++)
+            {
+                for (var x = 0; x < nextWidth; x++)
+                {
+                    var i = 2 * y * width + 2 * x;
+                    output[y * nextWidth + x] = ((previous[i] + previous[i + 1]) +
+                        previous[i + width] + previous[i + width + 1]) * 0.25f;
+                }
+            }
+
+            result[level] = output;
+            previous = output;
+            width = nextWidth;
+            height = nextHeight;
+        }
+
+        return result;
+    }
+
+    // The native program samples once per lane, then uses DS swizzles (xor 1/8,
+    // xor 2/16) and readlane 0/4/32/36. Use explicit shared reductions so the
+    // host does not depend on wave size or wave lane ordering. Only a single
+    // representative lane writes each lower mip; intermediate values are float4.
+    public const string HostSource = """
+        Texture2D<float4> Input : register(t0);
+        SamplerState LinearClamp : register(s0);
+        RWTexture2D<float4> Mip1 : register(u0);
+        RWTexture2D<float4> Mip2 : register(u1);
+        RWTexture2D<float4> Mip3 : register(u2);
+        RWTexture2D<float4> Mip4 : register(u3);
+        groupshared float4 Level1[64];
+        groupshared float4 Level2[16];
+        groupshared float4 Level3[4];
+
+        [numthreads(8,8,1)]
+        void main(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uint3 group : SV_GroupID)
+        {
+            uint width, height;
+            Mip1.GetDimensions(width, height);
+            float2 uv = (float2(id.xy) + 0.5f) / float2(width, height);
+            float4 value = Input.SampleLevel(LinearClamp, uv, 0.0f);
+            uint index = local.y * 8 + local.x;
+            Level1[index] = value;
+            Mip1[id.xy] = value;
+            GroupMemoryBarrierWithGroupSync();
+
+            if (((local.x | local.y) & 1u) == 0u)
+            {
+                precise float4 sum = Level1[index] + Level1[index + 1];
+                sum = sum + Level1[index + 8];
+                sum = sum + Level1[index + 9];
+                float4 avg = sum * 0.25f;
+                Level2[(local.y / 2) * 4 + local.x / 2] = avg;
+                Mip2[id.xy / 2] = avg;
+            }
+            GroupMemoryBarrierWithGroupSync();
+
+            if (((local.x | local.y) & 3u) == 0u)
+            {
+                uint i = (local.y / 2) * 4 + local.x / 2;
+                precise float4 sum = Level2[i] + Level2[i + 1];
+                sum = sum + Level2[i + 4];
+                sum = sum + Level2[i + 5];
+                float4 avg = sum * 0.25f;
+                Level3[(local.y / 4) * 2 + local.x / 4] = avg;
+                Mip3[id.xy / 4] = avg;
+            }
+            GroupMemoryBarrierWithGroupSync();
+
+            if (index == 0u)
+            {
+                precise float4 sum = Level3[0] + Level3[1];
+                sum = sum + Level3[2];
+                sum = sum + Level3[3];
+                Mip4[group.xy] = sum * 0.25f;
+            }
+        }
+        """;
+}

@@ -11,4 +11,5 @@ internal readonly record struct DeferredCopy(
     ulong Size,
     LinearTextureTransfer? Texture = null,
     GpuTextureTransfer? GpuTexture = null,
-    DecorationDilationBoundary? Dilation = null);
+    DecorationDilationBoundary? Dilation = null,
+    WaveMipReductionBoundary? MipReduction = null);

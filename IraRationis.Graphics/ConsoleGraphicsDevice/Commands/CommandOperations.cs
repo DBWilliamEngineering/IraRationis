@@ -417,6 +417,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void ExecuteDeferredCopy(DeferredCopy copy, nint queue = 0)
     {
+        if (copy.MipReduction is { } reduction)
+        {
+            ExecuteWaveMipReduction(queue, reduction);
+
+            return;
+        }
+
         if (copy.Dilation is { } dilation)
         {
             ExecuteDecorationDilation(queue, dilation);

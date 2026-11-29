@@ -157,6 +157,7 @@ internal static class Program
         PipelineStateIdentityTests.Run();
         Rdna2EntryPreludeTests.Run();
         StencilMaskedDilationTests.Run();
+        WaveMipReductionTests.Run();
         SparseColorOutputLayoutTests.Run();
         IraRationis.Shaders.Mesh.MeshletBuffer.VerifyContract();
         IraRationis.Shaders.Mesh.MeshStencilProjection.VerifyContract();
