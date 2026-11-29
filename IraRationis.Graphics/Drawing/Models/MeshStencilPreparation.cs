@@ -15,4 +15,5 @@ internal sealed record MeshStencilPreparation(
     ulong Table,
     ulong RootAddress,
     uint Groups,
-    MeshStencilUploadLayout Layout);
+    MeshStencilUploadLayout Layout,
+    ColorPassAttachment[]? ColorTargets = null);

@@ -27,7 +27,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static readonly Guid MeshList6Id = new("c3827890-e548-4cfa-96cf-5689a9370f80");
     private static readonly bool EnableMeshStencilProbe =
         Environment.GetEnvironmentVariable("IRX_PROBE_MESH_STENCIL") == "1";
-    private static readonly Lazy<(nint Root, nint Pipeline)> MeshStencilPipeline = new(CreateMeshStencilPipeline);
+    private static readonly bool EnableMeshColorProbe =
+        Environment.GetEnvironmentVariable("IRX_PROBE_MESH_COLOR") == "1";
+    private static readonly Lazy<(nint Root, nint Pipeline)> MeshStencilPipeline = new(() => CreateMeshStencilPipeline(false));
+    private static readonly Lazy<(nint Root, nint Pipeline)> MeshColorProbePipeline = new(() => CreateMeshStencilPipeline(true));
+    private const int MeshPsoCapacity = 1024;
 
     private static bool TryRecordMeshStencil(nint self, uint x, uint y, uint z)
     {
@@ -51,14 +55,18 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectMeshStencil("set IRX_PROBE_MESH_STENCIL=1 to enable the diagnostic stencil-only renderer");
         }
 
+        var colorPass = state.Targets.Length == 5 && !state.Depth.HasValue;
+        var stencil = state.Stencil ?? 0;
+
         if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || x is 0 or > 65535 ||
-            y != 1 || z != 1 || state.Targets.Length != 0 || state.Depth is not { } depth ||
-            state.Viewports is not [var viewport] || state.Scissors is not [var scissor] ||
-            state.Stencil is not { } stencil || stencil > byte.MaxValue ||
+            y != 1 || z != 1 || state.Viewports is not [var viewport] || state.Scissors is not [var scissor] ||
             state.MemoryBoundaries.Count >= MaximumMemoryOperations - 1 ||
-            state.HostViews.Count > MaximumCommandHostViews - 4 || !IsMeshStencilState(metadata))
+            state.HostViews.Count > MaximumCommandHostViews - (colorPass ? 7 : 4) ||
+            (colorPass ? !EnableMeshColorProbe || !IsMeshColorProbeState(metadata) :
+                state.Targets.Length != 0 || !state.Depth.HasValue || !state.Stencil.HasValue ||
+                stencil > byte.MaxValue || !IsMeshStencilState(metadata)))
         {
-            return RejectMeshStencil("unsupported dispatch, fixed state, attachments or command budget");
+            return RejectMeshStencil("unsupported dispatch, fixed state, attachments or command budget (color diagnostic requires IRX_PROBE_MESH_COLOR=1)");
         }
 
         if (!state.Graphics.Tables.TryGetValue(1, out var table) ||
@@ -68,15 +76,45 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectMeshStencil("recording-time input contract");
         }
 
-        if (!TryResolveClear(self, depth, 21, out var targetHost, out var targetView, out var targetFormat,
-                out var targetResource, true) || targetFormat != 20 ||
-            !IsFullEntityMaskDraw(((ResourceObject*)targetResource)->Description, viewport, scissor))
+        nint targetHost;
+        nint targetResource;
+        nuint targetView = 0;
+        Span<ColorPassAttachment> colorAttachments = stackalloc ColorPassAttachment[5];
+
+        if (colorPass)
+        {
+            ReadOnlySpan<DXGI_FORMAT> formats = [(DXGI_FORMAT)29, (DXGI_FORMAT)28, (DXGI_FORMAT)28,
+                (DXGI_FORMAT)28, (DXGI_FORMAT)28];
+            if (viewport.TopLeftX != 0 || viewport.TopLeftY != 0 || viewport.Width != 2048 ||
+                viewport.Height != 2048 || viewport.MinDepth != 0 || viewport.MaxDepth != 1 ||
+                scissor.left != 0 || scissor.top != 0 || scissor.right != 2048 || scissor.bottom != 2048 ||
+                !TryResolveColorPassAttachments(self, state.Targets, formats, 2048, 2048, 0, 0,
+                    colorAttachments, allowMipViews: true))
+            {
+                return RejectMeshStencil("decoration color target or viewport contract");
+            }
+
+            foreach (var attachment in colorAttachments)
+            {
+                if (attachment.Subresource != 0)
+                {
+                    return RejectMeshStencil("decoration color diagnostic requires mip zero");
+                }
+            }
+
+            targetHost = colorAttachments[0].Host;
+            targetResource = colorAttachments[0].Resource;
+        }
+        else if (state.Depth is not { } depth ||
+                 !TryResolveClear(self, depth, 21, out targetHost, out targetView, out var targetFormat,
+                    out targetResource, true) || targetFormat != 20 ||
+                 !IsFullEntityMaskDraw(((ResourceObject*)targetResource)->Description, viewport, scissor))
         {
             return RejectMeshStencil("depth-stencil attachment or viewport");
         }
 
         var generation = ((ResourceObject*)targetResource)->Generation;
-        var pipeline = MeshStencilPipeline.Value;
+        var pipeline = colorPass ? MeshColorProbePipeline.Value : MeshStencilPipeline.Value;
         if (pipeline.Root == 0 || pipeline.Pipeline == 0)
         {
             return RejectMeshStencil("host mesh PSO unavailable");
@@ -123,7 +161,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             // Re-read and validate after the preceding segment has completed. Refuse changed lengths;
             // descriptors were sized at recording, and no snapshot is reused across submissions.
             var preparation = new MeshStencilPreparation(targetResource, generation, targetHost, ownedUpload,
-                table, rootView.Address, x, layout);
+                table, rootView.Address, x, layout, colorPass ? colorAttachments.ToArray() : null);
 
             SealMemoryBoundary(self, state, null, null, meshPreparation: preparation);
 
@@ -137,7 +175,6 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             var dsv = new D3D12_CPU_DESCRIPTOR_HANDLE { ptr = targetView };
-            TransitionHostResource(list, targetHost, 0, 0x10);
             commands->SetDescriptorHeaps(1, &nativeHeap);
             commands->SetPipelineState((ID3D12PipelineState*)pipeline.Pipeline);
             commands->SetGraphicsRootSignature((ID3D12RootSignature*)pipeline.Root);
@@ -145,15 +182,39 @@ public static unsafe partial class ConsoleGraphicsDevice
             commands->SetGraphicsRootConstantBufferView(1, address);
             commands->RSSetViewports(1, &viewport);
             commands->RSSetScissorRects(1, &scissor);
-            commands->OMSetStencilRef(stencil);
-            commands->OMSetRenderTargets(0, null, false, &dsv);
-            RecordHostGpuCommand(self, "Mesh stencil diagnostic DispatchMesh");
+
+            if (colorPass)
+            {
+                BindColorPassAttachments(list, colorAttachments, null);
+            }
+            else
+            {
+                TransitionHostResource(list, targetHost, 0, 0x10);
+                commands->OMSetStencilRef(stencil);
+                commands->OMSetRenderTargets(0, null, false, &dsv);
+            }
+
+            RecordHostGpuCommand(self, colorPass ? "Mesh color diagnostic DispatchMesh" : "Mesh stencil diagnostic DispatchMesh");
             ((ID3D12GraphicsCommandList6*)list6)->DispatchMesh(x, y, z);
-            commands->OMSetRenderTargets(0, null, false, null);
-            TransitionHostResource(list, targetHost, 0x10, 0);
-            // Do not publish a resource-wide writer for this incomplete stencil-only translation.
+
+            if (colorPass)
+            {
+                // Approximate colors are NOT a valid producer for subsequent texture consumers.
+                FinishColorPassAttachments(list, state, colorAttachments, 0);
+                Console.Error.WriteLine($"[graphics] IRX-MESH-R6 color diagnostic recorded: groups={x}; only RTV0 writable; material sampling omitted.");
+            }
+            else
+            {
+                commands->OMSetRenderTargets(0, null, false, null);
+                TransitionHostResource(list, targetHost, 0x10, 0);
+            }
+
+            // Do not publish a resource-wide writer for incomplete diagnostic translations.
             SealMemoryBoundary(self, state, null, null, meshComplete: true);
-            Console.Error.WriteLine($"[graphics] Mesh stencil DispatchMesh recorded (groups={x}, stencil-only diagnostic).");
+            if (!colorPass)
+            {
+                Console.Error.WriteLine($"[graphics] Mesh stencil DispatchMesh recorded (groups={x}, stencil-only diagnostic).");
+            }
             return true;
         }
         finally
@@ -174,10 +235,30 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var writer = GetResourceWriterQueue(preparation.TargetResource);
+        var mipWriter = preparation.ColorTargets != null ? GetColorSubresourceWriter(preparation.TargetResource, 0) : 0;
 
-        if (writer != 0 && writer != queue)
+        if ((writer != 0 && writer != queue) || (mipWriter != 0 && mipWriter != queue))
         {
-            Environment.FailFast("[graphics] Mesh stencil target has an unresolved cross-queue writer.");
+            Environment.FailFast("[graphics] Mesh target has an unresolved cross-queue writer.");
+        }
+
+        if (preparation.ColorTargets is { } targets)
+        {
+            foreach (var target in targets)
+            {
+                if (!IsResource(target.Resource) || ((ResourceObject*)target.Resource)->HostResource != target.Host)
+                {
+                    Environment.FailFast("[graphics] Mesh color attachment backing changed.");
+                }
+
+                var resourceWriter = GetResourceWriterQueue(target.Resource);
+                var subresourceWriter = GetColorSubresourceWriter(target.Resource, target.Subresource);
+                if ((resourceWriter != 0 && resourceWriter != queue) ||
+                    (subresourceWriter != 0 && subresourceWriter != queue))
+                {
+                    Environment.FailFast("[graphics] Mesh color attachment has an unresolved cross-queue writer.");
+                }
+            }
         }
 
         if (!TryReadMeshStencilBindings(preparation.Table, out var bindings) ||
@@ -277,6 +358,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         snapshot[MeshStencilProjection.HostConstantBytes..MeshStencilUploadLayout.ConstantsAllocation].Clear();
+
+        if (preparation.ColorTargets != null && !TryWriteMeshColorProbeConstants(constants, materials, snapshot))
+        {
+            return false;
+        }
+
         snapshot.Slice(MeshStencilUploadLayout.ConstantsAllocation + layout.GeometryLength,
             layout.GeometryBytes - layout.GeometryLength).Clear();
         snapshot.Slice(layout.UvOffset + layout.UvLength, layout.UvBytes - layout.UvLength).Clear();
@@ -349,6 +436,86 @@ public static unsafe partial class ConsoleGraphicsDevice
         return false;
     }
 
+    private static bool TryWriteMeshColorProbeConstants(ReadOnlySpan<byte> constants, ReadOnlySpan<byte> materials,
+        Span<byte> snapshot)
+    {
+        Span<byte> packed = stackalloc byte[MeshDecorationMaterials.PackedBytes];
+        if (!MeshDecorationMaterials.TryPack(constants, materials, packed, out _))
+        {
+            return false;
+        }
+
+        // Only a diagnostic palette approximation. The native texture lookups, alpha,
+        // palette interpolation and material compositing are not reproduced here.
+        var first = ReadMeshWord(materials, 0x64);
+        var second = ReadMeshWord(materials, 304 + 0x64);
+        var weight = BinaryPrimitives.ReadSingleLittleEndian(materials[(304 + 0xAC)..]);
+        var color = snapshot.Slice(MeshStencilProjection.HostConstantBytes, 16);
+
+        for (var component = 0; component < 3; component++)
+        {
+            var shift = component * 8;
+            var a = ((first >> shift) & 255U) / 255.0f;
+            var b = ((second >> shift) & 255U) / 255.0f;
+            BinaryPrimitives.WriteSingleLittleEndian(color[(component * sizeof(float))..], a + (b - a) * weight);
+        }
+
+        BinaryPrimitives.WriteSingleLittleEndian(color[12..], 1.0f);
+        return true;
+    }
+
+    private static bool IsMeshColorProbeState(GraphicsPipelineMetadata metadata)
+    {
+        if (metadata.State.Count != 8 || metadata.State.Select(static record => record.Kind).Distinct().Count() != 8)
+        {
+            return false;
+        }
+
+        foreach (var record in metadata.State)
+        {
+            if (record.Kind == 21)
+            {
+                var bytes = record.Bytes;
+                if (bytes.Length != 64 || ReadMeshWord(bytes, 0) != 21 || ReadMeshWord(bytes, 4) != 0 ||
+                    ReadMeshWord(bytes, 8) != 0 || ReadMeshWord(bytes, 12) != 8 || ReadMeshWord(bytes, 16) != 0 ||
+                    bytes[20] != 255 || bytes[21] != 0 || ReadMeshWord(bytes, 56) != 0)
+                {
+                    return false;
+                }
+
+                for (var face = 24; face <= 40; face += 16)
+                {
+                    if (ReadMeshWord(bytes, face) != 1 || ReadMeshWord(bytes, face + 4) != 1 ||
+                        ReadMeshWord(bytes, face + 8) != 1 || ReadMeshWord(bytes, face + 12) != 8)
+                    {
+                        return false;
+                    }
+                }
+
+                continue;
+            }
+
+            var expected = record.Kind switch
+            {
+                8 => "B16CD535827E38638648A7E9E800758FB23B7C226FF56FDA68D5EEE4EBDF2FEE",
+                9 => "608F0C3B9C90916263BD2827439494A8C48BACBA1976961298B3D9F547DC6BC0",
+                10 => "242741128D92190FF943DE3B7CC6D1B8A40A761681431832F9B7516CB59FB10A",
+                14 => "97A41570C2C86ACE150DAC6053CF44A586205034B583B2A39B3BDF8C4414C579",
+                15 => "292CD5A1C86C9A8CB11DF0C8295CFA68AB43026326B83002AFFA9FDA6991552D",
+                16 => "5EB6DA0E0E522104C6D50B0748E6893762F7F2C00A7163A46CCBB535BFD61A0D",
+                17 => "22840BC055753E10B21378EB09502903DAD67937C6A17364D32966E82AF65671",
+                _ => null
+            };
+
+            if (expected == null || Convert.ToHexString(SHA256.HashData(record.Bytes)) != expected)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static bool IsMeshStencilState(GraphicsPipelineMetadata metadata)
     {
         if (metadata.State.Count != 8)
@@ -414,7 +581,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         _host->CreateShaderResourceView(resource, &view, cpu);
     }
 
-    private static (nint Root, nint Pipeline) CreateMeshStencilPipeline()
+    private static (nint Root, nint Pipeline) CreateMeshStencilPipeline(bool colorPass)
     {
         var path = Environment.GetEnvironmentVariable("IRX_MESH_STENCIL_DXIL");
         if (_host == null || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
@@ -453,6 +620,32 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (shader.Length is < 32 or > MeshInputLimit || !shader.AsSpan(0, 4).SequenceEqual("DXBC"u8))
         {
             return default;
+        }
+
+        byte[]? pixelShader = null;
+        if (colorPass)
+        {
+            var pixelPath = Environment.GetEnvironmentVariable("IRX_MESH_COLOR_DXIL");
+            try
+            {
+                if (string.IsNullOrWhiteSpace(pixelPath) || !File.Exists(pixelPath) ||
+                    new FileInfo(pixelPath).Length is < 32 or > MeshInputLimit)
+                {
+                    RejectMeshStencil("IRX_MESH_COLOR_DXIL must identify the compiled diagnostic pixel shader");
+                    return default;
+                }
+
+                pixelShader = File.ReadAllBytes(pixelPath);
+                if (pixelShader.Length is < 32 or > MeshInputLimit || !pixelShader.AsSpan(0, 4).SequenceEqual("DXBC"u8))
+                {
+                    return default;
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                RejectMeshStencil(exception.Message);
+                return default;
+            }
         }
 
         var range = new D3D12_DESCRIPTOR_RANGE1 { RangeType = 0, NumDescriptors = 2, Flags = (D3D12_DESCRIPTOR_RANGE_FLAGS)2 };
@@ -497,39 +690,70 @@ public static unsafe partial class ConsoleGraphicsDevice
                 return default;
             }
 
-            var streamWords = stackalloc ulong[64];
+            var streamWords = stackalloc ulong[MeshPsoCapacity / sizeof(ulong)];
             var stream = (byte*)streamWords;
-            new Span<byte>(stream, 512).Clear();
+            new Span<byte>(stream, MeshPsoCapacity).Clear();
             var length = 0;
             var face = new D3D12_DEPTH_STENCILOP_DESC
             {
                 StencilFailOp = (D3D12_STENCIL_OP)1, StencilDepthFailOp = (D3D12_STENCIL_OP)1,
-                StencilPassOp = (D3D12_STENCIL_OP)3, StencilFunc = (D3D12_COMPARISON_FUNC)8
+                StencilPassOp = (D3D12_STENCIL_OP)(colorPass ? 1 : 3), StencilFunc = (D3D12_COMPARISON_FUNC)8
             };
             var depth = new D3D12_DEPTH_STENCIL_DESC1
             {
-                DepthFunc = (D3D12_COMPARISON_FUNC)8, StencilEnable = true, StencilReadMask = 255,
-                StencilWriteMask = 2, FrontFace = face, BackFace = face
+                DepthFunc = (D3D12_COMPARISON_FUNC)8, StencilEnable = !colorPass, StencilReadMask = 255,
+                StencilWriteMask = (byte)(colorPass ? 0 : 2), FrontFace = face, BackFace = face
             };
             var raster = new D3D12_RASTERIZER_DESC
             {
                 FillMode = (D3D12_FILL_MODE)3, CullMode = (D3D12_CULL_MODE)1,
                 FrontCounterClockwise = true, DepthClipEnable = true
             };
+            var formats = default(D3D12_RT_FORMAT_ARRAY);
+            var blend = new D3D12_BLEND_DESC { IndependentBlendEnable = true };
+            if (colorPass)
+            {
+                formats.NumRenderTargets = 5;
+                for (var slot = 0; slot < 8; slot++)
+                {
+                    if (slot < 5)
+                    {
+                        formats.RTFormats[slot] = (DXGI_FORMAT)(slot == 0 ? 29 : 28);
+                    }
+
+                    blend.RenderTarget[slot] = new D3D12_RENDER_TARGET_BLEND_DESC
+                    {
+                        SrcBlend = (D3D12_BLEND)2, DestBlend = (D3D12_BLEND)1,
+                        BlendOp = (D3D12_BLEND_OP)1, SrcBlendAlpha = (D3D12_BLEND)2,
+                        DestBlendAlpha = (D3D12_BLEND)1, BlendOpAlpha = (D3D12_BLEND_OP)1,
+                        LogicOp = (D3D12_LOGIC_OP)4, RenderTargetWriteMask = (byte)(slot == 0 ? 15 : 0)
+                    };
+                }
+            }
+
             fixed (byte* code = shader)
+            fixed (byte* pixel = pixelShader)
             {
                 // D3D12 stream subobjects begin at pointer alignment; pointer-bearing payloads
-                // start at +8, fixed-function payloads at +4. No IA layout or pixel shader.
+                // start at +8, fixed-function payloads at +4. No IA layout.
                 AppendMeshPso(stream, ref length, 0, (nint)root, 8);
                 AppendMeshPso(stream, ref length, 25, new D3D12_SHADER_BYTECODE
                 {
                     pShaderBytecode = code, BytecodeLength = (nuint)shader.Length
                 }, 8);
+                if (colorPass)
+                {
+                    AppendMeshPso(stream, ref length, 2, new D3D12_SHADER_BYTECODE
+                    {
+                        pShaderBytecode = pixel, BytecodeLength = (nuint)pixelShader!.Length
+                    }, 8);
+                    AppendMeshPso(stream, ref length, 8, blend);
+                }
                 AppendMeshPso(stream, ref length, 9, uint.MaxValue);
                 AppendMeshPso(stream, ref length, 10, raster);
                 AppendMeshPso(stream, ref length, 14, 3U);
-                AppendMeshPso(stream, ref length, 15, default(D3D12_RT_FORMAT_ARRAY));
-                AppendMeshPso(stream, ref length, 16, 20U);
+                AppendMeshPso(stream, ref length, 15, formats);
+                AppendMeshPso(stream, ref length, 16, colorPass ? 0U : 20U);
                 AppendMeshPso(stream, ref length, 17, new DXGI_SAMPLE_DESC { Count = 1 });
                 AppendMeshPso(stream, ref length, 21, depth);
                 var desc = new D3D12_PIPELINE_STATE_STREAM_DESC
@@ -562,7 +786,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         where T : unmanaged
     {
         var bytes = (offset + sizeof(T) + 7) & ~7;
-        if (length > 512 - bytes)
+        if (length > MeshPsoCapacity - bytes)
         {
             Environment.FailFast("[graphics] Mesh pipeline stream budget exceeded.");
         }
