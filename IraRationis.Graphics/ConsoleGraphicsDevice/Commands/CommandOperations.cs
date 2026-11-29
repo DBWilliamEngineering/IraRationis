@@ -251,7 +251,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         TransitionHostResource(list, resource, 4, 0);
 
-        StateFor(self).RecordClearWrite(guestResource);
+        StateFor(self).RecordAttachmentWrite(guestResource);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -288,7 +288,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if ((flags & (uint)D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_DEPTH) != 0)
         {
-            StateFor(self).RecordClearWrite(guestResource);
+            StateFor(self).RecordAttachmentWrite(guestResource);
         }
     }
 
@@ -517,7 +517,14 @@ public static unsafe partial class ConsoleGraphicsDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void DrawGuest(nint self, uint vertices, uint instances, uint first, uint firstInstance)
     {
-        var recorded = StateFor(self).Topology switch
+        var state = StateFor(self);
+
+        if (TryRecordEntityMaskClearDepth(self, state, vertices, instances, first, firstInstance))
+        {
+            return;
+        }
+
+        var recorded = state.Topology switch
         {
             TriangleStripTopology => TryRecordPlanarColorGuestDraw(self, vertices, instances, first, firstInstance),
             RectangleRectangleTopology => TryRecordTexturedGuestDraw(self, vertices, instances, first, firstInstance) ||

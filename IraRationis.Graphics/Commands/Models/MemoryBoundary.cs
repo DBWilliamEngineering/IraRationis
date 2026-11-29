@@ -17,7 +17,8 @@ internal readonly record struct MemoryBoundary(
     TexturedDrawBoundary? Textured,
     ColorLutComputeBoundary? Compute,
     PlanarColorDrawBoundary? PlanarColor = null,
-    IndexedUiBoundary? IndexedUi = null)
+    IndexedUiBoundary? IndexedUi = null,
+    PlanarColorTextureBinding? EntityMaskInput = null)
 {
     internal bool IsScalarMemoryBoundary
     {
@@ -41,7 +42,7 @@ internal readonly record struct MemoryBoundary(
 
             return Draw is { Complete: false } || Rectangle is { Complete: false }
                                                || Textured is { Complete: false } || PlanarColor is { Complete: false }
-                                               || IndexedUi is { Complete: false };
+                                               || IndexedUi is { Complete: false } || EntityMaskInput != null;
         }
     }
 }

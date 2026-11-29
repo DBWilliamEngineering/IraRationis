@@ -208,7 +208,7 @@ internal static class Program
 
     private static void PrintUsage(TextWriter writer)
     {
-        writer.WriteLine("Ira Rationis | Vindex | 0.1.0");
+        writer.WriteLine("Ira Rationis | Abaddon | 0.2.0-preview.1");
 
         writer.WriteLine(
             "Usage: irx [file] | irx run [file] [--bind-only] [--strict] [--console series-x|series-s] [--unimplemented trap|zero]");

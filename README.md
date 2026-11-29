@@ -1,14 +1,14 @@
 <div align="center">
   <img src="docs/assets/crest.png" width="260" alt="Ira Rationis crest" />
   <h1>IRA RATIONIS</h1>
-  <h3>PROJECT VINDEX · v0.1.0</h3>
+  <h3>PROJECT ABADDON · v0.2.0-preview.1</h3>
   <p><i>The Wrath of Reason</i><br />
   <b>Nullius in verba · Non impone opinionem</b></p>
   <p><b>Defiance through competence.</b></p>
   <p>
     <img alt="Windows x64" src="https://img.shields.io/badge/WINDOWS-x64-333840?style=for-the-badge" />
     <img alt="Experimental" src="https://img.shields.io/badge/STATUS-EXPERIMENTAL-333840?style=for-the-badge" />
-    <img alt="Past brightness settings" src="https://img.shields.io/badge/MILESTONE-PAST%20TITLECARDS-28704a?style=for-the-badge" />
+    <img alt="Near real-time intro playback" src="https://img.shields.io/badge/MILESTONE-INTRO%20PLAYBACK-28704a?style=for-the-badge" />
     <img alt="C# first" src="https://img.shields.io/badge/C%23-FIRST-6942b8?style=for-the-badge" />
   </p>
   <p>
@@ -20,8 +20,8 @@
   </p>
   <p>Native console compatibility research<br />
   Windows x64 · C# · Native AOT · Direct3D 12<br />
-  Updated November 27, 2026 · Past brightness settings<br />
-  Next development target: Main menu transition</p>
+  Updated November 29, 2026 · Near real-time intro playback<br />
+  Next milestone · Interactive main menu</p>
   <p><a href="#current-status">Status</a> · <a href="#architecture">Architecture</a> · <a href="#build-and-validate">Build &amp; validate</a> · <a href="#documentation">Documentation</a> · <a href="#distribution-and-releases">Releases</a> · <a href="#licensing-and-attribution">Licensing</a></p>
 </div>
 
@@ -33,13 +33,13 @@ IRX has progressed through local account selection, the animated title introduct
 
 ## Current status
 
-### Vindex milestone: post-settings rendering
+### Abaddon preview and the main-menu milestone
 
-The November 27 local run reached the post-settings rendering path. Intro audio still had gaps. The main menu and gameplay remain pending.
+The validated playback baseline is 27.58 FPS during the 30 FPS logo and about 192 kB/s of accepted PCM. The next milestone is an interactive main menu with continuous intro audio, correct textures and a reproducible transition from the initial settings. The prototype now includes an opt-in EntityMask color-clear and depth-copy path. Its captured pipeline match and authored GPU readbacks are the next validation targets.
 
 The 23:57 Native AOT validation on a Core Ultra 9 285K and RTX 4090 passed component validation and stopped at texture preparation for the 618-index UI draw. The title rendered 2,750 presents before this failure. Both inputs still had zero tracked GPU writes. A separate 23:48 run reached an unsupported stencil-only mesh dispatch.
 
-| Latest runtime evidence | Observed |
+| Playback baseline from the 23:57 run | Observed |
 | --- | ---: |
 | Elapsed time at last startup observation | 110.005 seconds |
 | Bound images / missing imports | 5 / 0 |
@@ -50,6 +50,8 @@ The 23:57 Native AOT validation on a Core Ultra 9 285K and RTX 4090 passed compo
 | Main menu | Not yet reached |
 
 The title accepted about 192 kB/s of intro PCM, its nominal rate during the matched movie window. Late UI averaged roughly 28 presents per second. The maintainer reported nearly clean audio and smooth logo playback. Commercial title captures stay local.
+
+The later 00:24 capture confirmed that the dual-texture UI draw uses both inputs and recorded the exact EntityMask cached pipeline. The current development build can admit that verified pipeline and execute its draw with three color attachments and a depth-stencil attachment. Title validation still needs to establish whether that draw produces the UI inputs. Main menu and gameplay remain pending.
 
 ### Startup progression
 
@@ -249,8 +251,8 @@ Successful main-branch commits with an `R<number>:` subject can receive an autom
 
 | Version | Codename | State |
 | --- | --- | --- |
-| 0.1 | Vindex | Current development |
-| 0.2 | Abaddon | Reserved |
+| 0.1 | Vindex | Previous development line |
+| 0.2.0-preview.1 | Abaddon | Current development preview |
 | 0.3 | Apollyon | Reserved |
 | 0.4 | Prometheus | Reserved |
 | 1.0 | Invictus | Reserved |

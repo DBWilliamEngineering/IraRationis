@@ -73,7 +73,8 @@ internal static unsafe partial class PhysicalPageTests
             var sourceBacking = PhysicalPageModule.CaptureMappedBacking(sourceSlice, BackingSnapshotLength);
             var aliasBacking = PhysicalPageModule.CaptureMappedBacking(aliasSlice, BackingSnapshotLength);
 
-            Require(sourceBacking.Length == 1 && sourceBacking[0].ByteOffset == PageSize + BackingSnapshotOffset &&
+            Require(!sourceBacking.IsDefault && sourceBacking.Length == 1 &&
+                    sourceBacking[0].ByteOffset == PageSize + BackingSnapshotOffset &&
                     sourceBacking[0].ByteLength == BackingSnapshotLength &&
                     sourceBacking.AsSpan().SequenceEqual(aliasBacking.AsSpan()),
                 "Byte-exact mapped backing matches across virtual aliases");
@@ -102,7 +103,8 @@ internal static unsafe partial class PhysicalPageTests
             var replacementBacking = PhysicalPageModule.CaptureMappedBacking(sourceSlice, BackingSnapshotLength);
             var unchangedAliasBacking = PhysicalPageModule.CaptureMappedBacking(aliasSlice, BackingSnapshotLength);
 
-            Require(replacementBacking.Length == 1 && replacementBacking[0].SectionId == sourceBacking[0].SectionId &&
+            Require(!replacementBacking.IsDefault && replacementBacking.Length == 1 &&
+                    replacementBacking[0].SectionId == sourceBacking[0].SectionId &&
                     replacementBacking[0].ByteOffset == BackingSnapshotOffset &&
                     sourceBacking.AsSpan().SequenceEqual(unchangedAliasBacking.AsSpan()),
                 "Remapping changes the current slice and retains the historical snapshot");

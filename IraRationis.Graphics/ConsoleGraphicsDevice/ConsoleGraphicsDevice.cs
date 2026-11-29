@@ -992,14 +992,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var host = Host(self);
         var hasMemory = false;
-        var hasClearWrites = false;
+        var hasAttachmentWrites = false;
 
         for (var index = 0; index < length; index++)
         {
             if (CommandStates.TryGetValue(lists[index], out var state))
             {
                 hasMemory |= state.MemoryBoundaries.Count != 0;
-                hasClearWrites |= state.ClearWrites is { Count: > 0 };
+                hasAttachmentWrites |= state.AttachmentWrites is { Count: > 0 };
             }
         }
 
@@ -1018,7 +1018,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(host, 10))(host, count, values);
         }
 
-        if (!hasClearWrites)
+        if (!hasAttachmentWrites)
         {
             return;
         }
@@ -1027,9 +1027,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (CommandStates.TryGetValue(lists[index], out var state))
             {
-                var nextClearWrite = 0;
+                var nextAttachmentWrite = 0;
 
-                MarkSubmittedClearWrites(host, state.ClearWrites, 0, ref nextClearWrite);
+                MarkSubmittedAttachmentWrites(host, state.AttachmentWrites, 0, ref nextAttachmentWrite);
             }
         }
     }

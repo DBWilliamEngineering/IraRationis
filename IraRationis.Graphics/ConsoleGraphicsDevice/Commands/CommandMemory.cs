@@ -157,13 +157,14 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void SealMemoryBoundary(nint self, RecordedCommandState state, MemoryWrite? write, MemoryWait? wait,
         DeferredCopy? copy = null, VertexFetchDrawBoundary? draw = null, RectangleDrawBoundary? rectangle = null,
         TexturedDrawBoundary? textured = null, ColorLutComputeBoundary? compute = null,
-        PlanarColorDrawBoundary? planarColor = null, IndexedUiBoundary? indexedUi = null)
+        PlanarColorDrawBoundary? planarColor = null, IndexedUiBoundary? indexedUi = null,
+        PlanarColorTextureBinding? entityMaskInput = null)
     {
         using var stageTiming = BeginTiming(GraphicsStage.SealBoundary);
 
         var current = Host(self);
         var boundary = new MemoryBoundary(current, write, wait, copy, draw, rectangle, textured, compute, planarColor,
-            indexedUi);
+            indexedUi, entityMaskInput);
 
         if (current == 0) // Synthetic ABI probe only.
         {
@@ -183,7 +184,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (resultCode < 0)
         {
-            var boundaryName = indexedUi.HasValue ? "indexed-ui" :
+            var boundaryName = entityMaskInput != null ? "entity-mask" :
+                indexedUi.HasValue ? "indexed-ui" :
                 planarColor.HasValue ? "planar-color" :
                 compute != null ? "compute" :
                 textured.HasValue ? "textured-rectangle" :
@@ -401,8 +403,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         using var stageTiming = BeginTiming(GraphicsStage.SegmentedSubmit);
 
         _ = CommandStates.TryGetValue(list, out var state);
-        var clearWrites = state?.ClearWrites;
-        var nextClearWrite = 0;
+        var attachmentWrites = state?.AttachmentWrites;
+        var nextAttachmentWrite = 0;
         var segmentIndex = 0;
 
         if (state is not null && state.MemoryBoundaries.Count != 0)
@@ -440,7 +442,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     completion.Wait(queue);
                 }
 
-                MarkSubmittedClearWrites(queue, clearWrites, segmentIndex++, ref nextClearWrite);
+                MarkSubmittedAttachmentWrites(queue, attachmentWrites, segmentIndex++, ref nextAttachmentWrite);
                 ordered?.CompleteAfterFence();
 
                 if (boundary.Write is { } write)
@@ -507,6 +509,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                     }
                 }
 
+                if (boundary.EntityMaskInput is { } entityMaskInput)
+                {
+                    PrepareEntityMaskInput(queue, entityMaskInput, ordered);
+                }
+
                 if (boundary.Textured is not { } textured)
                 {
                     continue;
@@ -528,18 +535,18 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(queue, HostExecuteCommandListsSlot))
             (queue, 1, &hostList);
-        MarkSubmittedClearWrites(queue, clearWrites, segmentIndex, ref nextClearWrite);
+        MarkSubmittedAttachmentWrites(queue, attachmentWrites, segmentIndex, ref nextAttachmentWrite);
         // Earlier segments are retained until reset; the final segment uses the guest fence lifecycle.
     }
 
-    private static void MarkSubmittedClearWrites(nint queue, List<(int SegmentIndex, nint Resource)>? clearWrites,
-        int segmentIndex, ref int nextClearWrite)
+    private static void MarkSubmittedAttachmentWrites(nint queue, List<(int SegmentIndex, nint Resource)>? attachmentWrites,
+        int segmentIndex, ref int nextAttachmentWrite)
     {
-        while (clearWrites != null && nextClearWrite < clearWrites.Count &&
-               clearWrites[nextClearWrite].SegmentIndex == segmentIndex)
+        while (attachmentWrites != null && nextAttachmentWrite < attachmentWrites.Count &&
+               attachmentWrites[nextAttachmentWrite].SegmentIndex == segmentIndex)
         {
-            MarkGpuWrite(clearWrites[nextClearWrite].Resource, queue);
-            nextClearWrite++;
+            MarkGpuWrite(attachmentWrites[nextAttachmentWrite].Resource, queue);
+            nextAttachmentWrite++;
         }
     }
 

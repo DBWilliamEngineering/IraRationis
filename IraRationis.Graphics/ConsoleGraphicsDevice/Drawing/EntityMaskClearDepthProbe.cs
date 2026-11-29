@@ -17,9 +17,9 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private const int EntityMaskColorTargetCount = 3;
+    private const int EntityMaskHostColorTargetCount = 3;
     private const int EntityMaskProbeExtent = 2;
-    private const int EntityMaskProbeDepthSlot = EntityMaskColorTargetCount;
+    private const int EntityMaskProbeDepthSlot = EntityMaskHostColorTargetCount;
     private const int EntityMaskProbeStencilSlot = EntityMaskProbeDepthSlot + 1;
     private const int EntityMaskProbeCopyCount = EntityMaskProbeStencilSlot + 1;
     private const ulong EntityMaskCopyPlacementAlignment = 512;
@@ -28,7 +28,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const byte EntityMaskProbeInitialStencil = 0x5A;
     private const float EntityMaskMaximumSamplerLod = 12.0f;
     private const float EntityMaskProbeDepthTolerance = 0.000001f;
-    private const DXGI_FORMAT EntityMaskDepthFormat = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
+    private const DXGI_FORMAT EntityMaskHostDepthFormat = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
 
     private static ReadOnlySpan<DXGI_FORMAT> EntityMaskColorFormats
     {
@@ -101,8 +101,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            if (SerializeRootNative(&signature, &blob, &errors) < 0 || blob == 0)
+            var result = SerializeRootNative(&signature, &blob, &errors);
+
+            if (result < 0 || blob == 0)
             {
+                Console.Error.WriteLine($"[graphics] Entity-mask root serialization result=0x{result:X8}.");
+
                 return false;
             }
 
@@ -111,9 +115,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* rootBytes = bytes)
             {
-                if (_host->CreateRootSignature(0, rootBytes, (nuint)bytes.Length, &rootId, &nativeRoot) < 0 ||
-                    nativeRoot == null)
+                result = _host->CreateRootSignature(0, rootBytes, (nuint)bytes.Length, &rootId, &nativeRoot);
+
+                if (result < 0 || nativeRoot == null)
                 {
+                    Console.Error.WriteLine($"[graphics] Entity-mask host root creation result=0x{result:X8}.");
+
                     return false;
                 }
             }
@@ -126,8 +133,12 @@ public static unsafe partial class ConsoleGraphicsDevice
                 state.PS = new D3D12_SHADER_BYTECODE { pShaderBytecode = pixelBytes, BytecodeLength = (nuint)pixel.Length };
                 var pipelineId = PipelineId;
 
-                if (_host->CreateGraphicsPipelineState(&state, &pipelineId, &nativePipeline) < 0 || nativePipeline == null)
+                result = _host->CreateGraphicsPipelineState(&state, &pipelineId, &nativePipeline);
+
+                if (result < 0 || nativePipeline == null)
                 {
+                    Console.Error.WriteLine($"[graphics] Entity-mask host PSO creation result=0x{result:X8}.");
+
                     return false;
                 }
             }
@@ -163,8 +174,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             pRootSignature = root,
             SampleMask = uint.MaxValue,
             PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
-            NumRenderTargets = EntityMaskColorTargetCount,
-            DSVFormat = EntityMaskDepthFormat,
+            NumRenderTargets = EntityMaskHostColorTargetCount,
+            DSVFormat = EntityMaskHostDepthFormat,
             SampleDesc = new DXGI_SAMPLE_DESC { Count = 1 },
             RasterizerState = new D3D12_RASTERIZER_DESC
             {
@@ -197,7 +208,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             RenderTargetWriteMask = (byte)D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL
         };
 
-        for (var targetIndex = 0; targetIndex < EntityMaskColorTargetCount; targetIndex++)
+        for (var targetIndex = 0; targetIndex < EntityMaskHostColorTargetCount; targetIndex++)
         {
             state.RTVFormats[targetIndex] = EntityMaskColorFormats[targetIndex];
             state.BlendState.RenderTarget[targetIndex] = colorTarget;
@@ -213,7 +224,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("Entity-mask host root or PSO creation failed.");
         }
 
-        Span<nint> colorTargets = stackalloc nint[EntityMaskColorTargetCount];
+        Span<nint> colorTargets = stackalloc nint[EntityMaskHostColorTargetCount];
         colorTargets.Clear();
         nint depthSource = 0;
         nint depthTarget = 0;
@@ -225,14 +236,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var rtvType = D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
             var dsvType = D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
-            rtvHeap = CreateEntityMaskProbeHeap(rtvType, EntityMaskColorTargetCount);
+            rtvHeap = CreateEntityMaskProbeHeap(rtvType, EntityMaskHostColorTargetCount);
             dsvHeap = CreateEntityMaskProbeHeap(dsvType, 2);
 
-            var renderViews = stackalloc D3D12_CPU_DESCRIPTOR_HANDLE[EntityMaskColorTargetCount];
+            var renderViews = stackalloc D3D12_CPU_DESCRIPTOR_HANDLE[EntityMaskHostColorTargetCount];
             var renderView = ((ID3D12DescriptorHeap*)rtvHeap)->GetCPUDescriptorHandleForHeapStart();
             var rtvStride = _host->GetDescriptorHandleIncrementSize(rtvType);
 
-            for (var targetIndex = 0; targetIndex < EntityMaskColorTargetCount; targetIndex++)
+            for (var targetIndex = 0; targetIndex < EntityMaskHostColorTargetCount; targetIndex++)
             {
                 colorTargets[targetIndex] = CreateEntityMaskProbeTexture(EntityMaskColorFormats[targetIndex],
                     D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
@@ -250,7 +261,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 { ptr = sourceView.ptr + _host->GetDescriptorHandleIncrementSize(dsvType) };
             var depthView = new D3D12_DEPTH_STENCIL_VIEW_DESC
             {
-                Format = EntityMaskDepthFormat,
+                Format = EntityMaskHostDepthFormat,
                 ViewDimension = D3D12_DSV_DIMENSION.D3D12_DSV_DIMENSION_TEXTURE2D
             };
             _host->CreateDepthStencilView((ID3D12Resource*)depthSource, &depthView, sourceView);
@@ -281,7 +292,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var scissor = new RECT { right = EntityMaskProbeExtent, bottom = EntityMaskProbeExtent };
             commands->RSSetViewports(1, &viewport);
             commands->RSSetScissorRects(1, &scissor);
-            commands->OMSetRenderTargets(EntityMaskColorTargetCount, renderViews, false, &targetView);
+            commands->OMSetRenderTargets(EntityMaskHostColorTargetCount, renderViews, false, &targetView);
             commands->DrawInstanced(3, 1, 0, 0);
 
             var footprints = stackalloc D3D12_PLACED_SUBRESOURCE_FOOTPRINT[EntityMaskProbeCopyCount];
@@ -316,11 +327,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         var description = new D3D12_DESCRIPTOR_HEAP_DESC { Type = type, NumDescriptors = count };
         var iid = DescriptorHeapId;
         void* heap = null;
+        var result = (int)_host->CreateDescriptorHeap(&description, &iid, &heap);
 
-        CheckHostResult(_host->CreateDescriptorHeap(&description, &iid, &heap), "entity-mask probe descriptor heap");
+        if (result < 0)
+        {
+            ReleaseHostObject((nint)heap);
+            CheckHostResult(result, "entity-mask probe descriptor heap");
+        }
+
         RequireHostObject((nint)heap, "entity-mask probe descriptor heap");
 
-        return (nint)heap;
+        return ((nint)heap)!;
     }
 
     private static nint CreateEntityMaskProbeTexture(DXGI_FORMAT format, D3D12_RESOURCE_FLAGS flags)
@@ -337,9 +354,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             Flags = (uint)flags
         };
         nint resource = 0;
+        var result = CreateHostResource(description, 1, (uint)D3D12_RESOURCE_STATE_COMMON, &resource);
 
-        CheckHostResult(CreateHostResource(description, 1, (uint)D3D12_RESOURCE_STATE_COMMON, &resource),
-            "entity-mask probe texture creation");
+        if (result < 0)
+        {
+            ReleaseHostObject(resource);
+            CheckHostResult(result, "entity-mask probe texture creation");
+        }
+
         RequireHostObject(resource, "entity-mask probe texture");
 
         return resource;
@@ -387,23 +409,28 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         for (var targetIndex = 0; targetIndex < colors.Length; targetIndex++)
         {
-            byteOffset = AddEntityMaskProbeFootprint(colors[targetIndex], 0, byteOffset, footprints + targetIndex);
+            var texelBytes = EntityMaskColorFormats[targetIndex] == DXGI_FORMAT_R8G8_UNORM ? 2 : 4;
+            byteOffset = AddEntityMaskProbeFootprint(colors[targetIndex], 0, byteOffset, texelBytes,
+                footprints + targetIndex);
         }
 
-        byteOffset = AddEntityMaskProbeFootprint(depth, 0, byteOffset, footprints + EntityMaskProbeDepthSlot);
+        byteOffset = AddEntityMaskProbeFootprint(depth, 0, byteOffset, sizeof(float),
+            footprints + EntityMaskProbeDepthSlot);
 
-        return AddEntityMaskProbeFootprint(depth, 1, byteOffset, footprints + EntityMaskProbeStencilSlot);
+        return AddEntityMaskProbeFootprint(depth, 1, byteOffset, sizeof(byte), footprints + EntityMaskProbeStencilSlot);
     }
 
-    private static ulong AddEntityMaskProbeFootprint(nint resource, uint plane, ulong offset,
+    private static ulong AddEntityMaskProbeFootprint(nint resource, uint plane, ulong offset, int texelBytes,
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprint)
     {
         var description = ((ID3D12Resource*)resource)->GetDesc();
+        ulong rowBytes = 0;
         *footprint = default;
-        _host->GetCopyableFootprints(&description, plane, 1, offset, footprint, null, null, null);
+        _host->GetCopyableFootprints(&description, plane, 1, offset, footprint, null, &rowBytes, null);
 
         if (footprint->Footprint.Width != EntityMaskProbeExtent || footprint->Footprint.Height != EntityMaskProbeExtent ||
-            footprint->Offset != offset || footprint->Footprint.RowPitch == 0)
+            footprint->Offset != offset || rowBytes != (ulong)(EntityMaskProbeExtent * texelBytes) ||
+            footprint->Footprint.RowPitch < rowBytes)
         {
             throw new InvalidOperationException("Entity-mask probe returned an invalid copy footprint.");
         }
@@ -464,7 +491,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             for (var row = 0; row < EntityMaskProbeExtent; row++)
             {
-                for (var targetIndex = 0; targetIndex < EntityMaskColorTargetCount; targetIndex++)
+                for (var targetIndex = 0; targetIndex < EntityMaskHostColorTargetCount; targetIndex++)
                 {
                     var channels = EntityMaskColorFormats[targetIndex] == DXGI_FORMAT_R8G8_UNORM ? 2 : 4;
                     var color = EntityMaskProbeReadbackRow((byte*)mapped, footprints[targetIndex], row);
