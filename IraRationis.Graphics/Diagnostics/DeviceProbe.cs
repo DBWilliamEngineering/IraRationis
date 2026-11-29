@@ -259,6 +259,7 @@ public static unsafe class DeviceProbe
 
                 GraphicsDevice.VerifyDepthlessVertexFetchGpu();
                 GraphicsDevice.VerifyIndexedUiGpu(queue);
+                GraphicsDevice.VerifyEntityMaskClearDepthGpu(queue);
 
                 GraphicsDevice.VerifyDescriptorTables(queue);
 

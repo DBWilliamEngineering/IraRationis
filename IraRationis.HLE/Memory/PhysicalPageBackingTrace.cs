@@ -25,16 +25,20 @@ public static unsafe partial class PhysicalPageModule
 
     public static ImmutableArray<MappedBackingRun> CaptureMappedBacking(ulong address, ulong size)
     {
-        if (address == 0 || size == 0 || size > (ulong)nuint.MaxValue - address || !Monitor.TryEnter(Gate))
+        if (address == 0 || address > (ulong)nuint.MaxValue || size == 0 ||
+            size > (ulong)nuint.MaxValue - address)
         {
             return default;
         }
 
         var lastError = Marshal.GetLastSystemError();
+        var entered = false;
 
         try
         {
-            return ReadMappedBacking(address, size);
+            Monitor.TryEnter(Gate, ref entered);
+
+            return entered ? ReadMappedBacking(address, size) : default;
         }
         catch (OutOfMemoryException)
         {
@@ -42,7 +46,11 @@ public static unsafe partial class PhysicalPageModule
         }
         finally
         {
-            Monitor.Exit(Gate);
+            if (entered)
+            {
+                Monitor.Exit(Gate);
+            }
+
             Marshal.SetLastSystemError(lastError);
         }
     }
@@ -83,7 +91,7 @@ public static unsafe partial class PhysicalPageModule
             address += length;
         }
 
-        return ImmutableArray.Create(runs[..runCount]);
+        return ImmutableArray.Create<MappedBackingRun>(runs[..runCount]);
     }
 
     private static bool AppendMappedBackingRun(Span<MappedBackingRun> runs, ref int count, ulong sectionId,

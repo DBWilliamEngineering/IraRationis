@@ -223,7 +223,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static int StoreGraphicsPipeline(nint root, ReadOnlySpan<ShaderBytecode> stages, ReadOnlySpan<uint> kinds,
         List<PipelineStateRecord> records, bool stream, bool complete, Guid* iid, nint* output,
-        string? incompleteReason = null, VertexInputElement[]? inputLayout = null)
+        string? incompleteReason = null, VertexInputElement[]? inputLayout = null, bool entityMaskClearDepth = false)
     {
         if (iid == null || (*iid != PipelineId && *iid != UnknownId && *iid != ObjectId && *iid != ChildId
                             && *iid != PageableId))
@@ -328,7 +328,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 GraphicsPipelines.Add((nint)pipeline,
                     new GraphicsPipelineMetadata(root, retained, records, stream, complete, incompleteReason,
-                        inputLayout));
+                        inputLayout, entityMaskClearDepth));
 
                 LiveObjects[(nint)pipeline] = _pipelineTable;
 

@@ -12,4 +12,5 @@ internal sealed record GraphicsPipelineMetadata(
     bool IsStream,
     bool CompleteStream,
     string? IncompleteReason = null,
-    VertexInputElement[]? InputLayout = null);
+    VertexInputElement[]? InputLayout = null,
+    bool EntityMaskClearDepth = false);

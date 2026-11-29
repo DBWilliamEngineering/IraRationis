@@ -168,7 +168,9 @@ internal static class RunCommand
         }
 
         CachedComputeArchivePreparation.Prepare(titleDirectory, Console.Error);
-        ConsoleGraphicsDevice.SetTextureBackingTraceImage((nuint)main.BaseAddress, main.Info.SizeOfImage);
+        EntityMaskArchivePreparation.Prepare(titleDirectory, Console.Error);
+        ConsoleGraphicsDevice.SetTextureBackingTraceImage((nuint)main.BaseAddress, main.Info.SizeOfImage,
+            PhysicalPageModule.CaptureMappedBacking);
 
         Console.WriteLine(
             "Entering native title code (experimental runtime; unresolved calls may terminate execution).");

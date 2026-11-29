@@ -5,6 +5,7 @@
  * @date 2026-11-28
  */
 
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -12,6 +13,7 @@ using IraRationis.Graphics.Diagnostics.Models;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Textures.Models;
 using TerraFX.Interop.DirectX;
+using MappedBackingRun = (ulong SectionId, ulong ByteOffset, ulong ByteLength);
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
@@ -33,15 +35,23 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static long _textureBackingEvents;
     private static nuint _textureTraceImageBase;
     private static uint _textureTraceImageBytes;
+    private static Func<ulong, ulong, ImmutableArray<MappedBackingRun>>? _captureTextureMappedBacking;
 
     [LibraryImport("ntdll.dll", EntryPoint = "RtlCaptureStackBackTrace")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static partial ushort CaptureTextureBackingStack(uint skip, uint count, nint* frames, uint* hash);
 
-    public static void SetTextureBackingTraceImage(nuint imageBase, uint imageBytes)
+    public static void SetTextureBackingTraceImage(nuint imageBase, uint imageBytes,
+        Func<ulong, ulong, ImmutableArray<MappedBackingRun>>? captureMappedBacking = null)
     {
+        if (TextureBackingHistory is null)
+        {
+            return;
+        }
+
         _textureTraceImageBase = imageBase;
         _textureTraceImageBytes = imageBytes;
+        _captureTextureMappedBacking = captureMappedBacking;
     }
 
     private static void TraceTextureCreation(ResourceObject* resource)
@@ -161,8 +171,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         TextureGuestCallSites guestCallSites = default)
     {
         var slot = (int)(_textureBackingEvents % TextureBackingHistoryCapacity);
-        TextureBackingHistory![slot] = new TextureBackingEvent(operation, resource->Address, resource->TracedBackingSize,
-            resource->Generation, resource->Description, writerQueue, Interlocked.Read(ref _presentSuccesses), guestCallSites);
+        var address = resource->Address;
+        var size = resource->TracedBackingSize;
+        var mappedBacking = _captureTextureMappedBacking?.Invoke(address, size) ?? default;
+
+        TextureBackingHistory![slot] = new TextureBackingEvent(operation, address, size, resource->Generation,
+            resource->Description, writerQueue, Interlocked.Read(ref _presentSuccesses), guestCallSites, mappedBacking);
         _textureBackingEvents++;
     }
 
@@ -193,28 +207,33 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var size = ResourceFootprint(description, out var footprint)
                     ? footprint.Size
                     : 0;
+                var mappedBacking = _captureTextureMappedBacking?.Invoke(resource->Address, size) ?? default;
 
                 Console.Error.WriteLine($"[graphics] Texture backing input: slot={slot}; descriptor={source.Token}; " +
                                         $"generation={resource->Generation}; address=0x{resource->Address:X}; " +
                                         $"format={description.Format}; flags=0x{description.Flags:X}; " +
-                                        $"writerQueue=0x{GetResourceWriterQueue(source.Resource):X}.");
+                                        $"writerQueue=0x{GetResourceWriterQueue(source.Resource):X}; " +
+                                        $"mappedBacking={FormatMappedBacking(mappedBacking)}.");
 
-                ReportTextureBackingEvents(history, firstRetained, resource->Address, size);
+                ReportTextureBackingEvents(history, firstRetained, resource->Address, size, mappedBacking);
             }
         }
     }
 
     private static void ReportTextureBackingEvents(TextureBackingEvent[] history, long firstRetained, ulong address,
-        ulong size)
+        ulong size, ImmutableArray<MappedBackingRun> mappedBacking)
     {
-        // O(history capacity) per failed input. The log reports only the most recent matches.
+        // O(history capacity) with a fixed mapped-run limit. Only the most recent matches are logged.
         var reported = 0;
 
         for (var index = _textureBackingEvents - 1; index >= firstRetained && reported < MaximumBackingEventsPerSource;
              index--)
         {
             var entry = history[(int)(index % TextureBackingHistoryCapacity)];
-            if (!OverlapsTextureBacking(address, size, entry))
+            var virtualOverlap = OverlapsTextureBacking(address, size, entry);
+            var physicalMatch = CompareMappedBacking(mappedBacking, entry.MappedBacking);
+
+            if (!virtualOverlap && physicalMatch is not (TextureBackingMatch.Overlap or TextureBackingMatch.Exact))
             {
                 continue;
             }
@@ -227,7 +246,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                                     $"extent={description.Width}x{description.Height}x{description.DepthOrArraySize}; " +
                                     $"format={description.Format}; flags=0x{description.Flags:X}; layout=0x{description.Layout:X}; " +
                                     $"writerQueue=0x{entry.WriterQueue:X}; guestReturnRva=0x{callSites[0]:X}; " +
-                                    $"guestCallerRvas={FormatTextureBackingGuestReturns(callSites)}.");
+                                    $"guestCallerRvas={FormatTextureBackingGuestReturns(callSites)}; " +
+                                    $"virtualOverlap={virtualOverlap}; physicalMatch={physicalMatch}; " +
+                                    $"mappedBacking={FormatMappedBacking(entry.MappedBacking)}.");
             reported++;
         }
 
@@ -242,5 +263,56 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         return address - entry.Address < entry.Size;
+    }
+
+    private static TextureBackingMatch CompareMappedBacking(ImmutableArray<MappedBackingRun> current,
+        ImmutableArray<MappedBackingRun> previous)
+    {
+        if (current.IsDefaultOrEmpty || previous.IsDefaultOrEmpty)
+        {
+            return TextureBackingMatch.Unavailable;
+        }
+
+        if (current.AsSpan().SequenceEqual(previous.AsSpan()))
+        {
+            return TextureBackingMatch.Exact;
+        }
+
+        foreach (var source in current)
+        {
+            foreach (var candidate in previous)
+            {
+                if (source.SectionId == candidate.SectionId &&
+                    source.ByteOffset < candidate.ByteOffset + candidate.ByteLength &&
+                    candidate.ByteOffset < source.ByteOffset + source.ByteLength)
+                {
+                    return TextureBackingMatch.Overlap;
+                }
+            }
+        }
+
+        return TextureBackingMatch.Different;
+    }
+
+    private static string FormatMappedBacking(ImmutableArray<MappedBackingRun> backing)
+    {
+        if (backing.IsDefaultOrEmpty)
+        {
+            return "unavailable";
+        }
+
+        var formatted = new StringBuilder();
+
+        foreach (var run in backing)
+        {
+            if (formatted.Length != 0)
+            {
+                _ = formatted.Append(',');
+            }
+
+            _ = formatted.Append($"{run.SectionId}:0x{run.ByteOffset:X}+0x{run.ByteLength:X}");
+        }
+
+        return formatted.ToString();
     }
 }

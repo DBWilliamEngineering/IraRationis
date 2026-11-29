@@ -18,7 +18,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void RegisterOptionalDeviceMethods(nint* device)
     {
         device[CachedGraphicsPipelineSlot] =
-            (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&RejectCachedGraphicsPipeline;
+            (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&CreateCachedGraphicsPipeline;
 
         device[CachedComputePipelineSlot] =
             (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&CreateCachedComputePipeline;
@@ -27,9 +27,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RejectCachedGraphicsPipeline(nint self, nint description, Guid* iid, nint* output)
+    private static int CreateCachedGraphicsPipeline(nint self, nint description, Guid* iid, nint* output)
     {
-        return RejectCachedPipeline(CachedGraphicsPipelineSlot, description, output, ref _cachedGraphicsPipelineCalls);
+        return TryCreateCachedEntityMaskPipeline(description, iid, output, out var result)
+            ? result
+            : RejectCachedPipeline(CachedGraphicsPipelineSlot, description, output, ref _cachedGraphicsPipelineCalls);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -77,7 +79,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void ValidateOptionalDeviceRegistration(nint* device)
     {
         if (device[CachedGraphicsPipelineSlot]
-            != (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&RejectCachedGraphicsPipeline ||
+            != (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&CreateCachedGraphicsPipeline ||
             device[CachedComputePipelineSlot]
             != (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&CreateCachedComputePipeline ||
             device[DebugErrorFilterSlot] != (nint)(delegate* unmanaged[Stdcall]<int>)&IgnoreDebugErrorFilter)
@@ -95,7 +97,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         return index switch
         {
-            CachedGraphicsPipelineSlot => "registered-rejection-only",
+            CachedGraphicsPipelineSlot => "registered-verified-entity-mask-subset",
             CachedComputePipelineSlot => "registered-verified-archive-subset",
             DebugErrorFilterSlot => "registered-debug-noop",
             _ => null

@@ -11,6 +11,9 @@ internal static unsafe partial class PhysicalPageTests
 {
     private const int PageSize = 65536;
     private const int ReservationPages = 8;
+    private const ulong BackingSnapshotOffset = 19;
+    private const ulong BackingSnapshotLength = PageSize + 37;
+    private const uint ReadOnlyPageProtection = 0x02;
 
     public static void Run()
     {
@@ -65,12 +68,29 @@ internal static unsafe partial class PhysicalPageTests
 
             Require(*(int*)(reservation + PageSize) == 21, "Alias shares backing storage");
 
+            var sourceSlice = address + PageSize + BackingSnapshotOffset;
+            var aliasSlice = address + 4 * PageSize + BackingSnapshotOffset;
+            var sourceBacking = PhysicalPageModule.CaptureMappedBacking(sourceSlice, BackingSnapshotLength);
+            var aliasBacking = PhysicalPageModule.CaptureMappedBacking(aliasSlice, BackingSnapshotLength);
+
+            Require(sourceBacking.Length == 1 && sourceBacking[0].ByteOffset == PageSize + BackingSnapshotOffset &&
+                    sourceBacking[0].ByteLength == BackingSnapshotLength &&
+                    sourceBacking.AsSpan().SequenceEqual(aliasBacking.AsSpan()),
+                "Byte-exact mapped backing matches across virtual aliases");
+
+            VerifySnapshotRejectsReadOnlyAlias(reservation + 4 * PageSize, aliasSlice);
+
             var addresses = stackalloc nint[2] { reservation + PageSize, reservation + 3 * PageSize };
             var selectedPages = stackalloc nuint[2] { pages[1], pages[3] };
 
             Require(scatter(addresses, 2, selectedPages) != 0, "Scatter replacement splits tracked views");
             Require(free(count, pages) != 0, "Free page identifiers while views remain mapped");
             allocated = false;
+
+            var splitBacking = PhysicalPageModule.CaptureMappedBacking(sourceSlice, BackingSnapshotLength);
+
+            Require(sourceBacking.AsSpan().SequenceEqual(splitBacking.AsSpan()),
+                "Adjacent physical runs retain their identity across view splits and page identifier release");
 
             Require(PhysicalPageModule.MapAlias(address + PageSize, address, 3 * PageSize),
                 "Overlapping alias captures source before destination changes");
@@ -79,10 +99,21 @@ internal static unsafe partial class PhysicalPageTests
                                              && *(int*)(reservation + 3 * PageSize) == 30,
                 "Overlapping alias retains original source identities after physical IDs are freed");
 
+            var replacementBacking = PhysicalPageModule.CaptureMappedBacking(sourceSlice, BackingSnapshotLength);
+            var unchangedAliasBacking = PhysicalPageModule.CaptureMappedBacking(aliasSlice, BackingSnapshotLength);
+
+            Require(replacementBacking.Length == 1 && replacementBacking[0].SectionId == sourceBacking[0].SectionId &&
+                    replacementBacking[0].ByteOffset == BackingSnapshotOffset &&
+                    sourceBacking.AsSpan().SequenceEqual(unchangedAliasBacking.AsSpan()),
+                "Remapping changes the current slice and retains the historical snapshot");
+
             Require(map(reservation + 2 * PageSize, 1, null) == reservation + 2 * PageSize,
                 "Unmap interior page");
             Require(*(int*)(reservation + PageSize) == 10 && *(int*)(reservation + 3 * PageSize) == 30,
                 "Partial unmap preserves surviving views");
+            Require(PhysicalPageModule.CaptureMappedBacking(sourceSlice, BackingSnapshotLength).IsDefault,
+                "Mapped backing is unavailable when any queried bytes cross an unmapped page");
+
             Require(!PhysicalPageModule.MapAlias(address + 4 * PageSize, address + PageSize, 3 * PageSize),
                 "Alias source containing an unmapped gap is rejected");
             Require(*(int*)(reservation + 4 * PageSize) == 21 && *(int*)(reservation + 5 * PageSize) == 30,
@@ -105,6 +136,23 @@ internal static unsafe partial class PhysicalPageTests
             {
                 Console.Error.WriteLine("[physical-page-tests] Cleanup incomplete after the original failure.");
             }
+        }
+    }
+
+    private static void VerifySnapshotRejectsReadOnlyAlias(nint alias, ulong slice)
+    {
+        Require(VirtualProtect(alias, PageSize, ReadOnlyPageProtection, out var previous) != 0,
+            "Protect the first page of a physical alias as read-only");
+
+        try
+        {
+            Require(PhysicalPageModule.CaptureMappedBacking(slice, BackingSnapshotLength).IsDefault,
+                "Mapped backing is unavailable when a view loses its writable protection");
+        }
+        finally
+        {
+            Require(VirtualProtect(alias, PageSize, previous, out _) != 0,
+                "Restore the writable protection of the physical alias");
         }
     }
 
@@ -156,4 +204,8 @@ internal static unsafe partial class PhysicalPageTests
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static partial int VirtualFree(nint address, nuint size, uint freeType);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial int VirtualProtect(nint address, nuint size, uint protection, out uint previous);
 }
