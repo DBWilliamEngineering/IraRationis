@@ -37,6 +37,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static uint _textureTraceImageBytes;
     private static Func<ulong, ulong, ImmutableArray<MappedBackingRun>>? _captureTextureMappedBacking;
     private static Func<ulong, ulong, (ImmutableArray<MappedBackingRun> Runs, string Status)>? _describeTextureMappedBacking;
+    private static Func<ulong, ulong, ulong, ulong,
+        ((ImmutableArray<MappedBackingRun> Runs, string Status) Source,
+         (ImmutableArray<MappedBackingRun> Runs, string Status) Destination)>? _describeTextureMappedBackingPair;
 
     [LibraryImport("ntdll.dll", EntryPoint = "RtlCaptureStackBackTrace")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -44,11 +47,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     public static void SetTextureBackingTraceImage(nuint imageBase, uint imageBytes,
         Func<ulong, ulong, ImmutableArray<MappedBackingRun>>? captureMappedBacking = null,
-        Func<ulong, ulong, (ImmutableArray<MappedBackingRun> Runs, string Status)>? describeMappedBacking = null)
+        Func<ulong, ulong, (ImmutableArray<MappedBackingRun> Runs, string Status)>? describeMappedBacking = null,
+        Func<ulong, ulong, ulong, ulong, ((ImmutableArray<MappedBackingRun> Runs, string Status) Source,
+            (ImmutableArray<MappedBackingRun> Runs, string Status) Destination)>? describeMappedBackingPair = null)
     {
         // Physical identity is a runtime dependency, independent of trace history.
         _captureTextureMappedBacking = captureMappedBacking;
         _describeTextureMappedBacking = describeMappedBacking;
+        _describeTextureMappedBackingPair = describeMappedBackingPair;
 
         if (TextureBackingHistory is null)
         {

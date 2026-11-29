@@ -3,6 +3,7 @@
 
 using System.Buffers.Binary;
 using System.Text;
+using IraRationis.Shaders.Native;
 using IraRationis.Shaders.Scalar.Models;
 
 namespace IraRationis.Shaders.Scalar;
@@ -19,7 +20,10 @@ public static class Rdna2ScalarCompiler
         }
 
         var result = new List<ScalarInstruction>();
-        var byteOffset = 0;
+        if (!Rdna2EntryPrelude.TrySkip(code, out var byteOffset))
+        {
+            throw new InvalidDataException("Invalid or truncated RDNA2 entry prelude.");
+        }
 
         while (byteOffset < code.Length)
         {

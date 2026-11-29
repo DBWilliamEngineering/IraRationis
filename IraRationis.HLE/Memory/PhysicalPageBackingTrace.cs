@@ -19,6 +19,9 @@ public static unsafe partial class PhysicalPageModule
     private const int MaximumBackingSnapshotRuns = 16;
     private const int MaximumBackingSnapshotViews = 64;
     private const int MaximumFailureSnapshotViews = 512;
+    private const int MaximumTransferSnapshotViews = 4096;
+    private const int MaximumTransferSnapshotRuns = 128;
+    private const int TransferSnapshotWaitMilliseconds = 200;
     private const uint MappedMemoryType = 0x40000;
 
     private static ConditionalWeakTable<SafeFileHandle, StrongBox<ulong>>? _backingTraceSectionIds;
@@ -34,11 +37,55 @@ public static unsafe partial class PhysicalPageModule
         return CaptureMappedBacking(address, size, MaximumFailureSnapshotViews);
     }
 
+    // Source and destination must be sampled in the same view-index transaction.
+    // A trace snapshot is intentionally best-effort; an execution snapshot has a bounded wait.
+    public static ((ImmutableArray<MappedBackingRun> Runs, string Status) Source,
+        (ImmutableArray<MappedBackingRun> Runs, string Status) Destination) DescribeMappedBackingPair(
+        ulong source, ulong sourceBytes, ulong destination, ulong destinationBytes)
+    {
+        if (!IsBackingRangeValid(source, sourceBytes) || !IsBackingRangeValid(destination, destinationBytes))
+        {
+            return ((default, "invalid-range"), (default, "invalid-range"));
+        }
+
+        var lastError = Marshal.GetLastSystemError();
+        var entered = false;
+        try
+        {
+            Monitor.TryEnter(ViewGate, TransferSnapshotWaitMilliseconds, ref entered);
+            if (!entered)
+            {
+                return ((default, "view-table-timeout"), (default, "view-table-timeout"));
+            }
+
+            return (ReadMappedBacking(source, sourceBytes, MaximumTransferSnapshotViews, MaximumTransferSnapshotRuns),
+                ReadMappedBacking(destination, destinationBytes, MaximumTransferSnapshotViews, MaximumTransferSnapshotRuns));
+        }
+        catch (OutOfMemoryException)
+        {
+            return ((default, "snapshot-allocation-failed"), (default, "snapshot-allocation-failed"));
+        }
+        finally
+        {
+            if (entered)
+            {
+                Monitor.Exit(ViewGate);
+            }
+
+            Marshal.SetLastSystemError(lastError);
+        }
+    }
+
+    private static bool IsBackingRangeValid(ulong address, ulong size)
+    {
+        return address != 0 && address <= (ulong)nuint.MaxValue && size != 0 &&
+               size <= (ulong)nuint.MaxValue - address;
+    }
+
     private static (ImmutableArray<MappedBackingRun> Runs, string Status) CaptureMappedBacking(ulong address,
         ulong size, int maximumViews)
     {
-        if (address == 0 || address > (ulong)nuint.MaxValue || size == 0 ||
-            size > (ulong)nuint.MaxValue - address)
+        if (!IsBackingRangeValid(address, size))
         {
             return (default, "invalid-range");
         }
@@ -48,9 +95,9 @@ public static unsafe partial class PhysicalPageModule
 
         try
         {
-            Monitor.TryEnter(Gate, ref entered);
+            Monitor.TryEnter(ViewGate, ref entered);
 
-            return entered ? ReadMappedBacking(address, size, maximumViews) : (default, "mapping-table-busy");
+            return entered ? ReadMappedBacking(address, size, maximumViews) : (default, "view-table-busy");
         }
         catch (OutOfMemoryException)
         {
@@ -60,7 +107,7 @@ public static unsafe partial class PhysicalPageModule
         {
             if (entered)
             {
-                Monitor.Exit(Gate);
+                Monitor.Exit(ViewGate);
             }
 
             Marshal.SetLastSystemError(lastError);
@@ -68,9 +115,10 @@ public static unsafe partial class PhysicalPageModule
     }
 
     private static (ImmutableArray<MappedBackingRun> Runs, string Status) ReadMappedBacking(ulong address,
-        ulong size, int maximumViews)
+        ulong size, int maximumViews, int maximumRuns = MaximumBackingSnapshotRuns)
     {
-        Span<MappedBackingRun> runs = stackalloc MappedBackingRun[MaximumBackingSnapshotRuns];
+        System.Diagnostics.Debug.Assert(Monitor.IsEntered(ViewGate));
+        Span<MappedBackingRun> runs = stackalloc MappedBackingRun[maximumRuns];
         var runCount = 0;
         var end = address + size;
 

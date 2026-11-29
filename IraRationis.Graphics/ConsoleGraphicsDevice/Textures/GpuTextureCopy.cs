@@ -148,7 +148,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (source == 0 || sourceWriter != queue ||
             (destinationWriter != 0 && destinationWriter != queue))
         {
-            Environment.FailFast($"[graphics] {operation} requires a source produced on the submitting queue and exclusive destination ownership.");
+            Environment.FailFast($"[graphics] {operation} coherence refused at submission: " +
+                $"sourceGeneration={transfer.SourceGeneration}; sourceHost=0x{source:X}; " +
+                $"sourceMip={transfer.Subresources?.Source.ToString() ?? "all"}; sourceWriter=0x{sourceWriter:X}; " +
+                $"destinationGeneration={transfer.DestinationGeneration}; " +
+                $"destinationMip={transfer.Subresources?.Destination.ToString() ?? "all"}; " +
+                $"destinationWriter=0x{destinationWriter:X}; queue=0x{queue:X}. " +
+                "A host allocation or diagnostic mesh dispatch does not prove valid source contents.");
         }
 
         var result = MaterializeHostResource(transfer.Destination, out var destination);

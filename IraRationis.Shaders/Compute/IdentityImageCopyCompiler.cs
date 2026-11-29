@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Buffers.Binary;
-using System.Security.Cryptography;
 using IraRationis.Shaders.Containers;
 using IraRationis.Shaders.Native;
 using IraRationis.Shaders.Native.Models;
@@ -12,7 +11,11 @@ public static class IdentityImageCopyCompiler
 {
     public const uint ThreadsX = 8;
     public const uint ThreadsY = 8;
-    private const string CodeHash = "9FE50995A2BF7C8F04D985690A29D0FF178CBAF30DCEE57626BBD261B947EFFD";
+    // Exact executable body of the validated 8x8 image load/store family. The inert entry
+    // identity words and trailing code-end padding are not part of its operation semantics.
+    private static readonly byte[] ExecutableBody = Convert.FromHexString(
+        "050382BE800383BE040046D70606010401020CF4000000FA050046D70706050401000CF4200000FA" +
+        "7FC08CBF081F00F004000200703F8CBF081F20F004000000000081BF");
 
     public static bool Matches(ReadOnlyMemory<byte> container)
     {
@@ -27,9 +30,9 @@ public static class IdentityImageCopyCompiler
             var program = programs[0];
             if (program.Stage != NativeShaderStage.Compute || !program.Wave64 ||
                 program.VectorRegisters != 6 || program.ScalarRegisters != 18 || program.LocalBytes != 0 ||
-                program.Threads is not [8, 8, 1] || program.Code.Length != 256 ||
+                program.Threads is not [8, 8, 1] ||
                 program.RootLayout.Length != 19 * 20 || program.UsedResources.Length != 2 * 20 ||
-                Convert.ToHexString(SHA256.HashData(program.Code)) != CodeHash)
+                !Rdna2EntryPrelude.MatchesStraightLineBody(program.Code, ExecutableBody))
             {
                 return false;
             }

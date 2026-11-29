@@ -79,6 +79,22 @@ internal static unsafe partial class PhysicalPageTests
                     sourceBacking.AsSpan().SequenceEqual(aliasBacking.AsSpan()),
                 "Byte-exact mapped backing matches across virtual aliases");
 
+            var (pairedSource, pairedAlias) = PhysicalPageModule.DescribeMappedBackingPair(sourceSlice,
+                BackingSnapshotLength, aliasSlice, BackingSnapshotLength);
+            Require(pairedSource.Status == "complete" && pairedAlias.Status == "complete" &&
+                    pairedSource.Runs.AsSpan().SequenceEqual(pairedAlias.Runs.AsSpan()),
+                "Paired snapshot captures exact alias identities in one transaction");
+            var (firstPage, lastPage) = PhysicalPageModule.DescribeMappedBackingPair(address, PageSize,
+                address + 3 * PageSize, PageSize);
+            Require(firstPage.Status == "complete" && lastPage.Status == "complete" &&
+                    firstPage.Runs[0].SectionId == lastPage.Runs[0].SectionId &&
+                    firstPage.Runs[0].ByteOffset + firstPage.Runs[0].ByteLength <= lastPage.Runs[0].ByteOffset,
+                "Paired snapshot identifies disjoint byte ranges in one physical section");
+            var (invalidSource, invalidDestination) = PhysicalPageModule.DescribeMappedBackingPair(0, PageSize,
+                address, PageSize);
+            Require(invalidSource.Status == "invalid-range" && invalidDestination.Status == "invalid-range",
+                "Invalid pair refused before sampling either view");
+
             VerifySnapshotRejectsReadOnlyAlias(reservation + 4 * PageSize, aliasSlice);
 
             var addresses = stackalloc nint[2] { reservation + PageSize, reservation + 3 * PageSize };

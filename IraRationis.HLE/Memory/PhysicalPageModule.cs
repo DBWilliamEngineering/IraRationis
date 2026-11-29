@@ -21,6 +21,9 @@ public static unsafe partial class PhysicalPageModule
     private const uint MemPreservePlaceholder = 2;
     private const uint MemReplacePlaceholder = 0x4000;
     private static readonly object Gate = new();
+    // Lock order: Gate (page identifiers/storage) -> ViewGate (virtual mapping index).
+    // Snapshot readers never acquire Gate; storage writes do not mutate Views.
+    private static readonly object ViewGate = new();
     private static readonly Dictionary<ulong, PhysicalPageSlice> Pages = [];
     private static readonly MappedViewIndex<PhysicalPageView> Views = new();
     private static ulong _nextPage = 0x100000;
@@ -220,26 +223,31 @@ public static unsafe partial class PhysicalPageModule
             }
         }
 
-        if (!UnmapRange(start, count * PageSize))
+        // Hold the view gate for the complete replacement, not page resolution or storage I/O.
+        // Scatter calls MapCore once per replacement and releases ViewGate between them.
+        lock (ViewGate)
         {
-            return 0;
-        }
-
-        var current = start;
-
-        foreach (var run in runs)
-        {
-            var length = run.Count * PageSize;
-
-            if (!MapView(current, length, run.First))
+            if (!UnmapRange(start, count * PageSize))
             {
                 return 0;
             }
 
-            current += length;
-        }
+            var current = start;
 
-        return address;
+            foreach (var run in runs)
+            {
+                var length = run.Count * PageSize;
+
+                if (!MapView(current, length, run.First))
+                {
+                    return 0;
+                }
+
+                current += length;
+            }
+
+            return address;
+        }
     }
 
     private static void AppendRun(List<PhysicalPageRun> runs, PhysicalPageSlice slice, ulong count = 1)
@@ -265,8 +273,8 @@ public static unsafe partial class PhysicalPageModule
 
     private static bool UnmapRange(ulong start, ulong size)
     {
-        // O(log n + k log n) index work for k overlaps; Windows mapping calls remain serialized by Gate.
-        //TODO: Damon William William -> Profile mapping-call latency and Gate contention before changing ownership or lock scope.
+        // All view mutations and their OS mapping calls are serialized by ViewGate.
+        System.Diagnostics.Debug.Assert(Monitor.IsEntered(ViewGate));
         if (size == 0)
         {
             return true;
@@ -308,6 +316,8 @@ public static unsafe partial class PhysicalPageModule
 
     private static bool MapView(ulong address, ulong size, PhysicalPageSlice slice)
     {
+        System.Diagnostics.Debug.Assert(Monitor.IsEntered(ViewGate));
+
         // Split a larger placeholder to fit this run. A complete placeholder
         // may reject the split; MapViewOfFile3 is the authoritative check.
         _ = VirtualFree((nint)address, (nuint)size, MemRelease | MemPreservePlaceholder);
@@ -374,6 +384,14 @@ public static unsafe partial class PhysicalPageModule
         }
 
         lock (Gate)
+        {
+            return MapAliasViews(destination, source, size);
+        }
+    }
+
+    private static bool MapAliasViews(ulong destination, ulong source, ulong size)
+    {
+        lock (ViewGate)
         {
             var runs = new List<PhysicalPageRun>();
 

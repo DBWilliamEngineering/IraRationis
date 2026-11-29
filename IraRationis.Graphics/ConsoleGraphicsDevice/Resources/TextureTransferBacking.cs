@@ -20,18 +20,20 @@ public static unsafe partial class ConsoleGraphicsDevice
             return true; // Existing transfer admission checks the virtual extents.
         }
 
-        if (_describeTextureMappedBacking == null ||
+        var describePair = _describeTextureMappedBackingPair;
+        if (describePair == null ||
             !ResourceFootprint(source->Description, out var sourceFootprint) ||
             !ResourceFootprint(destination->Description, out var destinationFootprint))
         {
-            reason = "physical mapping provider or allocation footprint unavailable";
+            reason = "paired physical mapping provider or allocation footprint unavailable";
             return false;
         }
 
-        var from = _describeTextureMappedBacking(source->Address, sourceFootprint.Size);
-        var to = _describeTextureMappedBacking(destination->Address, destinationFootprint.Size);
+        var (from, to) = describePair(source->Address, sourceFootprint.Size,
+            destination->Address, destinationFootprint.Size);
 
-        if (!IsCompleteDisjointBacking(from.Runs, sourceFootprint.Size, to.Runs, destinationFootprint.Size))
+        if (from.Status != "complete" || to.Status != "complete" ||
+            !IsCompleteDisjointBacking(from.Runs, sourceFootprint.Size, to.Runs, destinationFootprint.Size))
         {
             reason = $"source={from.Status}; destination={to.Status}; " +
                      $"physicalMatch={CompareMappedBacking(from.Runs, to.Runs)}; " +
@@ -90,14 +92,21 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool IsTextureTransferBackingCurrent(ResourceObject* source, ResourceObject* destination,
         TextureTransferBackingProof proof)
     {
+        var describePair = _describeTextureMappedBackingPair;
         if (source->Address != proof.SourceAddress || destination->Address != proof.DestinationAddress ||
-            _describeTextureMappedBacking == null)
+            describePair == null)
         {
             return false;
         }
 
-        var from = _describeTextureMappedBacking(proof.SourceAddress, proof.SourceBytes);
-        var to = _describeTextureMappedBacking(proof.DestinationAddress, proof.DestinationBytes);
+        var (from, to) = describePair(proof.SourceAddress, proof.SourceBytes,
+            proof.DestinationAddress, proof.DestinationBytes);
+
+        if (from.Status != "complete" || to.Status != "complete")
+        {
+            Console.Error.WriteLine($"[graphics] R20 submission backing unavailable: source={from.Status}; destination={to.Status}.");
+            return false;
+        }
 
         return IsCompleteDisjointBacking(from.Runs, proof.SourceBytes, to.Runs, proof.DestinationBytes) &&
                CompareMappedBacking(from.Runs, proof.SourceRuns) == TextureBackingMatch.Exact &&
