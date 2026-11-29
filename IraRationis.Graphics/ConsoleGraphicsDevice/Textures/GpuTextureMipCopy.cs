@@ -30,16 +30,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         var destinationObject = (ResourceObject*)to.Resource;
         var sourceObject = (ResourceObject*)from.Resource;
 
-        if (!HasOwnedTextureBacking(sourceObject) || !HasOwnedTextureBacking(destinationObject) ||
-            !CanCopyColorMips(sourceObject->Description, from.SubresourceIndex, destinationObject->Description,
-                to.SubresourceIndex))
+        if (!CanCopyColorMips(sourceObject->Description, from.SubresourceIndex, destinationObject->Description,
+                to.SubresourceIndex) ||
+            !TryProveTextureTransferBacking(sourceObject, destinationObject, out var proof, out _))
         {
             return false;
         }
 
         var subresources = new GpuTextureSubresourceCopy(from.SubresourceIndex, to.SubresourceIndex);
 
-        return TryRecordGpuTextureTransfer(self, destinationObject, sourceObject, subresources: subresources);
+        return TryRecordGpuTextureTransfer(self, destinationObject, sourceObject, subresources: subresources,
+            backingProof: proof);
     }
 
     private static bool HasOwnedTextureBacking(ResourceObject* resource)
@@ -69,7 +70,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool IsColorMipCopySurface(in ResourceDescription description, uint mip)
     {
         const uint texture2D = (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        const uint color = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        const uint color = (uint)(D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
+                                  D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         const uint depthStencil = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
         const uint maximumMipCount = 15;
 
@@ -78,7 +80,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                description.Width is > 0 and <= MaximumLinearCopyExtent &&
                description.Height is > 0 and <= MaximumLinearCopyExtent &&
                description.SampleCount == 1 && description.SampleQuality == 0 &&
-               (description.Flags & (color | depthStencil)) == color &&
+               (description.Flags & color) != 0 && (description.Flags & depthStencil) == 0 &&
                TryLinearPixelBytes(description.Format, out _) && !IsColorLutCpuTextureShape(description);
     }
 

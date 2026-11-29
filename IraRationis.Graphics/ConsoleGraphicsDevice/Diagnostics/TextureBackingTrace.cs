@@ -46,6 +46,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         Func<ulong, ulong, ImmutableArray<MappedBackingRun>>? captureMappedBacking = null,
         Func<ulong, ulong, (ImmutableArray<MappedBackingRun> Runs, string Status)>? describeMappedBacking = null)
     {
+        // Physical identity is a runtime dependency, independent of trace history.
+        _captureTextureMappedBacking = captureMappedBacking;
+        _describeTextureMappedBacking = describeMappedBacking;
+
         if (TextureBackingHistory is null)
         {
             return;
@@ -53,8 +57,6 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         _textureTraceImageBase = imageBase;
         _textureTraceImageBytes = imageBytes;
-        _captureTextureMappedBacking = captureMappedBacking;
-        _describeTextureMappedBacking = describeMappedBacking;
     }
 
     private static void TraceTextureCreation(ResourceObject* resource)

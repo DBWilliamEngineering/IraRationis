@@ -182,6 +182,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             *output = (nint)pipeline;
 
+            InventoryPipelineShader("compute", hash, shader.Bytes, root);
+
             var created = Interlocked.Increment(ref _computeCreated);
 
             if (created <= 8 || (created & (created - 1)) == 0)

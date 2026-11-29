@@ -309,8 +309,12 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var description = snapshot.Description;
                 report.WriteLine($"[graphics] R16.1 descriptor[{index}] resource: format={description.Format}; " +
                                  $"dimension={description.Dimension}; extent={description.Width}x{description.Height}x{description.DepthOrArraySize}; " +
-                                 $"mips={description.MipLevels}; samples={description.SampleCount}; " +
+                                 $"mips={description.MipLevels}; samples={description.SampleCount}; quality={description.SampleQuality}; " +
                                  $"layout=0x{description.Layout:X}; flags=0x{description.Flags:X}.");
+                report.WriteLine($"[graphics] R19 descriptor[{index}] backing: address=0x{snapshot.Address:X}; " +
+                                 $"owningHeap=0x{snapshot.OwningHeap:X}; owned=0x{snapshot.OwnedMemory:X}; " +
+                                 $"freeHook=0x{snapshot.FreeHook:X}; host=0x{snapshot.HostResource:X}; " +
+                                 $"mip0Writer=0x{GetColorSubresourceWriter(metadata.Resource, 0):X}.");
             }
             else
             {

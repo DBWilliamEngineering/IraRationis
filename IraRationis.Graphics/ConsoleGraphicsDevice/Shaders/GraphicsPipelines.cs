@@ -337,6 +337,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             *output = (nint)pipeline;
 
+            if (PipelineInventoryDirectory != null)
+            {
+                foreach (var reference in retained)
+                {
+                    InventoryPipelineShader($"graphics-{reference.Stage}", reference.Hash, reference.Container.Bytes, root);
+                }
+            }
+
             var created = Interlocked.Increment(ref _graphicsCreated);
 
             if (created <= 8 || (created & (created - 1)) == 0)

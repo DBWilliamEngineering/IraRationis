@@ -8,5 +8,6 @@ internal sealed class ComputeShaderContainer(byte[] bytes)
 {
     public readonly byte[] Bytes = bytes;
     public int Inspected;
+    public int IdentityCopyClassification;
     public int References;
 }

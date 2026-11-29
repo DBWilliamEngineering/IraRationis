@@ -20,11 +20,12 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool SupportsColorSubresourceTracking(in ResourceDescription resource)
     {
         const uint texture2D = (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        const uint color = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        const uint color = (uint)(D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
+                                  D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         const uint depthStencil = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
         return resource.Dimension == texture2D && (resource.MipLevels > 1 || resource.DepthOrArraySize > 1) &&
-               (resource.Flags & (color | depthStencil)) == color;
+               (resource.Flags & color) != 0 && (resource.Flags & depthStencil) == 0;
     }
 
     private static void MarkSubmittedColorSubresources(nint queue, in AttachmentWrite write)

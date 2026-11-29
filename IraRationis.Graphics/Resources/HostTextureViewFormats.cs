@@ -60,12 +60,12 @@ internal static class HostTextureViewFormats
 
     internal static uint BackingFormat(in ResourceDescription guest)
     {
-        // The captured color target is sRGB storage with a linear RTV. Use a
-        // typeless host allocation only for the supported single-subresource RT
-        // contract. Do not mutate the guest description or broaden UAV/DS paths.
-        if (guest is
-                { Format: Rgba8Srgb, Dimension: 3, DepthOrArraySize: 1, MipLevels: 1, SampleCount: 1 }
-            && (guest.Flags & 7U) == 1U)
+        // A linear RTV/UAV and an sRGB SRV may address the same RGBA8
+        // storage. Choose the host storage family before materialization, not
+        // when an individual shader happens to require a particular view.
+        if (guest is { Format: Rgba8Srgb, Dimension: 3, DepthOrArraySize: 1,
+                MipLevels: > 0 and <= 15, SampleCount: 1, SampleQuality: 0 }
+            && (guest.Flags & 2U) == 0 && (guest.Flags & 5U) != 0)
         {
             return Rgba8Typeless;
         }

@@ -71,9 +71,10 @@ internal static class HostTextureViewFormatTests
 
         var unsupported = captured;
         unsupported.MipLevels = 2;
-        Require(HostTextureViewFormats.BackingFormat(unsupported) == 29 &&
+        Require(HostTextureViewFormats.BackingFormat(unsupported) == 27 &&
+                HostTextureViewFormats.IsSampledCompatible(unsupported, 28) &&
                 !HostTextureViewFormats.TryResolveTargetView(unsupported, false, linear, out _),
-            "multi-mip cast not broadened");
+            "multi-mip backing generalized without broadening legacy draw binding");
         unsupported = captured;
         unsupported.SampleCount = 4;
         Require(HostTextureViewFormats.BackingFormat(unsupported) == 29, "MSAA cast not broadened");
@@ -82,9 +83,16 @@ internal static class HostTextureViewFormatTests
         Require(HostTextureViewFormats.BackingFormat(unsupported) == 29, "array cast not broadened");
         unsupported = captured;
         unsupported.Flags |= 4;
-        Require(HostTextureViewFormats.BackingFormat(unsupported) == 29 &&
-                !HostTextureViewFormats.TryResolveTargetView(unsupported, false, linear, out _),
-            "UAV cast not broadened");
+        Require(HostTextureViewFormats.BackingFormat(unsupported) == 27 &&
+                HostTextureViewFormats.TryResolveTargetView(unsupported, false, linear, out _),
+            "linear RTV/UAV storage family generalized");
+        unsupported.MipLevels = 12;
+        Require(HostTextureViewFormats.BackingFormat(unsupported) == 27 &&
+                HostTextureViewFormats.IsSampledCompatible(unsupported, 28) &&
+                HostTextureViewFormats.IsSampledCompatible(unsupported, 29),
+            "mipped RT/UAV preserves linear and sRGB views");
+        unsupported.Flags |= 2;
+        Require(HostTextureViewFormats.BackingFormat(unsupported) == 29, "depth flag rejected");
 
         sampled.Format = 65;
         Require(HostTextureViewFormats.IsSampledCompatible(sampled, 65) &&

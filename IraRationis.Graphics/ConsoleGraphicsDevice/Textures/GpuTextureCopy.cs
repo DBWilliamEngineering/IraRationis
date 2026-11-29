@@ -58,7 +58,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static bool TryRecordGpuTextureTransfer(nint self, ResourceObject* destination, ResourceObject* source,
-        uint resolveFormat = 0, GpuTextureSubresourceCopy? subresources = null)
+        uint resolveFormat = 0, GpuTextureSubresourceCopy? subresources = null,
+        TextureSource? decorationInput = null, TextureSource? decorationOutput = null,
+        TextureTransferBackingProof? backingProof = null)
     {
         if (Host(self) == 0 ||
             *(uint*)(self + 0x10) != (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT ||
@@ -85,7 +87,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         state.RetainObject((nint)destination);
 
         var transfer = new GpuTextureTransfer((nint)source, source->Generation, (nint)destination,
-            destination->Generation, resolveFormat, subresources);
+            destination->Generation, resolveFormat, subresources, decorationInput, decorationOutput, backingProof);
 
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, GpuTexture: transfer));
 
@@ -117,6 +119,22 @@ public static unsafe partial class ConsoleGraphicsDevice
             ((ResourceObject*)transfer.Destination)->Generation != transfer.DestinationGeneration)
         {
             Environment.FailFast($"[graphics] {operation} requires retained source and destination generations.");
+        }
+
+        if (transfer.DecorationInput is { } input)
+        {
+            if (transfer.DecorationOutput is not { } output || !IsTextureSourceCurrent(input) ||
+                !IsTextureSourceCurrent(output))
+            {
+                Environment.FailFast("[graphics] R18 DecorationCopy descriptors changed before submission.");
+            }
+        }
+
+        if (transfer.BackingProof is { } proof &&
+            !IsTextureTransferBackingCurrent((ResourceObject*)transfer.Source,
+                (ResourceObject*)transfer.Destination, proof))
+        {
+            Environment.FailFast("[graphics] R19 texture transfer physical mapping changed before submission.");
         }
 
         var source = ((ResourceObject*)transfer.Source)->HostResource;
@@ -181,6 +199,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         else
         {
             MarkGpuWrite(transfer.Destination, queue);
+        }
+
+        if (transfer.DecorationInput != null)
+        {
+            Interlocked.Increment(ref _dispatches);
+            TraceGraphicsSuccess($"[graphics] IRX-GFX-COMPUTE-R19: GPU COMPLETED identity copy mip " +
+                                 $"{sourceSubresource} -> {destinationSubresource}; writer published; content not readback-verified.");
         }
 
         TraceGraphicsSuccess($"[graphics] Ordered {operation} completed.");

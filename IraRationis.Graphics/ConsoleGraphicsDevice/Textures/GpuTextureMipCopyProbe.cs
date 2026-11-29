@@ -16,6 +16,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private static void VerifyGpuTextureMipCopy(nint queue, nint allocator)
     {
+        VerifyTextureTransferBackingContracts();
+        VerifyGpuTextureMipCopyCase(queue, allocator, false);
+        VerifyGpuTextureMipCopyCase(queue, allocator, true);
+    }
+
+    private static void VerifyGpuTextureMipCopyCase(nint queue, nint allocator, bool srgb)
+    {
         const uint sourceMip = 2;
         const uint destinationMip = 1;
         const uint colorFormat = (uint)DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -30,6 +37,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         sourceDescription.MipLevels = 3;
         destinationDescription.MipLevels = 2;
+
+        if (srgb)
+        {
+            sourceDescription.Format = 29;
+            destinationDescription.Format = 29;
+            sourceDescription.Flags |= 4U;
+            destinationDescription.Flags |= 4U;
+        }
 
         if (!CanCopyColorMips(sourceDescription, sourceMip, destinationDescription, destinationMip) ||
             CanCopyColorMips(sourceDescription, sourceMip - 1, destinationDescription, destinationMip) ||
