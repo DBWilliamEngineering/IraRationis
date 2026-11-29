@@ -332,6 +332,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             return TryRecordDecorationCopy(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
         }
 
+        if (metadata.Hash == DecorationDilationContainerHash &&
+            StencilMaskedDilationCompiler.Matches(metadata.Shader.Bytes))
+        {
+            return TryRecordDecorationDilation(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
+        }
+
         if (CurveLutCompiler.SegmentCount(metadata.Hash) != 0)
         {
             return TryRecordCurveLutCompute(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);

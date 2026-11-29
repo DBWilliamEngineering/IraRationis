@@ -416,6 +416,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 ? new OrderedTextureUploads(queue, EnableBatchedTextureUploads)
                 : null;
 
+            MeshStencilPreparation? pendingDiagnosticMesh = null;
+
             foreach (var boundary in state.MemoryBoundaries)
             {
                 ordered?.SubmitBeforeConsumer();
@@ -539,6 +541,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     try
                     {
                         PrepareMeshStencil(queue, meshPreparation);
+                        pendingDiagnosticMesh = meshPreparation;
                     }
                     catch (Exception exception)
                     {
@@ -548,6 +551,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (boundary.MeshComplete)
                 {
+                    if (pendingDiagnosticMesh is { } mesh)
+                    {
+                        MarkCompletedDiagnosticMesh(queue, mesh);
+                        pendingDiagnosticMesh = null;
+                    }
+
                     Console.Error.WriteLine("[graphics] Mesh stencil GPU fence completed (diagnostic dispatch).");
                 }
 

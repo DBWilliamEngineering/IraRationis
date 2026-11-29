@@ -145,8 +145,18 @@ public static unsafe partial class ConsoleGraphicsDevice
             ? GetColorSubresourceWriter(transfer.Destination, selectedDestination.Destination)
             : GetResourceWriterQueue(transfer.Destination);
 
-        if (source == 0 || sourceWriter != queue ||
-            (destinationWriter != 0 && destinationWriter != queue))
+        var diagnosticTransfer = false;
+        var validSource = sourceWriter == queue;
+        var validDestination = destinationWriter == 0 || destinationWriter == queue;
+        if (transfer.DecorationInput != null && transfer.Subresources is { } decorationMips)
+        {
+            validSource = TryReadDecorationProducer(transfer.Source, decorationMips.Source, queue, out var sourceDiagnostic);
+            validDestination = CheckDecorationDestination(transfer.Destination, decorationMips.Destination, queue,
+                out var destinationDiagnostic);
+            diagnosticTransfer = sourceDiagnostic || destinationDiagnostic;
+        }
+
+        if (source == 0 || !validSource || !validDestination)
         {
             Environment.FailFast($"[graphics] {operation} coherence refused at submission: " +
                 $"sourceGeneration={transfer.SourceGeneration}; sourceHost=0x{source:X}; " +
@@ -196,7 +206,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         utility.SubmitAndWait(queue);
 
-        if (transfer.Subresources.HasValue &&
+        if (diagnosticTransfer)
+        {
+            MarkDecorationDiagnosticWrite(queue, transfer.Destination, destinationSubresource);
+        }
+        else if (transfer.Subresources.HasValue &&
             SupportsColorSubresourceTracking(((ResourceObject*)transfer.Destination)->Description))
         {
             MarkSubmittedColorSubresources(queue, new AttachmentWrite(0, transfer.Destination,
@@ -210,8 +224,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (transfer.DecorationInput != null)
         {
             Interlocked.Increment(ref _dispatches);
-            TraceGraphicsSuccess($"[graphics] IRX-GFX-COMPUTE-R19: GPU COMPLETED identity copy mip " +
-                                 $"{sourceSubresource} -> {destinationSubresource}; writer published; content not readback-verified.");
+            TraceGraphicsSuccess($"[graphics] IRX-GFX-COMPUTE-R22: GPU COMPLETED identity copy mip " +
+                                 $"{sourceSubresource} -> {destinationSubresource}; diagnostic={diagnosticTransfer}; " +
+                                 "content not readback-verified.");
         }
 
         TraceGraphicsSuccess($"[graphics] Ordered {operation} completed.");

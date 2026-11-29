@@ -75,6 +75,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void ForgetTextureSubresourceWriters(nint value, ResourceObject* resource)
     {
+        lock (TextureSubresourceWriterGate)
+        {
+            _ = DecorationDiagnosticWriters.Remove((value, resource->Generation));
+        }
+
         if (!SupportsColorSubresourceTracking(resource->Description))
         {
             return;

@@ -104,21 +104,16 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             ReadOnlySpan<DXGI_FORMAT> formats = [(DXGI_FORMAT)29, (DXGI_FORMAT)28, (DXGI_FORMAT)28,
                 (DXGI_FORMAT)28, (DXGI_FORMAT)28];
-            if (viewport.TopLeftX != 0 || viewport.TopLeftY != 0 || viewport.Width != 2048 ||
-                viewport.Height != 2048 || viewport.MinDepth != 0 || viewport.MaxDepth != 1 ||
-                scissor.left != 0 || scissor.top != 0 || scissor.right != 2048 || scissor.bottom != 2048 ||
-                !TryResolveColorPassAttachments(self, state.Targets, formats, 2048, 2048, 0, 0,
-                    colorAttachments, allowMipViews: true))
+            if (viewport.TopLeftX != 0 || viewport.TopLeftY != 0 || viewport.MinDepth != 0 ||
+                viewport.MaxDepth != 1 || !float.IsFinite(viewport.Width) || !float.IsFinite(viewport.Height) ||
+                viewport.Width is < 1 or > 16384 || viewport.Height is < 1 or > 16384 ||
+                viewport.Width != MathF.Truncate(viewport.Width) || viewport.Height != MathF.Truncate(viewport.Height) ||
+                scissor.left != 0 || scissor.top != 0 || scissor.right != (int)viewport.Width ||
+                scissor.bottom != (int)viewport.Height ||
+                !TryResolveColorPassAttachments(self, state.Targets, formats, (uint)viewport.Width,
+                    (uint)viewport.Height, 0, 0, colorAttachments, allowMipViews: true))
             {
-                return RejectMeshStencil("decoration color target or viewport contract");
-            }
-
-            foreach (var attachment in colorAttachments)
-            {
-                if (attachment.Subresource != 0)
-                {
-                    return RejectMeshStencil("decoration color diagnostic requires mip zero");
-                }
+                return RejectMeshStencil("decoration color target format, alias or selected mip extent differs");
             }
 
             targetHost = colorAttachments[0].Host;
@@ -218,9 +213,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (colorPass)
             {
-                // Approximate colors are NOT a valid producer for subsequent texture consumers.
+                // Diagnostic producer is tracked separately at its completion fence.
                 FinishColorPassAttachments(list, state, colorAttachments, 0);
-                Console.Error.WriteLine($"[graphics] IRX-MESH-R6 color diagnostic recorded: groups={x}; only RTV0 writable; material sampling omitted.");
+                Console.Error.WriteLine($"[graphics] IRX-MESH-R7 color diagnostic recorded: groups={x}; " +
+                    $"extent={viewport.Width}x{viewport.Height}; mip={colorAttachments[0].Subresource}; material sampling omitted.");
             }
             else
             {
@@ -254,9 +250,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var writer = GetResourceWriterQueue(preparation.TargetResource);
-        var mipWriter = preparation.ColorTargets != null ? GetColorSubresourceWriter(preparation.TargetResource, 0) : 0;
 
-        if ((writer != 0 && writer != queue) || (mipWriter != 0 && mipWriter != queue))
+        // Selected color subresources are checked below; do not assume mip zero.
+        if ((writer != 0 && writer != queue) ||
+            HasConflictingDiagnosticWriter(preparation.TargetResource,
+                preparation.ColorTargets is { Length: > 0 } targetsForWriter ? targetsForWriter[0].Subresource : 1U, queue))
         {
             Environment.FailFast("[graphics] Mesh target has an unresolved cross-queue writer.");
         }
