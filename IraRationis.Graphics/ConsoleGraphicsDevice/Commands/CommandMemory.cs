@@ -158,13 +158,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         DeferredCopy? copy = null, VertexFetchDrawBoundary? draw = null, RectangleDrawBoundary? rectangle = null,
         TexturedDrawBoundary? textured = null, ColorLutComputeBoundary? compute = null,
         PlanarColorDrawBoundary? planarColor = null, IndexedUiBoundary? indexedUi = null,
-        PlanarColorTextureBinding? entityMaskInput = null)
+        PlanarColorTextureBinding? entityMaskInput = null, MeshStencilPreparation? meshPreparation = null,
+        bool meshComplete = false)
     {
         using var stageTiming = BeginTiming(GraphicsStage.SealBoundary);
 
         var current = Host(self);
         var boundary = new MemoryBoundary(current, write, wait, copy, draw, rectangle, textured, compute, planarColor,
-            indexedUi, entityMaskInput);
+            indexedUi, entityMaskInput, meshPreparation, meshComplete);
 
         if (current == 0) // Synthetic ABI probe only.
         {
@@ -420,6 +421,25 @@ public static unsafe partial class ConsoleGraphicsDevice
                 ordered?.SubmitBeforeConsumer();
                 var segment = boundary.Host;
 
+                if (boundary.IndexedUi is { Complete: true } uiCompletion &&
+                    Volatile.Read(ref uiCompletion.Upload.Phase) == IndexedUiSkippedPreparation)
+                {
+                    // Indexed UI recording seals the draw between its preparation and
+                    // completion boundaries. Refuse to discard any recorded attachment write.
+                    if (attachmentWrites != null && nextAttachmentWrite < attachmentWrites.Count &&
+                        attachmentWrites[nextAttachmentWrite].SegmentIndex == segmentIndex)
+                    {
+                        Environment.FailFast("[graphics] Indexed UI producer probe cannot skip a segment with attachment writes.");
+                    }
+
+                    if (segment == 0)
+                    {
+                        Environment.FailFast("[graphics] Indexed UI producer probe expected an isolated native draw segment.");
+                    }
+
+                    segment = 0;
+                }
+
                 if (segment != 0)
                 {
                     ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(queue, HostExecuteCommandListsSlot))
@@ -452,7 +472,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (boundary.Copy is { } copy)
                 {
-                    ExecuteDeferredCopy(copy);
+                    ExecuteDeferredCopy(copy, queue);
                 }
 
                 if (boundary.Wait is { } wait)
@@ -514,6 +534,23 @@ public static unsafe partial class ConsoleGraphicsDevice
                     PrepareEntityMaskInput(queue, entityMaskInput, ordered);
                 }
 
+                if (boundary.MeshPreparation is { } meshPreparation)
+                {
+                    try
+                    {
+                        PrepareMeshStencil(queue, meshPreparation);
+                    }
+                    catch (Exception exception)
+                    {
+                        Environment.FailFast($"[graphics] Mesh stencil preparation failed: {exception.Message}", exception);
+                    }
+                }
+
+                if (boundary.MeshComplete)
+                {
+                    Console.Error.WriteLine("[graphics] Mesh stencil GPU fence completed (diagnostic dispatch).");
+                }
+
                 if (boundary.Textured is not { } textured)
                 {
                     continue;
@@ -539,13 +576,23 @@ public static unsafe partial class ConsoleGraphicsDevice
         // Earlier segments are retained until reset; the final segment uses the guest fence lifecycle.
     }
 
-    private static void MarkSubmittedAttachmentWrites(nint queue, List<(int SegmentIndex, nint Resource)>? attachmentWrites,
+    private static void MarkSubmittedAttachmentWrites(nint queue, List<AttachmentWrite>? attachmentWrites,
         int segmentIndex, ref int nextAttachmentWrite)
     {
         while (attachmentWrites != null && nextAttachmentWrite < attachmentWrites.Count &&
                attachmentWrites[nextAttachmentWrite].SegmentIndex == segmentIndex)
         {
-            MarkGpuWrite(attachmentWrites[nextAttachmentWrite].Resource, queue);
+            var write = attachmentWrites[nextAttachmentWrite];
+
+            if (write.SubresourceCount == 0)
+            {
+                MarkGpuWrite(write.Resource, queue);
+            }
+            else
+            {
+                MarkSubmittedColorSubresources(queue, write);
+            }
+
             nextAttachmentWrite++;
         }
     }

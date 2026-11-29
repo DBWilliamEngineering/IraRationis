@@ -6,6 +6,7 @@
  */
 
 using IraRationis.Graphics.Commands;
+using IraRationis.Graphics.Drawing.Models;
 using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Textures.Models;
@@ -18,12 +19,36 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private const uint EntityMaskSourceTable = 1;
     private const uint EntityMaskSingleChannelFormat = (uint)DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT;
-    private const uint EntityMaskRenderTargetState = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET;
+    private const uint EntityMaskColorWrites = 0b111;
     private const uint EntityMaskDepthWriteState = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE;
     private const uint EntityMaskShaderReadState = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
     private static readonly Lazy<(nint Root, nint Pipeline)> EntityMaskHostPipeline = new(() =>
         TryCreateEntityMaskHostPipeline(out var root, out var pipeline) ? (root, pipeline) : default);
+    private static long _entityMaskPipelineBindings;
+    private static long _entityMaskDrawRecords;
+
+    private static void TraceEntityMaskPipelineBinding(nint self, nint pipeline)
+    {
+        if (!IndexedUiSourceTraceEnabled || Volatile.Read(ref _cachedEntityMaskShaders) is null || pipeline == 0)
+        {
+            return;
+        }
+
+        lock (PipelineGate)
+        {
+            if (!GraphicsPipelines.TryGetValue(pipeline, out var metadata) || !metadata.EntityMaskClearDepth)
+            {
+                return;
+            }
+        }
+
+        var count = Interlocked.Increment(ref _entityMaskPipelineBindings);
+        if (count <= 8 || (count & (count - 1)) == 0)
+        {
+            Console.Error.WriteLine($"[graphics] EntityMask pipeline BOUND: count={count}; list=0x{self:X}; pipeline=0x{pipeline:X}.");
+        }
+    }
 
     private static bool TryRecordEntityMaskClearDepth(nint self, RecordedCommandState state, uint vertices,
         uint instances, uint first, uint firstInstance)
@@ -35,10 +60,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (PipelineGate)
         {
-            if (!GraphicsPipelines.TryGetValue(state.Pipeline, out var metadata) || !metadata.EntityMaskClearDepth ||
-                metadata.Root != state.Graphics.Signature)
+            if (!GraphicsPipelines.TryGetValue(state.Pipeline, out var metadata) || !metadata.EntityMaskClearDepth)
             {
                 return false;
+            }
+
+            if (metadata.Root != state.Graphics.Signature)
+            {
+                return RejectEntityMaskDraw($"root mismatch: expected=0x{metadata.Root:X}; actual=0x{state.Graphics.Signature:X}");
             }
         }
 
@@ -79,13 +108,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectEntityMaskDraw("depth source backing");
         }
 
-        var renderTargetViews = stackalloc D3D12_CPU_DESCRIPTOR_HANDLE[EntityMaskHostColorTargetCount];
-        var renderTargetHosts = stackalloc nint[EntityMaskHostColorTargetCount];
-        var renderTargetResources = stackalloc nint[EntityMaskHostColorTargetCount];
+        Span<ColorPassAttachment> attachments = stackalloc ColorPassAttachment[EntityMaskHostColorTargetCount];
 
-        if (!TryResolveEntityMaskColorTargets(self, state, depthDescription, sourceHost, renderTargetViews,
-                renderTargetHosts, renderTargetResources) ||
-            new ReadOnlySpan<nint>(renderTargetHosts, EntityMaskHostColorTargetCount).Contains(depthHost))
+        if (!TryResolveColorPassAttachments(self, state.Targets, EntityMaskColorFormats, depthDescription.Width,
+                depthDescription.Height, sourceHost, depthHost, attachments, allowMipViews: false))
         {
             return RejectEntityMaskDraw("color target format, extent or alias");
         }
@@ -129,30 +155,33 @@ public static unsafe partial class ConsoleGraphicsDevice
             TransitionHostResource(list, sourceHost, 0, EntityMaskShaderReadState, subresource: depthPlane ?? uint.MaxValue);
             TransitionHostResource(list, depthHost, 0, EntityMaskDepthWriteState);
 
-            for (var targetIndex = 0; targetIndex < EntityMaskHostColorTargetCount; targetIndex++)
-            {
-                TransitionHostResource(list, renderTargetHosts[targetIndex], 0, EntityMaskRenderTargetState);
-            }
-
             commands->SetDescriptorHeaps(1, &resourceHeap);
             commands->SetPipelineState((ID3D12PipelineState*)pipeline.Pipeline);
             commands->SetGraphicsRootSignature((ID3D12RootSignature*)pipeline.Root);
             commands->SetGraphicsRootDescriptorTable(0, gpu);
             commands->OMSetStencilRef(state.Stencil ?? 0);
-            commands->OMSetRenderTargets(EntityMaskHostColorTargetCount, renderTargetViews, false, &dsv);
+            BindColorPassAttachments(list, attachments, &dsv);
             RecordHostGpuCommand(self, "EntityMask clear and depth-copy draw");
             commands->DrawInstanced(vertices, 1, 0, 0);
-            commands->OMSetRenderTargets(0, null, false, null);
-
-            for (var targetIndex = 0; targetIndex < EntityMaskHostColorTargetCount; targetIndex++)
-            {
-                TransitionHostResource(list, renderTargetHosts[targetIndex], EntityMaskRenderTargetState, 0);
-                state.RecordAttachmentWrite(renderTargetResources[targetIndex]);
-            }
+            FinishColorPassAttachments(list, state, attachments, EntityMaskColorWrites);
 
             TransitionHostResource(list, depthHost, EntityMaskDepthWriteState, 0);
             TransitionHostResource(list, sourceHost, EntityMaskShaderReadState, 0, subresource: depthPlane ?? uint.MaxValue);
             state.RecordAttachmentWrite(depthResource);
+            if (IndexedUiSourceTraceEnabled)
+            {
+                var count = Interlocked.Increment(ref _entityMaskDrawRecords);
+                if (count <= 8 || (count & (count - 1)) == 0)
+                {
+                    Console.Error.WriteLine($"[graphics] EntityMask draw RECORDED: count={count}; list=0x{self:X}; " +
+                                            $"segment={state.MemoryBoundaries.Count}; source=0x{((ResourceObject*)source.Resource)->Address:X}; " +
+                                            $"rt0=0x{((ResourceObject*)attachments[0].Resource)->Address:X}; " +
+                                            $"rt1=0x{((ResourceObject*)attachments[1].Resource)->Address:X}; " +
+                                            $"rt2=0x{((ResourceObject*)attachments[2].Resource)->Address:X}; " +
+                                            $"depth=0x{((ResourceObject*)depthResource)->Address:X}.");
+                }
+            }
+
             TraceGraphicsSuccess($"[graphics] Recorded EntityMask clear and depth-copy draw: extent={depthDescription.Width}x{depthDescription.Height}.");
 
             return true;
@@ -178,35 +207,6 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         return SupportsHostTextureAccess(format, D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE);
-    }
-
-    private static bool TryResolveEntityMaskColorTargets(nint self, RecordedCommandState state, ResourceDescription depth,
-        nint sourceHost, D3D12_CPU_DESCRIPTOR_HANDLE* views, nint* hosts, nint* resources)
-    {
-        var formats = EntityMaskColorFormats;
-
-        for (var targetIndex = 0; targetIndex < formats.Length; targetIndex++)
-        {
-            if (!TryResolveClear(self, state.Targets[targetIndex], 20, out var host, out var view, out var format,
-                    out var resource, true) || format != (uint)formats[targetIndex] || host == sourceHost ||
-                new ReadOnlySpan<nint>(hosts, targetIndex).Contains(host))
-            {
-                return false;
-            }
-
-            var description = ((ResourceObject*)resource)->Description;
-
-            if (!IsEntityMaskAttachment(description) || description.Width != depth.Width || description.Height != depth.Height)
-            {
-                return false;
-            }
-
-            hosts[targetIndex] = host;
-            resources[targetIndex] = resource;
-            views[targetIndex] = new D3D12_CPU_DESCRIPTOR_HANDLE { ptr = view };
-        }
-
-        return true;
     }
 
     private static bool IsFullEntityMaskDraw(ResourceDescription attachment, D3D12_VIEWPORT viewport, RECT scissor)

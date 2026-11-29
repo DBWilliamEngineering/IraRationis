@@ -154,6 +154,9 @@ internal static class Program
         TextureStripDepthPolicyTests.Run();
 
         HostTextureViewFormatTests.Run();
+        SparseColorOutputLayoutTests.Run();
+        IraRationis.Shaders.Mesh.MeshletBuffer.VerifyContract();
+        IraRationis.Shaders.Mesh.MeshStencilProjection.VerifyContract();
 
         Console.WriteLine("Planar color shader and resource contracts passed (CPU only).");
     }

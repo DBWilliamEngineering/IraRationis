@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using IraRationis.Graphics.Resources.Models;
+
 namespace IraRationis.Graphics.Commands.Models;
 
 internal readonly record struct RecordedTargetView(
@@ -7,4 +9,6 @@ internal readonly record struct RecordedTargetView(
     long ResourceGeneration,
     nint HostResource,
     nuint CpuHandle,
-    uint Format);
+    uint Format,
+    RenderTargetClearView ColorView,
+    bool ClearOnly);

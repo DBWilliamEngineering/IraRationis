@@ -38,11 +38,17 @@ internal sealed class RecordedCommandState
     public uint? Topology;
     public ulong UploadBytes;
     public D3D12_VIEWPORT[]? Viewports;
-    internal List<(int SegmentIndex, nint Resource)>? AttachmentWrites { get; private set; }
+    internal List<AttachmentWrite>? AttachmentWrites { get; private set; }
 
     internal void RecordAttachmentWrite(nint resource)
     {
-        (AttachmentWrites ??= []).Add((MemoryBoundaries.Count, resource));
+        (AttachmentWrites ??= []).Add(new AttachmentWrite(MemoryBoundaries.Count, resource));
+    }
+
+    internal void RecordAttachmentSubresourceWrite(nint resource, uint firstSubresource, uint count, uint stride)
+    {
+        (AttachmentWrites ??= []).Add(new AttachmentWrite(MemoryBoundaries.Count, resource,
+            firstSubresource, count, stride));
     }
 
     public void RetainObject(nint value)

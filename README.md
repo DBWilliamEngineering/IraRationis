@@ -53,6 +53,10 @@ The title accepted about 192 kB/s of intro PCM, its nominal rate during the matc
 
 The later 00:24 capture confirmed that the dual-texture UI draw uses both inputs and recorded the exact EntityMask cached pipeline. The current development build can admit that verified pipeline and execute its draw with three color attachments and a depth-stencil attachment. Title validation still needs to establish whether that draw produces the UI inputs. Main menu and gameplay remain pending.
 
+The 02:01 validation reached a 92-group mesh dispatch after enabling the unoccluded UI diagnostic. It stopped at a color-clear command before a mesh completion fence was observed. The strict 01:08 run still stopped at the indexed UI texture read with both writer queues unset. The 02:01 intro advanced at 30 movie frames per second over the measured playback window and accepted about 192 kB/s of PCM. These are startup measurements. The Abaddon release milestone still requires a repeatable, interactive main menu.
+
+The 12:23 diagnostic run passed the mip-3 render-target clears and reached a decoration blend draw with five bound color targets and writes to slots 0 and 2. The new capture support records the exact mip, output slots, material constants and candidate texture descriptors for that pass. Development also adds a bounded color MSAA resolve path and a direct upload path for tightly pitched CPU textures. Their authored GPU probes are part of the next validation run.
+
 ### Startup progression
 
 ```mermaid

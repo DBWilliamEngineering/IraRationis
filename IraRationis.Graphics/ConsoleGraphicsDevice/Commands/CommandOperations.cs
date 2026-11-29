@@ -20,6 +20,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const ulong UploadBudget = 128UL << 20;
     private const ulong MaximumDeferredCopy = 1UL << 30;
     private const int MaximumRecordedTargetViews = 64;
+    private const int GuestCopyTextureRegionSlot = 16;
+    private const int GuestResolveSubresourceSlot = 19;
+    private const int GuestClearRenderTargetSlot = 52;
     private static readonly ConcurrentDictionary<string, long> IncompleteOperations = new();
     private static readonly bool AllowIncompleteOperations =
         Environment.GetEnvironmentVariable("IRX_ALLOW_INCOMPLETE_RENDERING") == "1";
@@ -51,6 +54,14 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryResolveClear(nint self, ulong handle, uint kind, out nint host, out nuint cpuHandle,
         out uint viewFormat, out nint guestResource, bool reportFailure = false)
     {
+        return TryResolveClear(self, handle, kind, out host, out cpuHandle, out viewFormat, out guestResource,
+            out _, allowExpandedColorView: false, reportFailure);
+    }
+
+    private static bool TryResolveClear(nint self, ulong handle, uint kind, out nint host, out nuint cpuHandle,
+        out uint viewFormat, out nint guestResource, out RenderTargetClearView colorView, bool allowExpandedColorView,
+        bool reportFailure)
+    {
         host = 0;
 
         cpuHandle = 0;
@@ -58,6 +69,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         viewFormat = 0;
 
         guestResource = 0;
+        colorView = RenderTargetClearView.SingleTexture;
 
         var state = StateFor(self);
 
@@ -71,9 +83,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         nuint transferred = 0;
 
         if (ReadProcessMemory(-1, (void*)(nuint)handle, &token, (nuint)sizeof(DescriptorToken), &transferred) == 0 ||
-            transferred != (nuint)sizeof(DescriptorToken) || token.Tag != DescriptorTag || token.Kind != kind)
+            transferred != (nuint)sizeof(DescriptorToken))
         {
-            return RejectClearView(reportFailure, "unreadable or wrong-kind descriptor token");
+            return RejectClearView(reportFailure, $"unreadable descriptor token at 0x{handle:X}");
+        }
+
+        if (token.Tag != DescriptorTag || token.Kind != kind)
+        {
+            return RejectClearView(reportFailure,
+                $"descriptor token at 0x{handle:X} has tag=0x{token.Tag:X}, kind={token.Kind}, expectedKind={kind}");
         }
 
         // IDs intern the descriptor bytes and resource generation. Re-read the guest slot even on a cache hit.
@@ -81,6 +99,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (state.TargetViews is { } targetViews && targetViews.TryGetValue(key, out var cached))
         {
+            if (cached.ClearOnly && !allowExpandedColorView)
+            {
+                return RejectClearView(reportFailure, "target view is supported for color clears only");
+            }
+
             if (!IsResource(cached.Resource) ||
                 ((ResourceObject*)cached.Resource)->Generation != cached.ResourceGeneration ||
                 ((ResourceObject*)cached.Resource)->HostResource != cached.HostResource)
@@ -92,6 +115,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             cpuHandle = cached.CpuHandle;
             viewFormat = cached.Format;
             guestResource = cached.Resource;
+            colorView = cached.ColorView;
 
             return true;
         }
@@ -122,16 +146,24 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectClearView(reportFailure, "stale or mismatched target descriptor");
         }
 
-        if (!HostTextureViewFormats.TryResolveTargetView(description, depth, metadata.Description, out viewFormat))
+        var standardView = HostTextureViewFormats.TryResolveTargetView(description, depth, metadata.Description,
+            out viewFormat);
+        var expandedView = !standardView && allowExpandedColorView && !depth &&
+                           HostTextureViewFormats.TryResolveRenderTargetClear(description, metadata.Description,
+                               out viewFormat, out colorView) &&
+                           SupportsHostTextureAccess(viewFormat, D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_RENDER_TARGET);
+
+        if (!standardView && !expandedView)
         {
             if (reportFailure)
             {
+                var descriptor = metadata.Description is { Length: <= 24 } bytes ? Convert.ToHexString(bytes) : "none";
+
                 Console.Error.WriteLine($"[graphics] target view REFUSED: guestFormat={description.Format}; " +
-                                        $"hostFormat={HostTextureViewFormats.BackingFormat(description)}; viewFormat={viewFormat}; "
-                                        +
-                                        $"dimension={description.Dimension}; slices={description.DepthOrArraySize}; mips={description.MipLevels}; "
-                                        +
-                                        $"samples={description.SampleCount}; flags=0x{description.Flags:X}; descriptorBytes={metadata.Description?.Length ?? 0}.");
+                                        $"hostFormat={HostTextureViewFormats.BackingFormat(description)}; viewFormat={viewFormat}; " +
+                                        $"dimension={description.Dimension}; slices={description.DepthOrArraySize}; mips={description.MipLevels}; " +
+                                        $"samples={description.SampleCount}; flags=0x{description.Flags:X}; descriptor={descriptor}; " +
+                                        $"descriptorBytes={metadata.Description?.Length ?? 0}.");
             }
 
             return false;
@@ -196,11 +228,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
         else
         {
-            var viewDescription = new D3D12_RENDER_TARGET_VIEW_DESC
-            {
-                Format = (DXGI_FORMAT)viewFormat,
-                ViewDimension = D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2D
-            };
+            var viewDescription = colorView.CreateHostView(viewFormat);
 
             ((ID3D12Device*)device)->CreateRenderTargetView((ID3D12Resource*)host,
                 &viewDescription, descriptorHandle);
@@ -211,7 +239,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (state.TargetViews.Count < MaximumRecordedTargetViews)
         {
             state.TargetViews.Add(key, new RecordedTargetView(metadata.Resource, metadata.ResourceGeneration, host,
-                cpuHandle, viewFormat));
+                cpuHandle, viewFormat, colorView, expandedView));
         }
 
         guestResource = metadata.Resource;
@@ -232,26 +260,79 @@ public static unsafe partial class ConsoleGraphicsDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void ClearTarget(nint self, ulong handle, float* color, uint count, RECT* rects)
     {
-        if (color == null || count > 4096 || (count != 0 && rects == null)
-            || !TryResolveClear(self, handle, 20, out var resource, out var view, out _, out var guestResource))
+        const uint maximumClearRectangles = 4096;
+        const uint renderTargetDescriptorKind = 20;
+        const uint commonState = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON;
+        const uint renderTargetState = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET;
+
+        if (color == null || count > maximumClearRectangles || (count != 0 && rects == null))
         {
-            IncompleteOperation(self, "ClearRenderTargetView", "a supported host RTV and clear description");
+            IncompleteOperation(self, "ClearRenderTargetView",
+                $"valid clear arguments (handle=0x{handle:X}, colorProvided={color != null}, " +
+                $"rectangleCount={count}, rectanglesProvided={rects != null})");
 
             return;
         }
 
+        if (!TryResolveClear(self, handle, renderTargetDescriptorKind, out var resource, out var view, out var format,
+                out var guestResource, out var colorView, allowExpandedColorView: true, reportFailure: true))
+        {
+            IncompleteOperation(self, "ClearRenderTargetView", "a supported host RTV");
+
+            return;
+        }
+
+        var description = ((ResourceObject*)guestResource)->Description;
+        var coversResource = colorView.CoversAllSubresources(description);
         var list = Host(self);
 
-        TransitionHostResource(list, resource, 0, 4);
+        TransitionClearColorView(list, resource, description, colorView, coversResource, commonState, renderTargetState);
 
         RecordHostGpuCommand(self, "ClearRenderTargetView");
         // Guest slot 52 is Windows BeginQuery, not ClearRenderTargetView.
         ((ID3D12GraphicsCommandList*)list)->ClearRenderTargetView(
             new D3D12_CPU_DESCRIPTOR_HANDLE { ptr = view }, color, count, rects);
 
-        TransitionHostResource(list, resource, 4, 0);
+        TransitionClearColorView(list, resource, description, colorView, coversResource, renderTargetState, commonState);
 
-        StateFor(self).RecordAttachmentWrite(guestResource);
+        if (coversResource && (count == 0 || (description.SampleCount == 1 && description.DepthOrArraySize == 1)))
+        {
+            StateFor(self).RecordAttachmentWrite(guestResource);
+        }
+        else if (!coversResource && count == 0 && SupportsColorSubresourceTracking(description))
+        {
+            var firstSubresource = colorView.Mip + colorView.FirstSlice * description.MipLevels;
+
+            StateFor(self).RecordAttachmentSubresourceWrite(guestResource, firstSubresource, colorView.SliceCount,
+                description.MipLevels);
+        }
+
+        if (description.MipLevels > 1 || description.DepthOrArraySize > 1 || description.SampleCount > 1)
+        {
+            TraceGraphicsSuccess($"[graphics] Color clear recorded: format={format}, mip={colorView.Mip}, " +
+                                 $"firstSlice={colorView.FirstSlice}, sliceCount={colorView.SliceCount}, " +
+                                 $"samples={description.SampleCount}.");
+        }
+    }
+
+    private static void TransitionClearColorView(nint list, nint resource, in ResourceDescription description,
+        in RenderTargetClearView view, bool coversResource, uint before, uint after)
+    {
+        if (coversResource)
+        {
+            TransitionHostResource(list, resource, before, after);
+
+            return;
+        }
+
+        var endSlice = view.FirstSlice + view.SliceCount;
+
+        for (var slice = view.FirstSlice; slice < endSlice; slice++)
+        {
+            var subresource = view.Mip + slice * description.MipLevels;
+
+            TransitionHostResource(list, resource, before, after, subresource: subresource);
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -334,8 +415,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(destination, source, bytes));
     }
 
-    private static void ExecuteDeferredCopy(DeferredCopy copy)
+    private static void ExecuteDeferredCopy(DeferredCopy copy, nint queue = 0)
     {
+        if (copy.GpuTexture is { } gpuTexture)
+        {
+            ExecuteGpuTextureTransfer(queue, gpuTexture);
+
+            return;
+        }
+
         if (copy.Texture is { } texture)
         {
             ExecuteLinearTextureTransfer(texture);
@@ -425,7 +513,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void CopyWhole(nint self, nint dst, nint src)
     {
-        if (LinearTextureTransferEnabled && TryRecordWholeLinearTexture(self, dst, src))
+        if ((LinearTextureTransferEnabled && TryRecordWholeLinearTexture(self, dst, src)) ||
+            TryRecordWholeGpuTextureCopy(self, dst, src))
         {
             return;
         }
@@ -436,6 +525,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void CopyWholeX(nint self, nint dst, nint src, uint flags)
     {
+        if (flags == 0 && TryRecordWholeGpuTextureCopy(self, dst, src))
+        {
+            return;
+        }
+
         CopyWholeCore(self, dst, src);
     }
 
@@ -580,8 +674,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void CopyTextureGuest(nint self, nint dst, uint coordinateX, uint coordinateY, uint coordinateZ,
         nint src, nint box)
     {
-        if (LinearTextureTransferEnabled
-            && TryRecordLinearTextureTransfer(self, dst, coordinateX, coordinateY, coordinateZ, src, box))
+        if (TryRecordGpuMipCopy(self, dst, coordinateX, coordinateY, coordinateZ, src, box) ||
+            (LinearTextureTransferEnabled &&
+             TryRecordLinearTextureTransfer(self, dst, coordinateX, coordinateY, coordinateZ, src, box)))
         {
             return;
         }
@@ -592,7 +687,14 @@ public static unsafe partial class ConsoleGraphicsDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void ResolveGuest(nint self, nint dst, uint dstSub, nint src, uint srcSub, uint format)
     {
-        IncompleteOperation(self, "ResolveSubresource", "multisample materialization and texture coherence");
+        if (TryRecordGpuTextureResolve(self, dst, dstSub, src, srcSub, format))
+        {
+            return;
+        }
+
+        IncompleteOperation(self, "ResolveSubresource",
+            $"a supported whole color resolve (format={format}, sourceSubresource={srcSub}, " +
+            $"destinationSubresource={dstSub})");
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -650,6 +752,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void MeshGuest(nint self, uint groupCountX, uint groupCountY, uint groupCountZ)
     {
+        if (TryRecordMeshStencil(self, groupCountX, groupCountY, groupCountZ))
+        {
+            return;
+        }
+
         CaptureBlockedMeshDispatch(self, groupCountX, groupCountY, groupCountZ);
 
         IncompleteOperation(self, "DispatchMesh", "translated mesh pipeline");
@@ -671,13 +778,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         table[15] =
             (nint)(delegate* unmanaged[Stdcall]<nint, nint, ulong, nint, ulong, ulong, void>)&CopyBuffer;
 
-        table[16] =
+        table[GuestCopyTextureRegionSlot] =
             (nint)(delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, nint, nint, void>)&CopyTextureGuest;
 
         table[17] =
             (nint)(delegate* unmanaged[Stdcall]<nint, nint, nint, void>)&CopyWhole;
 
-        table[19] =
+        table[GuestResolveSubresourceSlot] =
             (nint)(delegate* unmanaged[Stdcall]<nint, nint, uint, nint, uint, uint, void>)&ResolveGuest;
 
         table[28] =
@@ -692,7 +799,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         table[51] =
             (nint)(delegate* unmanaged[Stdcall]<nint, ulong, uint, float, byte, uint, RECT*, void>)&ClearDepth;
 
-        table[52] =
+        table[GuestClearRenderTargetSlot] =
             (nint)(delegate* unmanaged[Stdcall]<nint, ulong, float*, uint, RECT*, void>)&ClearTarget;
 
         table[59 + shift] =

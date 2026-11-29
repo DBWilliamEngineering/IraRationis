@@ -43,6 +43,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var resource = (ResourceObject*)value;
 
             TraceTextureBacking(resource);
+            ForgetTextureSubresourceWriters(value, resource);
             ReleaseHostResource(resource);
 
             if (resource->OwnedMemory != 0)

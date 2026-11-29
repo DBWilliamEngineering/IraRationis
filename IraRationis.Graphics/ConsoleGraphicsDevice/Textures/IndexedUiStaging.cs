@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Buffers;
+using System.Buffers.Binary;
 using IraRationis.Graphics.Diagnostics;
 using IraRationis.Graphics.Textures.Models;
 using IraRationis.Shaders.Raster;
@@ -12,6 +13,11 @@ public static partial class ConsoleGraphicsDevice
 {
     private const int IndexedUiStackSnapshotLimit = 1024;
     private static int _compactIndexedUiUploads;
+    private static readonly bool EnableUnoccludedIndexedUiProbe =
+        Environment.GetEnvironmentVariable("IRX_PROBE_INDEXED_UI_UNOCCLUDED") == "1";
+    private static long _unoccludedIndexedUiPreparations;
+    private static long _unoccludedIndexedUiCompletions;
+    private static int _unoccludedIndexedUiProbeDisabledReported;
 
     private static void StageIndexedUiUpload(IndexedUiUpload upload)
     {
@@ -147,8 +153,33 @@ public static partial class ConsoleGraphicsDevice
 
         if (upload.Variant == IndexedUiVariant.BatchedDualTexture)
         {
-            upload.Coverage = IndexedUiCoverageParameters.Read(constants.Slice(upload.PixelConstantOffset,
-                pixelConstantBytes));
+            var pixelConstants = constants.Slice(upload.PixelConstantOffset, pixelConstantBytes);
+            upload.Coverage = IndexedUiCoverageParameters.Read(pixelConstants);
+            upload.UnoccludedOriginalCoverage = null;
+
+            // Diagnostic only. The verified pixel shader's identity-opacity branch
+            // does not read either texture. Modify only the owned host CBV snapshot,
+            // never guest memory or the missing producer's resource contents.
+            if (upload.Coverage.RequiresTextures && IsUnresolvedIndexedUiProducerPair(upload))
+            {
+                if (EnableUnoccludedIndexedUiProbe)
+                {
+                    upload.UnoccludedOriginalCoverage = upload.Coverage;
+                    BinaryPrimitives.WriteSingleLittleEndian(pixelConstants[sizeof(float)..],
+                        IndexedUiCoverageParameters.IdentityOpacity);
+                    upload.Coverage = IndexedUiCoverageParameters.Read(pixelConstants);
+
+                    if (upload.Coverage.RequiresTextures)
+                    {
+                        Environment.FailFast("[graphics] Unoccluded Indexed UI probe failed to disable texture reads.");
+                    }
+                }
+                else if (Interlocked.Exchange(ref _unoccludedIndexedUiProbeDisabledReported, 1) == 0)
+                {
+                    Console.Error.WriteLine("[graphics] Unoccluded Indexed UI probe is disabled; " +
+                                            "set IRX_PROBE_INDEXED_UI_UNOCCLUDED=1 for diagnostic-only continuation.");
+                }
+            }
         }
 
         if (IndexedUiSourceTraceEnabled)

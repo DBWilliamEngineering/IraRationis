@@ -42,6 +42,7 @@ internal static class HostTextureViewFormatTests
             "truncated RTV rejected");
         Require(!HostTextureViewFormats.TryResolveTargetView(captured, true, linear, out _),
             "color target is not a DSV");
+        VerifyExpandedRenderTargetClear(captured);
 
         var typed = captured;
         typed.Format = 28;
@@ -105,6 +106,45 @@ internal static class HostTextureViewFormatTests
                 !HostTextureViewFormats.IsComponentMapping(0x1FFF), "reject depth, integer and malformed mappings");
         Console.WriteLine("Host RGBA8 backing and typed view contracts passed (CPU only).");
         Console.WriteLine("R77 sampled alpha and typeless color storage contracts passed (CPU only).");
+    }
+
+    private static void VerifyExpandedRenderTargetClear(ResourceDescription texture)
+    {
+        const uint textureArrayDimension = 5;
+        texture.Format = HostTextureViewFormats.Rgba8Unorm;
+        texture.MipLevels = 2;
+        texture.DepthOrArraySize = 3;
+
+        var descriptor = View(texture.Format, textureArrayDimension, mip: 1, plane: 1);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(16), 2);
+
+        Require(HostTextureViewFormats.TryResolveRenderTargetClear(texture, descriptor, out var format, out var view) &&
+                format == texture.Format && view.Mip == 1 && view.FirstSlice == 1 && view.SliceCount == 2 &&
+                !view.CoversAllSubresources(texture), "color clear keeps the exact array and mip selection");
+        Require(!HostTextureViewFormats.TryResolveTargetView(texture, false, descriptor, out _),
+            "expanded color clear view is refused by draw binding");
+
+        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(20), 1);
+        Require(!HostTextureViewFormats.TryResolveRenderTargetClear(texture, descriptor, out _, out _),
+            "array RTV color clear rejects a nonzero plane");
+        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(20), 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(16), 3);
+        Require(!HostTextureViewFormats.TryResolveRenderTargetClear(texture, descriptor, out _, out _),
+            "array RTV color clear rejects slices beyond the resource");
+
+        Require(HostTextureViewFormats.TryResolveRenderTargetClear(texture, null, out _, out var baseMip) &&
+                !baseMip.CoversAllSubresources(texture), "implicit RTV clears only the base mip");
+
+        texture.MipLevels = 1;
+
+        Require(HostTextureViewFormats.TryResolveRenderTargetClear(texture, null, out _, out var wholeArray) &&
+                wholeArray.CoversAllSubresources(texture), "implicit RTV covers every slice in a single-mip array");
+
+        texture.Format = HostTextureViewFormats.Rgba8Typeless;
+
+        Require(!HostTextureViewFormats.TryResolveRenderTargetClear(texture, null, out _, out _),
+            "typeless base storage requires an explicit typed RTV");
     }
 
     private static byte[] View(uint format, uint dimension = 4, uint mip = 0, uint plane = 0)

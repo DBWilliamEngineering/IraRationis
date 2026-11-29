@@ -182,4 +182,84 @@ internal static class HostTextureViewFormats
                    : viewFormat is 2 or 10 or 24 or 28 or 29 or 41 or 49 or 61 or A8Unorm or 87 or 91) &&
                IsCompatible(guest, viewFormat);
     }
+
+    internal static bool TryResolveRenderTargetClear(in ResourceDescription guest, byte[]? descriptor,
+        out uint format, out RenderTargetClearView view)
+    {
+        const ushort maximumArraySlices = 2048;
+        const ushort maximumMipLevels = 15;
+        const int descriptorBytes = 24;
+        const uint allowRenderTarget = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        const D3D12_RTV_DIMENSION texture2D = D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2D;
+        const D3D12_RTV_DIMENSION textureArray = D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2DARRAY;
+        format = guest.Format;
+        view = default;
+
+        if (guest.SampleCount > 1)
+        {
+            if (!MultisampleColorPolicy.IsSource(guest) || (descriptor != null &&
+                (descriptor.Length != descriptorBytes ||
+                 BinaryPrimitives.ReadUInt32LittleEndian(descriptor) != format ||
+                 BinaryPrimitives.ReadUInt32LittleEndian(descriptor.AsSpan(4)) !=
+                     (uint)D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2DMS)))
+            {
+                return false;
+            }
+
+            view = RenderTargetClearView.MultisampleTexture;
+
+            return true;
+        }
+
+        if (guest.Dimension != (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
+            guest.DepthOrArraySize is 0 or > maximumArraySlices || guest.MipLevels is 0 or > maximumMipLevels ||
+            guest.SampleCount != 1 || guest.SampleQuality != 0 || (guest.Flags & allowRenderTarget) == 0)
+        {
+            return false;
+        }
+
+        if (descriptor == null)
+        {
+            view = guest.DepthOrArraySize == 1 ? RenderTargetClearView.SingleTexture :
+                new RenderTargetClearView(textureArray, 0, 0, guest.DepthOrArraySize);
+
+            return IsSampledColorFormat(format) && IsCompatible(guest, format);
+        }
+
+        if (descriptor.Length != descriptorBytes)
+        {
+            return false;
+        }
+
+        format = BinaryPrimitives.ReadUInt32LittleEndian(descriptor);
+        var dimension = (D3D12_RTV_DIMENSION)BinaryPrimitives.ReadUInt32LittleEndian(descriptor.AsSpan(4));
+        var mip = BinaryPrimitives.ReadUInt32LittleEndian(descriptor.AsSpan(8));
+
+        if (!IsSampledColorFormat(format) || !IsCompatible(guest, format) || mip >= guest.MipLevels)
+        {
+            return false;
+        }
+
+        if (dimension == texture2D && guest.DepthOrArraySize == 1 &&
+            BinaryPrimitives.ReadUInt32LittleEndian(descriptor.AsSpan(12)) == 0)
+        {
+            view = new RenderTargetClearView(dimension, mip, 0, 1);
+
+            return true;
+        }
+
+        var firstSlice = BinaryPrimitives.ReadUInt32LittleEndian(descriptor.AsSpan(12));
+        var sliceCount = BinaryPrimitives.ReadUInt32LittleEndian(descriptor.AsSpan(16));
+        var plane = BinaryPrimitives.ReadUInt32LittleEndian(descriptor.AsSpan(20));
+
+        if (dimension != textureArray || plane != 0 || firstSlice >= guest.DepthOrArraySize ||
+            sliceCount == 0 || sliceCount > guest.DepthOrArraySize - firstSlice)
+        {
+            return false;
+        }
+
+        view = new RenderTargetClearView(dimension, mip, firstSlice, sliceCount);
+
+        return true;
+    }
 }

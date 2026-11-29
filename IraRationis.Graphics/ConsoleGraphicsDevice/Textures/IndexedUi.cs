@@ -1096,12 +1096,24 @@ public static unsafe partial class ConsoleGraphicsDevice
         return result >= 0 && heap != 0;
     }
 
+    private const int IndexedUiSkippedPreparation = 3;
+    private const int IndexedUiSkippedCompletion = 4;
+    private static readonly bool EnableUnresolvedUiProducerProbe =
+        Environment.GetEnvironmentVariable("IRX_PROBE_SKIP_UNRESOLVED_INDEXED_UI") == "1";
+    private static long _unresolvedIndexedUiDraws;
+
     private static void ExecuteIndexedUiBoundary(nint queue, IndexedUiBoundary boundary,
         OrderedTextureUploads? ordered = null)
     {
         var upload = boundary.Upload;
         if (boundary.Complete)
         {
+            if (Interlocked.CompareExchange(ref upload.Phase, IndexedUiSkippedCompletion,
+                    IndexedUiSkippedPreparation) == IndexedUiSkippedPreparation)
+            {
+                return;
+            }
+
             if (Interlocked.CompareExchange(ref upload.Phase, 2, 1) != 1)
             {
                 Environment.FailFast("[graphics] indexed-ui completion without preparation.");
@@ -1109,7 +1121,16 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             MarkGpuWrite(upload.Target, queue);
             Interlocked.Increment(ref _draws);
-            if (upload.ColorFormat == HostTextureViewFormats.A8Unorm)
+            if (upload.UnoccludedOriginalCoverage.HasValue)
+            {
+                var count = Interlocked.Increment(ref _unoccludedIndexedUiCompletions);
+                if (count <= 4 || (count & (count - 1)) == 0)
+                {
+                    Console.Error.WriteLine($"[graphics] Indexed UI UNOCCLUDED PROBE GPU completed: count={count}; " +
+                                            "occlusion omitted; diagnostic output, not verified guest rendering.");
+                }
+            }
+            else if (upload.ColorFormat == HostTextureViewFormats.A8Unorm)
             {
                 TraceGraphicsSuccess("[graphics] Indexed UI dithered A8 GPU completed (visual content unverified).");
             }
@@ -1162,6 +1183,19 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         StageIndexedUiUpload(upload);
         TraceIndexedUiSources(queue, upload);
+        if (upload.UnoccludedOriginalCoverage is { } originalCoverage)
+        {
+            var count = Interlocked.Increment(ref _unoccludedIndexedUiPreparations);
+            if (count <= 4 || (count & (count - 1)) == 0)
+            {
+                Console.Error.WriteLine($"[graphics] Indexed UI UNOCCLUDED PROBE prepared: count={count}; " +
+                                        $"presents={Interlocked.Read(ref _presentSuccesses)}; " +
+                                        $"originalOpacity={originalCoverage.Opacity:R}; selectionId={originalCoverage.SelectionId:R}; " +
+                                        "hostOpacity=1; original guest constants unchanged; occlusion omitted.");
+                ReportTextureBackingFailure(queue, upload.Textures);
+            }
+        }
+
         var isDualTexture = upload.Variant == IndexedUiVariant.BatchedDualTexture;
         var texturesAreRead = !isDualTexture || upload.Coverage.RequiresTextures;
 
@@ -1172,7 +1206,48 @@ public static unsafe partial class ConsoleGraphicsDevice
                                     $"requiresTextures={texturesAreRead}.");
         }
 
+        if (texturesAreRead && EnableUnresolvedUiProducerProbe &&
+            IsUnresolvedIndexedUiProducerPair(upload))
+        {
+            var count = Interlocked.Increment(ref _unresolvedIndexedUiDraws);
+            if (count <= 4 || (count & (count - 1)) == 0)
+            {
+                Console.Error.WriteLine($"[graphics] Indexed UI producer probe: skipping unresolved draw #{count}; " +
+                                        $"variant={upload.Variant}; presents={Interlocked.Read(ref _presentSuccesses)}; " +
+                                        "both GPU-writable inputs have no tracked writer; output NOT produced.");
+                ReportTextureBackingFailure(queue, upload.Textures);
+            }
+
+            Volatile.Write(ref upload.Phase, IndexedUiSkippedPreparation);
+
+            return;
+        }
+
         PreparePlanarColorTextures(queue, upload.Textures, false, ordered, texturesAreRead);
         TraceGraphicsSuccess("[graphics] indexed-ui PREPARED.");
+    }
+
+    // Diagnostic only: match the captured color/depth pair, never generalize an
+    // uninitialized GPU resource into valid CPU content or a fabricated producer.
+    private static bool IsUnresolvedIndexedUiProducerPair(IndexedUiUpload upload)
+    {
+        if (upload.Variant != IndexedUiVariant.BatchedDualTexture ||
+            upload.Textures is not [var color, var depth] ||
+            color.DepthPlaneSubresource.HasValue || !depth.DepthPlaneSubresource.HasValue ||
+            GetResourceWriterQueue(color.Source.Resource) != 0 ||
+            GetResourceWriterQueue(depth.Source.Resource) != 0)
+        {
+            return false;
+        }
+
+        var c = ((ResourceObject*)color.Source.Resource)->Description;
+        var d = ((ResourceObject*)depth.Source.Resource)->Description;
+
+        return c.Dimension == 3 && d.Dimension == 3 && c.Width == d.Width && c.Height == d.Height &&
+               c.Width > 0 && c.Height > 0 && c.DepthOrArraySize == 1 && d.DepthOrArraySize == 1 &&
+               c.MipLevels == 1 && d.MipLevels == 1 && c.SampleCount == 1 && d.SampleCount == 1 &&
+               c.Format == (uint)DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM &&
+               d.Format == (uint)DXGI_FORMAT.DXGI_FORMAT_R32G8X24_TYPELESS &&
+               (c.Flags & 7U) == 5U && (d.Flags & 7U) == 2U && c.Layout == 0 && d.Layout == 0;
     }
 }

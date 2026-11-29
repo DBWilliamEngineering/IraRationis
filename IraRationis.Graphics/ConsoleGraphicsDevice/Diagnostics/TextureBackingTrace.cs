@@ -36,13 +36,15 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static nuint _textureTraceImageBase;
     private static uint _textureTraceImageBytes;
     private static Func<ulong, ulong, ImmutableArray<MappedBackingRun>>? _captureTextureMappedBacking;
+    private static Func<ulong, ulong, (ImmutableArray<MappedBackingRun> Runs, string Status)>? _describeTextureMappedBacking;
 
     [LibraryImport("ntdll.dll", EntryPoint = "RtlCaptureStackBackTrace")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static partial ushort CaptureTextureBackingStack(uint skip, uint count, nint* frames, uint* hash);
 
     public static void SetTextureBackingTraceImage(nuint imageBase, uint imageBytes,
-        Func<ulong, ulong, ImmutableArray<MappedBackingRun>>? captureMappedBacking = null)
+        Func<ulong, ulong, ImmutableArray<MappedBackingRun>>? captureMappedBacking = null,
+        Func<ulong, ulong, (ImmutableArray<MappedBackingRun> Runs, string Status)>? describeMappedBacking = null)
     {
         if (TextureBackingHistory is null)
         {
@@ -52,6 +54,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         _textureTraceImageBase = imageBase;
         _textureTraceImageBytes = imageBytes;
         _captureTextureMappedBacking = captureMappedBacking;
+        _describeTextureMappedBacking = describeMappedBacking;
     }
 
     private static void TraceTextureCreation(ResourceObject* resource)
@@ -207,13 +210,14 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var size = ResourceFootprint(description, out var footprint)
                     ? footprint.Size
                     : 0;
-                var mappedBacking = _captureTextureMappedBacking?.Invoke(resource->Address, size) ?? default;
+                var (mappedBacking, mappingStatus) = _describeTextureMappedBacking?.Invoke(resource->Address, size) ??
+                    (_captureTextureMappedBacking?.Invoke(resource->Address, size) ?? default, "unspecified");
 
                 Console.Error.WriteLine($"[graphics] Texture backing input: slot={slot}; descriptor={source.Token}; " +
                                         $"generation={resource->Generation}; address=0x{resource->Address:X}; " +
                                         $"format={description.Format}; flags=0x{description.Flags:X}; " +
                                         $"writerQueue=0x{GetResourceWriterQueue(source.Resource):X}; " +
-                                        $"mappedBacking={FormatMappedBacking(mappedBacking)}.");
+                                        $"mappingStatus={mappingStatus}; mappedBacking={FormatMappedBacking(mappedBacking)}.");
 
                 ReportTextureBackingEvents(history, firstRetained, resource->Address, size, mappedBacking);
             }

@@ -46,6 +46,7 @@ internal sealed class IndexedUiUpload(
 
     public int Phase;
     public IndexedUiCoverageParameters Coverage;
+    public IndexedUiCoverageParameters? UnoccludedOriginalCoverage;
 
     public bool Dither
     {

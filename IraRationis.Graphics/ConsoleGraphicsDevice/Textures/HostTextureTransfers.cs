@@ -18,6 +18,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const ulong MaximumBucketedTextureUploadBytes = 16UL << 20;
     private static readonly bool VersionedTextureUploadsEnabled =
         Environment.GetEnvironmentVariable("IRX_VERSIONED_TEXTURE_UPLOADS") == "1";
+    private static readonly bool DirectLinearTextureUploadEnabled =
+        Environment.GetEnvironmentVariable("IRX_DIRECT_LINEAR_TEXTURE_UPLOAD") != "0";
 
     private static UtilityContext AcquireTextureUploadContext(ulong requestedBytes, bool versioned = false)
     {
@@ -29,6 +31,100 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         return AcquireUtilityContext(capacity, 0, versioned);
+    }
+
+    private static bool PrepareGuestTextureUpload(UtilityContext utility, HostTextureCopy plan,
+        ResourceObject* resource, bool allowUnorderedAccess, out bool direct)
+    {
+        direct = DirectLinearTextureUploadEnabled && !utility.Versioned && !allowUnorderedAccess &&
+                 TryPrepareDirectLinearTextureUpload(utility, plan, resource->Address);
+
+        if (direct)
+        {
+            return true;
+        }
+
+        var rented = ArrayPool<byte>.Shared.Rent((int)plan.Layout.Size);
+
+        try
+        {
+            var source = rented.AsSpan(0, (int)plan.Layout.Size);
+            var readSource = allowUnorderedAccess
+                ? TryReadColorLutInputBacking(resource, source)
+                : TryReadGuestMemory(resource->Address, source);
+
+            if (!readSource)
+            {
+                Console.Error.WriteLine("[graphics] Texture has unreadable or sparse CPU pages. Upload refused.");
+
+                return false;
+            }
+
+            return PrepareHostTextureUpload(utility, plan, source);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private static bool TryGetDirectLinearUploadRange(HostTextureCopy plan, out ulong sourceOffset)
+    {
+        sourceOffset = 0;
+
+        if (plan.Layout.Planes is not [var plane] || plane.Mode != 0 || plane.Mips is not [var mip] ||
+            plan.Pitches is not [var pitch] || plan.Offsets is not [0UL])
+        {
+            return false;
+        }
+
+        var rowBytes = (ulong)mip.Width * plane.Bytes;
+
+        if (rowBytes != (ulong)mip.Pitch * plane.Bytes || rowBytes != pitch ||
+            plan.Bytes == 0 || plan.Bytes != rowBytes * mip.Height ||
+            plane.Offset > plan.Layout.Size || mip.Offset > plan.Layout.Size - plane.Offset)
+        {
+            return false;
+        }
+
+        sourceOffset = plane.Offset + mip.Offset;
+
+        return plan.Bytes <= plan.Layout.Size - sourceOffset;
+    }
+
+    private static bool TryPrepareDirectLinearTextureUpload(UtilityContext utility, HostTextureCopy plan, ulong address)
+    {
+        if (address == 0 || !TryGetDirectLinearUploadRange(plan, out var offset) || offset > ulong.MaxValue - address ||
+            plan.Bytes > utility.UploadBytes || plan.Bytes > int.MaxValue)
+        {
+            return false;
+        }
+
+        var staging = (ID3D12Resource*)utility.Upload;
+        var noCpuReads = default(D3D12_RANGE);
+        void* mapped = null;
+
+        CheckHostResult(staging->Map(0, &noCpuReads, &mapped), "Map direct linear texture upload");
+
+        var written = new D3D12_RANGE();
+
+        try
+        {
+            if (mapped == null)
+            {
+                return false;
+            }
+
+            // The guarded read writes active rows directly into the upload resource. Keep the
+            // full attempted range for Unmap even when the OS reports a partial copy.
+            written.End = (nuint)plan.Bytes;
+
+            return TryReadGuestMemory(address + offset, new Span<byte>(mapped, (int)plan.Bytes));
+        }
+        finally
+        {
+            staging->Unmap(0, &written);
+        }
     }
 
     private static bool PrepareHostTextureUpload(UtilityContext utility, HostTextureCopy plan,
@@ -225,6 +321,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         using var utility = AcquireUtilityContext(bytes, 0, true);
         utility.PrepareVersionedUpload(data);
         VerifyHostTextureRoundTrip(queue, description, footprints, data, utility, deferUpload);
+
+        if (!deferUpload && storageFormat == HostTextureViewFormats.Rgba8Unorm)
+        {
+            VerifyDirectLinearTextureUpload(queue);
+        }
 
         Console.WriteLine(storageFormat != 28
             ? $"[graphics-probe] R77 color storage readback passed: storage={storageFormat}; footprint={copyFormat}."

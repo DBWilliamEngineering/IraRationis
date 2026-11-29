@@ -90,8 +90,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             var description = resource->Description;
 
-            if (!ResourceFootprint(description, out var footprint) || footprint.Size == 0 ||
-                footprint.Size > MaximumHostResourceBytes || footprint.Size > HostResourceBudget - _hostResourceBytes)
+            if (!ResourceFootprint(description, out var footprint) || footprint.Size == 0)
             {
                 return NotImplemented;
             }
@@ -106,7 +105,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             else
             {
                 if (description.Dimension is < (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE1D
-                    or > (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE3D || description.SampleCount != 1)
+                    or > (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE3D ||
+                    (description.SampleCount != 1 && !MultisampleColorPolicy.IsSource(description)))
                 {
                     return NotImplemented;
                 }
@@ -116,6 +116,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 description.Layout = (uint)D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_UNKNOWN;
                 description.Flags &= HostTextureResourceFlags;
+            }
+
+            var hostCharge = footprint.Size;
+
+            if ((description.SampleCount > 1 && !TryGetHostMultisampleCharge(description, out hostCharge)) ||
+                hostCharge > MaximumHostResourceBytes || hostCharge > HostResourceBudget - _hostResourceBytes)
+            {
+                return NotImplemented;
             }
 
             nint created = 0;
@@ -131,9 +139,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReserveGpuWritableBacking(resource, footprint.Size);
 
             resource->HostResource = created;
-            resource->HostCharge = footprint.Size;
+            resource->HostCharge = hostCharge;
 
-            _hostResourceBytes += footprint.Size;
+            _hostResourceBytes += hostCharge;
             TraceTextureBacking(resource);
 
             host = created;
@@ -359,6 +367,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             VerifyHostTextureTransfers(hostQueue);
             VerifyHostTextureTransfers(hostQueue, true);
             VerifyTextureUploadBatch(hostQueue);
+            VerifyGpuTextureCopy(hostQueue);
+            VerifyGpuTextureMipCopy(hostQueue, allocator);
+            VerifyMultisampleResolve(hostQueue, allocator);
+            VerifyMeshStencilDispatchGpu(hostQueue);
+            VerifySparseColorPassGpu(hostQueue, allocator);
             VerifyTiledBc3Transfer(hostQueue);
             if (SupportsHostTextureSampling(HostTextureViewFormats.A8Unorm))
             {

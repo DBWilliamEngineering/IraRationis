@@ -58,6 +58,22 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var backing = (ResourceObject*)resource;
 
+        if (SupportsColorSubresourceTracking(backing->Description))
+        {
+            lock (TextureSubresourceWriterGate)
+            {
+                _ = ColorSubresourceWriters.Remove((resource, backing->Generation));
+                PublishWholeResourceWriter(backing, queue, operation);
+            }
+
+            return;
+        }
+
+        PublishWholeResourceWriter(backing, queue, operation);
+    }
+
+    private static void PublishWholeResourceWriter(ResourceObject* backing, nint queue, string operation)
+    {
         if (TextureBackingHistory is null || !ShouldTraceTextureBacking(backing))
         {
             Volatile.Write(ref backing->HostWriterQueue, queue);
@@ -1199,78 +1215,57 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        var rented = ArrayPool<byte>.Shared.Rent((int)plan.Layout.Size);
+        var versioned = VersionedTextureUploadsEnabled && plan.Bytes <= MaximumBucketedTextureUploadBytes;
+        var utility = AcquireTextureUploadContext(plan.Bytes, versioned);
+        var transferred = false;
 
         try
         {
-            var source = rented.AsSpan(0, (int)plan.Layout.Size);
-
-            var readSource = allowUnorderedAccess
-                ? TryReadColorLutInputBacking(resource, source)
-                : TryReadGuestMemory(resource->Address, source);
-            if (!readSource)
+            if (!PrepareGuestTextureUpload(utility, plan, resource, allowUnorderedAccess, out var direct))
             {
-                Console.Error.WriteLine("[graphics] R16 texture has unreadable/sparse CPU pages; no upload performed.");
-
                 return false;
             }
 
-            var versioned = VersionedTextureUploadsEnabled && plan.Bytes <= 16UL * 1024 * 1024;
+            var staging = utility.Upload;
+            var list = utility.List;
 
-            var utility = AcquireTextureUploadContext(plan.Bytes, versioned);
-            var transferred = false;
-            try
+            TransitionHostResource(list, host, 0, CopyDestination);
+
+            for (var index = 0; index < plan.Pitches.Length; index++)
             {
-                var staging = utility.Upload;
-                var list = utility.List;
+                var mip = index % description.MipLevels;
+                var footprint = new HostTextureTransferFootprint((uint)index, copyFormat,
+                    (uint)Math.Max(1UL, description.Width >> mip), Math.Max(1U, description.Height >> mip),
+                    plan.Pitches[index], plan.Offsets[index]);
 
-                if (!PrepareHostTextureUpload(utility, plan, source))
-                {
-                    return false;
-                }
-
-                TransitionHostResource(list, host, 0, CopyDestination);
-
-                for (var index = 0; index < plan.Pitches.Length; index++)
-                {
-                    var mip = index % description.MipLevels;
-                    var footprint = new HostTextureTransferFootprint((uint)index, copyFormat,
-                        (uint)Math.Max(1UL, description.Width >> mip), Math.Max(1U, description.Height >> mip),
-                        plan.Pitches[index], plan.Offsets[index]);
-
-                    RecordHostTextureTransfer(list, host, staging, plan.Bytes, footprint, true);
-                }
-
-                TransitionHostResource(list, host, CopyDestination, 0);
-
-                if (ordered is null)
-                {
-                    utility.SubmitAndWait(queue);
-                }
-                else
-                {
-                    ordered.Submit(utility, host);
-                    transferred = true;
-                }
-
-                ReportUtilityExecution();
-
-                TraceGraphicsSuccess(
-                    $"[graphics] IRX-GFX-TEXTURE-R16: {(transferred ? "QUEUED" : "UPLOADED")} {description.Width}x{description.Height}, mips={description.MipLevels}, bytes={plan.Bytes} from console layout.");
-
-                return true;
+                RecordHostTextureTransfer(list, host, staging, plan.Bytes, footprint, true);
             }
-            finally
+
+            TransitionHostResource(list, host, CopyDestination, 0);
+
+            if (ordered is null)
             {
-                if (!transferred)
-                {
-                    utility.Dispose();
-                }
+                utility.SubmitAndWait(queue);
             }
+            else
+            {
+                ordered.Submit(utility, host);
+                transferred = true;
+            }
+
+            ReportUtilityExecution();
+
+            TraceGraphicsSuccess(
+                $"[graphics] IRX-GFX-TEXTURE-R16: {(transferred ? "QUEUED" : "UPLOADED")} {description.Width}x{description.Height}, mips={description.MipLevels}, bytes={plan.Bytes} from console layout; directLinear={direct}.");
+
+            return true;
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            if (!transferred)
+            {
+                utility.Dispose();
+            }
         }
     }
 

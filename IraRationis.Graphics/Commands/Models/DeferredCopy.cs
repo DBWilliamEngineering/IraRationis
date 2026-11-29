@@ -9,4 +9,5 @@ internal readonly record struct DeferredCopy(
     ulong Destination,
     ulong Source,
     ulong Size,
-    LinearTextureTransfer? Texture = null);
+    LinearTextureTransfer? Texture = null,
+    GpuTextureTransfer? GpuTexture = null);

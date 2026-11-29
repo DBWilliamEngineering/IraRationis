@@ -18,6 +18,7 @@ public static unsafe partial class PhysicalPageModule
 {
     private const int MaximumBackingSnapshotRuns = 16;
     private const int MaximumBackingSnapshotViews = 64;
+    private const int MaximumFailureSnapshotViews = 512;
     private const uint MappedMemoryType = 0x40000;
 
     private static ConditionalWeakTable<SafeFileHandle, StrongBox<ulong>>? _backingTraceSectionIds;
@@ -25,10 +26,21 @@ public static unsafe partial class PhysicalPageModule
 
     public static ImmutableArray<MappedBackingRun> CaptureMappedBacking(ulong address, ulong size)
     {
+        return CaptureMappedBacking(address, size, MaximumBackingSnapshotViews).Runs;
+    }
+
+    public static (ImmutableArray<MappedBackingRun> Runs, string Status) DescribeMappedBacking(ulong address, ulong size)
+    {
+        return CaptureMappedBacking(address, size, MaximumFailureSnapshotViews);
+    }
+
+    private static (ImmutableArray<MappedBackingRun> Runs, string Status) CaptureMappedBacking(ulong address,
+        ulong size, int maximumViews)
+    {
         if (address == 0 || address > (ulong)nuint.MaxValue || size == 0 ||
             size > (ulong)nuint.MaxValue - address)
         {
-            return default;
+            return (default, "invalid-range");
         }
 
         var lastError = Marshal.GetLastSystemError();
@@ -38,11 +50,11 @@ public static unsafe partial class PhysicalPageModule
         {
             Monitor.TryEnter(Gate, ref entered);
 
-            return entered ? ReadMappedBacking(address, size) : default;
+            return entered ? ReadMappedBacking(address, size, maximumViews) : (default, "mapping-table-busy");
         }
         catch (OutOfMemoryException)
         {
-            return default;
+            return (default, "snapshot-allocation-failed");
         }
         finally
         {
@@ -55,7 +67,8 @@ public static unsafe partial class PhysicalPageModule
         }
     }
 
-    private static ImmutableArray<MappedBackingRun> ReadMappedBacking(ulong address, ulong size)
+    private static (ImmutableArray<MappedBackingRun> Runs, string Status) ReadMappedBacking(ulong address,
+        ulong size, int maximumViews)
     {
         Span<MappedBackingRun> runs = stackalloc MappedBackingRun[MaximumBackingSnapshotRuns];
         var runCount = 0;
@@ -64,9 +77,14 @@ public static unsafe partial class PhysicalPageModule
         // O(v log n) for v verified mapped views and n entries in Views.
         for (var viewsRead = 0; address < end; viewsRead++)
         {
-            if (viewsRead >= MaximumBackingSnapshotViews || !Views.TryGetContaining(address, out var entry))
+            if (viewsRead >= maximumViews)
             {
-                return default;
+                return (default, "view-limit");
+            }
+
+            if (!Views.TryGetContaining(address, out var entry))
+            {
+                return (default, "missing-tracked-view");
             }
 
             var view = entry.Value;
@@ -75,7 +93,7 @@ public static unsafe partial class PhysicalPageModule
 
             if (!IsCurrentWritableView(address, entry.Key, length))
             {
-                return default;
+                return (default, "host-view-validation-failed");
             }
 
             var sectionIds = _backingTraceSectionIds ??= new();
@@ -85,13 +103,13 @@ public static unsafe partial class PhysicalPageModule
 
             if (!AppendMappedBackingRun(runs, ref runCount, sectionId, sectionOffset, length))
             {
-                return default;
+                return (default, "run-limit");
             }
 
             address += length;
         }
 
-        return ImmutableArray.Create<MappedBackingRun>(runs[..runCount]);
+        return (ImmutableArray.Create<MappedBackingRun>(runs[..runCount]), "complete");
     }
 
     private static bool AppendMappedBackingRun(Span<MappedBackingRun> runs, ref int count, ulong sectionId,

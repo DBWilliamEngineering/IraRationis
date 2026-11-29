@@ -7,6 +7,7 @@ using System.Text;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Descriptors.Models;
 using IraRationis.Graphics.Drawing.Models;
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Shaders.Containers;
@@ -87,6 +88,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             WriteDrawEvidence(report, state, directory, draw, includeVertexFetchProbe: draw.HasValue);
+
+            if (!draw.HasValue)
+            {
+                WriteMeshDispatchInputs(report, state, directory);
+            }
 
             var evidence = report.ToString();
 
@@ -208,6 +214,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             WriteShaderEvidence(report, shader, directory, state.Graphics);
         }
 
+        WriteDecorationBlendEvidence(report, state, pipeline, directory);
+
         if (pipeline.InputLayout is { } layout)
         {
             foreach (var element in layout)
@@ -307,6 +315,16 @@ public static unsafe partial class ConsoleGraphicsDevice
                          $"mips={desc.MipLevels} samples={desc.SampleCount} format={desc.Format} viewFormat={viewFormat} "
                          +
                          $"layout={desc.Layout} flags=0x{desc.Flags:X} hostAllocated={resource->HostResource != 0}");
+
+        if (kind == 20 && HostTextureViewFormats.TryResolveRenderTargetClear(desc, metadata.Description,
+                out _, out var colorView))
+        {
+            var subresource = colorView.Mip + colorView.FirstSlice * desc.MipLevels;
+            var writer = GetColorSubresourceWriter(metadata.Resource, subresource);
+
+            report.WriteLine($"{label} view: mip={colorView.Mip}, firstSlice={colorView.FirstSlice}, " +
+                             $"sliceCount={colorView.SliceCount}, firstSubresourceWriter=0x{writer:X}.");
+        }
     }
 
     private static void WriteRootEvidence(TextWriter report, nint root, string label, string? directory)
@@ -387,6 +405,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                 if (root != null)
                 {
                     WriteResourceLayout(report, root, program, includeDescriptorBytes: directory != null);
+                }
+
+                if (directory != null && (shader.Stage is 24 or 2) && program.Code.Length <= 1024 * 1024)
+                {
+                    File.WriteAllBytes(Path.Combine(directory, $"native-{shader.Hash}-{program.Stage}.bin"), program.Code);
                 }
 
                 if (directory != null && program.StageMetadata.Length <= 16384)
@@ -502,12 +525,24 @@ public static unsafe partial class ConsoleGraphicsDevice
                                  $"stencilEnable={BinaryPrimitives.ReadUInt32LittleEndian(bytes[16..])}; " +
                                  $"depthBoundsEnable={BinaryPrimitives.ReadUInt32LittleEndian(bytes[56..])}.");
 
+                report.WriteLine($"  stencilReadMask=0x{bytes[20]:X2}; stencilWriteMask=0x{bytes[21]:X2}; " +
+                                 $"frontFail={BinaryPrimitives.ReadUInt32LittleEndian(bytes[24..])}; " +
+                                 $"frontDepthFail={BinaryPrimitives.ReadUInt32LittleEndian(bytes[28..])}; " +
+                                 $"frontPass={BinaryPrimitives.ReadUInt32LittleEndian(bytes[32..])}; " +
+                                 $"frontFunc={BinaryPrimitives.ReadUInt32LittleEndian(bytes[36..])}; " +
+                                 $"backFail={BinaryPrimitives.ReadUInt32LittleEndian(bytes[40..])}; " +
+                                 $"backDepthFail={BinaryPrimitives.ReadUInt32LittleEndian(bytes[44..])}; " +
+                                 $"backPass={BinaryPrimitives.ReadUInt32LittleEndian(bytes[48..])}; " +
+                                 $"backFunc={BinaryPrimitives.ReadUInt32LittleEndian(bytes[52..])}.");
+
                 break;
         }
     }
 
     private static void VerifyDrawEvidence()
     {
+        IraRationis.Shaders.Mesh.MeshPrimitivePacking.VerifyContract();
+
         using var report = new StringWriter(CultureInfo.InvariantCulture);
 
         var state = new RecordedCommandState { Topology = 4 };
