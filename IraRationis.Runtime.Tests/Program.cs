@@ -154,6 +154,7 @@ internal static class Program
         TextureStripDepthPolicyTests.Run();
 
         HostTextureViewFormatTests.Run();
+        PipelineStateIdentityTests.Run();
         SparseColorOutputLayoutTests.Run();
         IraRationis.Shaders.Mesh.MeshletBuffer.VerifyContract();
         IraRationis.Shaders.Mesh.MeshStencilProjection.VerifyContract();

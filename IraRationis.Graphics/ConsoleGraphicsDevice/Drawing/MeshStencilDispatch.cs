@@ -59,14 +59,33 @@ public static unsafe partial class ConsoleGraphicsDevice
         var stencil = state.Stencil ?? 0;
 
         if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || x is 0 or > 65535 ||
-            y != 1 || z != 1 || state.Viewports is not [var viewport] || state.Scissors is not [var scissor] ||
-            state.MemoryBoundaries.Count >= MaximumMemoryOperations - 1 ||
-            state.HostViews.Count > MaximumCommandHostViews - (colorPass ? 7 : 4) ||
-            (colorPass ? !EnableMeshColorProbe || !IsMeshColorProbeState(metadata) :
-                state.Targets.Length != 0 || !state.Depth.HasValue || !state.Stencil.HasValue ||
-                stencil > byte.MaxValue || !IsMeshStencilState(metadata)))
+            y != 1 || z != 1 || state.Viewports is not [var viewport] || state.Scissors is not [var scissor])
         {
-            return RejectMeshStencil("unsupported dispatch, fixed state, attachments or command budget (color diagnostic requires IRX_PROBE_MESH_COLOR=1)");
+            return RejectMeshStencil("unsupported host, command list, groups, viewport or scissor");
+        }
+
+        if (state.MemoryBoundaries.Count >= MaximumMemoryOperations - 1 ||
+            state.HostViews.Count > MaximumCommandHostViews - (colorPass ? 7 : 4))
+        {
+            return RejectMeshStencil($"command budget: boundaries={state.MemoryBoundaries.Count}; hostViews={state.HostViews.Count}");
+        }
+
+        if (colorPass)
+        {
+            if (!EnableMeshColorProbe)
+            {
+                return RejectMeshStencil("IRX_PROBE_MESH_COLOR=1 is required for the color diagnostic");
+            }
+
+            if (!IsMeshColorProbeState(metadata))
+            {
+                return RejectMeshStencil("color diagnostic fixed state differs (see PSO identity evidence)");
+            }
+        }
+        else if (state.Targets.Length != 0 || !state.Depth.HasValue || !state.Stencil.HasValue ||
+                 stencil > byte.MaxValue || !IsMeshStencilState(metadata))
+        {
+            return RejectMeshStencil("stencil diagnostic attachments, reference or fixed state differ");
         }
 
         if (!state.Graphics.Tables.TryGetValue(1, out var table) ||
@@ -507,9 +526,10 @@ public static unsafe partial class ConsoleGraphicsDevice
                 _ => null
             };
 
-            if (expected == null || Convert.ToHexString(SHA256.HashData(record.Bytes)) != expected)
+            if (!PipelineStateIdentity.Matches(record.Kind, record.Bytes, expected))
             {
-                return false;
+                return RejectMeshStencil($"color PSO kind={record.Kind}; expected={expected}; " +
+                    $"canonical={PipelineStateIdentity.CanonicalHash(record.Kind, record.Bytes)}");
             }
         }
 
@@ -553,9 +573,10 @@ public static unsafe partial class ConsoleGraphicsDevice
                     }
                 }
             }
-            else if (expected == null || Convert.ToHexString(SHA256.HashData(record.Bytes)) != expected)
+            else if (!PipelineStateIdentity.Matches(record.Kind, record.Bytes, expected))
             {
-                return false;
+                return RejectMeshStencil($"stencil PSO kind={record.Kind}; expected={expected}; " +
+                    $"canonical={PipelineStateIdentity.CanonicalHash(record.Kind, record.Bytes)}");
             }
         }
         return metadata.State.Select(static r => r.Kind).Distinct().Count() == 8;
