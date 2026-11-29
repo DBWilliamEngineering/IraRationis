@@ -38,5 +38,7 @@ internal enum GraphicsStage
     UploadFenceWait,
     EmptyPreparationFenceWait,
     StateOnlyMemoryFenceWait,
+    LutDispatchFenceWait,
+    AllocateUtilityContext,
     Count
 }

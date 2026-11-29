@@ -8,6 +8,7 @@
 #include <atomic>
 #include "InstructionDecoder.h"
 #include "ClzeroBatch.h"
+#include "AdjacentClzeroBatch.h"
 #include "ImageRangeIndex.h"
 #include "InstructionHandlerOptions.h"
 #include "Memory/CacheLineMemoryQuery.h"
@@ -41,6 +42,7 @@ namespace
     __declspec(thread) irx::MemoryAccessStatistics memoryAccessStatistics{};
     __declspec(thread) ULONG64 batchRuns = 0;
     __declspec(thread) ULONG64 batchedLines = 0;
+    __declspec(thread) ULONG64 adjacentBatchRuns = 0;
 
     ULONG_PTR QueryInstructionRegionEnd(ULONG_PTR address) noexcept
     {
@@ -135,6 +137,8 @@ namespace
         AppendHex(cursor, batchRuns);
         AppendText(cursor, " batchedLines=");
         AppendHex(cursor, batchedLines);
+        AppendText(cursor, " adjacentBatchRuns=");
+        AppendHex(cursor, adjacentBatchRuns);
         AppendText(cursor, " rip=");
         AppendHex(cursor, rip);
         for (unsigned i = 0; i < rangeCount; ++i)
@@ -212,6 +216,7 @@ namespace
                     return EXCEPTION_CONTINUE_SEARCH;
                 }
                 ULONG64 lines = 1;
+                irx::AdjacentClzeroBatch adjacent{};
                 // Only the exact prefix-free CLZERO; ADD RAX,64; CMP RAX,reg; JB loop.
                 // Private ordinary RW memory only. No batching across mapping boundaries.
                 // Leave ADD/CMP/JB to the CPU for the last iteration, preserving its flags.
@@ -223,11 +228,28 @@ namespace
                     {
                         return EXCEPTION_CONTINUE_SEARCH;
                     }
-                    // Do not batch a write overlapping the instruction itself.
+
+                    if (address == line && limit > line && limit - line == lines * irx::AdjacentClzeroBatch::lineBytes)
+                    {
+                        for (unsigned registerIndex = 0; registerIndex < irx::AdjacentClzeroBatch::registerCount;
+                             ++registerIndex)
+                        {
+                            adjacent.registerValues[registerIndex] = *registers[registerIndex];
+                        }
+                        adjacent.endAddress = limit;
+                        const auto maximumLines = irx::ClzeroBatchCount(line, writableEnd, writableEnd);
+                        const auto maximumEnd = line + maximumLines * irx::AdjacentClzeroBatch::lineBytes;
+                        adjacent.Extend(code, end - rip, writableEnd, maximumEnd);
+                        lines = (adjacent.endAddress - line) / irx::AdjacentClzeroBatch::lineBytes;
+                    }
+
+                    // Preserve the original instruction sequence if it overlaps the zeroed range.
                     const auto bytes = lines * 64;
-                    if (line < rip + instruction.length && rip < line + bytes)
+                    if (line < rip + adjacent.lastLoopOffset + instruction.length && rip < line + bytes)
                     {
                         lines = 1;
+                        adjacent.changedRegisters = 0;
+                        adjacent.lastLoopOffset = 0;
                     }
                 }
                 std::memset(reinterpret_cast<void*>(line), 0, static_cast<size_t>(lines * 64));
@@ -235,13 +257,24 @@ namespace
                 {
                     ctx.Rax += (lines - 1) * 64;
 
+                    for (unsigned registerIndex = 0; adjacent.changedRegisters != 0 &&
+                         registerIndex < irx::AdjacentClzeroBatch::registerCount; ++registerIndex)
+                    {
+                        if ((adjacent.changedRegisters & (1U << registerIndex)) != 0)
+                        {
+                            *registers[registerIndex] = adjacent.registerValues[registerIndex];
+                        }
+                    }
+
                     if (profileInstructions)
                     {
                         ++batchRuns;
                         batchedLines += lines;
+                        adjacentBatchRuns += adjacent.lastLoopOffset != 0;
                     }
                 }
-                ctx.Rip += instruction.kind == irx::Kind::ClzeroLoop ? instruction.length - 9 : instruction.length;
+                ctx.Rip += adjacent.lastLoopOffset +
+                    (instruction.kind == irx::Kind::ClzeroLoop ? instruction.length - 9 : instruction.length);
                 ReportInstruction(instruction.kind, rip, lines);
                 return EXCEPTION_CONTINUE_EXECUTION;
             }

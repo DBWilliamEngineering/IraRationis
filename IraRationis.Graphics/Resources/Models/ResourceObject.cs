@@ -22,4 +22,6 @@ internal struct ResourceObject
     public nint HostResource;
     public ulong HostCharge;
     public nint HostWriterQueue;
+    public ulong TracedBackingSize;
+    public bool TracedTargetBinding;
 }

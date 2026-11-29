@@ -424,12 +424,14 @@ public static unsafe partial class ConsoleGraphicsDevice
                         (queue, 1, &segment);
                 }
 
-                var fenceStage = (segment != 0, ordered?.HasPendingUploads == true, boundary.IsScalarMemoryBoundary)
+                var fenceStage = (segment != 0, ordered?.HasPendingUploads == true,
+                    ordered?.HasPendingLutDispatch == true, boundary.IsScalarMemoryBoundary)
                     switch
                     {
-                        (true, _, _) => GraphicsStage.SegmentFenceWait,
-                        (_, true, _) => GraphicsStage.UploadFenceWait,
-                        (_, _, true) => GraphicsStage.StateOnlyMemoryFenceWait,
+                        (true, _, _, _) => GraphicsStage.SegmentFenceWait,
+                        (_, true, _, _) => GraphicsStage.UploadFenceWait,
+                        (_, _, true, _) => GraphicsStage.LutDispatchFenceWait,
+                        (_, _, _, true) => GraphicsStage.StateOnlyMemoryFenceWait,
                         _ => GraphicsStage.EmptyPreparationFenceWait
                     };
 
@@ -470,7 +472,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     try
                     {
-                        ExecuteColorLutCompute(queue, compute);
+                        ExecuteColorLutCompute(queue, compute, EnableOrderedLutDispatch ? ordered : null);
                     }
                     catch (Exception exception)
                     {

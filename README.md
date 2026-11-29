@@ -37,19 +37,19 @@ IRX has progressed through local account selection, the animated title introduct
 
 The November 27 local run reached the post-settings rendering path. Intro audio still had gaps. The main menu and gameplay remain pending.
 
-The 16:32 Native AOT run on an RTX 4090 stopped on a 618-index UI draw. Its second texture is a depth-plane view. The C# binding change and its authored GPU readback are ready for local validation.
+The 23:57 Native AOT validation on a Core Ultra 9 285K and RTX 4090 passed component validation and stopped at texture preparation for the 618-index UI draw. The title rendered 2,750 presents before this failure. Both inputs still had zero tracked GPU writes. A separate 23:48 run reached an unsupported stencil-only mesh dispatch.
 
 | Latest runtime evidence | Observed |
 | --- | ---: |
-| Elapsed time at last startup observation | 88.008 seconds |
+| Elapsed time at last startup observation | 110.005 seconds |
 | Bound images / missing imports | 5 / 0 |
-| Successful presentations / attempts | 1,081 / 1,081 |
-| Draw calls observed | 13,000 |
-| Compute dispatches observed | 1,051 |
-| Matched intro movie cadence | 13.86 FPS |
+| Successful presentations / attempts at last startup observation | 2,711 / 2,711 |
+| Draw calls observed | 43,895 |
+| Compute dispatches observed | 2,623 |
+| Matched intro movie cadence | 27.58 FPS |
 | Main menu | Not yet reached |
 
-The intro delivered 113 kB/s of PCM against its nominal 192 kB/s during the matched movie window. The counters measure observed calls and presents. Visual progression and audio quality are maintainer observations. Commercial title captures stay local.
+The title accepted about 192 kB/s of intro PCM, its nominal rate during the matched movie window. Late UI averaged roughly 28 presents per second. The maintainer reported nearly clean audio and smooth logo playback. Commercial title captures stay local.
 
 ### Startup progression
 
@@ -59,7 +59,7 @@ flowchart LR
     B --> C[Intro logo animation]
     C --> D[Continue A prompt]
     D --> E[Selections and brightness]
-    E --> F[Indexed UI depth texture blocked]
+    E --> F[Indexed UI texture read blocked]
     F -. next .-> G[Main menu]
     G -. future .-> H[Gameplay]
     C --> I[Movie audio: unresolved]
@@ -166,6 +166,8 @@ Ordered/deferred preparation queues already provide bounded workers and ordered 
 ## Build and validate
 
 Use Windows x64, the SDK pinned in [global.json](global.json), Visual Studio C++ build tools for the existing native boundary, and a compatible D3D12 driver for GPU probes. FFmpeg is supplied separately for its media paths; Media Foundation requires installed Windows codecs.
+
+The local-profile title path also requires the Windows Gaming Runtime and a verified `xgameruntime.dll` fingerprint. The authored native fixtures run independently of that title service. [Microsoft PC Gaming Runtime setup](https://learn.microsoft.com/en-us/gaming/gdk/docs/tools/tools-pc/launching-on-pc?view=gdk-2510) · [IRX runtime bridge verification](docs/DIAGNOSTICS.md)
 
 From the repository root, stop at the first failed command:
 

@@ -2481,6 +2481,11 @@ public static class Rdna2ColorLutCompiler
                                   }
                                   """;
 
+    public static string GetHostSource()
+    {
+        return Source;
+    }
+
     public static string Translate(ReadOnlyMemory<byte> shader)
     {
         if (shader.Length != 8332 || Convert.ToHexString(SHA256.HashData(shader.Span)) != ContainerHash)
@@ -2505,6 +2510,6 @@ public static class Rdna2ColorLutCompiler
             throw new NotSupportedException("Unsupported native compute layout or instruction stream.");
         }
 
-        return Source;
+        return GetHostSource();
     }
 }

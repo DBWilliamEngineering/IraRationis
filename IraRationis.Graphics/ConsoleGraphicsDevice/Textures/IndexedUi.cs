@@ -1162,7 +1162,17 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         StageIndexedUiUpload(upload);
         TraceIndexedUiSources(queue, upload);
-        PreparePlanarColorTextures(queue, upload.Textures, false, ordered);
+        var isDualTexture = upload.Variant == IndexedUiVariant.BatchedDualTexture;
+        var texturesAreRead = !isDualTexture || upload.Coverage.RequiresTextures;
+
+        if (isDualTexture && IndexedUiSourceTraceEnabled)
+        {
+            Console.Error.WriteLine($"[graphics] Indexed UI coverage: threshold={upload.Coverage.Threshold:R}; " +
+                                    $"opacity={upload.Coverage.Opacity:R}; selectionId={upload.Coverage.SelectionId:R}; " +
+                                    $"requiresTextures={texturesAreRead}.");
+        }
+
+        PreparePlanarColorTextures(queue, upload.Textures, false, ordered, texturesAreRead);
         TraceGraphicsSuccess("[graphics] indexed-ui PREPARED.");
     }
 }

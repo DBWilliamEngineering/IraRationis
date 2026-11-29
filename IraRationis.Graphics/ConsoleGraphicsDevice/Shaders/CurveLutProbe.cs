@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Runtime.InteropServices;
+using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Textures.Models;
 using IraRationis.Shaders.Compute;
@@ -82,11 +83,28 @@ public static unsafe partial class ConsoleGraphicsDevice
             MemoryMarshal.AsBytes(curves).CopyTo(data.AsSpan(CurveDataOffset));
             utility.PrepareVersionedUpload(data);
             RecordCurveLutDispatch(utility, texture, root, pipeline, 41, 1);
-            TransitionHostResource(utility.List, texture, 0, CopySource);
-            RecordHostTextureTransfer(utility.List, texture, readback, bytes,
-                new HostTextureTransferFootprint(0, 41, width, 1, bytes, 0), false);
-            TransitionHostResource(utility.List, texture, CopySource, 0);
-            utility.SubmitAndWait(queue);
+
+            if (segments == 3)
+            {
+                using var ordered = new OrderedTextureUploads(queue);
+                using var consumer = AcquireUtilityContext(0, 0);
+                RecordCurveLutReadback(consumer.List, texture, readback, width, bytes);
+
+                var previousReuse = Interlocked.Read(ref _lutSegmentFencesReused);
+                ordered.SubmitLutDispatch(utility, "[graphics-probe] Ordered curve LUT dispatch completed.");
+                consumer.SubmitAndWait(queue);
+                ordered.CompleteAfterFence();
+
+                if (ordered.HasPendingLutDispatch || Interlocked.Read(ref _lutSegmentFencesReused) != previousReuse + 1)
+                {
+                    throw new InvalidOperationException("Curve LUT dispatch did not retire with its consumer fence.");
+                }
+            }
+            else
+            {
+                RecordCurveLutReadback(utility.List, texture, readback, width, bytes);
+                utility.SubmitAndWait(queue);
+            }
 
             var read = new HostRange { End = bytes };
             var noWrite = default(HostRange);
@@ -144,5 +162,13 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
             }
         }
+    }
+
+    private static void RecordCurveLutReadback(nint list, nint texture, nint readback, uint width, uint rowPitch)
+    {
+        TransitionHostResource(list, texture, 0, CopySource);
+        RecordHostTextureTransfer(list, texture, readback, rowPitch,
+            new HostTextureTransferFootprint(0, 41, width, 1, rowPitch, 0), false);
+        TransitionHostResource(list, texture, CopySource, 0);
     }
 }

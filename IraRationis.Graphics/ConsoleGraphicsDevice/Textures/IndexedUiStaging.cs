@@ -4,6 +4,7 @@ using System.Buffers;
 using IraRationis.Graphics.Diagnostics;
 using IraRationis.Graphics.Textures.Models;
 using IraRationis.Shaders.Raster;
+using IraRationis.Shaders.Raster.Models;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
@@ -142,6 +143,12 @@ public static partial class ConsoleGraphicsDevice
             !AreIndexedUiBatchesPresent(upload.Plan, indices, vertices, offset, upload.VertexConstantBytes, batchBytes))
         {
             Environment.FailFast($"[graphics] Indexed UI {upload.Variant} vertex selected constants outside its CBV.");
+        }
+
+        if (upload.Variant == IndexedUiVariant.BatchedDualTexture)
+        {
+            upload.Coverage = IndexedUiCoverageParameters.Read(constants.Slice(upload.PixelConstantOffset,
+                pixelConstantBytes));
         }
 
         if (IndexedUiSourceTraceEnabled)

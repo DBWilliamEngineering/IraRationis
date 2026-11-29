@@ -67,9 +67,18 @@ try {
     # Each fixture normalizes the expected guest sentinel 42 to test exit code 0.
     # Run in a child PowerShell so fixture failures cannot terminate this runner.
     $shell = (Get-Process -Id $PID).Path
-    foreach ($fixture in $fixtureNames) {
-        $path = Join-Path $repository "tests/native/$fixture.ps1"
-        Invoke-IrxStep "Native $fixture fixture" $shell @('-NoProfile', '-NonInteractive', '-File', $path, '-Irx', $irx) (Join-Path $output "$fixture.log")
+    $localServicesSetting = 'IRX_RUNTIME_LOCAL_SERVICES'
+    $previousLocalServices = [Environment]::GetEnvironmentVariable($localServicesSetting, 'Process')
+    try {
+        # The authored fixtures exercise guest execution independently of the title's account services.
+        [Environment]::SetEnvironmentVariable($localServicesSetting, '0', 'Process')
+        foreach ($fixture in $fixtureNames) {
+            $path = Join-Path $repository "tests/native/$fixture.ps1"
+            Invoke-IrxStep "Native $fixture fixture" $shell @('-NoProfile', '-NonInteractive', '-File', $path, '-Irx', $irx) (Join-Path $output "$fixture.log")
+        }
+    }
+    finally {
+        [Environment]::SetEnvironmentVariable($localServicesSetting, $previousLocalServices, 'Process')
     }
     Write-Host "Validation passed. Logs: $output"
 }

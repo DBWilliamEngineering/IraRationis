@@ -48,6 +48,18 @@ internal static class Program
                 return DeviceProbe.Execute(Console.Out);
             }
 
+            if (args.Length > 0 && args[0] == "pipeline-resolve")
+            {
+                if (args is [_, var archive, var capture])
+                {
+                    return PipelineResolveCommand.Execute(archive, capture, Console.Out);
+                }
+
+                PrintUsage(Console.Error);
+
+                return 2;
+            }
+
             switch (args.Length)
             {
                 case > 0 when args[0] == "present-probe":
@@ -220,6 +232,8 @@ internal static class Program
         writer.WriteLine("       irx media-probe --mf <local MP4> [--play|--gpu]");
 
         writer.WriteLine("       irx inspect [file] | irx shader <file> | irx archive <file>");
+
+        writer.WriteLine("       irx pipeline-resolve <shader-archive> <capture-directory>");
 
         writer.WriteLine(
             "Omit the run path to open the Windows executable picker. Run only trusted title files; this is not a sandbox.");

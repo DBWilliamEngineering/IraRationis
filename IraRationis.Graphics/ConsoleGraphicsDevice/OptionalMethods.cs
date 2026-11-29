@@ -8,36 +8,40 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private const int UnknownPipelineLegacySlot = 57;
-    private const int UnknownPipelineModernSlot = 67;
+    private const int CachedGraphicsPipelineSlot = 57;
+    private const int CachedComputePipelineSlot = 67;
     private const int DebugErrorFilterSlot = 69;
-    private static long _unknownPipelineLegacyCalls;
-    private static long _unknownPipelineModernCalls;
+    private const int LastCachedPipelineCaptureCall = 32_768;
+    private static long _cachedGraphicsPipelineCalls;
+    private static long _cachedComputePipelineCalls;
 
     private static void RegisterOptionalDeviceMethods(nint* device)
     {
-        device[UnknownPipelineLegacySlot] =
-            (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&RejectUnknownPipelineLegacy;
+        device[CachedGraphicsPipelineSlot] =
+            (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&RejectCachedGraphicsPipeline;
 
-        device[UnknownPipelineModernSlot] =
-            (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&RejectUnknownPipelineModern;
+        device[CachedComputePipelineSlot] =
+            (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&CreateCachedComputePipeline;
 
         device[DebugErrorFilterSlot] = (nint)(delegate* unmanaged[Stdcall]<int>)&IgnoreDebugErrorFilter;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RejectUnknownPipelineLegacy(nint self, nint description, Guid* iid, nint* output)
+    private static int RejectCachedGraphicsPipeline(nint self, nint description, Guid* iid, nint* output)
     {
-        return RejectUnknownPipeline(UnknownPipelineLegacySlot, description, output, ref _unknownPipelineLegacyCalls);
+        return RejectCachedPipeline(CachedGraphicsPipelineSlot, description, output, ref _cachedGraphicsPipelineCalls);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RejectUnknownPipelineModern(nint self, nint description, Guid* iid, nint* output)
+    private static int CreateCachedComputePipeline(nint self, nint description, Guid* iid, nint* output)
     {
-        return RejectUnknownPipeline(UnknownPipelineModernSlot, description, output, ref _unknownPipelineModernCalls);
+        return
+            TryCreateCachedComputePipeline(description, iid, output, out var result)
+                ? result
+                : RejectCachedPipeline(CachedComputePipelineSlot, description, output, ref _cachedComputePipelineCalls);
     }
 
-    private static int RejectUnknownPipeline(int slot, nint description, nint* output, ref long counter)
+    private static int RejectCachedPipeline(int slot, nint description, nint* output, ref long counter)
     {
         if (output != null)
         {
@@ -45,12 +49,19 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var calls = Interlocked.Increment(ref counter);
+        var graphics = slot == CachedGraphicsPipelineSlot;
+        var sampled = calls <= 4 || (calls & (calls - 1)) == 0;
+        var captureSample = sampled && calls <= LastCachedPipelineCaptureCall;
 
-        if (calls <= 4 || (calls & (calls - 1)) == 0)
+        if (sampled)
         {
-            // The description layout is unknown. Never dereference it speculatively.
             Console.WriteLine(
-                $"[graphics] Optional pipeline slot 0x{slot * 8:X}: call={calls}, description=0x{(nuint)description:X}; returning E_NOTIMPL (0x80004001), no pipeline created.");
+                $"[graphics] Cached pipeline slot 0x{slot * 8:X}: graphics={graphics}; call={calls}; translation unavailable; HRESULT=0x80004001.");
+        }
+
+        if (CachedPipelineCapturePath is not null && (graphics || captureSample))
+        {
+            CaptureCachedPipeline(description, graphics, calls, captureSample);
         }
 
         return NotImplemented;
@@ -65,10 +76,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void ValidateOptionalDeviceRegistration(nint* device)
     {
-        if (device[UnknownPipelineLegacySlot]
-            != (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&RejectUnknownPipelineLegacy ||
-            device[UnknownPipelineModernSlot]
-            != (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&RejectUnknownPipelineModern ||
+        if (device[CachedGraphicsPipelineSlot]
+            != (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&RejectCachedGraphicsPipeline ||
+            device[CachedComputePipelineSlot]
+            != (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&CreateCachedComputePipeline ||
             device[DebugErrorFilterSlot] != (nint)(delegate* unmanaged[Stdcall]<int>)&IgnoreDebugErrorFilter)
         {
             throw new InvalidOperationException("Optional device ABI registration failed (0x1C8, 0x218 or 0x228).");
@@ -84,7 +95,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         return index switch
         {
-            UnknownPipelineLegacySlot or UnknownPipelineModernSlot => "registered-rejection-only",
+            CachedGraphicsPipelineSlot => "registered-rejection-only",
+            CachedComputePipelineSlot => "registered-verified-archive-subset",
             DebugErrorFilterSlot => "registered-debug-noop",
             _ => null
         };
@@ -92,11 +104,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void VerifyOptionalDeviceAbi(nint* device)
     {
-        foreach (var slot in new[] { UnknownPipelineLegacySlot, UnknownPipelineModernSlot })
+        foreach (var slot in new[] { CachedGraphicsPipelineSlot, CachedComputePipelineSlot })
         {
             var reject = (delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)device[slot];
             var output = (nint)123;
-            // Deliberately invalid description: rejecting the call must not read it.
+
+            // A failed diagnostic read must preserve the rejection ABI.
             if (reject(0, 1, null, &output) != NotImplemented || output != 0 ||
                 reject(0, 0, null, null) != NotImplemented)
             {
@@ -112,9 +125,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         // These probes run before title execution and must not consume its initial log budget.
-        Interlocked.Exchange(ref _unknownPipelineLegacyCalls, 0);
+        Interlocked.Exchange(ref _cachedGraphicsPipelineCalls, 0);
 
-        Interlocked.Exchange(ref _unknownPipelineModernCalls, 0);
+        Interlocked.Exchange(ref _cachedComputePipelineCalls, 0);
 
         Console.WriteLine("[graphics-probe] Optional device rejection and debug filter ABI passed.");
     }

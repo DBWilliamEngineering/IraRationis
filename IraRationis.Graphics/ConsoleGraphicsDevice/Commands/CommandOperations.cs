@@ -831,9 +831,6 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            // Production OM binding may allocate the target before draw validation.
-            CheckHostResult(MaterializeHostResource(guest, out var initialHost), "Clear probe pre-materialization");
-
             var descriptor = stackalloc byte[128];
             var rtv = (delegate* unmanaged[Stdcall]<nint, nint, uint*, ulong, void>)Slot(device, 20);
 
@@ -841,8 +838,16 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             rtv(device, guest, viewFormat == 0 ? null : view, (ulong)descriptor);
 
-            if (!TryResolveClear(list, (ulong)descriptor, 20, out var firstHost, out var firstHandle, out _) ||
-                firstHost != initialHost)
+            var target = (ulong)descriptor;
+            var bind = (delegate* unmanaged[Stdcall]<nint, uint, ulong*, int, ulong*, void>)&RecordRenderTargets;
+            bind(list, 1, &target, 0, null);
+
+            if (!state.Owned.Contains(guest) || ((ResourceObject*)guest)->HostResource != 0)
+            {
+                throw new InvalidOperationException("Binding must retain the guest target without allocating a host texture.");
+            }
+
+            if (!TryResolveClear(list, target, 20, out var firstHost, out var firstHandle, out _) || firstHost == 0)
             {
                 throw new InvalidOperationException("Clear probe failed to resolve a target descriptor.");
             }
@@ -877,7 +882,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             var host = ((ResourceObject*)guest)->HostResource;
 
-            if (host == 0 || host != initialHost || state.HostViews.Count != viewsBeforeClear ||
+            if (host != firstHost || state.HostViews.Count != viewsBeforeClear ||
                 ((ResourceObject*)guest)->Description.Format != resourceFormat)
             {
                 throw new InvalidOperationException("Clear probe did not reuse the original host RTV.");

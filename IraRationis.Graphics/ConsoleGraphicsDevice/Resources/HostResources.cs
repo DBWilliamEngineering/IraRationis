@@ -35,8 +35,6 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static readonly Lock HostResourceGate = new();
     private static ulong _hostResourceBytes;
 
-    private static int _hostTargetsReported;
-
     internal static ResourceDescription HostBufferDescription(ulong bytes)
     {
         return new ResourceDescription
@@ -136,6 +134,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             resource->HostCharge = footprint.Size;
 
             _hostResourceBytes += footprint.Size;
+            TraceTextureBacking(resource);
 
             host = created;
 
@@ -143,8 +142,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    // Resolve our descriptor token, not a host CPU descriptor handle. No OM binding yet.
-    private static void MaterializeBoundTarget(RecordedCommandState state, ulong handle, uint kind)
+    private static void RetainBoundTarget(RecordedCommandState state, ulong handle, uint kind)
     {
         if (handle == 0)
         {
@@ -176,14 +174,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         state.RetainObject(record.Resource);
 
-        var resultCode = MaterializeHostResource(record.Resource, out _);
-        var reported = Interlocked.Increment(ref _hostTargetsReported);
-
-        if (reported <= 4 || (reported & (reported - 1)) == 0)
-        {
-            Console.Error.WriteLine(
-                $"[graphics] Target host materialization #{reported}: HRESULT=0x{resultCode:X8}; allocation only, no host view binding or guest data upload.");
-        }
+        TraceTextureTargetBinding((ResourceObject*)record.Resource);
     }
 
     private static void ReleaseHostResource(ResourceObject* resource)

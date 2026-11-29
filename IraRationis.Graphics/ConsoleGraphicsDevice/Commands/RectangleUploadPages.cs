@@ -16,6 +16,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int LargeRectangleUploadPageBytes = 4 * 1024 * 1024;
     private const int MinimumLargeRectangleUpload = 256 * 1024;
     private const int MaximumSharedLargeRectangleUpload = LargeRectangleUploadPageBytes / 2;
+    private const int MaximumSmallUploadPadding = 4 * 1024;
+    private const int MinimumRecycledSmallUpload = RectangleUploadPageBytes - MaximumSmallUploadPadding;
     private const int RecycledUploadAlignment = 64 * 1024;
     private static readonly bool UseRectangleUploadPages =
         Environment.GetEnvironmentVariable("IRX_RECTANGLE_UPLOAD_PAGES") != "0";
@@ -179,8 +181,10 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         roundedBytes = 0;
 
-        if (bytes != RectangleUploadPageBytes &&
-            (bytes < MinimumLargeRectangleUpload || bytes > LargeRectangleUploadPageBytes))
+        var fitsSmallBucket = bytes is >= MinimumRecycledSmallUpload and <= RectangleUploadPageBytes;
+        var fitsMultiPageBucket = bytes is > RectangleUploadPageBytes and <= LargeRectangleUploadPageBytes;
+
+        if (!fitsSmallBucket && !fitsMultiPageBucket)
         {
             return false;
         }
@@ -335,9 +339,34 @@ public static unsafe partial class ConsoleGraphicsDevice
             !TryGetRecycledUploadSize(RectangleUploadPageBytes, RectangleUploadPageBytes, out var pageBytes) ||
             pageBytes != RectangleUploadPageBytes ||
             TryGetRecycledUploadSize(RectangleUploadPageBytes, RectangleUploadPageBytes - 1, out _) ||
-            TryGetRecycledUploadSize(RectangleUploadPageBytes + 1, UploadBudget, out _))
+            TryGetRecycledUploadSize(LargeRectangleUploadPageBytes + 1, UploadBudget, out _))
         {
             throw new InvalidOperationException("Rectangle upload recycling size class or budget check failed.");
+        }
+
+        const int recordedRectangleBytes = 65_004;
+
+        if (!TryGetRecycledUploadSize(recordedRectangleBytes, RectangleUploadPageBytes, out var capacityBytes) ||
+            capacityBytes != RectangleUploadPageBytes ||
+            TryGetRecycledUploadSize(recordedRectangleBytes, recordedRectangleBytes, out _) ||
+            TryGetRecycledUploadSize(MinimumRecycledSmallUpload - 1, UploadBudget, out _) ||
+            GetRectangleUploadPageSize(recordedRectangleBytes, true, true) != 0)
+        {
+            throw new InvalidOperationException("Near-page rectangle capacity or dedicated upload checks failed.");
+        }
+
+        const int mediumRequestBytes = RectangleUploadPageBytes + 1;
+        const int mediumCapacityBytes = RectangleUploadPageBytes * 2;
+        const int maximumMediumRequestBytes = MinimumLargeRectangleUpload - 1;
+
+        if (!TryGetRecycledUploadSize(mediumRequestBytes, mediumCapacityBytes, out var mediumCapacity) ||
+            mediumCapacity != mediumCapacityBytes ||
+            TryGetRecycledUploadSize(mediumRequestBytes, mediumCapacityBytes - 1, out _) ||
+            !TryGetRecycledUploadSize(maximumMediumRequestBytes, MinimumLargeRectangleUpload, out var upperCapacity) ||
+            upperCapacity != MinimumLargeRectangleUpload ||
+            GetRectangleUploadPageSize(mediumRequestBytes, true, true) != 0)
+        {
+            throw new InvalidOperationException("Medium rectangle recycling capacity or dedicated upload checks failed.");
         }
 
         var buffer = new RectangleUploadBuffer(1, 2, 0x10000, allocationBytes);

@@ -406,7 +406,7 @@ public sealed unsafe class MovieAudioImportTrace : IImportResolver, IDisposable
         var endpoint = trace._endpointTrace!;
 
         if (!AudioMixerScheduling.IsCurrentEndpointObserved || Volatile.Read(ref trace._disposed) != 0 ||
-            Volatile.Read(ref trace._reports) >= MaximumReports || !endpoint.Observes(handle))
+            Volatile.Read(ref trace._reports) >= MaximumReports || endpoint.ObserveWait(handle) is not { } observed)
         {
             return original(handle, milliseconds);
         }
@@ -416,7 +416,7 @@ public sealed unsafe class MovieAudioImportTrace : IImportResolver, IDisposable
 
         try
         {
-            endpoint.RecordWait(result);
+            endpoint.RecordWait(observed, result);
         }
         finally
         {
@@ -532,7 +532,16 @@ public sealed unsafe class MovieAudioImportTrace : IImportResolver, IDisposable
         if (Volatile.Read(ref trace._disposed) == 0 && trace._tracks.TryGetValue(channel, out var track) &&
             track.RecordReady(result != 0))
         {
-            track.RecordReadyObservation(channel, result != 0);
+            var error = NativeErrorState.Capture();
+
+            try
+            {
+                track.RecordReadyObservation(channel, result != 0);
+            }
+            finally
+            {
+                error.Restore();
+            }
         }
 
         return result;
@@ -580,24 +589,24 @@ public sealed unsafe class MovieAudioImportTrace : IImportResolver, IDisposable
             var now = Stopwatch.GetTimestamp();
             var elapsed = Stopwatch.GetElapsedTime(_started, now);
 
-            if (_mixerWaitAudit.TakeReport() is { } waitReport && !ReportSample(elapsed, waitReport))
+            if (_mixerWaitAudit.TakeReport() is { } waitReport && !ReportSample(elapsed, now, waitReport))
             {
                 return;
             }
 
-            if (_endpointTrace?.TakeReport(now) is { } endpointReport && !ReportSample(elapsed, endpointReport))
+            if (_endpointTrace?.TakeReport(now) is { } endpointReport && !ReportSample(elapsed, now, endpointReport))
             {
                 return;
             }
 
-            if (_frameTrace?.TakeReport(now) is { } frameReport && !ReportSample(elapsed, frameReport))
+            if (_frameTrace?.TakeReport(now) is { } frameReport && !ReportSample(elapsed, now, frameReport))
             {
                 return;
             }
 
             foreach (var (_, track) in _tracks)
             {
-                if (track.TakeReport(now) is { } report && !ReportSample(elapsed, report))
+                if (track.TakeReport(now) is { } report && !ReportSample(elapsed, now, report))
                 {
                     break;
                 }
@@ -613,9 +622,9 @@ public sealed unsafe class MovieAudioImportTrace : IImportResolver, IDisposable
         }
     }
 
-    private bool ReportSample(TimeSpan elapsed, string report)
+    private bool ReportSample(TimeSpan elapsed, long timestamp, string report)
     {
-        Note(FormattableString.Invariant($"elapsedMs={elapsed.TotalMilliseconds:F0}; {report}"));
+        Note(FormattableString.Invariant($"elapsedMs={elapsed.TotalMilliseconds:F0}; qpc={timestamp}; qpcFrequency={Stopwatch.Frequency}; {report}"));
 
         if (Interlocked.Increment(ref _reports) < MaximumReports)
         {

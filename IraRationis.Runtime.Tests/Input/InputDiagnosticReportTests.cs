@@ -62,11 +62,15 @@ internal static class InputDiagnosticReportTests
         report.Write(InputDiagnosticCategory.FindDeviceFailure, 0, static _ => "result=0x838A0002");
         report.Write(InputDiagnosticCategory.GuestYPressed, 0, static _ => "Y=True");
         report.Write(InputDiagnosticCategory.GuestYReleased, 0, static _ => "Y=False");
+        report.Write(InputDiagnosticCategory.GuestAPressed, 0, static _ => "A=True");
+        report.Write(InputDiagnosticCategory.GuestAReleased, 0, static _ => "A=False");
 
-        Require(records[^3].Contains("event=FindDeviceFailure;", StringComparison.Ordinal)
-                && records[^2].Contains("event=GuestYPressed;", StringComparison.Ordinal)
-                && records[^1].Contains("event=GuestYReleased;", StringComparison.Ordinal),
-            "Frequent polling must not consume lookup failures or the first guest Y press and release records.");
+        Require(records[^5].Contains("event=FindDeviceFailure;", StringComparison.Ordinal)
+                && records[^4].Contains("event=GuestYPressed;", StringComparison.Ordinal)
+                && records[^3].Contains("event=GuestYReleased;", StringComparison.Ordinal)
+                && records[^2].Contains("event=GuestAPressed;", StringComparison.Ordinal)
+                && records[^1].Contains("event=GuestAReleased;", StringComparison.Ordinal),
+            "Frequent polling must leave each button edge and lookup failure its own report budget.");
     }
 
     private static void ConcurrentReportsStayBounded()

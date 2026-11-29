@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using IraRationis.Shaders.Raster.Models;
+
 namespace IraRationis.Shaders.Raster;
 
 public static class IndexedUiCompiler
@@ -402,6 +404,15 @@ public static class IndexedUiCompiler
         {
             float4 color = saturate(mad(input.multiplier, input.color, input.addend));
             precise float opacity = LegacyMultiply(color.a, input.batchAndOpacity.a);
+            const float packedIdCount = 65536.0f;
+            const float unsignedConversionLimit = 4294967296.0f;
+
+            [branch] if (coverageOpacity == 1.0f ||
+                (selectionId >= packedIdCount && selectionId < unsignedConversionLimit))
+            {
+                return float4(HalfRtz(color.r), HalfRtz(color.g), HalfRtz(color.b), HalfRtz(opacity));
+            }
+
             precise float2 inverseExtent = rcp(screenExtent);
             precise float2 screenUv = float2(LegacyMultiply(input.position.x, inverseExtent.x),
                 LegacyMultiply(input.position.y, inverseExtent.y));
@@ -513,7 +524,7 @@ public static class IndexedUiCompiler
         return variant switch
         {
             IndexedUiVariant.Dithered => 16,
-            IndexedUiVariant.BatchedDualTexture => 32,
+            IndexedUiVariant.BatchedDualTexture => IndexedUiCoverageParameters.BufferBytes,
             _ => 0
         };
     }

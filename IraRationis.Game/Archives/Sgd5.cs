@@ -9,6 +9,9 @@ namespace IraRationis.Game.Archives;
 public static class Sgd5
 {
     private const int MaxUnpackedSize = 64 << 20;
+    private const int RecordSizePrefixBytes = sizeof(uint);
+    private const int HeaderBytesFromMarker = 3 * sizeof(uint);
+    private const int FullRecordHeaderBytes = RecordSizePrefixBytes + HeaderBytesFromMarker;
     private static readonly byte[] Marker = [0xE7, 0xDC, 0x0D, 0];
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
@@ -42,6 +45,33 @@ public static class Sgd5
         }
     }
 
+    public static byte[]? ReadPayloadAt(Stream file, int markerOffset, int maximumPayloadBytes)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+
+        if (!file.CanSeek || !file.CanRead || markerOffset < RecordSizePrefixBytes ||
+            maximumPayloadBytes is <= 0 or > MaxUnpackedSize || markerOffset > file.Length - HeaderBytesFromMarker)
+        {
+            return null;
+        }
+
+        Span<byte> header = stackalloc byte[FullRecordHeaderBytes];
+        file.Position = markerOffset - RecordSizePrefixBytes;
+        file.ReadExactly(header);
+
+        if (!TryReadRecordSizes(header, out var recordBytes, out var unpackedBytes) ||
+            recordBytes - HeaderBytesFromMarker > maximumPayloadBytes || unpackedBytes > maximumPayloadBytes ||
+            recordBytes - HeaderBytesFromMarker > file.Length - file.Position)
+        {
+            return null;
+        }
+
+        var packed = GC.AllocateUninitializedArray<byte>((int)recordBytes - HeaderBytesFromMarker);
+        file.ReadExactly(packed);
+
+        return new Sgd5Record(markerOffset, null, 0, packed, (int)unpackedBytes).Unpack();
+    }
+
     private static int FindMarker(ReadOnlyMemory<byte> file)
     {
         return file.Span.IndexOf(Marker);
@@ -55,11 +85,8 @@ public static class Sgd5
         }
 
         var bytes = file.Span;
-        var size = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(offset - 4)..]);
-        var repeatedSize = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(offset + 4)..]);
-        var unpacked = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(offset + 8)..]);
-
-        if (size != repeatedSize || size < 12 || size > file.Length - offset || unpacked > MaxUnpackedSize)
+        if (!TryReadRecordSizes(bytes[(offset - RecordSizePrefixBytes)..], out var size, out var unpacked) ||
+            size > file.Length - offset)
         {
             return null;
         }
@@ -70,6 +97,17 @@ public static class Sgd5
         var packed = file.Slice(offset + 12, (int)size - 12);
 
         return new Sgd5Record(offset, name, kind, packed, (int)unpacked);
+    }
+
+    private static bool TryReadRecordSizes(ReadOnlySpan<byte> header, out uint recordBytes, out uint unpackedBytes)
+    {
+        recordBytes = BinaryPrimitives.ReadUInt32LittleEndian(header);
+        var markerMatches = header.Slice(RecordSizePrefixBytes, Marker.Length).SequenceEqual(Marker);
+        var repeatedSize = BinaryPrimitives.ReadUInt32LittleEndian(header[(2 * sizeof(uint))..]);
+        unpackedBytes = BinaryPrimitives.ReadUInt32LittleEndian(header[(3 * sizeof(uint))..]);
+
+        return markerMatches && recordBytes == repeatedSize && recordBytes >= HeaderBytesFromMarker &&
+               unpackedBytes <= MaxUnpackedSize;
     }
 
     private static string? ReadName(ReadOnlySpan<byte> file, int terminator)

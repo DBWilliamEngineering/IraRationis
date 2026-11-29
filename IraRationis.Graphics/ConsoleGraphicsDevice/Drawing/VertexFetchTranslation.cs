@@ -730,6 +730,21 @@ public static unsafe partial class ConsoleGraphicsDevice
         Console.WriteLine(
             "[graphics-probe] sRGB texture-strip host shader compilation and root serialization passed (no GPU draw).");
 
+        if (CompileHostShader(DepthDownsampleCompiler.HostSource, "ps_5_1", Console.Out) == null)
+        {
+            throw new InvalidOperationException("Maximum-depth downsample host pixel shader compilation failed.");
+        }
+
+        Console.WriteLine("[graphics-probe] Maximum-depth downsample host pixel shader compiled.");
+
+        if (CompileHostShader(EntityMaskClearDepthCompiler.VertexSource, "vs_5_1", Console.Out) == null ||
+            CompileHostShader(EntityMaskClearDepthCompiler.PixelSource, "ps_5_1", Console.Out) == null)
+        {
+            throw new InvalidOperationException("Entity-mask clear and depth-copy host shader compilation failed.");
+        }
+
+        Console.WriteLine("[graphics-probe] Entity-mask clear and depth-copy host shaders compiled.");
+
         foreach (var format in new uint[] { 41, 56, 58, 16, 35, 37, 2, 28, 31 }
                      .Where(static format =>
                          CompileHostShader(CurveLutCompiler

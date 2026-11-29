@@ -49,14 +49,30 @@ public static unsafe partial class ConsoleGraphicsDevice
         return false;
     }
 
-    private static void MarkGpuWrite(nint resource, nint queue)
+    private static void MarkGpuWrite(nint resource, nint queue, [CallerMemberName] string operation = "")
     {
         if (!IsResource(resource) || queue == 0)
         {
             return;
         }
 
-        Volatile.Write(ref ((ResourceObject*)resource)->HostWriterQueue, queue);
+        var backing = (ResourceObject*)resource;
+
+        if (TextureBackingHistory is null || !ShouldTraceTextureBacking(backing))
+        {
+            Volatile.Write(ref backing->HostWriterQueue, queue);
+
+            return;
+        }
+
+        lock (TextureBackingHistoryGate)
+        {
+            if (Volatile.Read(ref backing->HostWriterQueue) != queue)
+            {
+                Volatile.Write(ref backing->HostWriterQueue, queue);
+                AppendTextureBackingEvent(backing, queue, operation);
+            }
+        }
     }
 
     private static nint GetResourceWriterQueue(nint resource)
@@ -1201,7 +1217,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             var versioned = VersionedTextureUploadsEnabled && plan.Bytes <= 16UL * 1024 * 1024;
 
-            var utility = AcquireUtilityContext(plan.Bytes, 0, versioned);
+            var utility = AcquireTextureUploadContext(plan.Bytes, versioned);
             var transferred = false;
             try
             {

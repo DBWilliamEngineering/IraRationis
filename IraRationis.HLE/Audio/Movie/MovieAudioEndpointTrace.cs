@@ -22,11 +22,10 @@ internal sealed class MovieAudioEndpointTrace
     private const int LaneQueuedBytesOffset = 0x08;
     private const uint WaitSignaled = 0;
     private const uint WaitTimeout = 258;
-    private nint _bufferEvent;
+    private MovieAudioEndpointEvent? _bufferEvent;
+    private long _eventGeneration;
     private long _failures;
-    private long _lastSignal;
     private long _maxSignalGapTicks;
-
     private nint _mixerState;
     private long _signals;
     private long _timeouts;
@@ -43,16 +42,19 @@ internal sealed class MovieAudioEndpointTrace
             return;
         }
 
-        Volatile.Write(ref _bufferEvent, 0);
-        Interlocked.Exchange(ref _lastSignal, 0);
+        ClearObservation(mixerState);
     }
 
-    internal bool Observes(nint handle)
+    internal MovieAudioEndpointEvent? ObserveWait(nint handle)
     {
-        return handle != 0 && handle == Volatile.Read(ref _bufferEvent);
+        var observed = Volatile.Read(ref _bufferEvent);
+
+        return observed is not null && observed.Handle == handle && observed.MixerState == Volatile.Read(ref _mixerState)
+            ? observed
+            : null;
     }
 
-    internal void RecordWait(uint result)
+    internal void RecordWait(MovieAudioEndpointEvent observed, uint result)
     {
         if (result == WaitTimeout)
         {
@@ -69,7 +71,7 @@ internal sealed class MovieAudioEndpointTrace
         }
 
         var now = Stopwatch.GetTimestamp();
-        var previous = Interlocked.Exchange(ref _lastSignal, now);
+        var previous = observed.RecordSignal(now);
 
         if (previous != 0)
         {
@@ -99,14 +101,14 @@ internal sealed class MovieAudioEndpointTrace
         Span<byte> active = stackalloc byte[1];
         if (!TryReadAt(state, SpatialActiveOffset, active) || active[0] > 1)
         {
-            Volatile.Write(ref _bufferEvent, 0);
+            ClearObservation(state);
 
             return "spatialOutput=unavailable";
         }
 
         if (active[0] == 0)
         {
-            Volatile.Write(ref _bufferEvent, 0);
+            ClearObservation(state);
 
             return "spatialOutput=inactive";
         }
@@ -119,7 +121,7 @@ internal sealed class MovieAudioEndpointTrace
             !TryReadAt(output, ActivatedStreamCountOffset, stream) || ReadUInt32(count, 0) != 1 ||
             ReadUInt32(stream, 0) != 1 || ReadPointer(stream, FirstStreamOffset - ActivatedStreamCountOffset) == 0)
         {
-            Volatile.Write(ref _bufferEvent, 0);
+            ClearObservation(state);
 
             return "spatialOutput=unavailable-stream-layout";
         }
@@ -127,18 +129,29 @@ internal sealed class MovieAudioEndpointTrace
         var bufferEvent = ReadPointer(stream, FirstEventOffset - ActivatedStreamCountOffset);
         if (bufferEvent == 0)
         {
-            Volatile.Write(ref _bufferEvent, 0);
+            ClearObservation(state);
 
             return "spatialOutput=unavailable-event";
         }
 
-        if (Interlocked.Exchange(ref _bufferEvent, bufferEvent) != bufferEvent)
+        if (Volatile.Read(ref _mixerState) != state)
         {
-            Interlocked.Exchange(ref _lastSignal, 0);
+            return null;
         }
 
+        var observed = Volatile.Read(ref _bufferEvent);
+        var eventChanged = observed is null || observed.Handle != bufferEvent || observed.MixerState != state;
+
+        if (eventChanged)
+        {
+            observed = new MovieAudioEndpointEvent(bufferEvent, state, Interlocked.Increment(ref _eventGeneration));
+
+            Volatile.Write(ref _bufferEvent, observed);
+        }
+
+        var binding = observed!;
         var ring = ReadMixRing(output);
-        var lastSignal = Interlocked.Read(ref _lastSignal);
+        var lastSignal = binding.LastSignal;
         var lastSignalAge = lastSignal == 0
             ? -1
             : Stopwatch.GetElapsedTime(lastSignal, Math.Max(lastSignal, now)).TotalMilliseconds;
@@ -148,7 +161,19 @@ internal sealed class MovieAudioEndpointTrace
             $"spatialOutput=active; endpointSignals={Interlocked.Read(ref _signals)}; endpointTimeouts={Interlocked.Read(ref _timeouts)}; "
             +
             $"endpointWaitFailures={Interlocked.Read(ref _failures)}; endpointMaxSignalGapMs={maxGap:F2}; " +
+            $"endpointEventGeneration={binding.Generation}; endpointEventChanged={eventChanged}; " +
+            $"endpointEventSignals={binding.Signals}; " +
             $"endpointLastSignalAgeMs={lastSignalAge:F2}; {ring}");
+    }
+
+    private void ClearObservation(nint state)
+    {
+        var observed = Volatile.Read(ref _bufferEvent);
+
+        if (observed?.MixerState == state)
+        {
+            _ = Interlocked.CompareExchange(ref _bufferEvent, null, observed);
+        }
     }
 
     private static string ReadMixRing(nint output)

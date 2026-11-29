@@ -53,7 +53,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var mips = view is null ? description.MipLevels : ReadDescriptorUInt32(view, 20);
             var firstSlice = viewDimension == 5 && view is not null ? ReadDescriptorUInt32(view, 24) : 0U;
             var slices = viewDimension == 5 && view is not null ? ReadDescriptorUInt32(view, 28) : 1U;
-            var authority = writer == 0 ? "guest-cpu" : writer == queue ? "same-queue-gpu" : "other-queue-gpu";
+            var writerStatus = writer == 0 ? "untracked" : writer == queue ? "same-queue" : "other-queue";
 
             Console.Error.WriteLine(
                 $"[graphics] Indexed UI source: presents={Interlocked.Read(ref _presentSuccesses)}; variant={upload.Variant}; "
@@ -66,7 +66,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 +
                 $"layout=0x{description.Layout:X}; firstMip={firstMip}; viewMips={mips}; firstSlice={firstSlice}; viewSlices={slices}; "
                 +
-                $"authority={authority}.");
+                $"gpuWriter={writerStatus}.");
         }
     }
 }

@@ -42,6 +42,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var resource = (ResourceObject*)value;
 
+            TraceTextureBacking(resource);
             ReleaseHostResource(resource);
 
             if (resource->OwnedMemory != 0)
@@ -176,6 +177,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             value->FreeHook = freeHook;
             value->AllocationAttributes = attributes;
 
+            TraceTextureCreation(value);
             LiveObjects[(nint)value] = _resourceTable;
 
             if (heap != 0)

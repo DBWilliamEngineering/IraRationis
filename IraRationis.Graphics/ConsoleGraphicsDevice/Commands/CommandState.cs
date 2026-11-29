@@ -288,12 +288,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         foreach (var target in targets)
         {
-            MaterializeBoundTarget(state, target, 20);
+            RetainBoundTarget(state, target, 20);
         }
 
         if (state.Depth is { } depthHandle)
         {
-            MaterializeBoundTarget(state, depthHandle, 21);
+            RetainBoundTarget(state, depthHandle, 21);
         }
     }
 

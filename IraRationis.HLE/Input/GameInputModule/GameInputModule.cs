@@ -28,20 +28,22 @@ public static unsafe partial class GameInputModule
     internal const int Keyboard = 5;
     internal const int DeviceCount = 6;
     internal const int HistoryLimit = 32;
+    private const uint GamepadAButton = 4;
+    private const uint GamepadYButton = 32;
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
     private static readonly Lazy<GameInputHub> Shared = new(() => new GameInputHub());
     private static long _token;
 
     private static readonly (ushort Host, uint Guest)[] PadButtons =
     [
-        (0x0010, 1), (0x0020, 2), (0x1000, 4), (0x2000, 8), (0x4000, 16), (0x8000, 32),
+        (0x0010, 1), (0x0020, 2), (0x1000, GamepadAButton), (0x2000, 8), (0x4000, 16), (0x8000, GamepadYButton),
         (0x0001, 64), (0x0002, 128), (0x0004, 256), (0x0008, 512), (0x0100, 1024),
         (0x0200, 2048), (0x0040, 4096), (0x0080, 8192)
     ];
 
     private static readonly (byte Key, uint Guest)[] FallbackButtons =
     [
-        (0x1B, 1), (0x09, 2), (0x0D, 4), (0x08, 8), ((byte)'X', 16), ((byte)'Y', 32),
+        (0x1B, 1), (0x09, 2), (0x0D, GamepadAButton), (0x08, 8), ((byte)'X', 16), ((byte)'Y', GamepadYButton),
         (0x26, 64), (0x28, 128), (0x25, 256), (0x27, 512), ((byte)'Q', 1024),
         ((byte)'E', 2048), ((byte)'F', 4096), ((byte)'H', 8192)
     ];
@@ -670,7 +672,7 @@ public static unsafe partial class GameInputModule
 
         *output = pad;
 
-        if ((pad.Buttons & 32U) != 0)
+        if ((pad.Buttons & GamepadYButton) != 0)
         {
             ConsoleGraphicsDevice.RequestInputColorTrace();
         }
@@ -679,16 +681,30 @@ public static unsafe partial class GameInputModule
         {
             var observation = Interlocked.Increment(ref _padReads);
             var previous = Interlocked.Exchange(ref GuestButtons[snapshot.Index], unchecked((int)pad.Buttons));
-            var category = GuestReadingCategory(unchecked((uint)previous), pad.Buttons);
+            var previousButtons = unchecked((uint)previous);
+            var reading = (Observation: observation, Snapshot: snapshot, pad.Buttons);
 
-            InputDiagnostics.Write(category,
-                (Observation: observation, Snapshot: snapshot, pad.Buttons),
-                static reading => $"reads={reading.Observation}; slot={reading.Snapshot.Index}; "
-                                  + $"sequence={reading.Snapshot.Sequence}; inputTimestamp={reading.Snapshot.Timestamp}; "
-                                  + $"buttons=0x{reading.Buttons:X8}; Y={(reading.Buttons & 32) != 0}");
+            if (((previousButtons ^ pad.Buttons) & GamepadAButton) != 0)
+            {
+                var accept = (pad.Buttons & GamepadAButton) != 0
+                    ? InputDiagnosticCategory.GuestAPressed
+                    : InputDiagnosticCategory.GuestAReleased;
+
+                InputDiagnostics.Write(accept, reading, DescribeGuestReading);
+            }
+
+            InputDiagnostics.Write(GuestReadingCategory(previousButtons, pad.Buttons), reading, DescribeGuestReading);
         }
 
         return 1;
+    }
+
+    private static string DescribeGuestReading((long Observation, GameInputSnapshot Snapshot, uint Buttons) reading)
+    {
+        return $"reads={reading.Observation}; slot={reading.Snapshot.Index}; "
+               + $"sequence={reading.Snapshot.Sequence}; inputTimestamp={reading.Snapshot.Timestamp}; "
+               + $"buttons=0x{reading.Buttons:X8}; A={(reading.Buttons & GamepadAButton) != 0}; "
+               + $"Y={(reading.Buttons & GamepadYButton) != 0}";
     }
 
     private static InputDiagnosticCategory GuestReadingCategory(uint previousButtons, uint currentButtons)
@@ -698,12 +714,12 @@ public static unsafe partial class GameInputModule
             return InputDiagnosticCategory.GuestReading;
         }
 
-        if (((previousButtons ^ currentButtons) & 32) == 0)
+        if (((previousButtons ^ currentButtons) & GamepadYButton) == 0)
         {
             return InputDiagnosticCategory.GuestButtonsChanged;
         }
 
-        return (currentButtons & 32) != 0
+        return (currentButtons & GamepadYButton) != 0
             ? InputDiagnosticCategory.GuestYPressed
             : InputDiagnosticCategory.GuestYReleased;
     }

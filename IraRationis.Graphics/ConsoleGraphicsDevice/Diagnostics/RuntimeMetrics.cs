@@ -174,6 +174,13 @@ public static partial class ConsoleGraphicsDevice
                     $"[performance] Texture upload queue submissions saved: {Interlocked.Read(ref _textureUploadSubmitsSaved)}.");
             }
 
+            if (EnableOrderedLutDispatch)
+            {
+                Console.Error.WriteLine($"[performance] Ordered LUT dispatch: " +
+                                        $"reusedSegmentFences={Interlocked.Read(ref _lutSegmentFencesReused)}; " +
+                                        $"fallbackFences={Interlocked.Read(ref _lutFallbackFences)}.");
+            }
+
             var rectangleUploads = Interlocked.Read(ref _rectangleUploadSlices);
 
             if (rectangleUploads != 0)

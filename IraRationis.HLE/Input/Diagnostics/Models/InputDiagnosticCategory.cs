@@ -21,5 +21,7 @@ internal enum InputDiagnosticCategory
     DeviceCallbackReturn,
     DeviceCallbackSkipped,
     FindDeviceSuccess,
-    FindDeviceFailure
+    FindDeviceFailure,
+    GuestAPressed,
+    GuestAReleased
 }

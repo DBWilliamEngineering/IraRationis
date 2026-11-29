@@ -157,7 +157,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private static void ExecuteCurveLutCompute(nint queue, ColorLutComputeBoundary boundary)
+    private static void ExecuteCurveLutCompute(nint queue, ColorLutComputeBoundary boundary,
+        OrderedTextureUploads? ordered)
     {
         if (!IsTextureSourceCurrent(boundary.Input) || !IsTextureSourceCurrent(boundary.Output) ||
             !TryGetCurveBuffer(boundary.Input, boundary.CurveBytes, out var address)
@@ -205,17 +206,38 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
         }
 
-        using var utility = AcquireUtilityContext(CurveUploadBytes, 2, true);
-        utility.PrepareVersionedUpload(data);
-        RecordCurveLutDispatch(utility, boundary.OutputHost, boundary.Root, boundary.Pipeline, boundary.CurveFormat,
-            boundary.GroupsX);
-        utility.SubmitAndWait(queue);
-        ReportUtilityExecution();
-        MarkGpuWrite(boundary.Output.Resource, queue);
-        Interlocked.Increment(ref _dispatches);
+        if (writer != queue)
+        {
+            ordered = null;
+        }
 
-        TraceGraphicsSuccess(
-            $"[graphics] curve-lut GPU COMPLETED: segments={boundary.CurveBytes / CurveLutCompiler.SegmentBytes}; texels={count}; format={boundary.CurveFormat}; numerical equivalence unverified.");
+        var completedMessage =
+            $"[graphics] curve-lut GPU COMPLETED: segments={boundary.CurveBytes / CurveLutCompiler.SegmentBytes}; texels={count}; format={boundary.CurveFormat}; numerical equivalence unverified.";
+        var utility = AcquireUtilityContext(CurveUploadBytes, 2, true);
+        var transferred = false;
+
+        try
+        {
+            utility.PrepareVersionedUpload(data);
+            RecordCurveLutDispatch(utility, boundary.OutputHost, boundary.Root, boundary.Pipeline, boundary.CurveFormat,
+                boundary.GroupsX);
+            transferred = SubmitLutDispatch(queue, ordered, utility, completedMessage);
+            ReportUtilityExecution();
+            MarkGpuWrite(boundary.Output.Resource, queue);
+            Interlocked.Increment(ref _dispatches);
+
+            if (!transferred)
+            {
+                TraceGraphicsSuccess(completedMessage);
+            }
+        }
+        finally
+        {
+            if (!transferred)
+            {
+                utility.Dispose();
+            }
+        }
     }
 
     private static void RecordCurveLutDispatch(UtilityContext utility, nint outputHost, nint root, nint pipeline,

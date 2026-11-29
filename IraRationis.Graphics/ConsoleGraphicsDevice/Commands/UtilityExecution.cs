@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using IraRationis.Graphics.Commands;
+using IraRationis.Graphics.Diagnostics.Models;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
@@ -14,6 +15,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         Environment.GetEnvironmentVariable("IRX_ORDERED_TEXTURE_UPLOADS") == "1";
     private static readonly bool EnableBatchedTextureUploads =
         Environment.GetEnvironmentVariable("IRX_BATCH_TEXTURE_UPLOADS") == "1";
+    private static readonly bool EnableOrderedLutDispatch =
+        Environment.GetEnvironmentVariable("IRX_ORDERED_LUT_DISPATCH") == "1";
+    private static long _lutSegmentFencesReused;
+    private static long _lutFallbackFences;
     private static long _orderedTextureUploads;
     private static long _textureUploadSubmitsSaved;
     private static readonly Lock UtilityPoolGate = new();
@@ -36,6 +41,35 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             Console.Error.WriteLine($"[graphics] IRX-R76-ORDERED-UPLOAD: completed={total}; lastBatch={count}.");
         }
+    }
+
+    internal static void ReportOrderedLutDispatch(string completionMessage, bool reusedSegmentFence)
+    {
+        if (reusedSegmentFence)
+        {
+            Interlocked.Increment(ref _lutSegmentFencesReused);
+        }
+        else
+        {
+            Interlocked.Increment(ref _lutFallbackFences);
+        }
+
+        TraceGraphicsSuccess(completionMessage);
+    }
+
+    private static bool SubmitLutDispatch(nint queue, OrderedTextureUploads? ordered, UtilityContext utility,
+        string completionMessage)
+    {
+        if (ordered is null)
+        {
+            utility.SubmitAndWait(queue);
+
+            return false;
+        }
+
+        ordered.SubmitLutDispatch(utility, completionMessage);
+
+        return true;
     }
 
     // Only completed DIRECT utility work is pooled. Never use this for a guest-owned
@@ -78,6 +112,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (context is null)
         {
+            using var allocationTiming = BeginTiming(GraphicsStage.AllocateUtilityContext);
+
             context = new UtilityContext(device, uploadBytes, descriptorCount, versioned);
 
             Interlocked.Increment(ref UtilityCreated);
@@ -103,21 +139,42 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     internal static void ReturnUtilityContext(UtilityContext context)
     {
+        UtilityContext? oldest = null;
+        var retained = false;
+
         lock (UtilityPoolGate)
         {
-            if (UtilityPoolingEnabled && context.Device == (nint)_host &&
-                IdleUtilityContexts.Count < MaximumIdleUtilityContexts &&
-                context.UploadBytes <= MaximumIdleUtilityBytes - _idleUtilityBytes)
+            if (UtilityPoolingEnabled && context.Device == (nint)_host && context.UploadBytes <= MaximumIdleUtilityBytes)
             {
-                IdleUtilityContexts.Add(context);
+                if (!HasRoomForUtilityContext(context.UploadBytes) && IdleUtilityContexts.Count != 0 &&
+                    context.UploadBytes <= MaximumIdleUtilityBytes - _idleUtilityBytes + IdleUtilityContexts[0].UploadBytes)
+                {
+                    oldest = IdleUtilityContexts[0];
+                    IdleUtilityContexts.RemoveAt(0);
+                    _idleUtilityBytes -= oldest.UploadBytes;
+                }
 
-                _idleUtilityBytes += context.UploadBytes;
-
-                return;
+                if (HasRoomForUtilityContext(context.UploadBytes))
+                {
+                    IdleUtilityContexts.Add(context);
+                    _idleUtilityBytes += context.UploadBytes;
+                    retained = true;
+                }
             }
         }
 
-        context.Destroy();
+        oldest?.Destroy();
+
+        if (!retained)
+        {
+            context.Destroy();
+        }
+    }
+
+    private static bool HasRoomForUtilityContext(ulong uploadBytes)
+    {
+        return IdleUtilityContexts.Count < MaximumIdleUtilityContexts &&
+               uploadBytes <= MaximumIdleUtilityBytes - _idleUtilityBytes;
     }
 
     private static void ReportUtilityExecution()

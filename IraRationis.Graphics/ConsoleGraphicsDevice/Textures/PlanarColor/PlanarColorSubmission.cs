@@ -197,7 +197,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void PreparePlanarColorTextures(nint queue, PlanarColorTextureBinding[] textures, bool lookupEnabled,
-        OrderedTextureUploads? ordered = null)
+        OrderedTextureUploads? ordered = null, bool texturesAreRead = true)
     {
         for (var textureIndex = 0; textureIndex < textures.Length; textureIndex++)
         {
@@ -206,14 +206,21 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (writer != 0 && writer != queue)
             {
+                ReportTextureBackingFailure(queue, textures);
                 Environment.FailFast(
                     $"[graphics] planar-color texture {textureIndex} was written on another queue; coherence is not established.");
+            }
+
+            if (!texturesAreRead)
+            {
+                continue;
             }
 
             if (binding.DepthPlaneSubresource.HasValue)
             {
                 if (writer == 0)
                 {
+                    ReportTextureBackingFailure(queue, textures);
                     Environment.FailFast(
                         $"[graphics] depth plane descriptor={binding.Source.Token} requires an earlier GPU write on its queue.");
                 }
@@ -225,6 +232,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 if (lookupEnabled && writer == 0)
                 {
+                    ReportTextureBackingFailure(queue, textures);
                     Environment.FailFast(
                         "[graphics] planar-color Texture3D lookup requires a completed prior same-queue GPU writer; CPU volume upload is unsupported.");
                 }
@@ -232,12 +240,15 @@ public static unsafe partial class ConsoleGraphicsDevice
                 continue;
             }
 
-            if (writer == 0 && !HasEarlierPlanarColorHost(textures, textureIndex) &&
-                !UploadTextureTexture(queue, binding.Source.Resource, binding.Host, ordered))
+            if (writer != 0 || HasEarlierPlanarColorHost(textures, textureIndex) ||
+                UploadTextureTexture(queue, binding.Source.Resource, binding.Host, ordered))
             {
-                Environment.FailFast(
-                    $"[graphics] planar-color plane {textureIndex} upload refused; inspect its layout or source diagnostic.");
+                continue;
             }
+
+            ReportTextureBackingFailure(queue, textures);
+            Environment.FailFast(
+                $"[graphics] planar-color plane {textureIndex} upload refused; inspect its layout or source diagnostic.");
         }
     }
 }

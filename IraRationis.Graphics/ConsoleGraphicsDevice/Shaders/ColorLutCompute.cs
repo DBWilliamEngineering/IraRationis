@@ -21,8 +21,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int ColorLutLargeOffset = 256;
     private const int ColorLutUploadBytes = 3072;
     private const uint ColorLutInputFormat = (uint)DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT;
+    private const string GuestComputeShaderProfile = "cs_5_1";
     private static readonly Lock ColorLutPipelineGate = new();
-    private static readonly Dictionary<uint, byte[]> GuestComputeBytecode = new();
+    private static readonly Dictionary<(string ContainerHash, uint OutputFormat), byte[]> GuestComputeBytecode = new();
     private static int _colorLutExecutionReported;
 
     private static bool RejectColorLutDispatch(string reason)
@@ -170,6 +171,18 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
+    internal static void VerifyColorTransformHostCompilation(TextWriter writer)
+    {
+        var bytecode = CompileHostShader(Rdna2ColorLutCompiler.GetHostSource(), GuestComputeShaderProfile, writer);
+
+        if (bytecode is null)
+        {
+            throw new InvalidOperationException("Color transform host shader compilation failed.");
+        }
+
+        writer.WriteLine($"[graphics-probe] Color transform host bytecode verified; bytes={bytecode.Length}.");
+    }
+
     private static bool TryCreateColorLutPipeline(ComputePipelineState metadata, RecordedCommandState state,
         out nint root, out nint pipeline, uint curveFormat = 0)
     {
@@ -188,11 +201,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             return true;
         }
 
+        var bytecodeKey = (metadata.Hash, curveFormat);
         byte[]? code;
 
         lock (ColorLutPipelineGate)
         {
-            if (!GuestComputeBytecode.TryGetValue(curveFormat, out code))
+            if (!GuestComputeBytecode.TryGetValue(bytecodeKey, out code))
             {
                 try
                 {
@@ -201,13 +215,14 @@ public static unsafe partial class ConsoleGraphicsDevice
                         : CurveLutCompiler.Translate(metadata.Shader.Bytes, curveFormat);
 
                     Console.Error.WriteLine(
-                        $"[graphics] guest compute compiler: format={curveFormat}; compiling cs_5_1.");
+                        $"[graphics] guest compute compiler: shader={metadata.Hash[..16]}; format={curveFormat}; " +
+                        $"preparing {GuestComputeShaderProfile}.");
 
-                    code = CompileHostShader(hlsl, "cs_5_1", Console.Error);
+                    code = CompileHostShader(hlsl, GuestComputeShaderProfile, Console.Error);
 
                     if (code != null)
                     {
-                        GuestComputeBytecode.Add(curveFormat, code);
+                        GuestComputeBytecode.Add(bytecodeKey, code);
                     }
                 }
                 catch (Exception exception)
@@ -509,13 +524,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         return false;
     }
 
-    private static void ExecuteColorLutCompute(nint queue, ColorLutComputeBoundary boundary)
+    private static void ExecuteColorLutCompute(nint queue, ColorLutComputeBoundary boundary,
+        OrderedTextureUploads? ordered)
     {
         using var stageTiming = BeginTiming(GraphicsStage.ExecuteCompute);
 
         if (boundary.CurveFormat != 0)
         {
-            ExecuteCurveLutCompute(queue, boundary);
+            ExecuteCurveLutCompute(queue, boundary, ordered);
 
             return;
         }
@@ -577,10 +593,42 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("R17 output was GPU-written on another queue.");
         }
 
-        using var utility = AcquireUtilityContext(ColorLutUploadBytes, 2, true);
+        if (outputWriter != queue || (writer != 0 && writer != queue))
+        {
+            ordered = null;
+        }
 
-        utility.PrepareVersionedUpload(snapshot);
+        const string completedMessage =
+            "[graphics] IRX-GFX-COMPUTE-R17: GPU COMPLETED 3D color transform (UAV content not numerically verified).";
+        var utility = AcquireUtilityContext(ColorLutUploadBytes, 2, true);
+        var transferred = false;
 
+        try
+        {
+            utility.PrepareVersionedUpload(snapshot);
+            RecordColorLutDispatch(utility, boundary, readsTexture);
+            transferred = SubmitLutDispatch(queue, ordered, utility, completedMessage);
+            ReportUtilityExecution();
+            MarkGpuWrite(boundary.Output.Resource, queue);
+            Interlocked.Increment(ref _dispatches);
+
+            if (!transferred)
+            {
+                TraceGraphicsSuccess(completedMessage);
+            }
+        }
+        finally
+        {
+            if (!transferred)
+            {
+                utility.Dispose();
+            }
+        }
+    }
+
+    private static void RecordColorLutDispatch(UtilityContext utility, ColorLutComputeBoundary boundary,
+        bool readsTexture)
+    {
         var upload = utility.Upload;
         var heap = utility.Heap;
         var list = utility.List;
@@ -625,16 +673,5 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         TransitionHostResource(list, boundary.OutputHost, 8, 0);
         TransitionHostResource(list, boundary.InputHost, 0x40, 0);
-
-        utility.SubmitAndWait(queue);
-
-        ReportUtilityExecution();
-
-        MarkGpuWrite(boundary.Output.Resource, queue);
-
-        Interlocked.Increment(ref _dispatches);
-
-        TraceGraphicsSuccess(
-            "[graphics] IRX-GFX-COMPUTE-R17: GPU COMPLETED 3D color transform (UAV content not numerically verified).");
     }
 }

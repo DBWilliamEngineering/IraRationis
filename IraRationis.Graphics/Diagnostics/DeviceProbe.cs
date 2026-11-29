@@ -30,6 +30,8 @@ public static unsafe class DeviceProbe
 
         writer.WriteLine("ABI initialization, null-table diagnostics and root signature registration passed.");
 
+        GraphicsDevice.VerifyColorTransformHostCompilation(writer);
+
         var create = (delegate* unmanaged[Stdcall]<nint, uint*, Guid*, nint*, int>)GraphicsDevice.ExportAddress;
         var version = 0x00020004U;
         var deviceId = new Guid("189819f1-1db6-4b57-be54-1821339b85f7");

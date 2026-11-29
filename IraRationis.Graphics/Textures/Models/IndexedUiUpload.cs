@@ -3,6 +3,7 @@
 using IraRationis.Graphics.Descriptors.Models;
 using IraRationis.Graphics.Drawing.Models;
 using IraRationis.Shaders.Raster;
+using IraRationis.Shaders.Raster.Models;
 
 namespace IraRationis.Graphics.Textures.Models;
 
@@ -44,6 +45,7 @@ internal sealed class IndexedUiUpload(
     public readonly int VertexOffset = vertexOffset;
 
     public int Phase;
+    public IndexedUiCoverageParameters Coverage;
 
     public bool Dither
     {

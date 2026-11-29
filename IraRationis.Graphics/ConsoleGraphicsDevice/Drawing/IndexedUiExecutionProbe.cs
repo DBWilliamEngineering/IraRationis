@@ -6,6 +6,7 @@ using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Graphics.Textures.Models;
 using IraRationis.Shaders.Raster;
+using IraRationis.Shaders.Raster.Models;
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
 
@@ -17,6 +18,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const float IndexedUiProbeCoverageThreshold = 0.5f;
     private const float IndexedUiProbeCoverageAboveThreshold = 0.75f;
     private const float IndexedUiProbeCoverageBelowThreshold = 0.25f;
+    private const float IndexedUiProbeCoveredOpacity = 0.25f;
 
     internal static void VerifyIndexedUiGpu(nint queue)
     {
@@ -113,6 +115,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (variant == IndexedUiVariant.BatchedDualTexture)
             {
                 RunIndexedUiGpuDraw(Host(queue), (nint)root, pipeline, variant, colorFormat, depthCoverage: true);
+                RunIndexedUiGpuDraw(Host(queue), (nint)root, pipeline, variant, colorFormat,
+                    coveredOpacity: IndexedUiCoverageParameters.IdentityOpacity);
             }
         }
         finally
@@ -154,7 +158,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void RunIndexedUiGpuDraw(nint queue, nint root, nint pipeline, IndexedUiVariant variant,
-        uint colorFormat, bool depthCoverage = false)
+        uint colorFormat, bool depthCoverage = false, float coveredOpacity = IndexedUiProbeCoveredOpacity)
     {
         const int width = 8;
         const int height = 4;
@@ -214,7 +218,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             WriteIndexedUiDualTextureProbeBatch(constants.Slice(batchFloats, batchFloats), -0.5f, true);
             WriteIndexedUiDualTextureProbeBatch(constants.Slice(2 * batchFloats, batchFloats), 0.5f, false);
             WriteIndexedUiDualTextureProbeInputs(upload, pixelConstantOffset, textureOffset, width, height,
-                dualTextureTexels);
+                dualTextureTexels, coveredOpacity);
 
             if (!depthCoverage)
             {
@@ -544,8 +548,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                 const int matchingBelowThreshold = 7;
 
                 var pixels = ReadRasterPixels(readback, width, height, rowPitch);
+                var identityOpacity = coveredOpacity == IndexedUiCoverageParameters.IdentityOpacity;
+                var aboveThresholdAlpha = identityOpacity ? byte.MaxValue : (byte)64;
+
                 VerifyIndexedUiProbePixel(pixels.AsSpan((width + matchingAboveThreshold) * bytesPerTexel,
-                    bytesPerTexel), [64, 128, 192, 64]);
+                    bytesPerTexel), [64, 128, 192, aboveThresholdAlpha]);
                 VerifyIndexedUiProbePixel(pixels.AsSpan((width + matchingAtThreshold) * bytesPerTexel,
                     bytesPerTexel), [64, 128, 192, 255]);
                 VerifyIndexedUiProbePixel(pixels.AsSpan((width + nonmatchingAboveThreshold) * bytesPerTexel,
@@ -553,7 +560,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                 VerifyIndexedUiProbePixel(pixels.AsSpan((width + matchingBelowThreshold) * bytesPerTexel,
                     bytesPerTexel), [255, 64, 128, 128]);
 
-                Console.WriteLine(depthCoverage
+                Console.WriteLine(identityOpacity
+                    ? "[graphics-probe] Batched dual-texture indexed UI identity opacity passed GPU readback."
+                    : depthCoverage
                     ? "[graphics-probe] Batched dual-texture indexed UI depth-plane GPU readback passed (packed selection, depth threshold, two batches)."
                     : "[graphics-probe] Batched dual-texture indexed UI GPU readback passed (packed selection, coverage threshold, two batches).");
             }
@@ -623,9 +632,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void WriteIndexedUiDualTextureProbeInputs(Span<byte> upload, int pixelOffset, int selectionOffset,
-        int width, int height, int textureWidth)
+        int width, int height, int textureWidth, float coveredOpacity)
     {
-        const float coveredOpacity = 0.25f;
         const byte selectionLowByte = 64;
         const byte selectionHighByte = 128;
         const int selectionByteShift = 8;

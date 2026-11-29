@@ -15,6 +15,7 @@
         <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
         <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900</WarningsNotAsErrors>
         <Version>0.1.0</Version>
         <Product>Ira Rationis</Product>
         <Description>Independent native platform compatibility research</Description>

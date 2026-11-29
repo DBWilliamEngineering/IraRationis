@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Buffers;
+using System.Numerics;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Commands.Models;
 using IraRationis.Graphics.Resources;
@@ -13,12 +14,31 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
+    private const ulong MinimumTextureUploadCapacity = 64UL << 10;
+    private const ulong MaximumBucketedTextureUploadBytes = 16UL << 20;
     private static readonly bool VersionedTextureUploadsEnabled =
         Environment.GetEnvironmentVariable("IRX_VERSIONED_TEXTURE_UPLOADS") == "1";
+
+    private static UtilityContext AcquireTextureUploadContext(ulong requestedBytes, bool versioned = false)
+    {
+        var capacity = requestedBytes;
+
+        if (!versioned && UtilityPoolingEnabled && requestedBytes is > 0 and <= MaximumBucketedTextureUploadBytes)
+        {
+            capacity = Math.Max(MinimumTextureUploadCapacity, BitOperations.RoundUpToPowerOf2(requestedBytes));
+        }
+
+        return AcquireUtilityContext(capacity, 0, versioned);
+    }
 
     private static bool PrepareHostTextureUpload(UtilityContext utility, HostTextureCopy plan,
         ReadOnlySpan<byte> source)
     {
+        if (plan.Bytes > utility.UploadBytes)
+        {
+            return false;
+        }
+
         if (utility.Versioned)
         {
             var rented = ArrayPool<byte>.Shared.Rent((int)plan.Bytes);
@@ -276,7 +296,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var tiled = new byte[checked((int)plan.Layout.Size)];
         WriteAuthoredTiledTexture(description, linear, tiled, rowPitch);
 
-        using var utility = AcquireUtilityContext(bytes, 0);
+        using var utility = AcquireTextureUploadContext(bytes);
 
         if (!PrepareHostTextureUpload(utility, plan, tiled))
         {
@@ -287,7 +307,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         description.Flags = 0;
         VerifyHostTextureRoundTrip(queue, description, [footprint], linear, utility, true);
         Console.WriteLine(
-            "[graphics-probe] Tiled BC3 blocks passed ordered GPU upload and readback (512x468, layout 0x105).");
+            $"[graphics-probe] Tiled BC3 blocks passed ordered GPU upload and readback (512x468, layout 0x105); transferBytes={bytes}; uploadCapacity={utility.UploadBytes}.");
     }
 
     private static void WriteAuthoredTiledTexture(ResourceDescription description, byte[] linear, byte[] tiled,

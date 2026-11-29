@@ -4,5 +4,6 @@
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="../IraRationis.Core/IraRationis.Core.csproj" />
+        <ProjectReference Include="../IraRationis.Shaders/IraRationis.Shaders.csproj" />
     </ItemGroup>
 </Project>

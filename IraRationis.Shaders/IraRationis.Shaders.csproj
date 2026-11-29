@@ -8,4 +8,8 @@
     <ItemGroup>
         <ProjectReference Include="../IraRationis.Core/IraRationis.Core.csproj" />
     </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="IraRationis.Runtime.Tests" />
+    </ItemGroup>
 </Project>

@@ -90,7 +90,7 @@ public static class NativeShaderProbe
         }
     }
 
-    private static byte[] MakeFixture(byte[] code)
+    internal static byte[] MakeFixture(byte[] code)
     {
         const int record = 0x68;
         const int codeAt = record + 0x54 + 0x34;

@@ -2,6 +2,13 @@
   "profiles": {
     "IraRationis.Cli": {
       "commandName": "Project"
+    },
+    "IraRationis.Cli - Local Account": {
+      "commandName": "Project",
+      "commandLineArgs": "run",
+      "environmentVariables": {
+        "IRX_RUNTIME_LOCAL_SERVICES": "1"
+      }
     }
   }
 }

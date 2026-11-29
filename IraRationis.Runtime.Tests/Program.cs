@@ -75,9 +75,15 @@ internal static class Program
 
         FoundationTests.Run();
 
+        ShaderArchiveIndexContracts.Run();
+
         HardwareCapabilityTests.Run();
 
         GraphicsCapabilityTests.Run();
+
+        CachedPipelineDescriptorContracts.Run();
+
+        CachedPipelineStateContracts.Run();
 
         TestPlanarColor();
 
