@@ -22,7 +22,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         const uint colorTarget = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
         const uint renderTargetHeapKind = (uint)D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
         const uint renderTargetDescriptorKind = 20;
-        const uint renderTargetDescriptorWords = 6;
+        const int renderTargetDescriptorWords = 6;
         const uint readbackHeap = (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK;
         const int rowPitch = D3D12.D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
         var sourceDescription = RasterTexture(4, 4, colorTarget);
@@ -54,11 +54,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             CheckHostResult(NewList(0, direct, allocator, 0, &listId, &guestList), "GPU mip copy guest list");
             RequireHostObject(guestList, "GPU mip copy guest list");
 
-            byte* token = stackalloc byte[(int)DescriptorStride(renderTargetHeapKind)];
+            var token = stackalloc byte[(int)DescriptorStride(renderTargetHeapKind)];
             var handle = (ulong)(nuint)token;
             var view = RenderTargetClearView.SingleTexture with { Mip = sourceMip };
             var descriptor = view.CreateHostView(colorFormat);
-            float* color = stackalloc float[] { 1, 0, 0, 1 };
+            var color = stackalloc float[] { 1, 0, 0, 1 };
+
             var clear = (delegate* unmanaged[Stdcall]<nint, ulong, float*, uint, RECT*, void>)
                 Slot(guestList, GuestClearRenderTargetSlot);
             var copy = (delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, nint, nint, void>)
@@ -66,8 +67,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             var from = new LinearCopyLocation { Resource = source, SubresourceIndex = sourceMip };
             var to = new LinearCopyLocation { Resource = destination, SubresourceIndex = destinationMip };
 
-            RecordDescriptor(renderTargetDescriptorKind, renderTargetHeapKind, handle, source, 0, &descriptor,
+            RecordDescriptor(renderTargetDescriptorKind, renderTargetHeapKind, handle, source, 0, (uint*)&descriptor,
                 renderTargetDescriptorWords);
+
             clear(guestList, handle, color, 0, null);
             copy(guestList, (nint)(&to), 0, 0, 0, (nint)(&from), 0);
 
