@@ -338,7 +338,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             return TryRecordDecorationDilation(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
         }
 
-        if (metadata.Hash == WaveMipReductionCompiler.ContainerHash)
+        if (WaveMipReductionCompiler.GetLevelCount(metadata.Hash) != 0)
         {
             return TryRecordWaveMipReduction(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
         }

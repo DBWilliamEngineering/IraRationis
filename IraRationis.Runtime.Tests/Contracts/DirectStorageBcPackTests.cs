@@ -35,6 +35,12 @@ internal static class DirectStorageBcPackTests
         Require(!BcPackBc1Decoder.TryDecode(packed, block[..^1]), "Partial BC1 destination block is refused");
         Require(!BcPackBc1Decoder.TryDecode([.. packed, 0xff], block), "BC1 input with trailing data is refused");
 
+        Require(!BcPackBc1Decoder.TryDecode(packed, block[..^1], null, out var failure, out var failedBlock) &&
+                failure == "invalid-length" && failedBlock == -1, "BC1 rejection identifies invalid lengths");
+        Require(BcPackBc1Decoder.TryDecode(packed, block, null, out failure, out failedBlock) &&
+                failure == "none" && failedBlock == -1 && block.SequenceEqual(expected),
+            "BC1 evidence path preserves valid decoding");
+
         // The second block predicts its endpoints from the first. Some lanes need a refill byte.
         var packedPair = Convert.FromHexString(
             "d0d0d0d0d0d0d0d00304030303030303040410401010401000010002000002" +

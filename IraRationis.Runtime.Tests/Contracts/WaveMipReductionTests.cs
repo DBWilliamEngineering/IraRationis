@@ -19,6 +19,15 @@ internal static class WaveMipReductionTests
             throw new InvalidOperationException("R23 mip dispatch extent contract failed.");
         }
 
+        if (WaveMipReductionCompiler.GetLevelCount(WaveMipReductionCompiler.ThreeLevelContainerHash) != 3 ||
+            WaveMipReductionCompiler.GetLevelCount(WaveMipReductionCompiler.ContainerHash) != 4 ||
+            WaveMipReductionCompiler.GetLevelCount("unknown") != 0 ||
+            WaveMipReductionCompiler.ConstantOffset(3) != 128 ||
+            WaveMipReductionCompiler.ConstantOffset(4) != 160)
+        {
+            throw new InvalidOperationException("R24 wave mip variant binding contract failed.");
+        }
+
         Span<byte> constants = stackalloc byte[WaveMipReductionCompiler.GuestConstantBytes];
         constants.Clear();
         BinaryPrimitives.WriteSingleLittleEndian(constants, 2.0f / 32);
@@ -62,6 +71,12 @@ internal static class WaveMipReductionTests
                 }
             }
         }
+        var three = WaveMipReductionCompiler.Evaluate(input, width, height, 3);
+        if (three.Length != 3 || !three[2].AsSpan().SequenceEqual(levels[2]))
+        {
+            throw new InvalidOperationException("R24 three-level reduction differs from four-level prefix.");
+        }
+        Console.WriteLine("R24 wave mip variant and three-output CPU contracts passed.");
         Console.WriteLine("R23 wave mip extent, CBV and four-level reduction contracts passed (CPU only).");
     }
 }

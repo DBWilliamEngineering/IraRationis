@@ -18,7 +18,8 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const string WaveMipRootHash = "6D7FD31D026631AB5C796B657D85159D02FA2ECB33A912BA8B2C1C88A1AD6159";
-    private static readonly Lazy<(nint Root, nint Pipeline)> WaveMipPipeline = new(CreateWaveMipPipeline);
+    private static readonly Lazy<(nint Root, nint Pipeline)> WaveMipPipeline = new(() => CreateWaveMipPipeline(4));
+    private static readonly Lazy<(nint Root, nint Pipeline)> ThreeLevelWaveMipPipeline = new(() => CreateWaveMipPipeline(3));
 
     private static bool RejectWaveMip(string reason)
     {
@@ -53,17 +54,23 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryRecordWaveMipReduction(nint self, RecordedCommandState state, ComputePipelineState metadata,
         uint x, uint y, uint z, uint flags)
     {
+        var levels = WaveMipReductionCompiler.GetLevelCount(metadata.Hash);
+        if (levels == 0)
+        {
+            return RejectWaveMip("unknown variant");
+        }
+        var constantOffset = WaveMipReductionCompiler.ConstantOffset(levels);
         if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || flags != 0 ||
             state.Compute.Signature != metadata.Root || !IsRootSignature(metadata.Root) ||
             state.Compute.Tables.Count != 1 || !state.Compute.Tables.TryGetValue(0, out var table) ||
-            table == 0 || table > (ulong)nint.MaxValue - 192 || state.Compute.Constants.Count != 0 ||
+            table == 0 || table > (ulong)nint.MaxValue - constantOffset - 32 || state.Compute.Constants.Count != 0 ||
             state.Compute.Views.Count != 0 || state.MemoryBoundaries.Count >= MaximumMemoryOperations)
         {
             return RejectWaveMip("dispatch, root bindings or boundary budget");
         }
         var root = RootSignatureBlob(metadata.Root);
         if (root.Length != 1304 || Convert.ToHexString(SHA256.HashData(root)) != WaveMipRootHash ||
-            Convert.ToHexString(SHA256.HashData(metadata.Shader.Bytes)) != WaveMipReductionCompiler.ContainerHash)
+            Convert.ToHexString(SHA256.HashData(metadata.Shader.Bytes)) != metadata.Hash)
         {
             return RejectWaveMip("shader or root identity");
         }
@@ -72,7 +79,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReadDescriptorUInt32(srv, 4) != 4 || ReadDescriptorUInt32(srv, 8) != 5768 ||
             ReadDescriptorUInt32(srv, 20) != 1 || ReadDescriptorUInt32(srv, 24) != 0 ||
             ReadDescriptorUInt32(srv, 28) != 0 ||
-            !TryReadConstantDescriptor(table + 160, WaveMipReductionCompiler.GuestConstantBytes, out var cbv) ||
+            !TryReadConstantDescriptor(table + constantOffset, WaveMipReductionCompiler.GuestConstantBytes, out var cbv) ||
             cbv.Size != WaveMipReductionCompiler.GuestConstantBytes)
         {
             return RejectWaveMip("single linear RGBA8 SRV or 96-byte CBV unavailable");
@@ -82,13 +89,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         var mip = ReadDescriptorUInt32(srv, 16);
         if (!IsIdentityCopySurface(description) || (description.Flags & 4U) == 0 ||
             HostTextureViewFormats.BackingFormat(description) is not (27 or 28) ||
-            mip >= description.MipLevels || (uint)description.MipLevels - mip <= WaveMipReductionCompiler.Levels ||
+            mip >= description.MipLevels || (uint)description.MipLevels - mip <= (uint)levels ||
             !WaveMipReductionCompiler.TryValidateExtent((uint)Math.Max(1UL, description.Width >> (int)mip),
                 Math.Max(1U, description.Height >> (int)mip), x, y, z))
         {
             return RejectWaveMip("source extent, coverage, backing format or mip count");
         }
-        var outputs = new TextureSource[WaveMipReductionCompiler.Levels];
+        var outputs = new TextureSource[levels];
         for (var slot = 0; slot < outputs.Length; slot++)
         {
             var handle = table + (ulong)(slot + 1) * 32;
@@ -119,10 +126,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectWaveMip("physical backing unavailable or self-aliasing");
         }
         state.RetainObject(input.Resource);
-        var boundary = new WaveMipReductionBoundary(input, outputs, table + 160, mip, x, y,
+        var boundary = new WaveMipReductionBoundary(input, outputs, table + constantOffset, mip, x, y,
             resource->Address, footprint.Size, backing);
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, MipReduction: boundary));
-        Console.Error.WriteLine($"[graphics] IRX-GFX-COMPUTE-R23: RECORDED wave mip {mip} -> {mip + 1}..{mip + 4}; groups={x}x{y}.");
+        Console.Error.WriteLine($"[graphics] IRX-GFX-COMPUTE-R{(levels == 3 ? 24 : 23)}: RECORDED wave mip {mip} -> {mip + 1}..{mip + (uint)levels}; groups={x}x{y}.");
         return true;
     }
 
@@ -135,6 +142,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
         var resource = (ResourceObject*)boundary.Input.Resource;
         var mip = boundary.SourceMip;
+        var levels = boundary.Outputs.Length;
         if (resource->Address != boundary.Address || !TrySnapshotWaveMipBacking(resource, boundary.Bytes, out var current) ||
             !current.AsSpan().SequenceEqual(boundary.Backing.AsSpan()))
         {
@@ -156,17 +164,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             Environment.FailFast($"[graphics] R23 wave mip source coherence refused; mip={mip}; writer=0x{GetColorSubresourceWriter(boundary.Input.Resource, mip):X}; queue=0x{queue:X}.");
             return;
         }
-        for (var level = 1U; level <= WaveMipReductionCompiler.Levels; level++)
+        for (var level = 1U; level <= (uint)levels; level++)
         {
             if (!CheckDecorationDestination(boundary.Input.Resource, mip + level, queue, out _))
             {
                 Environment.FailFast($"[graphics] R23 wave mip destination coherence refused; mip={mip + level}.");
             }
         }
-        using var utility = AcquireUtilityContext(0, 5);
-        RecordWaveMipDispatch(utility.List, utility.Heap, resource->HostResource, mip, boundary.GroupsX, boundary.GroupsY);
+        using var utility = AcquireUtilityContext(0, (uint)levels + 1);
+        RecordWaveMipDispatch(utility.List, utility.Heap, resource->HostResource, mip, boundary.GroupsX, boundary.GroupsY, levels);
         utility.SubmitAndWait(queue);
-        for (var level = 1U; level <= WaveMipReductionCompiler.Levels; level++)
+        for (var level = 1U; level <= (uint)levels; level++)
         {
             if (diagnostic)
             {
@@ -178,14 +186,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
         }
         Interlocked.Increment(ref _dispatches);
-        Console.Error.WriteLine($"[graphics] IRX-GFX-COMPUTE-R23: GPU COMPLETED wave mip {mip} -> {mip + 1}..{mip + 4}; diagnostic={diagnostic}.");
+        Console.Error.WriteLine($"[graphics] IRX-GFX-COMPUTE-R{(levels == 3 ? 24 : 23)}: GPU COMPLETED wave mip {mip} -> {mip + 1}..{mip + (uint)levels}; diagnostic={diagnostic}.");
     }
 
-    private static void RecordWaveMipDispatch(nint list, nint heapValue, nint texture, uint mip, uint x, uint y)
+    private static void RecordWaveMipDispatch(nint list, nint heapValue, nint texture, uint mip, uint x, uint y, int levels = 4)
     {
         const uint shaderRead = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         const uint unordered = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-        var pipeline = WaveMipPipeline.Value;
+        _ = WaveMipReductionCompiler.ConstantOffset(levels);
+        var pipeline = (levels == 3 ? ThreeLevelWaveMipPipeline : WaveMipPipeline).Value;
         var heap = (ID3D12DescriptorHeap*)heapValue;
         var cpu = heap->GetCPUDescriptorHandleForHeapStart();
         var stride = _host->GetDescriptorHandleIncrementSize(0);
@@ -199,7 +208,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         srv.Anonymous.Texture2D.MipLevels = 1;
         _host->CreateShaderResourceView((ID3D12Resource*)texture, &srv, cpu);
         TransitionHostResource(list, texture, 0, shaderRead, subresource: mip);
-        for (var level = 1U; level <= WaveMipReductionCompiler.Levels; level++)
+        for (var level = 1U; level <= (uint)levels; level++)
         {
             cpu.ptr += stride;
             var uav = new D3D12_UNORDERED_ACCESS_VIEW_DESC
@@ -217,14 +226,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         commands->SetPipelineState((ID3D12PipelineState*)pipeline.Pipeline);
         commands->SetComputeRootDescriptorTable(0, heap->GetGPUDescriptorHandleForHeapStart());
         commands->Dispatch(x, y, 1);
-        for (var level = 1U; level <= WaveMipReductionCompiler.Levels; level++)
+        for (var level = 1U; level <= (uint)levels; level++)
         {
             TransitionHostResource(list, texture, unordered, 0, subresource: mip + level);
         }
         TransitionHostResource(list, texture, shaderRead, 0, subresource: mip);
     }
 
-    private static (nint Root, nint Pipeline) CreateWaveMipPipeline()
+    private static (nint Root, nint Pipeline) CreateWaveMipPipeline(int levels)
     {
         var feature = new D3D12_FEATURE_DATA_FORMAT_SUPPORT { Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM };
         if ((int)_host->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_FORMAT_SUPPORT, &feature,
@@ -234,11 +243,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             throw new NotSupportedException("R23 requires RGBA8 sampling and typed UAV stores.");
         }
-        var code = CompileHostShader(WaveMipReductionCompiler.HostSource, "cs_5_1", Console.Error)
+        var code = CompileHostShader(WaveMipReductionCompiler.GetHostSource(levels), "cs_5_1", Console.Error)
                    ?? throw new InvalidOperationException("R23 wave mip shader compilation failed.");
         var ranges = stackalloc D3D12_DESCRIPTOR_RANGE1[2];
         ranges[0] = new D3D12_DESCRIPTOR_RANGE1 { RangeType = 0, NumDescriptors = 1, OffsetInDescriptorsFromTableStart = 0 };
-        ranges[1] = new D3D12_DESCRIPTOR_RANGE1 { RangeType = (D3D12_DESCRIPTOR_RANGE_TYPE)1, NumDescriptors = 4, OffsetInDescriptorsFromTableStart = 1 };
+        ranges[1] = new D3D12_DESCRIPTOR_RANGE1 { RangeType = (D3D12_DESCRIPTOR_RANGE_TYPE)1, NumDescriptors = (uint)levels, OffsetInDescriptorsFromTableStart = 1 };
         var parameter = new D3D12_ROOT_PARAMETER1 { ParameterType = 0, ShaderVisibility = 0 };
         parameter.Anonymous.DescriptorTable = new D3D12_ROOT_DESCRIPTOR_TABLE1 { NumDescriptorRanges = 2, pDescriptorRanges = ranges };
         // Native immediate sampler words 00000092 00c00000 14500000 00000000:

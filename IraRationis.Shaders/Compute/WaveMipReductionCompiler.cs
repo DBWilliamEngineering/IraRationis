@@ -9,9 +9,35 @@ namespace IraRationis.Shaders.Compute;
 public static class WaveMipReductionCompiler
 {
     public const string ContainerHash = "D33DA892D1839F5B417206CAA5EFC0C17DC5CBB7D5AC432BB83B02DCAC326AF2";
+    public const string ThreeLevelContainerHash = "EB16D6C4C6CFA365CFD9DD1E95B5ADD0980AB0C56766DB567D1BA4221E1D5B8A";
     public const int GuestConstantBytes = 96;
     public const int Levels = 4;
     public const uint Threads = 8;
+
+    public static int GetLevelCount(string hash)
+    {
+        return hash switch
+        {
+            ContainerHash => 4,
+            ThreeLevelContainerHash => 3,
+            _ => 0
+        };
+    }
+
+    public static ulong ConstantOffset(int levels)
+    {
+        if (levels is not (3 or 4))
+        {
+            throw new ArgumentOutOfRangeException(nameof(levels));
+        }
+        return (ulong)(levels + 1) * 32;
+    }
+
+    public static string GetHostSource(int levels)
+    {
+        _ = ConstantOffset(levels);
+        return levels == 4 ? HostSource : "#define IRX_THREE_LEVELS 1\n" + HostSource;
+    }
 
     public static bool TryValidateExtent(uint width, uint height, uint x, uint y, uint z)
     {
@@ -30,8 +56,9 @@ public static class WaveMipReductionCompiler
                BinaryPrimitives.ReadSingleLittleEndian(bytes[8..]) == 0.0f;
     }
 
-    public static Vector4[][] Evaluate(ReadOnlySpan<Vector4> source, int width, int height)
+    public static Vector4[][] Evaluate(ReadOnlySpan<Vector4> source, int width, int height, int levels = Levels)
     {
+        _ = ConstantOffset(levels);
         if (width is < 16 or > 16384 || height is < 16 or > 16384 ||
             !BitOperations.IsPow2((uint)width) || !BitOperations.IsPow2((uint)height) ||
             source.Length != checked(width * height))
@@ -39,9 +66,9 @@ public static class WaveMipReductionCompiler
             throw new ArgumentException("Four-level reduction requires a complete power-of-two input.");
         }
 
-        var result = new Vector4[Levels][];
+        var result = new Vector4[levels][];
         var previous = source;
-        for (var level = 0; level < Levels; level++)
+        for (var level = 0; level < levels; level++)
         {
             var nextWidth = width / 2;
             var nextHeight = height / 2;
@@ -75,7 +102,9 @@ public static class WaveMipReductionCompiler
         RWTexture2D<float4> Mip1 : register(u0);
         RWTexture2D<float4> Mip2 : register(u1);
         RWTexture2D<float4> Mip3 : register(u2);
+        #ifndef IRX_THREE_LEVELS
         RWTexture2D<float4> Mip4 : register(u3);
+        #endif
         groupshared float4 Level1[64];
         groupshared float4 Level2[16];
         groupshared float4 Level3[4];
@@ -113,6 +142,7 @@ public static class WaveMipReductionCompiler
                 Level3[(local.y / 4) * 2 + local.x / 4] = avg;
                 Mip3[id.xy / 4] = avg;
             }
+            #ifndef IRX_THREE_LEVELS
             GroupMemoryBarrierWithGroupSync();
 
             if (index == 0u)
@@ -122,6 +152,7 @@ public static class WaveMipReductionCompiler
                 sum = sum + Level3[3];
                 Mip4[group.xy] = sum * 0.25f;
             }
+            #endif
         }
         """;
 }

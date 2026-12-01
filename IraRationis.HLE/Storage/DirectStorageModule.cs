@@ -423,6 +423,7 @@ public static unsafe class DirectStorageModule
 
         if (bcPackMode != 0 && bcPackMode != BcPackBc1)
         {
+            CaptureUnsupportedBcPack(request, file);
             return RejectRequest(request, NotImplemented, StorageRequestFailure.UnsupportedBcPackMode);
         }
 
@@ -572,13 +573,52 @@ public static unsafe class DirectStorageModule
         }
     }
 
+    // Opt-in evidence only: unsupported memory-source requests remain untouched.
+    // A successful file read does not change the original failure or publish data.
+    private static void CaptureUnsupportedBcPack(StorageRequest request, nint file)
+    {
+        if (!BcPackFailureCapture.ShouldCapture(request, "unsupported") || file == 0 ||
+            (request.Options & MemorySource) != 0 || request.Source == 0 || request.Destination == 0 ||
+            request.SourceSize == 0 || request.SourceSize > BcPackFailureCapture.MaxSampleBytes)
+        {
+            return;
+        }
+
+        var length = (int)request.SourceSize;
+        AcquireStaging(length);
+        byte[]? buffer = null;
+        try
+        {
+            buffer = ArrayPool<byte>.Shared.Rent(length);
+            var payload = buffer.AsSpan(0, length);
+            if (Read(request, file, payload) >= 0)
+            {
+                BcPackFailureCapture.Record(request, "unsupported", "raw-source", payload);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+                                           ArgumentException or InvalidOperationException or OutOfMemoryException)
+        {
+            Console.Error.WriteLine($"[dstorage] R24 capture read refused: {exception.GetType().Name}.");
+        }
+        finally
+        {
+            if (buffer != null)
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+            ReleaseStaging(length);
+        }
+    }
+
     private static int DecodeBcPack(in StorageRequest request, ReadOnlySpan<byte> payload, Span<byte> output,
         out int bytesWritten)
     {
         bytesWritten = 0;
 
-        if (!BcPackBc1Decoder.TryDecode(payload, output, BcPackDictionaryFile.Dictionary))
+        if (!BcPackBc1Decoder.TryDecode(payload, output, BcPackDictionaryFile.Dictionary, out var failure, out var block))
         {
+            BcPackFailureCapture.Record(request, "bc1-rejected", $"{failure}:block={block}", payload);
             return RejectRequest(request, InvalidData, StorageRequestFailure.BcPackDecodeRejected);
         }
 

@@ -23,8 +23,17 @@ internal static class BcPackBc1Decoder
     internal static bool TryDecode(ReadOnlySpan<byte> source, Span<byte> destination,
         BcPackBc1Dictionary? dictionary = null)
     {
+        return TryDecode(source, destination, dictionary, out _, out _);
+    }
+
+    internal static bool TryDecode(ReadOnlySpan<byte> source, Span<byte> destination,
+        BcPackBc1Dictionary? dictionary, out string failure, out int failedBlock)
+    {
+        failure = "none";
+        failedBlock = -1;
         if (source.IsEmpty || destination.IsEmpty || destination.Length % BlockBytes != 0)
         {
+            failure = "invalid-length";
             return false;
         }
 
@@ -41,13 +50,27 @@ internal static class BcPackBc1Decoder
 
         for (var block = 0; block < blockCount; block++)
         {
-            if (!reader.TryReadUnit(symbols) || !TryReconstructBlock(symbols, destination, block, dictionary))
+            if (!reader.TryReadUnit(symbols))
             {
+                failure = "entropy-unit";
+                failedBlock = block;
+                return false;
+            }
+            if (!TryReconstructBlock(symbols, destination, block, dictionary))
+            {
+                failure = "block-reconstruction";
+                failedBlock = block;
                 return false;
             }
         }
 
-        return reader.TryFinish();
+        if (!reader.TryFinish())
+        {
+            failure = "entropy-finish";
+            failedBlock = blockCount;
+            return false;
+        }
+        return true;
     }
 
     private static bool TryReconstructBlock(ReadOnlySpan<byte> symbols, Span<byte> destination, int block,

@@ -12,7 +12,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int MaximumInventoryShaders = 32768;
     private const long MaximumInventoryBytes = 512L * 1024 * 1024;
     private static readonly Lock PipelineInventoryGate = new();
-    private static readonly HashSet<(string Kind, string Hash)> InventoriedShaders = new();
+    private static readonly HashSet<(string Kind, string Hash, string RootHash)> InventoriedShaders = new();
     private static readonly HashSet<string> InventoryBlobs = new(StringComparer.Ordinal);
     private static readonly string? PipelineInventoryDirectory = GetPipelineInventoryDirectory();
     private static long _inventoryBytes;
@@ -37,7 +37,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (PipelineInventoryGate)
         {
-            if (_inventoryStopped || InventoriedShaders.Contains((kind, hash)))
+            if (_inventoryStopped)
             {
                 return;
             }
@@ -53,6 +53,10 @@ public static unsafe partial class ConsoleGraphicsDevice
                 Directory.CreateDirectory(PipelineInventoryDirectory);
                 var signature = IsRootSignature(root) ? RootSignatureBlob(root) : ReadOnlySpan<byte>.Empty;
                 var rootHash = signature.IsEmpty ? "none" : Convert.ToHexString(SHA256.HashData(signature));
+                if (InventoriedShaders.Contains((kind, hash, rootHash)))
+                {
+                    return;
+                }
                 var needed = (InventoryBlobs.Contains(hash + ".cdxil") ? 0L : bytes.LongLength) +
                              (rootHash == "none" || InventoryBlobs.Contains(rootHash + ".root.bin") ? 0L : signature.Length);
 
@@ -68,8 +72,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     WriteInventoryBlob(rootHash, ".root.bin", signature);
                 }
 
-                // One row per stage/container, with the first root observed.
-                // A different root or resource layout still requires binding validation.
+                // A distinct root signature is a distinct binding contract.
                 var detail = "unparsed";
                 try
                 {
@@ -85,17 +88,18 @@ public static unsafe partial class ConsoleGraphicsDevice
                     detail = "parse-refused:" + exception.GetType().Name;
                 }
 
+                var levels = kind == "compute" ? WaveMipReductionCompiler.GetLevelCount(hash) : 0;
                 var capability = kind == "compute" && IdentityImageCopyCompiler.Matches(bytes)
-                    ? "identity-image-copy" : "not-classified";
-                var manifest = Path.Combine(PipelineInventoryDirectory, "manifest.tsv");
+                    ? "identity-image-copy" : levels != 0 ? $"wave-mip-{levels}" : "not-classified";
+                var manifest = Path.Combine(PipelineInventoryDirectory, "manifest-r24.tsv");
                 if (!File.Exists(manifest))
                 {
-                    File.AppendAllText(manifest, "stage\tcontainerSha256\tfirstRootSha256\tbytes\tnativePrograms\tcapability\n");
+                    File.AppendAllText(manifest, "stage\tcontainerSha256\trootSha256\tbytes\tnativePrograms\tcapability\n");
                 }
 
                 File.AppendAllText(manifest, string.Create(CultureInfo.InvariantCulture,
                     $"{kind}\t{hash}\t{rootHash}\t{bytes.Length}\t{detail}\t{capability}\n"));
-                InventoriedShaders.Add((kind, hash));
+                InventoriedShaders.Add((kind, hash, rootHash));
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
                                                ArgumentException or NotSupportedException or OutOfMemoryException or OverflowException)
