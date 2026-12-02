@@ -69,7 +69,19 @@ public sealed record DxilProgram(
         var start = 8L + BinaryData.ReadUInt32(data, 16);
         var length = BinaryData.ReadUInt32(data, 20);
 
-        if (start < 24 || !BinaryData.Slice(data, start, length).StartsWith(LlvmBitcodeMagic))
+        if (start < 24)
+        {
+            throw new InvalidDataException("Invalid LLVM bitcode.");
+        }
+
+        var bitcode = BinaryData.Slice(data, start, length);
+
+        if (bitcode.SequenceEqual("NOBC"u8))
+        {
+            throw new InvalidDataException("Console DXIL contains a NOBC placeholder; native shader translation is required.");
+        }
+
+        if (!bitcode.StartsWith(LlvmBitcodeMagic))
         {
             throw new InvalidDataException("Invalid LLVM bitcode.");
         }

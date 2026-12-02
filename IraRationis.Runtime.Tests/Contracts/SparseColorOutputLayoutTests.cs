@@ -76,11 +76,22 @@ internal static class SparseColorOutputLayoutTests
             var targets = (byte)((variant << 1) | PrimaryTargetMask);
             var (signature, blend, formats) = CreateDecorationLayout(targets);
 
-            if (!SparseColorOutputLayout.TryRead(signature, blend, formats, out var layout) ||
+            if (!SparseColorOutputLayout.TryRead(signature, blend, formats, out var layout, requireFullWrites: true) ||
                 layout != new SparseColorOutputLayout(BoundDecorationTargets, targets, targets))
             {
                 throw new InvalidOperationException(
                     $"Decoration output mask 0x{targets:X2} did not preserve its slots.");
+            }
+
+            const byte redOnly = 0x1;
+            blend[FirstTargetMaskOffset] = redOnly;
+
+            if (SparseColorOutputLayout.TryRead(signature, blend, formats, out _, requireFullWrites: true) ||
+                !SparseColorOutputLayout.TryRead(signature, blend, formats, out layout) ||
+                layout.WritableOutputs != targets)
+            {
+                throw new InvalidOperationException(
+                    $"Decoration output mask 0x{targets:X2} failed its full-color write contract.");
             }
         }
     }

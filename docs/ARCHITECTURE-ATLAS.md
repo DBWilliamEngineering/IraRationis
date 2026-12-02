@@ -201,6 +201,14 @@ Sources: [MissingGraphicsSlotGenerator](../IraRationis.Generators/MissingGraphic
 
 ## 04 · Graphics and shader translation
 
+### Decoration material output routing
+
+The decoration corpus contains 16 native pixel programs using one root layout and a shared fullscreen vertex shader. Slot 0 is always present. Slots 1 through 4 vary independently. Match the shader output signature to the PSO write masks before choosing the host shader and render-target layout. A gap below the last written slot gets a typed null RTV. A bound slot above the last written one needs no host binding for this pass.
+
+Native program identities gate this lowering. Material reads still resolve live texture and sampler tokens after the preceding queue segment. Deduplicating by the texture and sampler pair keeps layer order independent of the host descriptor count. The renderer publishes only the written mips after the submission fence. The combined readback test covers color, normals, and another material channel at mip 1 while confirming that mip 0 retains its initial contents.
+
+All 17 shader containers in the family contain a four-byte `NOBC` placeholder instead of LLVM bitcode. The native RDNA instructions supply the executable behavior. During corpus review, track container parsing, shader compilation, authored GPU readback, and live guest success as separate milestones.
+
 ### Diagram 08 | Managed graphics translation boundary
 
 ```mermaid

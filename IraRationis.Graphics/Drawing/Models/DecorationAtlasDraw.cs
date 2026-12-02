@@ -14,4 +14,5 @@ internal sealed record DecorationAtlasDraw(
     ColorPassAttachment[] Targets,
     D3D12_VIEWPORT Viewport,
     RECT Scissor,
-    DecorationMaterialPass Pass);
+    DecorationMaterialPass Pass,
+    byte WritableOutputs);

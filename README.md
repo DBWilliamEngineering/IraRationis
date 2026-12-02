@@ -33,6 +33,8 @@ IRX has progressed through local account selection, the animated title introduct
 
 ## Current status
 
+The latest December 2 run reached a material draw with color, normal, and material-channel outputs at slots 0, 1, and 2. The shared decoration translator now generates host shaders for all 16 output layouts observed in this family from the shader signature and pipeline write mask. Offline shader compilation and material bounds checks passed. The combined GPU readback and title run are pending.
+
 The latest December 2 run reached a 12-layer material draw that writes slots 0, 2, and 4. This checkout adds projective texture coordinates and reuses matching texture and sampler bindings across layers. The captured material table and host shader passed isolated checks. GPU execution in the title is pending.
 
 The December 2 diagnostic run completed the mesh submissions, three chained wave mip reductions, and the subsequent block encode and copy work. It reached a new fullscreen material draw that writes color and normals to mip 3. This checkout adds that shader translation and generalizes attachment preparation across the five-slot material family. The new GPU readback and title results are pending.

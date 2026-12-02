@@ -25,16 +25,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const uint AtlasWritableSlots = 0b00001;
     private const uint SparseBlendWritableSlots = 0b00101;
     private const uint ColorAndNormalWritableSlots = 0b00011;
-    private const uint PackedChannelsWritableSlots = 0b10101;
-    private const int PackedChannelLayerStart = 3;
-    private const int PackedPrimaryBaseOffset = 0x20;
-    private const int PackedSecondBaseOffset = 0x40;
-    private const int PackedFourthBaseOffset = 0x60;
-    private const int AtlasLayerTextureOffset = 0;
-    private const int GuestDecorationTargetCount = 5;
+    private const int MaterialBaseOffset = 0x20;
+    private const int MaterialBaseStride = 0x10;
+    private const int GuestDecorationTargetCount = DecorationMaterialFamily.BoundTargetCount;
     private const int AtlasUploadHeaderBytes = 16;
     private const int AtlasLayerSamplerOffset = 0x58;
-    private const uint DecorationRecordRegister = DecorationAtlasCompiler.DescriptorCount;
     private const uint AtlasShaderRead = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     private const string AtlasRootHash = "8C104ACA2E456DAAA1BEA0E98364F76F9D22D1FEBCDDB5AAE66A92CE965168C2";
     private static readonly Lazy<(nint Root, nint Pipeline)> AtlasPipeline = new(CreateAtlasPipeline);
@@ -44,38 +39,38 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static readonly Lazy<(nint Root, nint Pipeline)> DecorationNormalPipeline =
         new(() => CreateDecorationMaterialPipeline(DecorationNormalCompiler.PixelSource,
             DecorationMaterialPass.ColorAndNormal));
-    private static readonly Lazy<(nint Root, nint Pipeline)> DecorationPackedPipeline =
-        new(() => CreateDecorationMaterialPipeline(DecorationPackedChannelsCompiler.PixelSource,
-            DecorationMaterialPass.PackedChannels));
+    private static readonly Lazy<(nint Root, nint Pipeline)>[] DecorationFamilyPipelines =
+        CreateDecorationFamilyPipelines();
     private static long _atlasCompleted;
     private static long _decorationBlendCompleted;
     private static long _decorationNormalCompleted;
-    private static long _decorationPackedCompleted;
+    private static long _decorationFamilyCompleted;
     private static readonly Lock AtlasBindingGate = new();
     private static readonly DecorationBindingPlan?[] AtlasBindingPlans =
-        new DecorationBindingPlan?[(int)DecorationMaterialPass.PackedChannels + 1];
+        new DecorationBindingPlan?[(int)DecorationMaterialPass.MaterialFamily + 1];
     private static readonly int[] AtlasSnapshotCounts = new int[AtlasBindingPlans.Length];
 
-    private static uint GetDecorationWritableSlots(DecorationMaterialPass pass)
+    private static uint GetDecorationWritableSlots(DecorationMaterialPass pass, byte familyMask = 0)
     {
         return pass switch
         {
             DecorationMaterialPass.Atlas => AtlasWritableSlots,
             DecorationMaterialPass.SparseBlend => SparseBlendWritableSlots,
             DecorationMaterialPass.ColorAndNormal => ColorAndNormalWritableSlots,
-            DecorationMaterialPass.PackedChannels => PackedChannelsWritableSlots,
+            DecorationMaterialPass.MaterialFamily => familyMask,
             _ => throw new ArgumentOutOfRangeException(nameof(pass))
         };
     }
 
-    private static (nint Root, nint Pipeline) GetDecorationMaterialPipeline(DecorationMaterialPass pass)
+    private static (nint Root, nint Pipeline) GetDecorationMaterialPipeline(DecorationMaterialPass pass,
+        byte familyMask = 0)
     {
         return pass switch
         {
             DecorationMaterialPass.Atlas => AtlasPipeline.Value,
             DecorationMaterialPass.SparseBlend => DecorationBlendPipeline.Value,
             DecorationMaterialPass.ColorAndNormal => DecorationNormalPipeline.Value,
-            DecorationMaterialPass.PackedChannels => DecorationPackedPipeline.Value,
+            DecorationMaterialPass.MaterialFamily => DecorationFamilyPipelines[familyMask >> 1].Value,
             _ => throw new ArgumentOutOfRangeException(nameof(pass))
         };
     }
@@ -87,7 +82,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             DecorationMaterialPass.Atlas => "IRX-ATLAS",
             DecorationMaterialPass.SparseBlend => "Decoration blend",
             DecorationMaterialPass.ColorAndNormal => "Decoration color/normal",
-            DecorationMaterialPass.PackedChannels => "Decoration packed channels",
+            DecorationMaterialPass.MaterialFamily => "Decoration material family",
             _ => throw new ArgumentOutOfRangeException(nameof(pass))
         };
     }
@@ -106,12 +101,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             DecorationMaterialPass.Atlas => "B16CD535827E38638648A7E9E800758FB23B7C226FF56FDA68D5EEE4EBDF2FEE",
             DecorationMaterialPass.SparseBlend => "FD498AD1EB01A6F37A15238F976D0DD92770661A3685E511C033245F19DB5CDE",
             DecorationMaterialPass.ColorAndNormal => "B6A7DB9A5B6617A1EEC1CF2631E5243D8C4A59CE7E98C0BDB20B0514EEFC68E2",
-            DecorationMaterialPass.PackedChannels => "E78E785E318287B58E0B904826ABEF23F87F55974C5B02A1F1FE402EE2B403AD",
+            DecorationMaterialPass.MaterialFamily => null,
             _ => throw new ArgumentOutOfRangeException(nameof(pass))
         };
 
         foreach (var record in metadata.State)
         {
+            if (record.Kind == 8 && pass == DecorationMaterialPass.MaterialFamily)
+            {
+                continue;
+            }
+
             var expected = record.Kind switch
             {
                 8 => blendIdentity,
@@ -150,11 +150,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        var pixel = metadata.Shaders.SingleOrDefault(static s => s.Stage == 2 &&
-                                                                 s.Hash is DecorationAtlasCompiler.PixelHash
-                                                                     or DecorationBlendCompiler.PixelHash or
-                                                                     DecorationNormalCompiler.PixelHash or
-                                                                     DecorationPackedChannelsCompiler.PixelHash);
+        var pixel = metadata.Shaders.SingleOrDefault(static shader => shader.Stage == 2);
 
         if (pixel == null)
         {
@@ -164,10 +160,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         var pass = pixel.Hash switch
         {
             DecorationBlendCompiler.PixelHash => DecorationMaterialPass.SparseBlend,
-            DecorationNormalCompiler.PixelHash => DecorationMaterialPass.ColorAndNormal,
-            DecorationPackedChannelsCompiler.PixelHash => DecorationMaterialPass.PackedChannels,
-            _ => DecorationMaterialPass.Atlas
+            DecorationAtlasCompiler.PixelHash => DecorationMaterialPass.Atlas,
+            _ => DecorationMaterialPass.MaterialFamily
         };
+        byte familyMask = 0;
+
+        if (pass == DecorationMaterialPass.MaterialFamily && !TryReadDecorationFamilyMask(metadata, pixel, out familyMask))
+        {
+            return false;
+        }
 
         if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || !HasAtlasState(metadata, pass) ||
             metadata.Root == 0 || metadata.Root != state.Graphics.Signature || !IsRootSignature(metadata.Root) ||
@@ -213,7 +214,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
             DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM
         ];
-        var writableSlots = GetDecorationWritableSlots(pass);
+        var writableSlots = GetDecorationWritableSlots(pass, familyMask);
         var targetCount = BitOperations.Log2(writableSlots) + 1;
         var targets = new ColorPassAttachment[targetCount];
 
@@ -234,7 +235,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
         }
 
-        if (GetDecorationMaterialPipeline(pass).Pipeline == 0)
+        if (GetDecorationMaterialPipeline(pass, familyMask).Pipeline == 0)
         {
             return RejectAtlas("host shader compilation or PSO creation");
         }
@@ -245,7 +246,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var draw = new DecorationAtlasDraw(state, heaps, materialHandle, constantHandle, targets, viewport, scissor,
-            pass);
+            pass, (byte)writableSlots);
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, DecorationAtlas: draw));
         var passName = GetDecorationPassName(pass);
 
@@ -253,6 +254,51 @@ public static unsafe partial class ConsoleGraphicsDevice
                              $"writeMask=0x{writableSlots:X}; generation={targets[0].ResourceGeneration}.");
 
         return true;
+    }
+
+    private static bool TryReadDecorationFamilyMask(GraphicsPipelineMetadata metadata, PipelineShader pixel,
+        out byte mask)
+    {
+        mask = 0;
+        if (metadata.State.FirstOrDefault(static record => record.Kind == 8) is not { } blend ||
+            metadata.State.FirstOrDefault(static record => record.Kind == 15) is not { } formats)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (ShaderContainer.Parse(pixel.Container.Bytes).Part("OSG1") is not { } outputs ||
+                !SparseColorOutputLayout.TryRead(outputs.Data.Span, blend.Bytes, formats.Bytes, out var layout,
+                    requireFullWrites: true) ||
+                layout.BoundSlots != GuestDecorationTargetCount || layout.ShaderOutputs != layout.WritableOutputs ||
+                !DecorationMaterialFamily.MatchesVerifiedProgram(pixel.Hash, layout.WritableOutputs))
+            {
+                return false;
+            }
+
+            mask = layout.WritableOutputs;
+
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+    }
+
+    private static Lazy<(nint Root, nint Pipeline)>[] CreateDecorationFamilyPipelines()
+    {
+        var variants = new Lazy<(nint Root, nint Pipeline)>[(DecorationMaterialFamily.MaximumOutputMask >> 1) + 1];
+
+        for (var index = 0; index < variants.Length; index++)
+        {
+            var mask = (byte)((index << 1) | DecorationMaterialFamily.PrimaryOutput);
+            variants[index] = new Lazy<(nint Root, nint Pipeline)>(() => CreateDecorationMaterialPipeline(
+                DecorationPackedChannelsCompiler.CreatePixelSource(mask), DecorationMaterialPass.MaterialFamily, mask));
+        }
+
+        return variants;
     }
 
     private static bool TryGetAtlasBindingPlan(PipelineShader pixel, DecorationMaterialPass pass,
@@ -648,28 +694,20 @@ public static unsafe partial class ConsoleGraphicsDevice
         ReadOnlySpan<byte> materials, Span<byte> upload)
     {
         var readsBase = true;
-        var readsNormalBase = false;
         uint begin = 0;
-        uint secondaryBase = 0;
         uint end;
         uint baseIndex;
         string reason;
 
         var blend = draw.Pass == DecorationMaterialPass.SparseBlend;
-        var normal = draw.Pass == DecorationMaterialPass.ColorAndNormal;
-        var packedChannels = draw.Pass == DecorationMaterialPass.PackedChannels;
+        var family = draw.Pass == DecorationMaterialPass.MaterialFamily;
         bool packed;
 
-        if (packedChannels)
+        if (family)
         {
-            packed = DecorationPackedChannelsCompiler.TryPack(constants, materials, upload, out begin, out end,
-                out readsBase, out reason);
-            baseIndex = DecorationAtlasCompiler.Word(constants, PackedPrimaryBaseOffset);
-        }
-        else if (normal)
-        {
-            packed = DecorationNormalCompiler.TryPack(constants, materials, upload, out begin, out end, out baseIndex,
-                out secondaryBase, out readsBase, out readsNormalBase, out reason);
+            packed = DecorationPackedChannelsCompiler.TryPack(constants, materials, upload, draw.WritableOutputs,
+                out begin, out end, out readsBase, out reason);
+            baseIndex = DecorationAtlasCompiler.Word(constants, MaterialBaseOffset);
         }
         else if (blend)
         {
@@ -703,7 +741,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             readsBase = false;
         }
 
-        var inputs = new AtlasInput?[DecorationAtlasCompiler.DescriptorCount];
+        var descriptorCount = family ? DecorationPackedChannelsCompiler.DescriptorCount :
+            DecorationAtlasCompiler.DescriptorCount;
+        var inputs = new AtlasInput?[descriptorCount];
         var samplers = new D3D12_SAMPLER_DESC[inputs.Length];
         Array.Fill(samplers, AtlasPointSampler());
         var samplerTokens = new List<(ulong Handle, DescriptorToken Token)>();
@@ -736,28 +776,21 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             inputs[0] = GetInput(baseIndex);
 
-            if (packedChannels)
+            if (family)
             {
-                inputs[1] = GetInput(DecorationAtlasCompiler.Word(constants, PackedSecondBaseOffset));
-                inputs[2] = GetInput(DecorationAtlasCompiler.Word(constants, PackedFourthBaseOffset));
+                for (var slot = 1; slot < GuestDecorationTargetCount; slot++)
+                {
+                    if ((draw.WritableOutputs & (1U << slot)) != 0)
+                    {
+                        var offset = MaterialBaseOffset + slot * MaterialBaseStride;
+                        inputs[slot] = GetInput(DecorationAtlasCompiler.Word(constants, offset));
+                    }
+                }
             }
         }
 
-        if (readsNormalBase)
-        {
-            inputs[DecorationNormalCompiler.NormalBaseDescriptor] = GetInput(secondaryBase);
-        }
-
-        var firstLayerSlot = draw.Pass switch
-        {
-            DecorationMaterialPass.Atlas => 1,
-            DecorationMaterialPass.SparseBlend => DecorationBlendCompiler.LayerDescriptorStart,
-            DecorationMaterialPass.ColorAndNormal => DecorationNormalCompiler.LayerDescriptorStart,
-            DecorationMaterialPass.PackedChannels => PackedChannelLayerStart,
-            _ => throw new ArgumentOutOfRangeException(nameof(draw))
-        };
-        var descriptorsPerLayer = normal ? DecorationNormalCompiler.DescriptorsPerLayer : 1;
-        var compactBindings = packedChannels ? new Dictionary<(uint Texture, uint Sampler), int>() : null;
+        var firstLayerSlot = blend ? DecorationBlendCompiler.LayerDescriptorStart : 1;
+        var compactBindings = family ? new Dictionary<(uint Texture, uint Sampler), int>() : null;
 
         void RemapLayerTexture(Span<byte> layer, int textureOffset, int samplerOffset,
             Dictionary<(uint Texture, uint Sampler), int> bindings)
@@ -767,11 +800,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (!bindings.TryGetValue(key, out var slot))
             {
-                slot = PackedChannelLayerStart + bindings.Count;
+                slot = DecorationPackedChannelsCompiler.LayerDescriptorStart + bindings.Count;
 
                 if (slot >= inputs.Length)
                 {
-                    throw new InvalidOperationException("Decoration packed channels exceeded the unique texture/sampler budget.");
+                    throw new InvalidOperationException($"Decoration material mask 0x{draw.WritableOutputs:X} exceeded its texture/sampler budget.");
                 }
 
                 BindLayerTexture(key.Texture, key.Sampler, slot);
@@ -788,41 +821,23 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (compactBindings is not null)
             {
-                if (DecorationPackedChannelsCompiler.NeedsPrimaryTexture(layer))
+                for (var logicalSlot = 0; logicalSlot < GuestDecorationTargetCount; logicalSlot++)
                 {
-                    RemapLayerTexture(layer, AtlasLayerTextureOffset, AtlasLayerSamplerOffset, compactBindings);
-                }
-
-                if (DecorationPackedChannelsCompiler.NeedsSecondTexture(layer))
-                {
-                    RemapLayerTexture(layer, DecorationPackedChannelsCompiler.SecondTextureIndexOffset,
-                        DecorationPackedChannelsCompiler.SecondarySamplerIndexOffset, compactBindings);
-                }
-
-                if (DecorationPackedChannelsCompiler.NeedsFourthTexture(layer))
-                {
-                    RemapLayerTexture(layer, DecorationPackedChannelsCompiler.FourthTextureIndexOffset,
-                        DecorationPackedChannelsCompiler.FourthSamplerIndexOffset, compactBindings);
+                    if ((draw.WritableOutputs & (1U << logicalSlot)) != 0 &&
+                        DecorationPackedChannelsCompiler.NeedsLayerTexture(layer, logicalSlot))
+                    {
+                        RemapLayerTexture(layer, DecorationPackedChannelsCompiler.GetLayerTextureOffset(logicalSlot),
+                            DecorationPackedChannelsCompiler.GetLayerSamplerOffset(logicalSlot), compactBindings);
+                    }
                 }
 
                 continue;
             }
 
-            var slot = firstLayerSlot + layerIndex * descriptorsPerLayer;
-            var readsColor = normal
-                ? DecorationNormalCompiler.NeedsPrimaryTexture(layer)
-                : DecorationAtlasCompiler.NeedsTexture(layer);
-
-            if (readsColor)
+            if (DecorationAtlasCompiler.NeedsTexture(layer))
             {
                 BindLayerTexture(DecorationAtlasCompiler.Word(layer, 0),
-                    DecorationAtlasCompiler.Word(layer, AtlasLayerSamplerOffset), slot);
-            }
-
-            if (normal && DecorationNormalCompiler.NeedsNormalTexture(layer))
-            {
-                BindLayerTexture(DecorationAtlasCompiler.Word(layer, DecorationNormalCompiler.NormalTextureIndexOffset),
-                    DecorationAtlasCompiler.Word(layer, DecorationNormalCompiler.NormalSamplerIndexOffset), slot + 1);
+                    DecorationAtlasCompiler.Word(layer, AtlasLayerSamplerOffset), firstLayerSlot + layerIndex);
             }
         }
 
@@ -847,14 +862,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         // A utility context is submitted only after the preceding guest segment has
         // completed. Keep its descriptors and upload alive until the completion fence.
-        using var utility = AcquireUtilityContext((ulong)upload.Length, DecorationAtlasCompiler.DescriptorCount);
+        using var utility = AcquireUtilityContext((ulong)upload.Length, (uint)descriptorCount);
         nint samplerHeap = 0;
         var feedbackCopies = new Dictionary<AtlasInput, nint>();
         ulong feedbackBytes = 0;
 
         try
         {
-            if (!CreateIndexedUiHeap(1, DecorationAtlasCompiler.DescriptorCount, out samplerHeap))
+            if (!CreateIndexedUiHeap(1, (uint)descriptorCount, out samplerHeap))
             {
                 throw new InvalidOperationException("IRX-ATLAS host sampler heap allocation failed.");
             }
@@ -926,7 +941,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 filter.ptr += _host->GetDescriptorHandleIncrementSize((D3D12_DESCRIPTOR_HEAP_TYPE)1);
             }
 
-            RecordDecorationMaterialDraw(utility, filters, draw.Targets, draw.Viewport, draw.Scissor, draw.Pass);
+            RecordDecorationMaterialDraw(utility, filters, draw.Targets, draw.Viewport, draw.Scissor, draw.Pass,
+                draw.WritableOutputs);
 
             foreach (var (host, mip) in transitions)
             {
@@ -968,14 +984,15 @@ public static unsafe partial class ConsoleGraphicsDevice
                 DecorationMaterialPass.Atlas => Interlocked.Increment(ref _atlasCompleted),
                 DecorationMaterialPass.SparseBlend => Interlocked.Increment(ref _decorationBlendCompleted),
                 DecorationMaterialPass.ColorAndNormal => Interlocked.Increment(ref _decorationNormalCompleted),
-                DecorationMaterialPass.PackedChannels => Interlocked.Increment(ref _decorationPackedCompleted),
+                DecorationMaterialPass.MaterialFamily => Interlocked.Increment(ref _decorationFamilyCompleted),
                 _ => throw new ArgumentOutOfRangeException(nameof(draw))
             };
 
             if (completed <= 8 || (completed & (completed - 1)) == 0)
             {
                 Console.Error.WriteLine($"[graphics] {passName} GPU COMPLETED: " +
-                                        $"count={completed}; mip={draw.Targets[0].Subresource}; layers={begin}..{end}; "
+                                        $"count={completed}; writeMask=0x{draw.WritableOutputs:X}; " +
+                                        $"mip={draw.Targets[0].Subresource}; layers={begin}..{end}; "
                                         +
                                         $"baseRead={readsBase}; uniqueTextures={cache.Count}; diagnostic={diagnostic}.");
             }
@@ -1092,9 +1109,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void RecordDecorationMaterialDraw(UtilityContext utility, ID3D12DescriptorHeap* filters,
         ReadOnlySpan<ColorPassAttachment> attachments, D3D12_VIEWPORT viewport, RECT scissor,
-        DecorationMaterialPass pass)
+        DecorationMaterialPass pass, byte familyMask = 0)
     {
-        var pipeline = GetDecorationMaterialPipeline(pass);
+        var pipeline = GetDecorationMaterialPipeline(pass, familyMask);
         var views = (ID3D12DescriptorHeap*)utility.Heap;
         var commands = (ID3D12GraphicsCommandList*)utility.List;
         var heaps = stackalloc nint[2] { (nint)views, (nint)filters };
@@ -1105,7 +1122,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         commands->SetGraphicsRootDescriptorTable(1, filters->GetGPUDescriptorHandleForHeapStart());
         var materialAddress = ((ID3D12Resource*)utility.Upload)->GetGPUVirtualAddress();
 
-        if (pass is DecorationMaterialPass.ColorAndNormal or DecorationMaterialPass.PackedChannels)
+        if (pass is DecorationMaterialPass.ColorAndNormal or DecorationMaterialPass.MaterialFamily)
         {
             // The packer bounds all material byte offsets before the raw SRV is bound.
             commands->SetGraphicsRootShaderResourceView(2, materialAddress);
@@ -1137,13 +1154,37 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static (nint Root, nint Pipeline) CreateDecorationMaterialPipeline(string pixelSource,
-        DecorationMaterialPass pass)
+        DecorationMaterialPass pass, byte familyMask = 0)
     {
-        var writableSlots = GetDecorationWritableSlots(pass);
+        var writableSlots = GetDecorationWritableSlots(pass, familyMask);
+        var family = pass == DecorationMaterialPass.MaterialFamily;
+        var descriptorCount = family
+            ? DecorationPackedChannelsCompiler.DescriptorCount
+            : DecorationAtlasCompiler.DescriptorCount;
+
+        if (_host == null)
+        {
+            return default;
+        }
+
+        if (family)
+        {
+            var features = default(D3D12_FEATURE_DATA_D3D12_OPTIONS);
+
+            if (_host->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_D3D12_OPTIONS, &features,
+                    (uint)sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS)) < 0 ||
+                features.ResourceBindingTier < D3D12_RESOURCE_BINDING_TIER.D3D12_RESOURCE_BINDING_TIER_2)
+            {
+                Console.Error.WriteLine("[graphics] Decoration material family requires resource binding tier 2 or higher.");
+
+                return default;
+            }
+        }
+
         var vertex = CompileHostShader(DecorationAtlasCompiler.VertexSource, "vs_5_1", Console.Error);
         var pixel = CompileHostShader(pixelSource, "ps_5_1", Console.Error);
 
-        if (_host == null || vertex == null || pixel == null)
+        if (vertex == null || pixel == null)
         {
             return default;
         }
@@ -1156,14 +1197,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             ranges[i] = new D3D12_DESCRIPTOR_RANGE1
             {
                 RangeType = (D3D12_DESCRIPTOR_RANGE_TYPE)(i == 0 ? 0 : 3),
-                NumDescriptors = DecorationAtlasCompiler.DescriptorCount
+                NumDescriptors = (uint)descriptorCount
             };
             parameters[i] = new D3D12_ROOT_PARAMETER1 { ShaderVisibility = (D3D12_SHADER_VISIBILITY)5 };
             parameters[i].Anonymous.DescriptorTable = new D3D12_ROOT_DESCRIPTOR_TABLE1
                 { NumDescriptorRanges = 1, pDescriptorRanges = &ranges[i] };
         }
 
-        var recordsAsBuffer = pass is DecorationMaterialPass.ColorAndNormal or DecorationMaterialPass.PackedChannels;
+        var recordsAsBuffer = pass is DecorationMaterialPass.ColorAndNormal or DecorationMaterialPass.MaterialFamily;
         parameters[2] = new D3D12_ROOT_PARAMETER1
         {
             ParameterType = recordsAsBuffer
@@ -1173,7 +1214,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         };
         parameters[2].Anonymous.Descriptor = new D3D12_ROOT_DESCRIPTOR1
         {
-            ShaderRegister = recordsAsBuffer ? DecorationRecordRegister : 0U
+            ShaderRegister = recordsAsBuffer ? (uint)descriptorCount : 0U
         };
         var signature = new D3D12_VERSIONED_ROOT_SIGNATURE_DESC { Version = (D3D_ROOT_SIGNATURE_VERSION)2 };
         signature.Anonymous.Desc_1_1 = new D3D12_ROOT_SIGNATURE_DESC1 { NumParameters = 3, pParameters = parameters };

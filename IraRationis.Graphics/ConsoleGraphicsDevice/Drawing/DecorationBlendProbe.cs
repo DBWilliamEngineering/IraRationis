@@ -30,7 +30,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         VerifyDecorationMaterialGpu(queue, DecorationMaterialPass.SparseBlend);
         VerifyDecorationMaterialGpu(queue, DecorationMaterialPass.ColorAndNormal);
         VerifyDecorationMaterialGpu(queue, DecorationMaterialPass.ColorAndNormal, true);
-        RequireHostObject(DecorationPackedPipeline.Value.Pipeline, "decoration packed channels probe pipeline");
+        for (var mask = DecorationMaterialFamily.PrimaryOutput; mask <= DecorationMaterialFamily.MaximumOutputMask; mask += 2)
+        {
+            var pipeline = GetDecorationMaterialPipeline(DecorationMaterialPass.MaterialFamily, mask);
+
+            RequireHostObject(pipeline.Root, $"decoration mask 0x{mask:X2} root");
+            RequireHostObject(pipeline.Pipeline, $"decoration mask 0x{mask:X2} pipeline");
+        }
+
+        VerifyDecorationFamilyGpu(queue);
     }
 
     private static void VerifyDecorationMaterialGpu(nint queue, DecorationMaterialPass pass,

@@ -104,7 +104,10 @@ public static partial class ConsoleGraphicsDevice
         Add("ps_5_1", DecorationAtlasCompiler.PixelSource);
         Add("ps_5_1", DecorationBlendCompiler.PixelSource);
         Add("ps_5_1", DecorationNormalCompiler.PixelSource);
-        Add("ps_5_1", DecorationPackedChannelsCompiler.PixelSource);
+        for (var mask = DecorationMaterialFamily.PrimaryOutput; mask <= DecorationMaterialFamily.MaximumOutputMask; mask += 2)
+        {
+            Add("ps_5_1", DecorationPackedChannelsCompiler.CreatePixelSource(mask));
+        }
 
         if (Environment.GetEnvironmentVariable("IRX_EXPERIMENTAL_BLOCK_ENCODER") == "1")
         {

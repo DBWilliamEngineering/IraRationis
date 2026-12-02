@@ -12,5 +12,5 @@ internal enum DecorationMaterialPass
     Atlas,
     SparseBlend,
     ColorAndNormal,
-    PackedChannels
+    MaterialFamily
 }

@@ -160,6 +160,7 @@ internal static class Program
         StencilMaskedDilationTests.Run();
         WaveMipReductionTests.Run();
         SparseColorOutputLayoutTests.Run();
+        DecorationMaterialFamilyContracts.Run();
         DecorationBlendContracts.Run();
         DecorationNormalContracts.Run();
         MeshletBuffer.VerifyContract();

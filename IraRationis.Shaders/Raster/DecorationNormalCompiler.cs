@@ -46,9 +46,19 @@ public static class DecorationNormalCompiler
     private const uint ProjectionAlreadyApplied = 0x40000000;
 
     public const string PixelSource = """
+                                      #ifdef IRX_DECORATION_FAMILY
+                                      Texture2D<float4> Inputs[32] : register(t0);
+                                      SamplerState Filters[32] : register(s0);
+                                      ByteAddressBuffer MaterialData : register(t32);
+                                      #else
                                       Texture2D<float4> Inputs[16] : register(t0);
                                       SamplerState Filters[16] : register(s0);
                                       ByteAddressBuffer MaterialData : register(t16);
+                                      #endif
+
+                                      #if defined(IRX_DECORATION_PACKED_CHANNELS) && !defined(IRX_DECORATION_FAMILY)
+                                      #define IRX_DECORATION_OUTPUTS 21
+                                      #endif
 
                                       static const uint HeaderBytes = 16;
                                       static const uint MaterialBytes = 304;
@@ -77,7 +87,7 @@ public static class DecorationNormalCompiler
                                       static const uint MirrorUFlag = 0x400u;
                                       static const uint MirrorVFlag = 0x800u;
                                       static const uint ConstantColorFlag = 0x00100000u;
-                                      static const uint TexturedNormalFlag = 0x00200000u;
+                                      static const uint NormalSourceFlag = 0x00200000u;
                                       static const uint GradientFlag = 0x02000000u;
                                       static const uint MultiplyFlag = 0x04000000u;
                                       static const uint ScreenFlag = 0x08000000u;
@@ -90,9 +100,19 @@ public static class DecorationNormalCompiler
                                       struct Output
                                       {
                                           float4 Color : SV_Target0;
-                                      #ifdef IRX_DECORATION_PACKED_CHANNELS
+                                      #ifdef IRX_DECORATION_OUTPUTS
+                                      #if (IRX_DECORATION_OUTPUTS & 2)
+                                          float4 Normal : SV_Target1;
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 4)
                                           float4 Second : SV_Target2;
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 8)
+                                          float4 Third : SV_Target3;
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 16)
                                           float4 Fourth : SV_Target4;
+                                      #endif
                                       #else
                                           float4 Normal : SV_Target1;
                                       #endif
@@ -148,7 +168,7 @@ public static class DecorationNormalCompiler
                                                       mad(Scalar(layer, ProjectionRowX), uv.x, Scalar(layer, ProjectionRowX + 8))),
                                                   mad(Scalar(layer, ProjectionRowY + 4), uv.y,
                                                       mad(Scalar(layer, ProjectionRowY), uv.x, Scalar(layer, ProjectionRowY + 8))));
-                                      #ifdef IRX_DECORATION_PACKED_CHANNELS
+                                      #ifdef IRX_DECORATION_OUTPUTS
                                               float denominator = mad(Scalar(layer, ProjectionDenominator + 4), uv.y,
                                                   mad(Scalar(layer, ProjectionDenominator), uv.x, Scalar(layer, ProjectionDenominator + 8)));
                                               float inverse = rcp(denominator);
@@ -298,7 +318,11 @@ public static class DecorationNormalCompiler
                                       float3 ReadNormal(uint layer, uint flags, uint slot, float2 uv)
                                       {
                                           float3 encoded = UnpackColor(Word(layer, NormalColorOffset)).rgb;
-                                          [branch] if ((flags & TexturedNormalFlag) != 0u)
+                                      #ifdef IRX_DECORATION_FAMILY
+                                          [branch] if ((flags & NormalSourceFlag) == 0u)
+                                      #else
+                                          [branch] if ((flags & NormalSourceFlag) != 0u)
+                                      #endif
                                           {
                                               encoded = float3(Inputs[slot].Sample(Filters[slot], uv).rg, 1.0f);
                                           }
@@ -317,10 +341,18 @@ public static class DecorationNormalCompiler
                                           return f16tof32(nearest);
                                       }
 
-                                      #ifdef IRX_DECORATION_PACKED_CHANNELS
+                                      #ifdef IRX_DECORATION_OUTPUTS
+                                      #ifdef IRX_DECORATION_FAMILY
+                                      static const uint SecondBase = 2u;
+                                      static const uint ThirdBase = 3u;
+                                      static const uint FourthBase = 4u;
+                                      #else
                                       static const uint SecondBase = 1u;
                                       static const uint FourthBase = 2u;
+                                      #endif
+                                      static const uint NormalTextureOffset = 0x10u;
                                       static const uint SecondTextureOffset = 0x20u;
+                                      static const uint ThirdTextureOffset = 0x30u;
                                       static const uint FourthTextureOffset = 0x40u;
                                       static const uint PackedSecondFlag = 0x00400000u;
                                       static const uint PackedFourthFlag = 0x01000000u;
@@ -341,14 +373,34 @@ public static class DecorationNormalCompiler
                                       {
                                           uint4 header = MaterialData.Load4(0);
                                           float4 color = 0;
+                                      #if (IRX_DECORATION_OUTPUTS & 2)
+                                          float3 normal = 0;
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 4)
                                           float4 second = 0;
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 8)
+                                          float4 third = 0;
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 16)
                                           float4 fourth = 0;
+                                      #endif
                                           [branch] if (header.y != 0)
                                           {
                                               float2 baseUv = position.xy * rcp(float(header.z));
                                               color = Inputs[PrimaryBase].Sample(Filters[PrimaryBase], baseUv);
+                                      #if (IRX_DECORATION_OUTPUTS & 2)
+                                              normal = Inputs[NormalBase].Sample(Filters[NormalBase], baseUv).rgb;
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 4)
                                               second = Inputs[SecondBase].Sample(Filters[SecondBase], baseUv);
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 8)
+                                              third = Inputs[ThirdBase].Sample(Filters[ThirdBase], baseUv);
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 16)
                                               fourth = Inputs[FourthBase].Sample(Filters[FourthBase], baseUv);
+                                      #endif
                                           }
                                           [loop] for (uint layer = 0; layer < header.x; ++layer)
                                           {
@@ -356,19 +408,53 @@ public static class DecorationNormalCompiler
                                               float2 projected = Project(layer, flags, uv);
                                               float4 material = PrimaryMaterial(layer, flags, Word(layer, PrimaryTextureOffset), projected);
                                               float coverage = LegacyMultiply(material.a, Coverage(layer, uv));
+                                      #if (IRX_DECORATION_OUTPUTS & 2)
+                                              float3 detail = ReadNormal(layer, flags, Word(layer, NormalTextureOffset), projected);
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 4)
                                               float4 secondLayer = ReadChannel(layer, flags, PackedSecondFlag, SecondTextureOffset, projected);
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 8)
+                                              float4 thirdLayer = ReadChannel(layer, flags, PackedSecondFlag, ThirdTextureOffset, projected);
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 16)
                                               float4 fourthLayer = ReadChannel(layer, flags, PackedFourthFlag, FourthTextureOffset, projected);
+                                      #endif
                                               [branch] if (layer == 0 && header.y == 0)
                                               {
                                                   color = float4(Scale(material.rgb, coverage), coverage);
+                                      #if (IRX_DECORATION_OUTPUTS & 2)
+                                                  float halfCoverage = LegacyMultiply(0.5f, coverage);
+                                                  normal = float3(LegacyMultiply(halfCoverage, detail.x) + 0.5f,
+                                                      LegacyMultiply(halfCoverage, detail.y) + 0.5f, mad(detail.z - 1.0f, coverage, 1.0f));
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 4)
                                                   second = secondLayer;
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 8)
+                                                  third = thirdLayer;
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 16)
                                                   fourth = fourthLayer;
+                                      #endif
                                               }
                                               else
                                               {
                                                   color = BlendColor(flags, color, material.rgb, coverage);
+                                      #if (IRX_DECORATION_OUTPUTS & 2)
+                                                  normal = CompositeNormal(normal, detail.x, detail.y, detail.z, coverage);
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 28)
                                                   float remainder = 1.0f - coverage;
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 4)
                                                   second = float4(mad(secondLayer.rgb, coverage, Scale(second.rgb, remainder)), 1.0f);
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 8)
+                                                  third = mad(thirdLayer, coverage,
+                                                      float4(Scale(third.rgb, remainder), LegacyMultiply(third.a, remainder)));
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 16)
                                                   float green = LegacyMultiply(fourth.g, float(coverage == 0.0f)) +
                                                       LegacyMultiply(fourthLayer.g, float(coverage > 0.0f));
                                                   fourth = float4(
@@ -376,6 +462,7 @@ public static class DecorationNormalCompiler
                                                       green,
                                                       mad(fourthLayer.b, coverage, LegacyMultiply(fourth.b, remainder)),
                                                       1.0f);
+                                      #endif
                                               }
                                           }
                                           if ((header.w & UnpremultiplyFlag) != 0u)
@@ -385,8 +472,18 @@ public static class DecorationNormalCompiler
 
                                           Output result;
                                           result.Color = PackExport(color);
+                                      #if (IRX_DECORATION_OUTPUTS & 2)
+                                          result.Normal = PackExport(float4(normal, 1.0f));
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 4)
                                           result.Second = PackExport(second);
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 8)
+                                          result.Third = PackExport(third);
+                                      #endif
+                                      #if (IRX_DECORATION_OUTPUTS & 16)
                                           result.Fourth = PackExport(fourth);
+                                      #endif
                                           return result;
                                       }
                                       #else
@@ -522,7 +619,8 @@ public static class DecorationNormalCompiler
         return (Word(layer, FlagsOffset) & TexturedNormal) != 0;
     }
 
-    internal static bool ValidateMaterialLayer(ReadOnlySpan<byte> layer, bool packedChannels)
+    internal static bool ValidateMaterialLayer(ReadOnlySpan<byte> layer, bool packedChannels,
+        bool validateNormalTransforms = false)
     {
         var flags = Word(layer, FlagsOffset);
         var opacity = Float(layer, OpacityOffset);
@@ -530,7 +628,8 @@ public static class DecorationNormalCompiler
 
         if ((flags & Dither) != 0 || !float.IsFinite(opacity) || opacity < 0.0f || opacity > 1.0f ||
             Float(layer, SaturationOffset) != 1.0f || !Finite(layer, EdgeOffset, 16) ||
-            (!packedChannels && (!Finite(layer, NormalTransformXOffset, 2) || !Finite(layer, NormalTransformYOffset, 2))) ||
+            ((!packedChannels || validateNormalTransforms) &&
+             (!Finite(layer, NormalTransformXOffset, 2) || !Finite(layer, NormalTransformYOffset, 2))) ||
             ((flags & Gradient) != 0 && !Finite(layer, GradientOffset, 4)) ||
             ((projects || (flags & PeriodicProjection) != 0) &&
              (!Finite(layer, ProjectionOffset, 3) || !Finite(layer, ProjectionOffset + 16, 3))))

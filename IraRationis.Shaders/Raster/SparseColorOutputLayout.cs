@@ -24,7 +24,7 @@ public readonly record struct SparseColorOutputLayout(int BoundSlots, byte Shade
     private const uint FloatComponentType = 3;
 
     public static bool TryRead(ReadOnlySpan<byte> signature, ReadOnlySpan<byte> blend, ReadOnlySpan<byte> formats,
-        out SparseColorOutputLayout layout)
+        out SparseColorOutputLayout layout, bool requireFullWrites = false)
     {
         const uint blendRecordKind = 8;
         const uint formatRecordKind = 15;
@@ -52,7 +52,8 @@ public readonly record struct SparseColorOutputLayout(int BoundSlots, byte Shade
             var components = blend[target + ColorMaskOffset];
 
             if (Read(blend, target) != 0 || Read(blend, target + sizeof(uint)) != 0 ||
-                (components & ~AllColorComponents) != 0)
+                (components & ~AllColorComponents) != 0 ||
+                (requireFullWrites && components is not (0 or AllColorComponents)))
             {
                 return false;
             }
