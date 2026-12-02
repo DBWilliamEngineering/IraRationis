@@ -1,5 +1,12 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Format research: VIctory-xmem f7f03601, native.rs; independently checked against IRX captures.
+/*
+ * @file NativeBindingMetadata.cs
+ * @description Reads shader root entries and resource records from archive or cached pipeline metadata.
+ * @author Damon William
+ * @date 2026-12-02
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Format research: VIctory-xmem f7f03601, native.rs; independently checked against IRX captures.
+ */
 
 using System.Buffers.Binary;
 using IraRationis.Shaders.Native.Models;
@@ -9,6 +16,12 @@ namespace IraRationis.Shaders.Native;
 public static class NativeBindingMetadata
 {
     private const int ResourceBytes = 20;
+    private const int RootEntryBytes = 20;
+    private const int RootTableDwordOffset = 4;
+    private const int RootRegisterCountOffset = 8;
+    private const int RootRegisterOffset = 12;
+    private const int RootUserDataOffset = 16;
+    private const int RootSlotOffset = 17;
     private const int CachedRecordBytes = 32;
     private const int MaximumResources = 65536;
 
@@ -50,6 +63,26 @@ public static class NativeBindingMetadata
         }
 
         return result;
+    }
+
+    public static NativeRootBinding[] ReadArchiveRoots(ReadOnlySpan<byte> layout)
+    {
+        if (layout.Length % RootEntryBytes != 0 || layout.Length / RootEntryBytes > MaximumResources)
+        {
+            throw new InvalidDataException("Invalid native shader root layout extent.");
+        }
+
+        var roots = new NativeRootBinding[layout.Length / RootEntryBytes];
+
+        for (var index = 0; index < roots.Length; index++)
+        {
+            var entry = layout.Slice(index * RootEntryBytes, RootEntryBytes);
+            roots[index] = new NativeRootBinding(Word(entry, 0), Word(entry, RootTableDwordOffset),
+                Word(entry, RootRegisterCountOffset), Word(entry, RootRegisterOffset),
+                entry[RootUserDataOffset], entry[RootSlotOffset]);
+        }
+
+        return roots;
     }
 
     // Cached graphics metadata (version 2) and compute metadata (version 0x403).

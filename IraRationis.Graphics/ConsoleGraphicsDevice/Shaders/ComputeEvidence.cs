@@ -1,5 +1,12 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Native table fields cross-checked against VIctory victory-shader/src/native.rs.
+/*
+ * @file ComputeEvidence.cs
+ * @description Captures the shader, root entries, and live bindings from a blocked compute dispatch.
+ * @author Damon William
+ * @date 2026-12-02
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Native table fields cross-checked against VIctory victory-shader/src/native.rs.
+ */
 
 using System.Buffers.Binary;
 using System.Globalization;
@@ -204,23 +211,30 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         const int entrySize = 20;
 
-        var layout = program.RootLayout.AsSpan();
         var resources = program.UsedResources.AsSpan();
+        NativeRootBinding[] roots;
+
+        try
+        {
+            roots = NativeBindingMetadata.ReadArchiveRoots(program.RootLayout);
+        }
+        catch (InvalidDataException exception)
+        {
+            report.WriteLine($"[graphics] Native root layout refused: {exception.Message}");
+            roots = [];
+        }
 
         report.WriteLine(
-            $"[graphics] R16.1 root entries={layout.Length / entrySize}, used resources={resources.Length / entrySize}.");
+            $"[graphics] R16.1 root entries={roots.Length}, used resources={resources.Length / entrySize}.");
 
-        for (var index = 0; index < Math.Min(layout.Length / entrySize, MaximumComputeEvidenceTableEntries); index++)
+        for (var index = 0; index < Math.Min(roots.Length, MaximumComputeEvidenceTableEntries); index++)
         {
-            var entry = layout.Slice(index * entrySize, entrySize);
+            var entry = roots[index];
 
             report.WriteLine(
-                $"[graphics] R16.1 root[{index}]: "
-                + $"kind={ReadComputeEvidenceUInt32(entry, 0)}, "
-                + $"tableDword={ReadComputeEvidenceUInt32(entry, 4)}, "
-                + $"sgprs={ReadComputeEvidenceUInt32(entry, 8)}, "
-                + $"register={ReadComputeEvidenceUInt32(entry, 12)}, "
-                + $"userData={entry[16]}, slot={entry[17]}.");
+                $"[graphics] R16.1 root[{index}]: kind={entry.Kind}, tableDword={entry.TableDword}, "
+                + $"sgprs={entry.ScalarRegisterCount}, register={entry.Register}, "
+                + $"userData={entry.UserData}, slot={entry.Slot}.");
         }
 
         for (var index = 0; index < Math.Min(resources.Length / entrySize, MaximumComputeEvidenceTableEntries); index++)

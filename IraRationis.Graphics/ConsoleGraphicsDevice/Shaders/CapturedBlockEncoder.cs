@@ -1,4 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * @file CapturedBlockEncoder.cs
+ * @description Checks the captured texture encoder's bindings and records its diagnostic dispatch.
+ * @author Damon William
+ * @date 2026-12-02
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
 
 using System.Security.Cryptography;
 using IraRationis.Graphics.Commands;
@@ -11,6 +18,7 @@ using IraRationis.Graphics.Textures.Models;
 using IraRationis.Shaders.Compute;
 using IraRationis.Shaders.Containers;
 using IraRationis.Shaders.Native;
+using IraRationis.Shaders.Native.Models;
 using TerraFX.Interop.DirectX;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
@@ -37,24 +45,18 @@ public static unsafe partial class ConsoleGraphicsDevice
         srvOffset = uavOffset = cbvOffset = 0;
         var programs = NativeProgramReader.Read(ShaderContainer.Parse(metadata.Shader.Bytes));
 
-        if (programs.Count != 1 || !programs[0].Wave64 || programs[0].Threads is not [8, 8, 1] ||
-            Convert.ToHexString(SHA256.HashData(programs[0].Code)) != CapturedBlockEncoderCompiler.NativeHash)
+        if (programs.Count != 1 ||
+            Convert.ToHexString(SHA256.HashData(programs[0].Code)) != CapturedBlockEncoderCompiler.NativeHash ||
+            !NativeTextureBlockLayout.TryRead(programs[0], out var layout))
         {
             return false;
         }
 
-        var bindings = NativeBindingMetadata.ReadArchiveResources(programs[0].UsedResources);
+        srvOffset = layout.InputOffset;
+        uavOffset = layout.OutputOffset;
+        cbvOffset = layout.ConstantsOffset;
 
-        return bindings.Length == 4 && NativeBindingMetadata.TryFindUnique(bindings, 0, 71, 3, out var srv) &&
-               NativeBindingMetadata.TryFindUnique(bindings, 3, 7, 3, out var uav) &&
-               NativeBindingMetadata.TryFindUnique(bindings, 2, 5, 3, out var cbv) &&
-               NativeBindingMetadata.TryFindUnique(bindings, 1, 0, 4, out _) &&
-               srv.Slot == 0 && uav.Slot == 0 && cbv.Slot == 0 &&
-               srv.UserData == 4 && uav.UserData == 4 && cbv.UserData == 4 &&
-               srv.DescriptorDwords == 8 && uav.DescriptorDwords == 8 && cbv.DescriptorDwords == 4 &&
-               srv.ShapeOrStride == 4 && uav.ShapeOrStride == 4 &&
-               srv.TryGetTableByteOffset(out srvOffset) && uav.TryGetTableByteOffset(out uavOffset) &&
-               cbv.TryGetTableByteOffset(out cbvOffset) && srvOffset == 0 && uavOffset == 32 && cbvOffset == 64;
+        return true;
     }
 
     // Admission is a view/geometry contract, not a decision about the writer ledger.
@@ -197,10 +199,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var output = new TextureSource(table + uavOffset, token.Id, token.Kind, record.Resource,
             record.ResourceGeneration, record.Description);
+
         state.RetainObject(input.Resource);
         state.RetainObject(output.Resource);
+
         var boundary = new CapturedBlockEncoderBoundary(input, output, table + cbvOffset, inputMip, outputMip,
             x, y, source->Address, destination->Address, proof);
+
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, BlockEncoder: boundary));
         TraceGraphicsSuccess($"[graphics] IRX-BLOCK: RECORDED {width}x{height} -> {outputWidth}x{outputHeight}; " +
                              $"inputMip={inputMip}; outputMip={outputMip}; groups={x}x{y}; backing={reason}.");
@@ -236,6 +241,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         Span<byte> bytes = stackalloc byte[256];
         bytes.Clear();
+
         var guest = bytes[..CapturedBlockEncoderCompiler.ConstantBytes];
 
         if (!TryReadConstantDescriptor(boundary.ConstantHandle, guest.Length, out var cbv) || cbv.Size != guest.Length
@@ -265,13 +271,18 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         using var utility = AcquireUtilityContext(256, 2);
+
         MapPlanarColorUpload(utility.Upload, bytes);
         RecordCapturedBlockDispatch(utility.List, utility.Heap, utility.Upload, source->HostResource, host,
             boundary.InputMip, boundary.OutputMip, boundary.GroupsX, boundary.GroupsY);
+
         utility.SubmitAndWait(queue);
+
         CheckHostResult(_host->GetDeviceRemovedReason(), "IRX block encoder device status");
         MarkDecorationDiagnosticWrite(queue, boundary.Output.Resource, boundary.OutputMip);
+
         Interlocked.Increment(ref _dispatches);
+
         var count = Interlocked.Increment(ref _capturedBlocksCompleted);
 
         if (count <= 8 || (count & (count - 1)) == 0)
@@ -297,26 +308,35 @@ public static unsafe partial class ConsoleGraphicsDevice
         };
         srv.Anonymous.Texture2D.MostDetailedMip = inputMip;
         srv.Anonymous.Texture2D.MipLevels = 1;
+
         _host->CreateShaderResourceView((ID3D12Resource*)input, &srv, cpu);
         cpu.ptr += _host->GetDescriptorHandleIncrementSize(0);
+
         var uav = new D3D12_UNORDERED_ACCESS_VIEW_DESC
         {
             Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_UINT,
             ViewDimension = D3D12_UAV_DIMENSION.D3D12_UAV_DIMENSION_TEXTURE2D
         };
+
         uav.Anonymous.Texture2D.MipSlice = outputMip;
+
         _host->CreateUnorderedAccessView((ID3D12Resource*)output, null, &uav, cpu);
+
         const uint shaderRead = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         const uint unordered = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+
         TransitionHostResource(list, input, 0, shaderRead, inputMip);
         TransitionHostResource(list, output, 0, unordered, outputMip);
+
         var commands = (ID3D12GraphicsCommandList*)list;
+
         commands->SetDescriptorHeaps(1, &heap);
         commands->SetComputeRootSignature((ID3D12RootSignature*)pipeline.Root);
         commands->SetPipelineState((ID3D12PipelineState*)pipeline.Pipeline);
         commands->SetComputeRootConstantBufferView(0, ((ID3D12Resource*)upload)->GetGPUVirtualAddress());
         commands->SetComputeRootDescriptorTable(1, heap->GetGPUDescriptorHandleForHeapStart());
         commands->Dispatch(groupsX, groupsY, 1);
+
         TransitionHostResource(list, output, unordered, 0, outputMip);
         TransitionHostResource(list, input, shaderRead, 0, inputMip);
     }
@@ -337,6 +357,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                    ?? throw new InvalidOperationException("block encoder shader compilation failed");
         var parameters = stackalloc D3D12_ROOT_PARAMETER1[2];
         var ranges = stackalloc D3D12_DESCRIPTOR_RANGE1[2];
+
         ranges[0] = new D3D12_DESCRIPTOR_RANGE1
             { RangeType = 0, NumDescriptors = 1, OffsetInDescriptorsFromTableStart = 0 };
         ranges[1] = new D3D12_DESCRIPTOR_RANGE1
@@ -354,11 +375,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             AddressW = (D3D12_TEXTURE_ADDRESS_MODE)3, MaxAnisotropy = 1,
             ComparisonFunc = (D3D12_COMPARISON_FUNC)1, MinLOD = 0, MaxLOD = 0, ShaderVisibility = 0
         };
+
         var signature = new D3D12_VERSIONED_ROOT_SIGNATURE_DESC { Version = (D3D_ROOT_SIGNATURE_VERSION)2 };
+
         signature.Anonymous.Desc_1_1 = new D3D12_ROOT_SIGNATURE_DESC1
         {
             NumParameters = 2, pParameters = parameters, NumStaticSamplers = 1, pStaticSamplers = &sampler
         };
+
         nint blob = 0, errors = 0;
         void* root = null;
         void* pipeline = null;
@@ -367,6 +391,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             CheckHostResult(SerializeRootNative(&signature, &blob, &errors), "block encoder root serialization");
             RequireHostObject(blob, "block encoder root blob");
+
             var rootBytes = ReadShaderBlob(blob, 1024 * 1024);
             var rootId = RootSignatureId;
             var pipelineId = PipelineId;
@@ -385,6 +410,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     pRootSignature = (ID3D12RootSignature*)root,
                     CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = data, BytecodeLength = (nuint)code.Length }
                 };
+
                 CheckHostResult(_host->CreateComputePipelineState(&description, &pipelineId, &pipeline),
                     "block encoder PSO");
                 RequireHostObject((nint)pipeline, "block encoder PSO");
@@ -392,6 +418,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             var result = ((nint)root, (nint)pipeline);
             root = pipeline = null;
+
             Console.Error.WriteLine("[graphics] IRX-BLOCK: host PSO created (experimental exact-program lowering).");
 
             return result;

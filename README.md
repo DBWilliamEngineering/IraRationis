@@ -41,6 +41,8 @@ The December 2 diagnostic run completed the mesh submissions, three chained wave
 
 ### Abaddon preview and the main-menu milestone
 
+The December 2 capture recorded the decoration pass and its following mip reductions before stopping at a BC7 encode dispatch. The shader corpus command now reports instruction families, stage signatures, native roots and bindings, and observed pipeline combinations. [Shader investigation guide](docs/architecture.md#investigating-a-shader-family)
+
 The validated playback baseline is 27.58 FPS during the 30 FPS logo and about 192 kB/s of accepted PCM. The next milestone is an interactive main menu with continuous intro audio, correct textures and a reproducible transition from the initial settings. The prototype now includes an opt-in EntityMask color-clear and depth-copy path. Its captured pipeline match and authored GPU readbacks are the next validation targets.
 
 The 23:57 Native AOT validation on a Core Ultra 9 285K and RTX 4090 passed component validation and stopped at texture preparation for the 618-index UI draw. The title rendered 2,750 presents before this failure. Both inputs still had zero tracked GPU writes. A separate 23:48 run reached an unsupported stencil-only mesh dispatch.

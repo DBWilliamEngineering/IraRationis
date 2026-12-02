@@ -1,4 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * @file LogicalExecLowering.cs
+ * @description Emits the execution-mask operations used by the logical wave register probe.
+ * @author Damon William
+ * @date 2026-12-02
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
 
 using System.Text;
 using IraRationis.Shaders.Scalar;
@@ -19,7 +26,7 @@ internal static class LogicalExecLowering
 
         if (index < ScalarFlowCompiler.Registers - 1 && (index & 1U) == 0)
         {
-            return $"uint2(s[{index}],s[{index + 1}])";
+            return $"uint2(scalarRegisters[{index}],scalarRegisters[{index + 1}])";
         }
 
         throw new NotSupportedException($"EXEC pair operand {index} at 0x{instruction.Offset:X}");
@@ -39,7 +46,7 @@ internal static class LogicalExecLowering
             throw new NotSupportedException($"EXEC pair destination {index} at 0x{instruction.Offset:X}");
         }
 
-        source.AppendLine($"s[{index}]={value}.x; s[{index + 1}]={value}.y;");
+        source.AppendLine($"scalarRegisters[{index}]={value}.x; scalarRegisters[{index + 1}]={value}.y;");
     }
 
     internal static bool TryEmit(StringBuilder source, Gfx10Instruction instruction, int lanes, int vgprs)
@@ -70,24 +77,28 @@ internal static class LogicalExecLowering
             var value = first switch
             {
                 126 => "execMask.x", 127 => "execMask.y",
-                < ScalarFlowCompiler.Registers => $"s[{first}]",
+                < ScalarFlowCompiler.Registers => $"scalarRegisters[{first}]",
                 >= 128 and <= 192 => $"{first - 128}u",
                 >= 193 and <= 208 => $"0x{unchecked(0U - (first - 192)):X8}u",
                 255 when instruction.Bytes == 8 => $"0x{instruction.Word1:X8}u",
                 _ => throw new NotSupportedException("Unsupported EXEC source")
             };
 
-            if (destination is 126 or 127)
+            switch (destination)
             {
-                source.AppendLine($"execMask.{(destination == 126 ? "x" : "y")}={value}; {RefreshActive}");
-            }
-            else if (destination < ScalarFlowCompiler.Registers)
-            {
-                source.AppendLine($"s[{destination}]={value};");
-            }
-            else
-            {
-                throw new NotSupportedException("Unsupported EXEC destination");
+                case 126 or 127:
+                    source
+                        .AppendLine($"execMask.{(destination == 126 ? "x" : "y")}={value}; {RefreshActive}");
+
+                    break;
+
+                case < ScalarFlowCompiler.Registers:
+                    source.AppendLine($"scalarRegisters[{destination}]={value};");
+
+                    break;
+
+                default:
+                    throw new NotSupportedException("Unsupported EXEC destination");
             }
         }
         else if (instruction.Encoding == Gfx10Encoding.Sop1 && opcode == 4 && (first == 126 || destination == 126))
@@ -98,6 +109,7 @@ internal static class LogicalExecLowering
             }
 
             source.AppendLine($"uint2 result={Pair(first, instruction)};");
+
             WritePair(source, destination, "result", instruction);
         }
         else if (instruction.Encoding == Gfx10Encoding.Sop1 && opcode is >= 0x24 and <= 0x2b)
@@ -113,8 +125,11 @@ internal static class LogicalExecLowering
                 0x27 => "previous&~operand", 0x28 => "previous|~operand", 0x29 => "~(previous&operand)",
                 0x2a => "~(previous|operand)", _ => "~(previous^operand)"
             };
+
             source.AppendLine($"uint2 previous=execMask; uint2 operand={Pair(first, instruction)};");
+
             WritePair(source, destination, "previous", instruction);
+
             source.AppendLine($"execMask={operation}; scc=(execMask.x|execMask.y)!=0u?1u:0u; {RefreshActive}");
         }
         else if (instruction.Encoding == Gfx10Encoding.Sop2
@@ -128,11 +143,11 @@ internal static class LogicalExecLowering
 
             var operation = opcode switch
             {
-                0xb => "scc!=0u?a:b", 0xf => "a&b", 0x11 => "a|b", 0x13 => "a^b",
-                0x15 => "a&~b", 0x17 => "a|~b", 0x19 => "~(a&b)", 0x1b => "~(a|b)", _ => "~(a^b)"
+                0xb => "scc!=0u?leftOperand:rightOperand", 0xf => "leftOperand&rightOperand", 0x11 => "leftOperand|rightOperand", 0x13 => "leftOperand^rightOperand",
+                0x15 => "leftOperand&~rightOperand", 0x17 => "leftOperand|~rightOperand", 0x19 => "~(leftOperand&rightOperand)", 0x1b => "~(leftOperand|rightOperand)", _ => "~(leftOperand^rightOperand)"
             };
             source.AppendLine(
-                $"uint2 a={Pair(first, instruction)}; uint2 b={Pair(second, instruction)}; uint2 result={operation};");
+                $"uint2 leftOperand={Pair(first, instruction)}; uint2 rightOperand={Pair(second, instruction)}; uint2 result={operation};");
             WritePair(source, destination, "result", instruction);
 
             if (opcode != 0xb)
@@ -140,38 +155,66 @@ internal static class LogicalExecLowering
                 source.AppendLine("scc=(result.x|result.y)!=0u?1u:0u;");
             }
         }
-        else if (instruction.Encoding == Gfx10Encoding.Vopc && opcode is >= 0x91 and <= 0x96 or >= 0xd1 and <= 0xd6)
+        else if (instruction.Encoding == Gfx10Encoding.Vopc &&
+                 opcode is >= 0x10 and <= 0x1f or >= 0x91 and <= 0x96 or >= 0xd1 and <= 0xd6)
         {
-            // GFX10 CMPX writes EXEC, not VCC. Only admitted integer comparisons with plain operands.
             var selector = word & 511U;
             var vector = (word >> 9) & 255U;
+            var floating = opcode < 0x20;
 
-            if (instruction.Bytes != 4 || vector >= (uint)vgprs)
+            if (instruction.Bytes != (selector == 255 ? 8 : 4) || vector >= (uint)vgprs)
             {
                 throw new NotSupportedException("CMPX extended operand or invalid VGPR.");
             }
 
             var left = selector switch
             {
-                < ScalarFlowCompiler.Registers => $"s[{selector}]",
+                < ScalarFlowCompiler.Registers => $"scalarRegisters[{selector}]",
                 >= 128 and <= 192 => $"{selector - 128}u",
                 >= 193 and <= 208 => $"0x{unchecked(0U - (selector - 192)):X8}u",
-                >= 256 when selector - 256 < (uint)vgprs => $"v[{selector - 256}]",
+                240 => "0x3F000000u", 241 => "0xBF000000u",
+                242 => "0x3F800000u", 243 => "0xBF800000u",
+                244 => "0x40000000u", 245 => "0xC0000000u",
+                246 => "0x40800000u", 247 => "0xC0800000u",
+                255 => $"0x{instruction.Word1:X8}u",
+                >= 256 when selector - 256 < (uint)vgprs => $"vectorRegisters[{selector - 256}]",
                 _ => throw new NotSupportedException("CMPX unsupported source.")
             };
-            var right = $"v[{vector}]";
+            var right = $"vectorRegisters[{vector}]";
 
-            if (opcode < 0xa0)
+            string predicate;
+
+            if (floating)
             {
-                left = $"asint({left})";
-                right = $"asint({right})";
+                source.AppendLine($"float left=asfloat({left}); float right=asfloat({right});");
+
+                if ((opcode & 15) is >= 7 and <= 14)
+                {
+                    source.AppendLine("bool unordered=isnan(left) || isnan(right);");
+                }
+
+                predicate = FloatComparison(opcode & 15);
+            }
+            else
+            {
+                if (opcode < 0xa0)
+                {
+                    left = $"asint({left})";
+                    right = $"asint({right})";
+                }
+
+                var comparison = (opcode & 15) switch
+                {
+                    1 => "<", 2 => "==", 3 => "<=", 4 => ">", 5 => "!=", _ => ">="
+                };
+
+                predicate = $"{left}{comparison}{right}";
             }
 
-            var comparison = (opcode & 15) switch { 1 => "<", 2 => "==", 3 => "<=", 4 => ">", 5 => "!=", _ => ">=" };
             source.AppendLine(
-                $"MaskPredicates[lane]=(active && ({left}{comparison}{right}))?1u:0u; GroupMemoryBarrierWithGroupSync();");
+                $"MaskPredicates[lane]=(active && ({predicate}))?1u:0u; GroupMemoryBarrierWithGroupSync();");
             source.AppendLine(
-                $"if(lane==0u) {{ uint2 ballot=uint2(0u,0u); [unroll] for(uint j=0;j<{lanes}u;j++) {{ ballot[j>>5] |= MaskPredicates[j]<<(j&31); }} MaskBallot=ballot; }}");
+                $"if(lane==0u) {{ uint2 ballot=uint2(0u,0u); [unroll] for(uint laneIndex=0;laneIndex<{lanes}u;laneIndex++) {{ ballot[laneIndex>>5] |= MaskPredicates[laneIndex]<<(laneIndex&31); }} MaskBallot=ballot; }}");
             source.AppendLine(
                 $"GroupMemoryBarrierWithGroupSync(); execMask=MaskBallot; {RefreshActive} GroupMemoryBarrierWithGroupSync();");
         }
@@ -183,5 +226,28 @@ internal static class LogicalExecLowering
         source.AppendLine($"pc={instruction.Next}u;");
 
         return true;
+    }
+
+    private static string FloatComparison(int comparison)
+    {
+        return comparison switch
+        {
+            0 => "false",
+            1 => "left<right",
+            2 => "left==right",
+            3 => "left<=right",
+            4 => "left>right",
+            5 => "left<right || left>right",
+            6 => "left>=right",
+            7 => "!unordered",
+            8 => "unordered",
+            9 => "unordered || left<right",
+            10 => "unordered || left==right",
+            11 => "unordered || left<=right",
+            12 => "unordered || left>right",
+            13 => "unordered || left<right || left>right",
+            14 => "unordered || left>=right",
+            _ => "true"
+        };
     }
 }

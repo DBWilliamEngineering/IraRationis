@@ -70,6 +70,38 @@ flowchart TD
 
 Source: [Graphics](../IraRationis.Graphics). Separate console and host layouts, explicit unmanaged calls and direct COM dispatch. Source includes host resource materialization, pipeline metadata, texture computer interfaces, query heaps and host DXR capability detection. The maintainer has reported recognizable guest UI rendering; that does not establish complete shader translation, guest ray tracing, coherent resources, or playable gameplay.
 
+### Investigating a shader family
+
+Run the corpus command against the `pipeline-inventory` directory of a captured launch. The report directory belongs under `artifacts`.
+
+```powershell
+& $publishedHost shader-corpus $pipelineInventory $reportDirectory 4
+```
+
+Start with `capture-events.tsv` to find the earliest runtime refusal and its descriptor or attachment evidence. Join the shader's container hash and program index to `programs.tsv`, `requirements.tsv`, and `bindings.tsv`. For an archive, use the source and record offset to recover the container. The native code hash groups programs that share instruction bytes. Keep the root layout, used resources, stage, wave size, and signature in the comparison because identical code can run in different pipeline contexts.
+
+| Report | What to review |
+| --- | --- |
+| `requirements.tsv` | Reachable instructions per encoding family. An empty count means boundary decoding failed. Compare its counts and `opcodes.tsv` to pick work that will benefit many programs. |
+| `signatures.tsv` | Stage semantics, register indices, masks, and component types. The parser reports opaque signatures when it lacks a verified format. |
+| `native-roots.tsv`, `bindings.tsv` | The shader's user-data inputs and resource coordinates. Find the shared native root entries by `rootLayoutSha256`, then use the resource's slot, register, table offset, descriptor width, and type to trace the live binding. |
+| `root-requirements.tsv`, `pipeline-combinations.tsv` | Root hashes by stage and the combinations of code, root, fixed state, and output records captured in the launch. |
+| `decode-refusals.tsv`, `lowering-refusals.tsv`, `errors.tsv` | Boundary decoding failures, register probe limitations, and input problems. A partial corpus still writes its reports and returns a failure status for malformed input files. |
+
+An encoding identifies how to read an instruction word. The opcode, operands, and stage context determine its effect. For example, `S_CMPK_LT_I32` sign-extends its 16-bit immediate before comparison and updates the scalar condition code that later branches read. Its unsigned counterpart zero-extends the same bits. IRX's [scalar probe](../IraRationis.Shaders/Scalar/ScalarFlowCompiler.cs) and [wave probe](../IraRationis.Shaders/Native/WaveRegisterCompiler.cs) emit bounded HLSL to check register effects. Compile these probes with DXC for Shader Model 6. [AMD RDNA 2 ISA reference](https://gpuopen.com/download/rdna2-shader-instruction-set-architecture.pdf)
+
+| Family | State required for correct title execution |
+| --- | --- |
+| `SOP1`, `SOP2`, `SOPK`, `SOPC`, `SOPP` | Scalar registers, condition flags, valid branch targets, and any memory counters or hardware state that the instruction reads. |
+| `VOP1`, `VOP2`, `VOPC`, `VOP3`, `VOP3P` | Per-lane register state, EXEC and VCC masks, wave width, numeric modes, and packed operands where applicable. |
+| `SMEM`, `MUBUF`, `MTBUF`, `FLAT`, `GLOBAL`, `SCRATCH` | Live resource ranges, typed or untyped access, address spaces, and synchronization. Scratch storage belongs to each lane. |
+| `MIMG`, `DS` | Image and sampler bindings, mip and view selection, and local or global data sharing. BVH intersection opcodes also need the guest acceleration-structure representation. |
+| `VINTRP`, `EXP` | Interpolation inputs and stage outputs matched to the linked shader signatures and render target state. |
+
+The December 2 capture recorded the three-output decoration pass and two mip reductions, then refused a block encoder dispatch. The archive metadata and live descriptors match the resource layout already used by the BC3 encoder. The new code's packed output and index math indicate BC7 Mode 6. A target-sensitive VOP3 opcode contributes to those indices. Desktop RDNA2 measurements show behavior that differs from the generic GFX10 interpretation, so validating the guest result requires a reference block readback with varied colors, alpha, and anchor indices. Compare the emitted block bytes and the pixels decoded from them before admitting the dispatch. [VIctory hardware observations](https://gf.openbay.app/Marvisak/VIctory/pulls/284)
+
+Mandy's shader study provides a reference for pairing native programs with their pipeline records and for handling stage inputs that require signature evidence. Verify IRX's corresponding stages with GPU execution and readback after host compilation, then measure frame times in the title. [Mandy shader library study](https://github.com/ProjectLeonida/mandy/blob/main/docs/shader_library.md)
+
 ## Build-time ABI fallbacks
 
 ```mermaid

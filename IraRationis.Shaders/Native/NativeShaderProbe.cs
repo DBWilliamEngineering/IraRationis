@@ -1,4 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * @file NativeShaderProbe.cs
+ * @description Verifies native shader extraction, instruction boundaries, and register lowering.
+ * @author Damon William
+ * @date 2026-12-02
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
 
 using System.Buffers.Binary;
 using System.IO.Compression;
@@ -99,9 +106,9 @@ public static class NativeShaderProbe
         uint[] words = [0xbe800385, 0xbf068500, 0xbf850001, 0xbe800386, 0xbf810000, 0xffffffff];
         var code = new byte[words.Length * 4];
 
-        for (var i = 0; i < words.Length; i++)
+        for (var wordIndex = 0; wordIndex < words.Length; wordIndex++)
         {
-            Write32(code, i * 4, words[i]);
+            Write32(code, wordIndex * sizeof(uint), words[wordIndex]);
         }
 
         var instructions = Gfx10ControlFlow.Decode(code);
@@ -162,7 +169,7 @@ public static class NativeShaderProbe
 
         if (!waveSource.Contains("numthreads(64,1,1)", StringComparison.Ordinal) ||
             !waveSource.Contains("if(active)", StringComparison.Ordinal) ||
-            !waveSource.Contains("v[1]=a+b", StringComparison.Ordinal))
+            !waveSource.Contains("vectorRegisters[1]=leftOperand+rightOperand", StringComparison.Ordinal))
         {
             throw new InvalidOperationException("GFX10 wave-register lowering contract failed.");
         }

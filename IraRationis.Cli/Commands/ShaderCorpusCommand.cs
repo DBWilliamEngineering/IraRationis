@@ -1,8 +1,16 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * @file ShaderCorpusCommand.cs
+ * @description Inventories captured shader programs, instruction coverage, and pipeline requirements.
+ * @author Damon William
+ * @date 2026-12-02
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
 
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
+using IraRationis.Cli.Diagnostics;
 using IraRationis.Game.Archives;
 using IraRationis.Shaders.Containers;
 using IraRationis.Shaders.Native;
@@ -13,9 +21,11 @@ namespace IraRationis.Cli.Commands;
 internal static class ShaderCorpusCommand
 {
     private const int MaxContainers = 100000;
+    private const int MaxInputFiles = 100000;
     private const int MaxArchiveBytes = 512 * 1024 * 1024;
     private const int MaxRecords = 65536;
     private const long MaxDecodedBytes = 8L << 30;
+    private const int ProgressInterval = 256;
 
     internal static int Execute(string[] args, TextWriter output)
     {
@@ -48,7 +58,13 @@ internal static class ShaderCorpusCommand
                 RecurseSubdirectories = true,
                 AttributesToSkip = FileAttributes.ReparsePoint,
                 IgnoreInaccessible = false
-            }).Where(static f => IsShaderFile(f)).Order(StringComparer.Ordinal).ToArray();
+            }).Where(static filePath => IsShaderFile(filePath))
+                .Take(MaxInputFiles + 1).Order(StringComparer.Ordinal).ToArray();
+
+        if (files.Length > MaxInputFiles)
+        {
+            throw new InvalidDataException("Shader corpus input file budget exceeded.");
+        }
 
         if (files.Length == 0)
         {
@@ -60,12 +76,21 @@ internal static class ShaderCorpusCommand
 
         using var manifest = new StreamWriter(Path.Combine(destination, "programs.tsv"), false);
         using var errors = new StreamWriter(Path.Combine(destination, "errors.tsv"), false);
+        using var signatures = new StreamWriter(Path.Combine(destination, "signatures.tsv"), false);
+        using var bindings = new StreamWriter(Path.Combine(destination, "bindings.tsv"), false);
+        using var roots = new StreamWriter(Path.Combine(destination, "native-roots.tsv"), false);
+        using var requirements = new StreamWriter(Path.Combine(destination, "requirements.tsv"), false);
         manifest.WriteLine(
             "source\trecordOffset\tprogramIndex\tcontainerSha256\tnativeSha256\tstage\twave\trootLayoutSha256\tusedResourcesSha256\tstageMetadataSha256\tthreads\tvgprs\tsgprs\tldsBytes\tcodeBytes\tstatus\tinstructions\tblocks\tsaluLowering\twaveLowering\tloweringDetail\tdetail");
         errors.WriteLine("source\trecordOffset\treason");
+        signatures.WriteLine("containerSha256\tchunk\tbytes\tshape");
+        bindings.WriteLine("containerSha256\tprogramIndex\tstage\tkind\trootKind\tslot\tuserData\tregister\ttableDword\tdescriptorDwords\tstride");
+        roots.WriteLine("rootLayoutSha256\tstatus\trootIndex\tkind\ttableDword\tsgprCount\tregister\tuserData\tslot");
+        ShaderCorpusEvidence.WriteRequirementsHeader(requirements);
         var gate = new Lock();
         var containers = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
         var native = new HashSet<string>(StringComparer.Ordinal);
+        var nativeRootLayouts = new HashSet<string>(StringComparer.Ordinal);
         var failures = new Dictionary<string, int>(StringComparer.Ordinal);
         var histogram = new Dictionary<(Gfx10Encoding Family, int Opcode), (long Instructions, int Programs)>();
         var records = 0;
@@ -77,6 +102,7 @@ internal static class ShaderCorpusCommand
         var waveLowered = 0;
         var loweringFailures = new Dictionary<string, int>(StringComparer.Ordinal);
         var failedFiles = 0;
+        var visitedFiles = 0;
 
         void Error(string source, int offset, string message)
         {
@@ -120,7 +146,13 @@ internal static class ShaderCorpusCommand
 
             try
             {
-                programs = NativeProgramReader.Read(ShaderContainer.Parse(bytes));
+                var container = ShaderContainer.Parse(bytes);
+                programs = NativeProgramReader.Read(container);
+
+                lock (gate)
+                {
+                    ShaderCorpusEvidence.WriteSignatures(signatures, hash, container);
+                }
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException
                                            or OverflowException or NotSupportedException)
@@ -139,8 +171,11 @@ internal static class ShaderCorpusCommand
 
             for (var index = 0; index < programs.Count; index++)
             {
-                var p = programs[index];
-                var codeHash = Hash(p.Code);
+                var program = programs[index];
+                var codeHash = Hash(program.Code);
+                var rootLayoutHash = Hash(program.RootLayout);
+                var usedResourcesHash = Hash(program.UsedResources);
+                var stageMetadataHash = Hash(program.StageMetadata);
                 Gfx10Instruction[]? instructions = null;
                 var status = "boundary-decoded";
                 var detail = "";
@@ -151,15 +186,15 @@ internal static class ShaderCorpusCommand
 
                 try
                 {
-                    instructions = Gfx10ControlFlow.Decode(p.Code);
+                    instructions = Gfx10ControlFlow.Decode(program.Code);
                     blockCount = Gfx10ControlFlow.CountBlocks(instructions);
 
-                    if (instructions.All(static i => i.Encoding is Gfx10Encoding.Sop1 or Gfx10Encoding.Sop2 or
+                    if (instructions.All(static instruction => instruction.Encoding is Gfx10Encoding.Sop1 or Gfx10Encoding.Sop2 or
                             Gfx10Encoding.Sopc or Gfx10Encoding.Sopp or Gfx10Encoding.Sopk))
                     {
                         try
                         {
-                            _ = ScalarFlowCompiler.Lower(p.Code);
+                            _ = ScalarFlowCompiler.Lower(program.Code);
                             scalar = "register-kernel-hlsl";
                         }
                         catch (NotSupportedException ex)
@@ -175,7 +210,7 @@ internal static class ShaderCorpusCommand
 
                     try
                     {
-                        _ = WaveRegisterCompiler.Lower(p.Code, p.Wave64, checked((int)Math.Max(p.VectorRegisters, 1U)));
+                        _ = WaveRegisterCompiler.Lower(program.Code, program.Wave64, checked((int)Math.Max(program.VectorRegisters, 1U)));
                         wave = "register-wave-hlsl";
                     }
                     catch (NotSupportedException ex)
@@ -195,11 +230,18 @@ internal static class ShaderCorpusCommand
                     programCount++;
                     native.Add(codeHash);
 
+                    if (nativeRootLayouts.Add(rootLayoutHash))
+                    {
+                        ShaderCorpusEvidence.WriteRoots(roots, rootLayoutHash, program.RootLayout);
+                    }
+
+                    ShaderCorpusEvidence.WriteProgram(bindings, requirements, hash, index, program, instructions);
+
                     if (instructions is not null)
                     {
                         boundaryDecoded++;
 
-                        foreach (var group in instructions.GroupBy(static i => (i.Encoding, i.Opcode)))
+                        foreach (var group in instructions.GroupBy(static instruction => (instruction.Encoding, instruction.Opcode)))
                         {
                             var value = histogram.GetValueOrDefault(group.Key);
                             histogram[group.Key] = (value.Instructions + group.Count(), value.Programs + 1);
@@ -223,20 +265,25 @@ internal static class ShaderCorpusCommand
                     else if (wave == "refused")
                     {
                         var reason = lowerDetail.Split(" at 0x", 2)[0];
-                        loweringFailures[reason] = loweringFailures.GetValueOrDefault(reason) + 1;
+
+                        loweringFailures[reason] =
+                            loweringFailures.GetValueOrDefault(reason) + 1;
                     }
 
-                    manifest.WriteLine(
-                        $"{Clean(file)}\t{offset:X}\t{index}\t{hash}\t{codeHash}\t{p.Stage}\t{(p.Wave64 ? 64 : 32)}\t" +
-                        $"{Hash(p.RootLayout)}\t{Hash(p.UsedResources)}\t{Hash(p.StageMetadata)}\t{(p.Threads == null ? "na" : string.Join("x", p.Threads))}\t"
+                    manifest!.WriteLine(
+                        $"{Clean(file)}\t{offset:X}\t{index}\t{hash}\t{codeHash}\t{program.Stage}\t{(program.Wave64 ? 64 : 32)}\t"
                         +
-                        $"{p.VectorRegisters}\t{p.ScalarRegisters}\t{p.LocalBytes}\t{p.Code.Length}\t{status}\t{instructions?.Length ?? 0}\t{blockCount}\t{scalar}\t{wave}\t{Clean(lowerDetail)}\t{Clean(detail)}");
+                        $"{rootLayoutHash}\t{usedResourcesHash}\t{stageMetadataHash}\t{(program.Threads == null ? "na" : string.Join("x", program.Threads))}\t"
+                        +
+                        $"{program.VectorRegisters}\t{program.ScalarRegisters}\t{program.LocalBytes}\t{program.Code.Length}\t{status}\t{instructions?.Length ?? 0}\t{blockCount}\t{scalar}\t{wave}\t{Clean(lowerDetail)}\t{Clean(detail)}");
                 }
             }
         }
 
         foreach (var file in files)
         {
+            visitedFiles++;
+
             try
             {
                 var info = new FileInfo(file);
@@ -283,10 +330,17 @@ internal static class ShaderCorpusCommand
                     });
                 }
 
-                manifest.Flush();
-                errors.Flush();
-                output.WriteLine(
-                    $"Census: {Path.GetFileName(file)}; unique containers={uniqueContainers}; programs={programCount}; boundaryDecoded={boundaryDecoded}.");
+                if (visitedFiles % ProgressInterval == 0 || visitedFiles == files.Length)
+                {
+                    manifest.Flush();
+                    errors.Flush();
+                    signatures.Flush();
+                    bindings.Flush();
+                    requirements.Flush();
+                    output.WriteLine(
+                        $"Census: files={visitedFiles}/{files.Length}; unique containers={uniqueContainers}; " +
+                        $"programs={programCount}; boundaryDecoded={boundaryDecoded}.");
+                }
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException
                                            or ArgumentException or AggregateException)
@@ -300,8 +354,8 @@ internal static class ShaderCorpusCommand
         {
             counts.WriteLine("encoding\topcode\toccurrences\tprograms");
 
-            foreach (var entry in histogram.OrderByDescending(static x => x.Value.Programs)
-                         .ThenBy(static x => x.Key.Family).ThenBy(static x => x.Key.Opcode))
+            foreach (var entry in histogram.OrderByDescending(static item => item.Value.Programs)
+                         .ThenBy(static item => item.Key.Family).ThenBy(static item => item.Key.Opcode))
             {
                 counts.WriteLine(
                     $"{entry.Key.Family}\t0x{entry.Key.Opcode:X}\t{entry.Value.Instructions}\t{entry.Value.Programs}");
@@ -312,7 +366,7 @@ internal static class ShaderCorpusCommand
         {
             refusal.WriteLine("reason\tprograms");
 
-            foreach (var entry in failures.OrderByDescending(static x => x.Value))
+            foreach (var entry in failures.OrderByDescending(static item => item.Value))
             {
                 refusal.WriteLine($"{Clean(entry.Key)}\t{entry.Value}");
             }
@@ -322,14 +376,16 @@ internal static class ShaderCorpusCommand
         {
             refusal.WriteLine("reason\tprograms");
 
-            foreach (var entry in loweringFailures.OrderByDescending(static x => x.Value))
+            foreach (var entry in loweringFailures.OrderByDescending(static item => item.Value))
             {
                 refusal.WriteLine($"{Clean(entry.Key)}\t{entry.Value}");
             }
         }
 
+        PipelineCorpusEvidence.WriteIfAvailable(input, destination);
+
         var summary = $"records={records}; duplicateContainers={duplicate}; uniqueContainers={uniqueContainers}; " +
-                      $"nativePrograms={programCount}; uniqueNativeBodies={native.Count}; boundaryDecoded={boundaryDecoded}; "
+                      $"nativePrograms={programCount}; uniqueNativeBodies={native.Count}; nativeRootLayouts={nativeRootLayouts.Count}; boundaryDecoded={boundaryDecoded}; "
                       +
                       $"scalarRegisterHlsl={scalarLowered}; waveRegisterHlsl={waveLowered}; failedFiles={failedFiles}; hostStageTranslated=not-measured; PSOs=not-measured";
         File.WriteAllText(Path.Combine(destination, "summary.txt"), summary + Environment.NewLine);

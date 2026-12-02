@@ -4,17 +4,34 @@
     </Folder>
     <Folder Name="/Libraries/">
         <Project Path="IraRationis.Core/IraRationis.Core.csproj" />
-        <Project Path="IraRationis.PE/IraRationis.PE.csproj" />
-        <Project Path="IraRationis.Shaders/IraRationis.Shaders.csproj" />
         <Project Path="IraRationis.Game/IraRationis.Game.csproj" />
+        <Project Path="IraRationis.PE/IraRationis.PE.csproj" />
         <Project Path="IraRationis.Pipeline/IraRationis.Pipeline.csproj" />
+        <Project Path="IraRationis.Shaders/IraRationis.Shaders.csproj" />
+    </Folder>
+    <Folder Name="/Native/">
+        <File Path="IraRationis.Native/build.ps1" />
+        <File Path="IraRationis.Native/ClzeroBatch.h" />
+        <File Path="IraRationis.Native/DecoderTests.cpp" />
+        <File Path="IraRationis.Native/ExceptionHandler.cpp" />
+        <File Path="IraRationis.Native/GraphicsBridge.h" />
+        <File Path="IraRationis.Native/ImageRangeIndex.h" />
+        <File Path="IraRationis.Native/InstructionDecoder.h" />
+        <File Path="IraRationis.Native/InstructionHandlerOptions.h" />
+        <File Path="IraRationis.Native/Memory/CacheLineAccess.h" />
+        <File Path="IraRationis.Native/Memory/CacheLineMemoryQuery.h" />
+        <File Path="IraRationis.Native/Memory/MemoryAccessStatistics.h" />
+        <File Path="IraRationis.Native/Memory/WritableCacheLineProbeResult.h" />
+        <File Path="IraRationis.Native/MemoryAccessQueryTests.cpp" />
+        <File Path="IraRationis.Native/MemoryProbe.cpp" />
+        <File Path="IraRationis.Native/PresentationProbe.cpp" />
     </Folder>
     <Folder Name="/Runtime/">
-        <Project Path="IraRationis.Memory/IraRationis.Memory.csproj" />
-        <Project Path="IraRationis.Loader/IraRationis.Loader.csproj" />
-        <Project Path="IraRationis.HLE/IraRationis.HLE.csproj" />
         <Project Path="IraRationis.Graphics/IraRationis.Graphics.csproj" />
+        <Project Path="IraRationis.HLE/IraRationis.HLE.csproj" />
+        <Project Path="IraRationis.Loader/IraRationis.Loader.csproj" />
         <Project Path="IraRationis.Media/IraRationis.Media.csproj" />
+        <Project Path="IraRationis.Memory/IraRationis.Memory.csproj" />
     </Folder>
     <Folder Name="/Solution Items/">
         <File Path="README.md" />
@@ -33,36 +50,11 @@
         <File Path="LICENSE" />
         <File Path="LICENSE-PROPRIETARY.md" />
     </Folder>
-    <Folder Name="/IraRationis.Native/">
-        <File Path="IraRationis.Native/ExceptionHandler.cpp" />
-        <File Path="IraRationis.Native/MemoryProbe.cpp" />
-        <File Path="IraRationis.Native/PresentationProbe.cpp" />
-        <File Path="IraRationis.Native/GraphicsBridge.h" />
-        <File Path="IraRationis.Native/InstructionDecoder.h" />
-        <File Path="IraRationis.Native/ClzeroBatch.h" />
-        <File Path="IraRationis.Native/ImageRangeIndex.h" />
-        <File Path="IraRationis.Native/InstructionHandlerOptions.h" />
-        <File Path="IraRationis.Native/Memory/CacheLineAccess.h" />
-        <File Path="IraRationis.Native/Memory/CacheLineMemoryQuery.h" />
-        <File Path="IraRationis.Native/Memory/MemoryAccessStatistics.h" />
-        <File Path="IraRationis.Native/Memory/WritableCacheLineProbeResult.h" />
-        <File Path="IraRationis.Native/DecoderTests.cpp" />
-        <File Path="IraRationis.Native/MemoryAccessQueryTests.cpp" />
-        <File Path="IraRationis.Native/build.ps1" />
-    </Folder>
-    <Folder Name="/Build Tools/">
-        <Project Path="IraRationis.Generators/IraRationis.Generators.csproj" />
+    <Folder Name="/Solution Items/Build Tools/">
         <File Path="scripts/Export-NetworkTrace.ps1" />
+        <Project Path="IraRationis.Generators/IraRationis.Generators.csproj" />
     </Folder>
     <Folder Name="/Tests/">
-        <Project Path="IraRationis.Runtime.Tests/IraRationis.Runtime.Tests.csproj" />
-        <Project Path="tests/storage-contract/StorageContract.csproj" />
-        <Project Path="tests/media-baseline/MediaBaseline.csproj" />
-        <Project Path="tests/startup-evidence/StartupEvidence.Contracts.csproj" />
-        <Project Path="tests/versioned-upload/VersionedUpload.Contracts.csproj" />
-        <Project Path="tests/descriptor-bindings/DescriptorBindings.Contracts.csproj" />
-        <Project Path="tests/runtime-media/RuntimeMedia.csproj" />
-        <Project Path="tests/gpu-media/GpuMedia.csproj" />
         <File Path="tests/native/runtime-audio/RuntimeAudio.proj" />
         <File Path="tests/smoke.py" />
         <File Path="tests/native/input-memory.c" />
@@ -71,5 +63,13 @@
         <File Path="tests/native/smoke.ps1" />
         <File Path="tests/native/storage.c" />
         <File Path="tests/native/storage.ps1" />
+        <Project Path="IraRationis.Runtime.Tests/IraRationis.Runtime.Tests.csproj" />
+        <Project Path="tests/descriptor-bindings/DescriptorBindings.Contracts.csproj" />
+        <Project Path="tests/gpu-media/GpuMedia.csproj" />
+        <Project Path="tests/media-baseline/MediaBaseline.csproj" />
+        <Project Path="tests/runtime-media/RuntimeMedia.csproj" />
+        <Project Path="tests/startup-evidence/StartupEvidence.Contracts.csproj" />
+        <Project Path="tests/storage-contract/StorageContract.csproj" />
+        <Project Path="tests/versioned-upload/VersionedUpload.Contracts.csproj" />
     </Folder>
 </Solution>
