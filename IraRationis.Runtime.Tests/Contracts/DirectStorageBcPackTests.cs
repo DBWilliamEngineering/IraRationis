@@ -85,8 +85,83 @@ internal static class DirectStorageBcPackTests
             "Nonuniform entropy model uses the exact integer frequency");
 
         VerifyStoragePublication(packed, expected);
+        VerifyRgtcAssembly();
+        BcPackExactDecoder.Verify();
+        VerifyZlibAtomicPublication();
 
         Console.WriteLine("[dstorage-probe] Authored BC1 block and malformed-input checks passed.");
+    }
+
+    private static void VerifyRgtcAssembly()
+    {
+        var pairs = new byte[64];
+        for (var i = 0; i < pairs.Length; i++)
+        {
+            pairs[i] = (byte)i;
+        }
+
+        Require(BcPackRgtcTables.TryCreate(pairs, new uint?[256], out var tables) && tables != null,
+            "Authored RGTC codebook");
+        Span<byte> even = stackalloc byte[12];
+        Span<byte> odd = stackalloc byte[12];
+        Span<byte> output = stackalloc byte[32];
+        even.Clear();
+        odd.Clear();
+        output.Clear();
+        even[2] = 2;
+        odd[2] = 1;
+        even[3] = 4;
+        odd[3] = 3;
+        even[4] = 1;
+        odd[4] = 2;
+        Require(BcPackRgtcDecoder.TryAssemble(2, even, odd, output, 0, tables!) &&
+                output[0] == 129 && output[1] == 127 && output[2] == 129 &&
+                output[8] == 130 && output[9] == 126, "BC5 endpoint and row-pair reconstruction");
+        even[0] = 1;
+        odd[0] = 0;
+        Require(!BcPackRgtcDecoder.TryAssemble(2, even, odd, output, 0, tables!),
+            "Missing preset is rejected rather than fabricated");
+        even.Clear();
+        even[2] = 2;
+        even[3] = 1;
+        even[4] = 63;
+        Require(BcPackRgtcDecoder.TryAssemble(1, even, odd, output, 0, tables!) &&
+                output[0] == 129 && output[1] == 127 && output[2] == 63,
+            "BC4 endpoint and selector reconstruction");
+        pairs[0] = pairs[1];
+        Require(!BcPackRgtcTables.TryCreate(pairs, new uint?[256], out _), "Duplicate RGTC code rejected");
+        Console.WriteLine("[dstorage-probe] R25 BC4/BC5 authored block contracts passed (no title codebooks).");
+    }
+
+    private static unsafe void VerifyZlibAtomicPublication()
+    {
+        using var compressed = new MemoryStream();
+        using (var stream = new System.IO.Compression.ZLibStream(compressed,
+                   System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
+        {
+            stream.Write(new byte[] { 1, 2, 3, 4, 5 });
+        }
+
+        var packed = compressed.ToArray();
+        Span<byte> output = stackalloc byte[5];
+        output.Fill(0xA5);
+        fixed (byte* source = packed)
+        fixed (byte* destination = output)
+        {
+            var request = new StorageRequest
+            {
+                Options = (1UL << 22) | 1,
+                Source = (nint)source,
+                SourceSize = (uint)packed.Length,
+                Destination = (nint)destination,
+                DestinationSize = 4
+            };
+            Require(DirectStorageModule.Execute(request, 0, out var written) < 0 && written == 0 &&
+                    output.IndexOfAnyExcept((byte)0xA5) == -1, "Oversized zlib stream publishes nothing");
+            request.DestinationSize = 5;
+            Require(DirectStorageModule.Execute(request, 0, out written) == 0 && written == 5 &&
+                    output.SequenceEqual(new byte[] { 1, 2, 3, 4, 5 }), "Valid zlib stream publishes exact bytes");
+        }
     }
 
     private static unsafe void VerifyStoragePublication(byte[] packed, ReadOnlySpan<byte> expected)

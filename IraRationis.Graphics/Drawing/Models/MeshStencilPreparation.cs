@@ -5,6 +5,8 @@
  * @date 2026-11-29
  */
 
+using IraRationis.Shaders.Mesh;
+
 namespace IraRationis.Graphics.Drawing.Models;
 
 internal sealed record MeshStencilPreparation(
@@ -16,4 +18,5 @@ internal sealed record MeshStencilPreparation(
     ulong RootAddress,
     uint Groups,
     MeshStencilUploadLayout Layout,
+    MeshNativeBindingPlan NativeBindings,
     ColorPassAttachment[]? ColorTargets = null);

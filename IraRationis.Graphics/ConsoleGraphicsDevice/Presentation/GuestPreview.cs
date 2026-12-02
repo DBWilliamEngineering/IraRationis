@@ -23,9 +23,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         Environment.GetEnvironmentVariable("IRX_PREVIEW_COMPLETED_DRAW") == "1";
     private static readonly bool EnableGuestPreviewWindow =
         Environment.GetEnvironmentVariable("IRX_PREVIEW_WINDOW") == "1";
-    internal static readonly bool EnableStartupStatus = EnableGuestPreviewWindow &&
-                                                        Environment.GetEnvironmentVariable("IRX_PREVIEW_STATUS")
-                                                        != "0";
+    internal static readonly bool EnableStatusOnlyWindow = !EnableGuestPreviewWindow &&
+        Environment.GetEnvironmentVariable("IRX_STARTUP_STATUS_WINDOW") == "1";
+    internal static readonly bool EnableStartupStatus = (EnableGuestPreviewWindow || EnableStatusOnlyWindow) &&
+        Environment.GetEnvironmentVariable("IRX_PREVIEW_STATUS") != "0";
     private static readonly Lock StatusGate = new();
     private static int _compileStarted;
     private static int _compileActive;

@@ -159,6 +159,7 @@ internal static class Program
         StencilMaskedDilationTests.Run();
         WaveMipReductionTests.Run();
         SparseColorOutputLayoutTests.Run();
+        DecorationBlendContracts.Run();
         IraRationis.Shaders.Mesh.MeshletBuffer.VerifyContract();
         IraRationis.Shaders.Mesh.MeshStencilProjection.VerifyContract();
 

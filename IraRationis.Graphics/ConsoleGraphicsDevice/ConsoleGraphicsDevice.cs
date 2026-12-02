@@ -1005,17 +1005,37 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (hasMemory)
         {
-            for (var index = 0; index < length; index++)
+            var index = 0;
+            while (index < length)
             {
-                SubmitWithCommandMemory(host, lists[index], hosts[index]);
-            }
+                if (CommandStates.TryGetValue(lists[index], out var state) && state.MemoryBoundaries.Count != 0)
+                {
+                    SubmitWithCommandMemory(host, lists[index], hosts[index]);
+                    index++;
+                    continue;
+                }
 
+                // Preserve every segmented boundary. Only adjacent plain lists from the same
+                // guest submission are combined, using the existing ordinary submission semantics.
+                var first = index++;
+                while (index < length && (!CommandStates.TryGetValue(lists[index], out var next) ||
+                                           next.MemoryBoundaries.Count == 0))
+                {
+                    index++;
+                }
+                SubmitPlainHostLists(host, lists + first, hosts.Slice(first, index - first), hasAttachmentWrites);
+            }
             return;
         }
 
+        SubmitPlainHostLists(host, lists, hosts, hasAttachmentWrites);
+    }
+
+    private static void SubmitPlainHostLists(nint host, nint* lists, ReadOnlySpan<nint> hosts, bool hasAttachmentWrites)
+    {
         fixed (nint* values = hosts)
         {
-            ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(host, 10))(host, count, values);
+            ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(host, 10))(host, (uint)hosts.Length, values);
         }
 
         if (!hasAttachmentWrites)
@@ -1023,12 +1043,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             return;
         }
 
-        for (var index = 0; index < length; index++)
+        for (var index = 0; index < hosts.Length; index++)
         {
             if (CommandStates.TryGetValue(lists[index], out var state))
             {
                 var nextAttachmentWrite = 0;
-
                 MarkSubmittedAttachmentWrites(host, state.AttachmentWrites, 0, ref nextAttachmentWrite);
             }
         }

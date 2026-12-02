@@ -16,4 +16,5 @@ internal sealed record GpuTextureTransfer(
     GpuTextureSubresourceCopy? Subresources = null,
     TextureSource? DecorationInput = null,
     TextureSource? DecorationOutput = null,
-    TextureTransferBackingProof? BackingProof = null);
+    TextureTransferBackingProof? BackingProof = null,
+    BlockCopyPlan? BlockCopy = null);

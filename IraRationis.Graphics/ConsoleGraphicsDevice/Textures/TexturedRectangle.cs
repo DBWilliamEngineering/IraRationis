@@ -36,7 +36,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static readonly ConditionalWeakTable<RecordedCommandState, Dictionary<ulong, nint>> TexturePlacedResources =
         new();
     private static readonly Lock GpuWritableBackingGate = new();
-    private static readonly List<(ulong Start, ulong End)> GpuWritableBackings = new();
+    private static readonly GpuWriteRangeHistory GpuWritableBackings = new(MaximumGpuWritableBackings);
     private static bool _gpuWritableBackingHistoryIncomplete;
     private static readonly object TexturePlanGate = new();
 
@@ -74,19 +74,24 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void PublishWholeResourceWriter(ResourceObject* backing, nint queue, string operation)
     {
-        if (TextureBackingHistory is null || !ShouldTraceTextureBacking(backing))
+        lock (TextureSubresourceWriterGate)
         {
-            Volatile.Write(ref backing->HostWriterQueue, queue);
-
-            return;
-        }
-
-        lock (TextureBackingHistoryGate)
-        {
-            if (Volatile.Read(ref backing->HostWriterQueue) != queue)
+            var key = ((nint)backing, backing->Generation);
+            _ = CompletedDepthPlanes.Remove(key);
+            _ = CompletedStencilPlanes.Remove(key);
+            if (TextureBackingHistory is null || !ShouldTraceTextureBacking(backing))
             {
                 Volatile.Write(ref backing->HostWriterQueue, queue);
-                AppendTextureBackingEvent(backing, queue, operation);
+                return;
+            }
+
+            lock (TextureBackingHistoryGate)
+            {
+                if (Volatile.Read(ref backing->HostWriterQueue) != queue)
+                {
+                    Volatile.Write(ref backing->HostWriterQueue, queue);
+                    AppendTextureBackingEvent(backing, queue, operation);
+                }
             }
         }
     }
@@ -101,11 +106,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         return Volatile.Read(ref ((ResourceObject*)resource)->HostWriterQueue);
     }
 
-    private static void ReserveGpuWritableBacking(ResourceObject* resource, ulong bytes)
+    private static void ReserveGpuWritableBacking(ResourceObject* resource, ulong bytes, bool force = false)
     {
-        // The implemented writers require an RTV/DSV or a 1D/3D UAV. This exact 2D texture is sampled only.
-        //TODO: Damon William William -> Reserve this shape before adding any command that can write it on the GPU.
-        if ((resource->Description.Flags & 7U) == 0 || IsColorLutCpuTextureShape(resource->Description))
+        // A successful GPU copy may write a texture without RTV/UAV/DSV creation flags.
+        if (!force && ((resource->Description.Flags & 7U) == 0 || IsColorLutCpuTextureShape(resource->Description)))
         {
             return;
         }
@@ -113,17 +117,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         var address = resource->Address;
         lock (GpuWritableBackingGate)
         {
-            if (GpuWritableBackings.Count >= MaximumGpuWritableBackings || address == 0 || bytes == 0 ||
-                bytes > ulong.MaxValue - address)
-            {
-                _gpuWritableBackingHistoryIncomplete = true;
-
-                return;
-            }
-
             try
             {
-                GpuWritableBackings.Add((address, address + bytes));
+                if (!GpuWritableBackings.TryAdd(address, bytes))
+                {
+                    _gpuWritableBackingHistoryIncomplete = true;
+                }
             }
             catch (OutOfMemoryException)
             {
@@ -134,17 +133,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool HasGpuWritableBackingOverlap(ulong address, ulong bytes)
     {
-        var end = address + bytes;
-        // O(n) for the uncommon LUT CPU snapshot, with a bounded history of writable allocations.
-        foreach (var backing in GpuWritableBackings)
-        {
-            if (address < backing.End && backing.Start < end)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        // The caller already holds GpuWritableBackingGate. Binary search is O(log n).
+        return GpuWritableBackings.Overlaps(address, bytes);
     }
 
     private static bool TryGetTextureSource(RecordedCommandState state, ulong handle, out TextureSource? source)
@@ -1213,6 +1203,23 @@ public static unsafe partial class ConsoleGraphicsDevice
                 $"[graphics] R16 CPU texture refused: flags=0x{description.Flags:X}, layout=0x{description.Layout:X}, format={description.Format}, mips={description.MipLevels}.");
 
             return false;
+        }
+
+        if (BlockCopyPolicy.IsCompressed(description.Format))
+        {
+            if (!ResourceFootprint(description, out var footprint))
+            {
+                return false;
+            }
+
+            lock (GpuWritableBackingGate)
+            {
+                if (_gpuWritableBackingHistoryIncomplete || HasGpuWritableBackingOverlap(resource->Address, footprint.Size))
+                {
+                    Console.Error.WriteLine("[graphics] compressed CPU upload refused: GPU-writable backing history overlaps.");
+                    return false;
+                }
+            }
         }
 
         var versioned = VersionedTextureUploadsEnabled && plan.Bytes <= MaximumBucketedTextureUploadBytes;

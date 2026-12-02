@@ -6,6 +6,9 @@
         <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
         <PlatformTarget>x64</PlatformTarget>
         <PublishAot>true</PublishAot>
+        <!-- Native AOT linker intermediates remain in the SDK's native directory.
+             Publish produces the runnable host and bridge together. -->
+        <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildProjectDirectory)/../artifacts/play/host/</PublishDir>
         <IsAotCompatible>true</IsAotCompatible>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <SelfContained>true</SelfContained>
@@ -35,5 +38,10 @@
 
 	<Target Name="BuildNativeBridge" BeforeTargets="PrepareForBuild" Condition="'$(OS)' == 'Windows_NT' And '$(DesignTimeBuild)' != 'true'" Inputs="@(NativeBridgeSource)" Outputs="$(NativeBridgeDirectory)/irx-native.dll;$(NativeBridgeDirectory)/irx-native.pdb">
         <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../IraRationis.Native/build.ps1&quot; -OutputDirectory &quot;$(NativeBridgeDirectory)&quot;" />
+    </Target>
+    <Target Name="VerifyIrxPublishLayout" AfterTargets="Publish" Condition="'$(OS)' == 'Windows_NT' And '$(PublishAot)' == 'true'">
+        <Error Condition="!Exists('$(PublishDir)irx.exe')" Text="Native AOT publish did not produce irx.exe in $(PublishDir)." />
+        <Error Condition="!Exists('$(PublishDir)irx-native.dll')" Text="Native bridge missing beside irx.exe in $(PublishDir)." />
+        <Message Importance="high" Text="IRX deployable host: $(PublishDir)irx.exe" />
     </Target>
 </Project>

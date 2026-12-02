@@ -108,6 +108,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         state.Pipeline = pipeline;
 
         TraceEntityMaskPipelineBinding(self, pipeline);
+        TraceMaximumDepthPipelineBinding(self, pipeline);
         InspectBoundPipeline(pipeline);
         // Never forward a CPU-only console pipeline to the Windows D3D12 device.
     }

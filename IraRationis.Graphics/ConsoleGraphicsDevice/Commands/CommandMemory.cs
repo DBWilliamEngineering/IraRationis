@@ -37,6 +37,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     [DefaultDllImportSearchPaths(DllImportSearchPath.ApplicationDirectory)]
     private static extern int TryPublishResidentScalar(nuint address, ulong value, uint bytes);
 
+    private static readonly bool ManagedPublicationEnabled =
+        Environment.GetEnvironmentVariable("IRX_MANAGED_PUBLICATION") == "1";
+
     private static bool TryGuardedPublication(ulong address, ulong value, int bytes)
     {
         if (!EnableGuardedPublication || Volatile.Read(ref _guardedPublicationUnavailable) != 0)
@@ -46,7 +49,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var accepted = TryPublishResidentScalar((nuint)address, value, (uint)bytes) != 0;
+            var accepted = ManagedPublicationEnabled
+                ? IraRationis.Graphics.Commands.ResidentPublicationPolicy.TryPublish((nuint)address, value, (uint)bytes)
+                : TryPublishResidentScalar((nuint)address, value, (uint)bytes) != 0;
             var count = accepted
                 ? Interlocked.Increment(ref _guardedPublicationHits)
                 : Interlocked.Increment(ref _guardedPublicationMisses);
@@ -593,7 +598,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var write = attachmentWrites[nextAttachmentWrite];
 
-            if (write.SubresourceCount == 0)
+            if (write.DepthStencilPlanes != 0)
+            {
+                PublishDepthStencilPlanes(write.Resource, queue, write.DepthStencilPlanes, write.CompleteCoverage);
+            }
+            else if (write.SubresourceCount == 0)
             {
                 MarkGpuWrite(write.Resource, queue);
             }

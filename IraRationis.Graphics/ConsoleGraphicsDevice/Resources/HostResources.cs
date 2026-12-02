@@ -372,6 +372,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             VerifyMultisampleResolve(hostQueue, allocator);
             VerifyMeshStencilDispatchGpu(hostQueue);
             VerifySparseColorPassGpu(hostQueue, allocator);
+            VerifyDecorationAtlasGpu(hostQueue);
+            VerifyDecorationBlendGpu(hostQueue);
+            VerifyCapturedBlockEncoderGpu(hostQueue);
+            VerifyBlockMipCopyGpu(hostQueue, allocator);
+            if (Environment.GetEnvironmentVariable("IRX_MANAGED_PUBLICATION") == "1")
+            {
+                IraRationis.Graphics.Commands.ResidentPublicationPolicy.VerifyContracts();
+            }
             VerifyStencilDilationGpu(hostQueue);
             VerifyWaveMipReductionGpu(hostQueue);
             VerifyTiledBc3Transfer(hostQueue);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // ABI signatures adapted from DexNom/VIctory crates/victory-gpu/src/list.rs.
 
+using IraRationis.Graphics.Drawing.Models;
 using IraRationis.Graphics.Textures.Models;
 
 namespace IraRationis.Graphics.Commands.Models;
@@ -12,4 +13,7 @@ internal readonly record struct DeferredCopy(
     LinearTextureTransfer? Texture = null,
     GpuTextureTransfer? GpuTexture = null,
     DecorationDilationBoundary? Dilation = null,
-    WaveMipReductionBoundary? MipReduction = null);
+    WaveMipReductionBoundary? MipReduction = null,
+    MaximumDepthDraw? DepthDownsample = null,
+    DecorationAtlasDraw? DecorationAtlas = null,
+    CapturedBlockEncoderBoundary? BlockEncoder = null);

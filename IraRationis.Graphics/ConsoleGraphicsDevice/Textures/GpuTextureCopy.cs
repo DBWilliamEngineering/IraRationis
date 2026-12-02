@@ -60,7 +60,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryRecordGpuTextureTransfer(nint self, ResourceObject* destination, ResourceObject* source,
         uint resolveFormat = 0, GpuTextureSubresourceCopy? subresources = null,
         TextureSource? decorationInput = null, TextureSource? decorationOutput = null,
-        TextureTransferBackingProof? backingProof = null)
+        TextureTransferBackingProof? backingProof = null, BlockCopyPlan? blockCopy = null)
     {
         if (Host(self) == 0 ||
             *(uint*)(self + 0x10) != (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT ||
@@ -87,7 +87,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         state.RetainObject((nint)destination);
 
         var transfer = new GpuTextureTransfer((nint)source, source->Generation, (nint)destination,
-            destination->Generation, resolveFormat, subresources, decorationInput, decorationOutput, backingProof);
+            destination->Generation, resolveFormat, subresources, decorationInput, decorationOutput, backingProof, blockCopy);
 
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, GpuTexture: transfer));
 
@@ -148,7 +148,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         var diagnosticTransfer = false;
         var validSource = sourceWriter == queue;
         var validDestination = destinationWriter == 0 || destinationWriter == queue;
-        if (transfer.DecorationInput != null && transfer.Subresources is { } decorationMips)
+        if ((transfer.DecorationInput != null || transfer.BlockCopy.HasValue) &&
+            transfer.Subresources is { } decorationMips)
         {
             validSource = TryReadDecorationProducer(transfer.Source, decorationMips.Source, queue, out var sourceDiagnostic);
             validDestination = CheckDecorationDestination(transfer.Destination, decorationMips.Destination, queue,
@@ -174,37 +175,57 @@ public static unsafe partial class ConsoleGraphicsDevice
             Environment.FailFast($"[graphics] {operation} could not materialize a distinct destination, HRESULT=0x{result:X8}.");
         }
 
-        const uint common = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON;
-        using var utility = AcquireUtilityContext(0, 0);
-        var list = utility.List;
-        var sourceState = resolve ? (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RESOLVE_SOURCE : CopySource;
-        var destinationState = resolve ? (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RESOLVE_DEST : CopyDestination;
         var sourceSubresource = transfer.Subresources?.Source ?? allSubresources;
         var destinationSubresource = transfer.Subresources?.Destination ?? allSubresources;
 
-        TransitionHostResource(list, source, common, sourceState, subresource: sourceSubresource);
-        TransitionHostResource(list, destination, common, destinationState, subresource: destinationSubresource);
-
-        var native = (ID3D12GraphicsCommandList*)list;
-
-        if (resolve)
+        if (transfer.BlockCopy is { } block)
         {
-            native->ResolveSubresource((ID3D12Resource*)destination, 0, (ID3D12Resource*)source, 0,
-                (DXGI_FORMAT)transfer.ResolveFormat);
-        }
-        else if (transfer.Subresources is { } subresources)
-        {
-            RecordGpuTextureSubresourceCopy(native, destination, source, subresources);
+            var from = (ResourceObject*)transfer.Source;
+            var to = (ResourceObject*)transfer.Destination;
+            if (!BlockCopyPolicy.TryPlan(from->Description, sourceSubresource, to->Description,
+                    destinationSubresource, out var current) || current != block ||
+                !ResourceFootprint(to->Description, out var footprint))
+            {
+                throw new InvalidOperationException("IRX block copy shape changed before submission.");
+            }
+
+            // COPY_DEST is a GPU writer even for a resource without RTV/UAV flags. Prevent
+            // a later CPU upload from being mistaken for authoritative guest backing.
+            ReserveGpuWritableBacking(to, footprint.Size, force: true);
+            ExecuteBlockMipCopy(queue, source, destination, block);
         }
         else
         {
-            native->CopyResource((ID3D12Resource*)destination, (ID3D12Resource*)source);
+            const uint common = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON;
+            using var utility = AcquireUtilityContext(0, 0);
+            var list = utility.List;
+            var sourceState = resolve ? (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RESOLVE_SOURCE : CopySource;
+            var destinationState = resolve ? (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RESOLVE_DEST : CopyDestination;
+
+            TransitionHostResource(list, source, common, sourceState, subresource: sourceSubresource);
+            TransitionHostResource(list, destination, common, destinationState, subresource: destinationSubresource);
+
+            var native = (ID3D12GraphicsCommandList*)list;
+
+            if (resolve)
+            {
+                native->ResolveSubresource((ID3D12Resource*)destination, 0, (ID3D12Resource*)source, 0,
+                    (DXGI_FORMAT)transfer.ResolveFormat);
+            }
+            else if (transfer.Subresources is { } subresources)
+            {
+                RecordGpuTextureSubresourceCopy(native, destination, source, subresources);
+            }
+            else
+            {
+                native->CopyResource((ID3D12Resource*)destination, (ID3D12Resource*)source);
+            }
+
+            TransitionHostResource(list, destination, destinationState, common, subresource: destinationSubresource);
+            TransitionHostResource(list, source, sourceState, common, subresource: sourceSubresource);
+
+            utility.SubmitAndWait(queue);
         }
-
-        TransitionHostResource(list, destination, destinationState, common, subresource: destinationSubresource);
-        TransitionHostResource(list, source, sourceState, common, subresource: sourceSubresource);
-
-        utility.SubmitAndWait(queue);
 
         if (diagnosticTransfer)
         {
@@ -227,6 +248,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             TraceGraphicsSuccess($"[graphics] IRX-GFX-COMPUTE-R22: GPU COMPLETED identity copy mip " +
                                  $"{sourceSubresource} -> {destinationSubresource}; diagnostic={diagnosticTransfer}; " +
                                  "content not readback-verified.");
+        }
+
+        if (transfer.BlockCopy is { } completed)
+        {
+            TraceGraphicsSuccess($"[graphics] IRX-BC-COPY GPU COMPLETED: format={completed.SourceFormat}->{completed.DestinationFormat}; " +
+                                 $"subresources={sourceSubresource}->{destinationSubresource}; bytes={(ulong)completed.Rows * completed.RowBytes}; " +
+                                 $"diagnostic={diagnosticTransfer}.");
         }
 
         TraceGraphicsSuccess($"[graphics] Ordered {operation} completed.");

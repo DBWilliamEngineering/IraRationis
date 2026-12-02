@@ -30,7 +30,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void TraceEntityMaskPipelineBinding(nint self, nint pipeline)
     {
-        if (!IndexedUiSourceTraceEnabled || Volatile.Read(ref _cachedEntityMaskShaders) is null || pipeline == 0)
+        if (!IndexedUiSourceTraceEnabled || pipeline == 0)
         {
             return;
         }
@@ -53,11 +53,6 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryRecordEntityMaskClearDepth(nint self, RecordedCommandState state, uint vertices,
         uint instances, uint first, uint firstInstance)
     {
-        if (Volatile.Read(ref _cachedEntityMaskShaders) is null)
-        {
-            return false;
-        }
-
         lock (PipelineGate)
         {
             if (!GraphicsPipelines.TryGetValue(state.Pipeline, out var metadata) || !metadata.EntityMaskClearDepth)
@@ -234,16 +229,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void PrepareEntityMaskInput(nint queue, PlanarColorTextureBinding input, OrderedTextureUploads? ordered)
     {
-        var writer = GetResourceWriterQueue(input.Source.Resource);
-
-        if (IsTextureSourceCurrent(input.Source) &&
-            (writer == queue || (writer == 0 && !input.DepthPlaneSubresource.HasValue &&
-                                  UploadTextureTexture(queue, input.Source.Resource, input.Host, ordered))))
+        if (!IsTextureSourceCurrent(input.Source))
         {
-            return;
+            Environment.FailFast("[graphics] EntityMask depth source changed after recording.");
         }
 
-        ReportTextureBackingFailure(queue, [input]);
-        Environment.FailFast("[graphics] EntityMask depth source requires valid, ordered contents before the draw.");
+        PreparePlanarColorTextures(queue, [input], false, ordered);
     }
 }

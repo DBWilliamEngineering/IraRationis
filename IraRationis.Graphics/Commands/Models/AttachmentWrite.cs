@@ -12,4 +12,6 @@ internal readonly record struct AttachmentWrite(
     nint Resource,
     uint FirstSubresource = 0,
     uint SubresourceCount = 0,
-    uint SubresourceStride = 0);
+    uint SubresourceStride = 0,
+    uint DepthStencilPlanes = 0,
+    bool CompleteCoverage = true);

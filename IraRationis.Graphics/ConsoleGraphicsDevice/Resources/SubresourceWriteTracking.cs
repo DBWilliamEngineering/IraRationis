@@ -6,6 +6,7 @@
  */
 
 using IraRationis.Graphics.Commands.Models;
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using TerraFX.Interop.DirectX;
 
@@ -25,7 +26,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         const uint depthStencil = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
         return resource.Dimension == texture2D && (resource.MipLevels > 1 || resource.DepthOrArraySize > 1) &&
-               (resource.Flags & color) != 0 && (resource.Flags & depthStencil) == 0;
+               ((resource.Flags & color) != 0 || BlockCopyPolicy.IsCompressed(resource.Format)) &&
+               (resource.Flags & depthStencil) == 0;
     }
 
     private static void MarkSubmittedColorSubresources(nint queue, in AttachmentWrite write)
@@ -78,6 +80,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         lock (TextureSubresourceWriterGate)
         {
             _ = DecorationDiagnosticWriters.Remove((value, resource->Generation));
+            _ = CompletedDepthPlanes.Remove((value, resource->Generation));
+            _ = CompletedStencilPlanes.Remove((value, resource->Generation));
         }
 
         if (!SupportsColorSubresourceTracking(resource->Description))

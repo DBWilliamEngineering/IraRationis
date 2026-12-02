@@ -421,7 +421,9 @@ public static unsafe class DirectStorageModule
 
         var bcPackMode = request.Options & BcPackModeMask;
 
-        if (bcPackMode != 0 && bcPackMode != BcPackBc1)
+        if (bcPackMode != 0 && (BcPackExactTables.Configured
+                ? BcPackExactTables.Instance is null || !BcPackExactDecoder.Supports(bcPackMode)
+                : bcPackMode != BcPackBc1 && !BcPackRgtcTables.HasTables(bcPackMode)))
         {
             CaptureUnsupportedBcPack(request, file);
             return RejectRequest(request, NotImplemented, StorageRequestFailure.UnsupportedBcPackMode);
@@ -434,14 +436,15 @@ public static unsafe class DirectStorageModule
         }
 
         var inflate = (request.Options & Zlib) != 0;
-        var bcPack = bcPackMode == BcPackBc1;
+        var bcPack = bcPackMode != 0;
+        var blockBytes = BcPackExactDecoder.BlockBytes(bcPackMode);
         var compressed = inflate || bcPack;
         var physical = (request.Options & PageDestination) != 0;
         var sourceSize = (int)request.SourceSize;
         var destinationSize = (int)request.DestinationSize;
 
         if ((!compressed && !DirectStoragePayload.IsRawLengthValid(sourceSize, destinationSize, StrictStorageLengths)) ||
-            (bcPack && (destinationSize == 0 || destinationSize % 8 != 0)) ||
+            (bcPack && (destinationSize == 0 || destinationSize % blockBytes != 0)) ||
             (bcPack && inflate && (request.IntermediateSize == 0 || request.IntermediateSize > request.DestinationSize)))
         {
             return RejectRequest(request, InvalidArgument, StorageRequestFailure.InvalidLength);
@@ -460,7 +463,10 @@ public static unsafe class DirectStorageModule
             return result >= 0 ? result : RejectRequest(request, result, StorageRequestFailure.ReadFailed);
         }
 
-        var staging = file != 0 ? sourceSize : 0;
+        // All compressed outputs are staged, including virtual zlib destinations. Reserve the
+        // source, output and intermediate together so workers cannot deadlock acquiring a second lease.
+        var staging = (long)sourceSize + (compressed ? destinationSize : 0L) +
+                      (bcPack && inflate ? request.IntermediateSize : 0L);
         byte[]? sourceBuffer = null;
         byte[]? outputBuffer = null;
 
@@ -492,11 +498,8 @@ public static unsafe class DirectStorageModule
                 return 0;
             }
 
-            outputBuffer = physical || bcPack ? ArrayPool<byte>.Shared.Rent(destinationSize) : null;
-
-            var output = outputBuffer is null
-                ? new Span<byte>((void*)request.Destination, destinationSize)
-                : outputBuffer.AsSpan(0, destinationSize);
+            outputBuffer = ArrayPool<byte>.Shared.Rent(destinationSize);
+            var output = outputBuffer.AsSpan(0, destinationSize);
 
             result = DecodePayload(request, source, output, inflate, bcPack, out var written);
 
@@ -514,9 +517,9 @@ public static unsafe class DirectStorageModule
                     return result;
                 }
             }
-            else if (bcPack)
+            else
             {
-                output.CopyTo(new Span<byte>((void*)request.Destination, destinationSize));
+                output[..written].CopyTo(new Span<byte>((void*)request.Destination, written));
             }
 
             bytesWritten = written;
@@ -616,9 +619,32 @@ public static unsafe class DirectStorageModule
     {
         bytesWritten = 0;
 
-        if (!BcPackBc1Decoder.TryDecode(payload, output, BcPackDictionaryFile.Dictionary, out var failure, out var block))
+        var mode = request.Options & BcPackModeMask;
+        if (BcPackExactTables.Configured)
         {
-            BcPackFailureCapture.Record(request, "bc1-rejected", $"{failure}:block={block}", payload);
+            if (BcPackExactTables.Instance is not { } exactTables || !BcPackExactDecoder.Supports(mode))
+            {
+                return RejectRequest(request, NotImplemented, StorageRequestFailure.UnsupportedBcPackMode);
+            }
+
+            if (!BcPackExactDecoder.TryDecode(mode, payload, output, exactTables, out var exactFailure, out var exactBlock))
+            {
+                BcPackFailureCapture.Record(request, "exact-bcpack-rejected", $"{exactFailure}:block={exactBlock}", payload);
+                return RejectRequest(request, InvalidData, StorageRequestFailure.BcPackDecodeRejected);
+            }
+        }
+        else if (mode == BcPackBc1)
+        {
+            if (!BcPackBc1Decoder.TryDecode(payload, output, BcPackDictionaryFile.Dictionary, out var failure, out var block))
+            {
+                BcPackFailureCapture.Record(request, "bc1-rejected", $"{failure}:block={block}", payload);
+                return RejectRequest(request, InvalidData, StorageRequestFailure.BcPackDecodeRejected);
+            }
+        }
+        else if (!BcPackRgtcTables.TryGet(mode, out var tables) || tables is null ||
+                 !BcPackRgtcDecoder.TryDecode(mode, payload, output, tables))
+        {
+            BcPackFailureCapture.Record(request, "rgtc-rejected", "stream-or-table", payload);
             return RejectRequest(request, InvalidData, StorageRequestFailure.BcPackDecodeRejected);
         }
 

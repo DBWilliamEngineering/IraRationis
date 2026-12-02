@@ -58,6 +58,25 @@ namespace irx
             return true;
         }
 
+        // The managed loader prepares the range union before registering VEH.
+        bool BuildPrepared(const Range* input, std::size_t count) noexcept
+        {
+            if (!input || count == 0 || count > Capacity)
+            {
+                return false;
+            }
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                if (input[i].start >= input[i].end || (i != 0 && input[i - 1].end >= input[i].start))
+                {
+                    return false;
+                }
+            }
+            std::copy_n(input, count, ranges_.begin());
+            count_ = count;
+            return true;
+        }
+
         [[nodiscard]] bool Contains(std::uintptr_t address) const noexcept
         {
             std::size_t first = 0;

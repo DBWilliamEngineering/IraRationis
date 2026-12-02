@@ -10,11 +10,16 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static partial class ConsoleGraphicsDevice
 {
+    private const int RuntimeMetricsPeriodMilliseconds = 2_000;
+    private const int MinimumRuntimeMetricsIntervalSeconds = 1;
+    private static readonly long FiftyMillisecondGapTicks = Stopwatch.Frequency * 50 / TimeSpan.MillisecondsPerSecond;
+    private static readonly long HundredMillisecondGapTicks = Stopwatch.Frequency * 100 / TimeSpan.MillisecondsPerSecond;
     internal static readonly bool EnableVerboseGraphics =
         Environment.GetEnvironmentVariable("IRX_VERBOSE_GRAPHICS") == "1";
     private static readonly ConcurrentDictionary<(string File, int Line), GraphicsTraceCounter> GraphicsTraceCounts =
         new();
     private static readonly object RuntimeMetricsGate = new();
+    private static readonly Lock PresentCadenceGate = new();
     private static Timer? _runtimeMetricsTimer;
     internal static long _fenceCreations, _fenceReuses, _fenceWaits, _fenceTicks;
     private static long _guestWaits, _guestWaitTicks, _previousGuestWaits, _previousGuestWaitTicks;
@@ -22,6 +27,10 @@ public static partial class ConsoleGraphicsDevice
     private static long _lastRuntimeMetricsReport = Stopwatch.GetTimestamp();
     private static long _previousWaits, _previousTicks, _previousDraws, _previousDispatches;
     private static long _previousAttempts, _previousSuccesses, _previousPresentTicks;
+    private static long _lastSuccessfulPresent;
+    private static long _maximumPresentGap;
+    private static long _presentGapsOver50Milliseconds;
+    private static long _presentGapsOver100Milliseconds;
 
     private static readonly GraphicsLogSampling SuccessLogSampling = new(
         Environment.GetEnvironmentVariable("IRX_SAMPLE_GRAPHICS_LOGS") == "1",
@@ -79,15 +88,37 @@ public static partial class ConsoleGraphicsDevice
         EnsureRuntimeMetricsTimer();
     }
 
-    private static void RecordPresent(int resultCode, long ticks)
+    private static void RecordPresent(int resultCode, long started, long completed)
     {
-        Interlocked.Add(ref _presentTicks, ticks);
-
-        Interlocked.Increment(ref _presentAttempts);
-
-        if (resultCode == 0)
+        lock (PresentCadenceGate)
         {
-            Interlocked.Increment(ref _presentSuccesses);
+            _presentTicks += completed - started;
+
+            Interlocked.Increment(ref _presentAttempts);
+
+            if (resultCode == 0)
+            {
+                Interlocked.Increment(ref _presentSuccesses);
+
+                if (_lastSuccessfulPresent != 0)
+                {
+                    var elapsedTicks = completed - _lastSuccessfulPresent;
+
+                    _maximumPresentGap = Math.Max(_maximumPresentGap, elapsedTicks);
+
+                    if (elapsedTicks > FiftyMillisecondGapTicks)
+                    {
+                        _presentGapsOver50Milliseconds++;
+                    }
+
+                    if (elapsedTicks > HundredMillisecondGapTicks)
+                    {
+                        _presentGapsOver100Milliseconds++;
+                    }
+                }
+
+                _lastSuccessfulPresent = completed;
+            }
         }
 
         EnsureRuntimeMetricsTimer();
@@ -107,7 +138,8 @@ public static partial class ConsoleGraphicsDevice
                 _lastRuntimeMetricsReport = Stopwatch.GetTimestamp();
 
                 Volatile.Write(ref _runtimeMetricsTimer,
-                    new Timer(static _ => ReportRuntimeMetrics(), null, 2000, 2000));
+                    new Timer(static _ => ReportRuntimeMetrics(), null, RuntimeMetricsPeriodMilliseconds,
+                        RuntimeMetricsPeriodMilliseconds));
             }
         }
     }
@@ -116,7 +148,8 @@ public static partial class ConsoleGraphicsDevice
     {
         var now = Stopwatch.GetTimestamp();
 
-        if (now - Volatile.Read(ref _lastRuntimeMetricsReport) < 2 * Stopwatch.Frequency
+        if (now - Volatile.Read(ref _lastRuntimeMetricsReport) <
+            MinimumRuntimeMetricsIntervalSeconds * Stopwatch.Frequency
             || !Monitor.TryEnter(RuntimeMetricsGate))
         {
             return;
@@ -128,7 +161,7 @@ public static partial class ConsoleGraphicsDevice
 
             var elapsed = (now - _lastRuntimeMetricsReport) / (double)Stopwatch.Frequency;
 
-            if (elapsed < 2)
+            if (elapsed < MinimumRuntimeMetricsIntervalSeconds)
             {
                 return;
             }
@@ -140,9 +173,26 @@ public static partial class ConsoleGraphicsDevice
             var guestWaitMs = (guestTicks - _previousGuestWaitTicks) * 1000.0 / Stopwatch.Frequency;
             var draws = Interlocked.Read(ref _draws);
             var dispatches = Interlocked.Read(ref _dispatches);
-            var attempts = Interlocked.Read(ref _presentAttempts);
-            var successes = Interlocked.Read(ref _presentSuccesses);
-            var presentTicks = Interlocked.Read(ref _presentTicks);
+            long attempts;
+            long successes;
+            long presentTicks;
+            long maximumPresentGap;
+            long presentGapsOver50Milliseconds;
+            long presentGapsOver100Milliseconds;
+
+            lock (PresentCadenceGate)
+            {
+                attempts = _presentAttempts;
+                successes = _presentSuccesses;
+                presentTicks = _presentTicks;
+                maximumPresentGap = _maximumPresentGap;
+                presentGapsOver50Milliseconds = _presentGapsOver50Milliseconds;
+                presentGapsOver100Milliseconds = _presentGapsOver100Milliseconds;
+                _maximumPresentGap = 0;
+                _presentGapsOver50Milliseconds = 0;
+                _presentGapsOver100Milliseconds = 0;
+            }
+
             var waitDelta = waits - _previousWaits;
             var attemptDelta = attempts - _previousAttempts;
             var waitMs = (ticks - _previousTicks) * 1000.0 / Stopwatch.Frequency;
@@ -150,6 +200,12 @@ public static partial class ConsoleGraphicsDevice
 
             Console.Error.WriteLine(FormattableString.Invariant(
                 $"[performance] IRX-R24: interval={elapsed:F2}s; presentRate={(successes - _previousSuccesses) / elapsed:F2}/s; presents={successes}; attempts={attemptDelta}; draws={draws - _previousDraws}; dispatches={dispatches - _previousDispatches}; fenceWaits={waitDelta}; fenceMsTotal={waitMs:F1}; fenceMsAvg={(waitDelta == 0 ? 0 : waitMs / waitDelta):F3}; guestWaits={guestWaits - _previousGuestWaits}; guestWaitMsTotal={guestWaitMs:F1}; presentMsAvg={(attemptDelta == 0 ? 0 : presentMs / attemptDelta):F3}; fencesCreated={Interlocked.Read(ref _fenceCreations)}; fenceReuses={Interlocked.Read(ref _fenceReuses)}."));
+
+            if (maximumPresentGap > 0)
+            {
+                Console.Error.WriteLine(FormattableString.Invariant(
+                    $"[performance] Present cadence: presents={successes}; maxGapMs={Stopwatch.GetElapsedTime(0, maximumPresentGap).TotalMilliseconds:F2}; gapsOver50Ms={presentGapsOver50Milliseconds}; gapsOver100Ms={presentGapsOver100Milliseconds}."));
+            }
 
             if (SuccessLogSampling.Enabled)
             {

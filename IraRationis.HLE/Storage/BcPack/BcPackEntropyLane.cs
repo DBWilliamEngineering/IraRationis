@@ -88,7 +88,7 @@ internal struct BcPackEntropyLane(int baseWidth)
         return true;
     }
 
-    internal bool Advance(bool waitingForTurn, int expectedSymbols)
+    internal bool Advance(bool waitingForTurn, int expectedSymbols, BcPackExactTables? exactTables = null)
     {
         if (IsComplete || _readingHeader)
         {
@@ -137,7 +137,9 @@ internal struct BcPackEntropyLane(int baseWidth)
             return false;
         }
 
-        _symbol = BcPackEntropyModel.Decode(ref _state, _model, _symbolWidth);
+        _symbol = exactTables is null
+            ? BcPackEntropyModel.Decode(ref _state, _model, _symbolWidth)
+            : exactTables.Decode(ref _state, _model, _symbolWidth);
         HasSymbol = true;
         _symbolCount++;
 

@@ -35,7 +35,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var findEntityMask = graphics && Volatile.Read(ref _entityMaskClearCopyDepthCaptured) == 0;
 
-        if (string.IsNullOrWhiteSpace(CachedPipelineCapturePath) || address == 0 || (!sampled && !findEntityMask))
+        if (string.IsNullOrWhiteSpace(CachedPipelineCapturePath) || address == 0 ||
+            (!sampled && !findEntityMask && (!graphics || Volatile.Read(ref _producerCaptureCount) >= MaximumProducerCaptures ||
+                Interlocked.Read(ref _producerCandidateCount) >= MaximumProducerCandidates)))
         {
             return;
         }
@@ -64,7 +66,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             entityMaskMatch = findEntityMask && valid && MatchesCachedEntityMaskPipeline(ranges) &&
                               Interlocked.CompareExchange(ref _entityMaskClearCopyDepthCaptured, 1, 0) == 0;
 
-            if (!sampled && !entityMaskMatch)
+            var producerIdentity = graphics && valid && !entityMaskMatch
+                ? ReserveProducerCandidate(ranges, root) : null;
+            if (!sampled && !entityMaskMatch && producerIdentity == null)
             {
                 return;
             }
@@ -87,6 +91,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                 report.WriteLine("Descriptor payload ranges failed validation.");
 
                 return;
+            }
+
+            if (producerIdentity != null)
+            {
+                report.WriteLine($"producerCandidateSha256={producerIdentity}; candidates={Interlocked.Read(ref _producerCandidateCount)}.");
             }
 
             report.WriteLine($"root=0x{root:X}.");

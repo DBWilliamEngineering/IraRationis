@@ -51,6 +51,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void VerifySparseColorPassGpu(nint queue, nint allocator)
     {
+        VerifySparseColorPassGpu(queue, allocator, bindTypedNull: false);
+        VerifySparseColorPassGpu(queue, allocator, bindTypedNull: true);
+    }
+
+    private static void VerifySparseColorPassGpu(nint queue, nint allocator, bool bindTypedNull)
+    {
         var textures = new nint[SparseColorProbeTargetCount];
         var attachmentCount = SparseColorProbeTargetCount * SparseColorProbeMipCount;
         var footprints = stackalloc D3D12_PLACED_SUBRESOURCE_FOOTPRINT[attachmentCount];
@@ -83,10 +89,22 @@ public static unsafe partial class ConsoleGraphicsDevice
             var hostList = Host(guestList);
             Span<ColorPassAttachment> baseAttachments = stackalloc ColorPassAttachment[SparseColorProbeTargetCount];
             Span<ColorPassAttachment> drawAttachments = stackalloc ColorPassAttachment[SparseColorProbeTargetCount];
+            Span<ColorPassAttachment> drawBindings = stackalloc ColorPassAttachment[SparseColorProbeTargetCount];
 
             ResolveSparseColorProbeMip(guestList, textures, SparseColorProbeBaseMip, baseAttachments);
             ResolveSparseColorProbeMip(guestList, textures, SparseColorProbeDrawMip, drawAttachments);
-            RecordSparseColorProbeDraw(hostList, state, baseAttachments, drawAttachments, root, pipeline);
+
+            if (bindTypedNull)
+            {
+                ResolveSparseColorProbeMip(guestList, textures, SparseColorProbeDrawMip, drawBindings, SparseColorProbeWritableSlots);
+            }
+            else
+            {
+                drawAttachments.CopyTo(drawBindings);
+            }
+
+            RecordSparseColorProbeDraw(hostList, state, baseAttachments, drawAttachments, drawBindings, root, pipeline,
+                bindTypedNull);
 
             var bytes = GetSparseColorProbeFootprints(drawAttachments, footprints);
 
@@ -116,8 +134,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             WaitForHostCompletion(queue);
             VerifySparseColorProbeWriters(textures, queue);
             VerifySparseColorProbePixels(readback, bytes, footprints);
-
-            Console.WriteLine("[graphics-probe] Sparse MRT mip selection, pixels, and writer publication passed GPU readback.");
+            if (bindTypedNull)
+            {
+                Console.WriteLine("[graphics-probe] Typed null RTV preserved the sparse color slot and writer publication.");
+            }
+            else
+            {
+                VerifySampledTextureReadinessProbe(textures, queue);
+                Console.WriteLine("[graphics-probe] Sparse MRT mip selection, pixels, and writer publication passed GPU readback.");
+            }
         }
         finally
         {
@@ -135,7 +160,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void ResolveSparseColorProbeMip(nint list, ReadOnlySpan<nint> textures, uint mip,
-        Span<ColorPassAttachment> attachments)
+        Span<ColorPassAttachment> attachments, uint? writableSlots = null)
     {
         const uint heapKind = (uint)D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
         const int viewWordCount = 6;
@@ -154,6 +179,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         for (var slot = 0; slot < textures.Length; slot++)
         {
+            if (writableSlots.HasValue && (writableSlots.Value & (1U << slot)) == 0)
+            {
+                handles[slot] = 0;
+
+                continue;
+            }
+
             var handle = (ulong)(nuint)(storage + stride * slot);
 
             RecordDescriptor(ColorPassDescriptorKind, heapKind, handle, textures[slot], 0, description, viewWordCount);
@@ -164,13 +196,23 @@ public static unsafe partial class ConsoleGraphicsDevice
         var extent = SparseColorProbeBaseExtent >> (int)mip;
 
         if (!TryResolveColorPassAttachments(list, handles, formats, (ulong)extent, (uint)extent, 0, 0, attachments,
-                allowMipViews: true))
+                allowMipViews: true, writableSlots: writableSlots))
         {
             throw new InvalidOperationException($"Sparse color probe RTVs refused mip {mip}.");
         }
 
         for (var slot = 0; slot < attachments.Length; slot++)
         {
+            if (writableSlots.HasValue && (writableSlots.Value & (1U << slot)) == 0)
+            {
+                if (attachments[slot] is not { Host: 0, Resource: 0, Descriptor: not 0 })
+                {
+                    throw new InvalidOperationException($"Sparse color probe slot {slot} was not a typed null view.");
+                }
+
+                continue;
+            }
+
             if (attachments[slot].Subresource != mip)
             {
                 throw new InvalidOperationException($"Sparse color probe slot {slot} retained the wrong mip.");
@@ -180,7 +222,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void RecordSparseColorProbeDraw(nint list, RecordedCommandState state,
         ReadOnlySpan<ColorPassAttachment> baseAttachments, ReadOnlySpan<ColorPassAttachment> drawAttachments,
-        nint root, nint pipeline)
+        ReadOnlySpan<ColorPassAttachment> drawBindings, nint root, nint pipeline, bool bindTypedNull)
     {
         var commands = (ID3D12GraphicsCommandList*)list;
         var baseColor = stackalloc float[] { 1, 1, 0, 1 };
@@ -199,9 +241,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         commands->RSSetViewports(1, &viewport);
         commands->RSSetScissorRects(1, &scissor);
 
-        BindColorPassAttachments(list, drawAttachments, null);
+        BindColorPassAttachments(list, drawBindings, null);
         commands->DrawInstanced(3, 1, 0, 0);
-        FinishColorPassAttachments(list, state, drawAttachments, SparseColorProbeWritableSlots);
+
+        // Include the hole in the publish request to verify that null attachments cannot become writers.
+        var requestedWrites = bindTypedNull ? (1U << SparseColorProbeTargetCount) - 1 : SparseColorProbeWritableSlots;
+
+        FinishColorPassAttachments(list, state, drawBindings, requestedWrites);
     }
 
     private static void ClearSparseColorProbeMip(nint list, RecordedCommandState state,
@@ -267,6 +313,38 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidOperationException($"Sparse color probe published the wrong writer for RTV {slot}.");
             }
         }
+    }
+
+    private static void VerifySampledTextureReadinessProbe(ReadOnlySpan<nint> textures, nint queue)
+    {
+        var resource = (ResourceObject*)textures[SparseColorProbeRedSlot];
+        var view = new byte[40];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(view, (uint)SparseColorProbeFormat);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(view.AsSpan(4), 4);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(view.AsSpan(8), 5768);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(view.AsSpan(16), 1);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(view.AsSpan(20), 1);
+        var source = new IraRationis.Graphics.Textures.Models.TextureSource(0, 0, 18,
+            (nint)resource, resource->Generation, view);
+        var binding = new IraRationis.Graphics.Textures.Models.PlanarColorTextureBinding(source, resource->HostResource);
+        if (GetSampledTextureReadiness(binding, queue) != SampledTextureReadiness.Ready ||
+            GetSampledTextureReadiness(binding, queue ^ 1) != SampledTextureReadiness.ForeignQueue)
+        {
+            throw new InvalidOperationException("Selected mip writer is not visible to the correct sampling queue.");
+        }
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(view.AsSpan(16), 0);
+        if (GetSampledTextureReadiness(binding, queue) != SampledTextureReadiness.Missing)
+        {
+            throw new InvalidOperationException("Unpublished mip was accepted as initialized.");
+        }
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(view.AsSpan(20), 2);
+        if (GetSampledTextureReadiness(binding, queue) != SampledTextureReadiness.Partial ||
+            GetSampledTextureReadiness(binding with { Source = source with { Generation = source.Generation + 1 } }, queue)
+            != SampledTextureReadiness.Invalid)
+        {
+            throw new InvalidOperationException("Partial or stale texture view readiness contract failed.");
+        }
+        Console.WriteLine("[graphics-probe] Selected-mip sampling readiness passed against GPU MRT writer publication.");
     }
 
     private static void VerifySparseColorProbePixels(nint readback, ulong bytes,

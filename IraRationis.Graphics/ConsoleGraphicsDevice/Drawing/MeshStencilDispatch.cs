@@ -17,6 +17,8 @@ using IraRationis.Graphics.Drawing.Models;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Shaders.Mesh;
+using IraRationis.Shaders.Containers;
+using IraRationis.Shaders.Native;
 using TerraFX.Interop.DirectX;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
@@ -32,6 +34,37 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static readonly Lazy<(nint Root, nint Pipeline)> MeshStencilPipeline = new(() => CreateMeshStencilPipeline(false));
     private static readonly Lazy<(nint Root, nint Pipeline)> MeshColorProbePipeline = new(() => CreateMeshStencilPipeline(true));
     private const int MeshPsoCapacity = 1024;
+    private static MeshNativeBindingPlan? _meshNativeBindings;
+
+    private static MeshNativeBindingPlan? GetMeshNativeBindings(GraphicsPipelineMetadata metadata)
+    {
+        var existing = Volatile.Read(ref _meshNativeBindings);
+        if (existing != null)
+        {
+            return existing;
+        }
+        // Caller has already verified both full shader container hashes.
+        var stage = metadata.Shaders.Single(static shader => shader.Stage == 24);
+        try
+        {
+            var programs = NativeProgramReader.Read(ShaderContainer.Parse(stage.Container.Bytes));
+            if (programs.Count != 1 ||
+                !MeshNativeBindingPlan.TryCreate(NativeBindingMetadata.ReadArchiveResources(programs[0].UsedResources),
+                    out var plan) || plan == null)
+            {
+                return null;
+            }
+            _ = Interlocked.CompareExchange(ref _meshNativeBindings, plan, null);
+            Console.Error.WriteLine($"[graphics] IRX-MESH binding metadata: table={plan.TableSlot}; material={plan.MaterialOffset}; " +
+                $"geometry={plan.GeometryOffset}; texture={plan.TextureOffset}; constants={plan.ConstantOffset}; rootSRV={plan.RootSrvSlot}.");
+            return Volatile.Read(ref _meshNativeBindings);
+        }
+        catch (InvalidDataException exception)
+        {
+            RejectMeshStencil(exception.Message);
+            return null;
+        }
+    }
 
     private static bool TryRecordMeshStencil(nint self, uint x, uint y, uint z)
     {
@@ -88,9 +121,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectMeshStencil("stencil diagnostic attachments, reference or fixed state differ");
         }
 
-        if (!state.Graphics.Tables.TryGetValue(1, out var table) ||
-            !state.Graphics.Views.TryGetValue(3, out var rootView) || rootView.Kind != 1 ||
-            !TryPlanMeshStencilUpload(table, rootView.Address, (int)x, out var layout))
+        var nativeBindings = GetMeshNativeBindings(metadata);
+        if (nativeBindings == null || !state.Graphics.Tables.TryGetValue(nativeBindings.TableSlot, out var table) ||
+            !state.Graphics.Views.TryGetValue(nativeBindings.RootSrvSlot, out var rootView) || rootView.Kind != 1 ||
+            !TryPlanMeshStencilUpload(table, nativeBindings, rootView.Address, (int)x, out var layout))
         {
             return RejectMeshStencil("recording-time input contract");
         }
@@ -175,7 +209,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             // Re-read and validate after the preceding segment has completed. Refuse changed lengths;
             // descriptors were sized at recording, and no snapshot is reused across submissions.
             var preparation = new MeshStencilPreparation(targetResource, generation, targetHost, ownedUpload,
-                table, rootView.Address, x, layout, colorPass ? colorAttachments.ToArray() : null);
+                table, rootView.Address, x, layout, nativeBindings, colorPass ? colorAttachments.ToArray() : null);
 
             SealMemoryBoundary(self, state, null, null, meshPreparation: preparation);
 
@@ -278,7 +312,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
         }
 
-        if (!TryReadMeshStencilBindings(preparation.Table, out var bindings) ||
+        if (!TryReadMeshStencilBindings(preparation.Table, preparation.NativeBindings, out var bindings) ||
             bindings.Geometry.Length != preparation.Layout.GeometryLength)
         {
             Environment.FailFast("[graphics] Mesh stencil submission input contract changed or was refused.");
@@ -307,11 +341,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         TraceGraphicsSuccess($"[graphics] Mesh stencil upload prepared (groups={preparation.Groups}, bytes={layout.Capacity}).");
     }
 
-    private static bool TryPlanMeshStencilUpload(ulong table, ulong root, int groups, out MeshStencilUploadLayout layout)
+    private static bool TryPlanMeshStencilUpload(ulong table, MeshNativeBindingPlan nativeBindings, ulong root,
+        int groups, out MeshStencilUploadLayout layout)
     {
         layout = default;
 
-        if (!TryReadMeshStencilBindings(table, out var bindings))
+        if (!TryReadMeshStencilBindings(table, nativeBindings, out var bindings))
         {
             return false;
         }
@@ -376,7 +411,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         snapshot[MeshStencilProjection.HostConstantBytes..MeshStencilUploadLayout.ConstantsAllocation].Clear();
 
-        if (preparation.ColorTargets != null && !TryWriteMeshColorProbeConstants(constants, materials, snapshot))
+        if (preparation.ColorTargets != null && !TryWriteMeshColorProbeConstants(materials, snapshot))
         {
             return false;
         }
@@ -388,17 +423,16 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private static bool TryReadMeshStencilBindings(ulong table, out MeshStencilBindings bindings)
+    private static bool TryReadMeshStencilBindings(ulong table, MeshNativeBindingPlan nativeBindings,
+        out MeshStencilBindings bindings)
     {
-        const ulong meshletDescriptorOffset = 32;
-        const ulong constantsDescriptorOffset = 96;
-        const ulong lastDescriptorExtent = constantsDescriptorOffset + 16;
         bindings = default;
-
-        if (table == 0 || table > ulong.MaxValue - lastDescriptorExtent ||
-            !TryDescribeMeshPlacedBuffer(table, false, out var materials) ||
-            !TryDescribeMeshPlacedBuffer(table + meshletDescriptorOffset, true, out var geometry) ||
-            !TryReadMappingRecord(table + constantsDescriptorOffset, out ConstantDescriptor constant) ||
+        var lastOffset = Math.Max(Math.Max(nativeBindings.MaterialOffset, nativeBindings.GeometryOffset),
+            Math.Max(nativeBindings.TextureOffset, nativeBindings.ConstantOffset));
+        if (table == 0 || table > ulong.MaxValue - lastOffset - 32 ||
+            !TryDescribeMeshPlacedBuffer(table + nativeBindings.MaterialOffset, false, out var materials) ||
+            !TryDescribeMeshPlacedBuffer(table + nativeBindings.GeometryOffset, true, out var geometry) ||
+            !TryReadMappingRecord(table + nativeBindings.ConstantOffset, out ConstantDescriptor constant) ||
             constant.Tag != ConstantTag || constant.Size != MeshStencilProjection.ConstantBytes)
         {
             return false;
@@ -453,11 +487,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         return false;
     }
 
-    private static bool TryWriteMeshColorProbeConstants(ReadOnlySpan<byte> constants, ReadOnlySpan<byte> materials,
+    private static bool TryWriteMeshColorProbeConstants(ReadOnlySpan<byte> materials,
         Span<byte> snapshot)
     {
-        Span<byte> packed = stackalloc byte[MeshDecorationMaterials.PackedBytes];
-        if (!MeshDecorationMaterials.TryPack(constants, materials, packed, out _))
+        const int SecondMaterialOpacityOffset = 304 + 0xAC;
+
+        if (materials.Length < SecondMaterialOpacityOffset + sizeof(float))
         {
             return false;
         }
@@ -466,7 +501,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         // palette interpolation and material compositing are not reproduced here.
         var first = ReadMeshWord(materials, 0x64);
         var second = ReadMeshWord(materials, 304 + 0x64);
-        var weight = BinaryPrimitives.ReadSingleLittleEndian(materials[(304 + 0xAC)..]);
+        var weight = BinaryPrimitives.ReadSingleLittleEndian(materials[SecondMaterialOpacityOffset..]);
+        if (!float.IsFinite(weight) || weight < 0.0f || weight > 1.0f)
+        {
+            return false;
+        }
+
         var color = snapshot.Slice(MeshStencilProjection.HostConstantBytes, 16);
 
         for (var component = 0; component < 3; component++)

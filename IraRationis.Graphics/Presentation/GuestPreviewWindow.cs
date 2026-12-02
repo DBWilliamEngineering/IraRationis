@@ -95,8 +95,14 @@ internal static unsafe class GuestPreviewWindow
                 }
             }
 
-            window = CreateWindowExW(0, PreviewClassName, PreviewTitle, 0x10CF0000,
-                int.MinValue, int.MinValue, 1280, 760, 0, 0, instance, 0);
+            var statusOnly = GraphicsDevice.EnableStatusOnlyWindow;
+            // Status-only windows are hidden until actual compiler work starts.
+            // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW: never steal the title's focus.
+            window = statusOnly
+                ? CreateWindowExW(0x08000080, PreviewClassName, "IraRationis | Shader compilation",
+                    0x00CF0000, 24, 24, 700, 350, 0, 0, instance, 0)
+                : CreateWindowExW(0, PreviewClassName, PreviewTitle, 0x10CF0000,
+                    int.MinValue, int.MinValue, 1280, 760, 0, 0, instance, 0);
 
             if (window == 0)
             {
@@ -108,8 +114,9 @@ internal static unsafe class GuestPreviewWindow
 
             Ready.Set();
 
-            Console.Error.WriteLine(
-                "[graphics] IRX-GFX-PREVIEW-R16: WINDOW READY (readback preview, not a swap chain).");
+            Console.Error.WriteLine(statusOnly
+                ? "[graphics] IRX shader compiler status window ready (no GPU readback)."
+                : "[graphics] IRX-GFX-PREVIEW-R16: WINDOW READY (readback preview, not a swap chain).");
 
             Console.Error.WriteLine(
                 $"[graphics] IRX-GFX-STATUS-R18.1: owned WM_PAINT window ready; startup overlay enabled={GraphicsDevice.EnableStartupStatus}.");
@@ -118,6 +125,7 @@ internal static unsafe class GuestPreviewWindow
 
             long previousFrame = -1;
             long lastRefresh = 0;
+            var statusVisible = false;
 
             while (IsWindow(window) != 0)
             {
@@ -131,6 +139,21 @@ internal static unsafe class GuestPreviewWindow
                     _ = TranslateMessage(ref message);
 
                     _ = DispatchMessageW(ref message);
+                }
+
+                if (statusOnly)
+                {
+                    var active = GraphicsDevice.StatusSnapshot().Active > 0;
+                    if (active != statusVisible)
+                    {
+                        _ = ShowWindow(window, active ? 4 : 0); // SW_SHOWNOACTIVATE / SW_HIDE
+                        statusVisible = active;
+                    }
+                    if (!active)
+                    {
+                        Thread.Sleep(100);
+                        continue;
+                    }
                 }
 
                 var frame = Volatile.Read(ref _latest);
@@ -197,9 +220,10 @@ internal static unsafe class GuestPreviewWindow
 
         var status = GraphicsDevice.StatusSnapshot();
         var phase = status.Active > 0 ? "Compiling shaders" : "Waiting for visible guest output";
+        var title = GraphicsDevice.EnableStatusOnlyWindow ? "IraRationis" : PreviewTitle;
 
         return
-            $"{PreviewTitle} | {phase} | {status.Succeeded} OK / {status.Failed} failed / {status.Active} active | Frame {frame?.Id ?? 0}";
+            $"{title} | {phase} | {status.Succeeded} OK / {status.Failed} failed / {status.Active} active | Frame {frame?.Id ?? 0}";
     }
 
     private static void ReportPaintFailure(string operation)
@@ -363,8 +387,9 @@ internal static unsafe class GuestPreviewWindow
                 ? "No guest frame received yet."
                 : $"Preview frame #{frame.Id}: no non-black sampled pixels.");
 
-            WriteStatusLine(deviceContext, left, top + 128,
-                "Guest GPU preview  |  See console for detailed diagnostics.");
+            WriteStatusLine(deviceContext, left, top + 128, GraphicsDevice.EnableStatusOnlyWindow
+                ? "Host compiler status only | No GPU readback"
+                : "Guest GPU preview  |  See console for detailed diagnostics.");
         }
         finally
         {
@@ -400,6 +425,9 @@ internal static unsafe class GuestPreviewWindow
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern nint CreateWindowExW(uint exStyle, string className, string title, uint style,
         int coordinateX, int coordinateY, int width, int height, nint parent, nint menu, nint instance, nint parameter);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int ShowWindow(nint window, int command);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern int IsWindow(nint window);

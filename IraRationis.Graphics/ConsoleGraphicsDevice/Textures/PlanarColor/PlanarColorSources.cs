@@ -175,7 +175,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         // O(1): the verified root contract contains at most four texture bindings.
         for (var previousIndex = 0; previousIndex < textureIndex; previousIndex++)
         {
-            if (textures[previousIndex].Host == textures[textureIndex].Host)
+            if (textures[previousIndex].Host == textures[textureIndex].Host &&
+                textures[previousIndex].Source.Resource == textures[textureIndex].Source.Resource &&
+                textures[previousIndex].Source.Generation == textures[textureIndex].Source.Generation &&
+                textures[previousIndex].DepthPlaneSubresource == textures[textureIndex].DepthPlaneSubresource)
             {
                 return true;
             }

@@ -20,15 +20,17 @@ internal ref struct BcPackEntropyReader
     private readonly ReadOnlySpan<byte> _source;
     private readonly Span<BcPackEntropyLane> _lanes;
     private readonly int _expectedUnits;
+    private readonly BcPackExactTables? _exactTables;
     private readonly long _maximumRounds;
     private long _rounds;
     private int _offset;
     private int _unitsRead;
 
     internal BcPackEntropyReader(ReadOnlySpan<byte> source, Span<BcPackEntropyLane> lanes,
-        scoped ReadOnlySpan<byte> widths, int expectedUnits)
+        scoped ReadOnlySpan<byte> widths, int expectedUnits, BcPackExactTables? exactTables = null)
     {
         _source = source;
+        _exactTables = exactTables;
         _lanes = lanes[..widths.Length];
         _expectedUnits = expectedUnits;
         // O(compressed bytes + output units) with a fixed number of lanes per format.
@@ -121,7 +123,7 @@ internal ref struct BcPackEntropyReader
 
         for (var index = 0; index < _lanes.Length; index++)
         {
-            if (!_lanes[index].Advance((stalledLanes & (1 << index)) != 0, _expectedUnits))
+            if (!_lanes[index].Advance((stalledLanes & (1 << index)) != 0, _expectedUnits, _exactTables))
             {
                 return false;
             }

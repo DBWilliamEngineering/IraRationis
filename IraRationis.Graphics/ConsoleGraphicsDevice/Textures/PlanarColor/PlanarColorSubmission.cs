@@ -202,53 +202,38 @@ public static unsafe partial class ConsoleGraphicsDevice
         for (var textureIndex = 0; textureIndex < textures.Length; textureIndex++)
         {
             var binding = textures[textureIndex];
-            var writer = GetResourceWriterQueue(binding.Source.Resource);
-
-            if (writer != 0 && writer != queue)
+            var readiness = GetSampledTextureReadiness(binding, queue);
+            if (readiness is SampledTextureReadiness.Invalid or SampledTextureReadiness.ForeignQueue)
             {
                 ReportTextureBackingFailure(queue, textures);
-                Environment.FailFast(
-                    $"[graphics] planar-color texture {textureIndex} was written on another queue; coherence is not established.");
+                Environment.FailFast($"[graphics] sampled texture {textureIndex} refused: {readiness}.");
             }
 
-            if (!texturesAreRead)
+            if (!texturesAreRead || (textureIndex == 3 && !lookupEnabled))
             {
                 continue;
             }
 
-            if (binding.DepthPlaneSubresource.HasValue)
+            if (readiness == SampledTextureReadiness.Ready)
             {
-                if (writer == 0)
-                {
-                    ReportTextureBackingFailure(queue, textures);
-                    Environment.FailFast(
-                        $"[graphics] depth plane descriptor={binding.Source.Token} requires an earlier GPU write on its queue.");
-                }
-
                 continue;
             }
 
-            if (textureIndex == 3)
-            {
-                if (lookupEnabled && writer == 0)
-                {
-                    ReportTextureBackingFailure(queue, textures);
-                    Environment.FailFast(
-                        "[graphics] planar-color Texture3D lookup requires a completed prior same-queue GPU writer; CPU volume upload is unsupported.");
-                }
-
-                continue;
-            }
-
-            if (writer != 0 || HasEarlierPlanarColorHost(textures, textureIndex) ||
-                UploadTextureTexture(queue, binding.Source.Resource, binding.Host, ordered))
+            var resource = (ResourceObject*)binding.Source.Resource;
+            // Only a wholly CPU-owned texture is eligible for upload. A missing or partial GPU
+            // producer cannot be repaired by reading potentially stale console pages.
+            if (readiness == SampledTextureReadiness.Missing && !binding.DepthPlaneSubresource.HasValue &&
+                textureIndex != 3 && (resource->Description.Flags & 7U) == 0 &&
+                (HasEarlierPlanarColorHost(textures, textureIndex) ||
+                 UploadTextureTexture(queue, binding.Source.Resource, binding.Host, ordered)))
             {
                 continue;
             }
 
             ReportTextureBackingFailure(queue, textures);
-            Environment.FailFast(
-                $"[graphics] planar-color plane {textureIndex} upload refused; inspect its layout or source diagnostic.");
+            Environment.FailFast($"[graphics] sampled texture {textureIndex} refused: {readiness}; " +
+                $"descriptor={binding.Source.Token}; generation={binding.Source.Generation}; " +
+                $"flags=0x{resource->Description.Flags:X}; GPU producer or validated CPU layout required.");
         }
     }
 }

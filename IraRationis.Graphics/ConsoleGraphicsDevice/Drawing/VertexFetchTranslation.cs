@@ -140,22 +140,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         byte[]? Compile()
         {
-            BeginShaderCompilation(profile);
-
-            var succeeded = false;
-
-            try
-            {
-                var result = CompileHostShaderCore(source, profile, report);
-
-                succeeded = result != null;
-
-                return result;
-            }
-            finally
-            {
-                EndShaderCompilation(succeeded);
-            }
+            return CompileHostShaderCore(source, profile, report);
         }
     }
 
@@ -165,6 +150,23 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static byte[]? CompileShaderUncached(string source, string profile, TextWriter report)
+    {
+        // Cache hits never enter this method. Include offline warm compilation too.
+        BeginShaderCompilation(profile);
+        var succeeded = false;
+        try
+        {
+            var result = CompileShaderUncachedCore(source, profile, report);
+            succeeded = result != null;
+            return result;
+        }
+        finally
+        {
+            EndShaderCompilation(succeeded);
+        }
+    }
+
+    private static byte[]? CompileShaderUncachedCore(string source, string profile, TextWriter report)
     {
         var sourceBytes = Encoding.UTF8.GetBytes(source);
         var target = Encoding.ASCII.GetBytes(profile + "\0");
@@ -446,7 +448,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     // returns an owned host PSO; the caller must release or transfer that reference.
     private static nint CreatePipelineCandidate(void* root, byte[] vertexShader, byte[] pixelShader,
         GraphicsPipelineMetadata pipeline, TextWriter report, byte[]? geometryShader = null, void* inputElements = null,
-        uint inputCount = 0, bool allowDepthless = false, uint colorFormat = HostTextureViewFormats.Rgba8Unorm)
+        uint inputCount = 0, bool allowDepthless = false, uint colorFormat = HostTextureViewFormats.Rgba8Unorm,
+        bool depthOnly = false)
     {
         var rectangle = geometryShader != null;
         var hasInput = inputElements != null && inputCount != 0;
@@ -488,7 +491,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (expected == 0 || record.Bytes.Length != expected ||
                 BinaryPrimitives.ReadUInt32LittleEndian(record.Bytes) != record.Kind ||
                 (seen & (1U << (int)record.Kind)) != 0 ||
-                !IsPipelineStateCompatible(record, rectangle, allowDepthless, colorFormat))
+                !IsPipelineStateCompatible(record, rectangle, allowDepthless, colorFormat, depthOnly))
             {
                 report.WriteLine($"[graphics] R10 native PSO validation refused: unsupported state {record.Kind}.");
 
@@ -651,7 +654,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static bool IsPipelineStateCompatible(PipelineStateRecord record, bool rectangle,
-        bool allowDepthless, uint colorFormat)
+        bool allowDepthless, uint colorFormat, bool depthOnly = false)
     {
         var bytes = record.Bytes.AsSpan();
 
@@ -660,6 +663,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         return record.Kind switch
         {
             14 => BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) == (rectangle ? 19U : 3U),
+            15 when depthOnly => bytes.Length == 40 && !bytes[4..40].ContainsAnyExcept((byte)0),
             15 => colorFormat is HostTextureViewFormats.Rgba8Unorm or HostTextureViewFormats.A8Unorm &&
                   BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) == colorFormat &&
                   (colorFormat != HostTextureViewFormats.A8Unorm || !bytes[8..36].ContainsAnyExcept((byte)0)) &&
@@ -674,6 +678,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void VerifyVertexFetchExtent()
     {
+        VerifyMaximumDepthCoverage();
+        VerifyClearCoverage();
+        IraRationis.Graphics.RootSignatures.RootDescriptorResolver.Verify();
+        VerifyOrdinaryEntityMaskState();
         HostShaderBytecodeCache.Verify();
         VerifyVertexFetchDepthBounds();
 

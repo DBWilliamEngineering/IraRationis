@@ -33,6 +33,31 @@ internal static class Program
 
         try
         {
+            if (args.Length > 0 && args[0] == "shader-warm")
+            {
+                return ShaderWarmCommand.Execute(args[1..], Console.Out);
+            }
+
+            if (args.Length > 0 && args[0] == "shader-bindings")
+            {
+                return ShaderBindingsCommand.Execute(args[1..], Console.Out);
+            }
+
+            if (args.Length > 0 && args[0] == "shader-replay")
+            {
+                return ShaderReplayCommand.Execute(args[1..], Console.Out);
+            }
+
+            if (args.Length > 0 && args[0] == "shader-lower")
+            {
+                return ShaderLowerCommand.Execute(args[1..], Console.Out);
+            }
+
+            if (args.Length > 0 && args[0] == "shader-corpus")
+            {
+                return ShaderCorpusCommand.Execute(args[1..], Console.Out);
+            }
+
             if (args.Length > 0 && args[0] == "network-trace")
             {
                 return NetworkTraceCommand.Execute(args[1..], Console.Out);
@@ -234,6 +259,11 @@ internal static class Program
         writer.WriteLine("       irx inspect [file] | irx shader <file> | irx archive <file>");
 
         writer.WriteLine("       irx pipeline-resolve <shader-archive> <capture-directory>");
+        writer.WriteLine("       irx shader-corpus <archive-or-directory> <report-directory> [workers:1..16]");
+        writer.WriteLine("       irx shader-lower <cdxil> <output.hlsl> [program-index]");
+        writer.WriteLine("       irx shader-warm <cache-directory> [trusted-host-request-directory]");
+        writer.WriteLine("       irx shader-replay <shaders.rpf> <programs.tsv> <report.tsv>");
+        writer.WriteLine("       irx shader-bindings <pipeline-inventory-directory> <report-directory>");
 
         writer.WriteLine(
             "Omit the run path to open the Windows executable picker. Run only trusted title files; this is not a sandbox.");

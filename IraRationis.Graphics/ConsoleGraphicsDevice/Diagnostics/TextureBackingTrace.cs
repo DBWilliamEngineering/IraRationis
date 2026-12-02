@@ -5,6 +5,7 @@
  * @date 2026-11-28
  */
 
+using System.Buffers;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -200,19 +201,44 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var consumerCallSites = FormatTextureBackingGuestReturns(ReadTextureBackingGuestReturns());
 
+        TextureBackingEvent[] snapshot;
+        int retained;
+        long total;
+
         lock (TextureBackingHistoryGate)
         {
-            var firstRetained = Math.Max(0, _textureBackingEvents - TextureBackingHistoryCapacity);
-            Console.Error.WriteLine($"[graphics] Texture backing history: consumerQueue=0x{queue:X}; " +
-                                    $"events={_textureBackingEvents}; oldestRetained={firstRetained + 1}; " +
-                                    $"guestConsumerRvas={consumerCallSites}.");
+            total = _textureBackingEvents;
+            retained = (int)Math.Min(total, history.Length);
+            snapshot = ArrayPool<TextureBackingEvent>.Shared.Rent(retained);
+            var oldest = (int)((total - retained) % history.Length);
+            var tail = Math.Min(retained, history.Length - oldest);
+
+            history.AsSpan(oldest, tail).CopyTo(snapshot);
+            history.AsSpan(0, retained - tail).CopyTo(snapshot.AsSpan(tail));
+        }
+
+        try
+        {
+            var firstRetained = total - retained;
+            var events = snapshot.AsSpan(0, retained);
+            var report = new StringBuilder();
+
+            _ = report.AppendLine($"[graphics] Texture backing history: consumerQueue=0x{queue:X}; " +
+                                  $"events={total}; oldestRetained={firstRetained + 1}; " +
+                                  $"guestConsumerRvas={consumerCallSites}.");
 
             for (var slot = 0; slot < textures.Length; slot++)
             {
                 var source = textures[slot].Source;
 
-                var resource = (ResourceObject*)source.Resource;
+                if (!IsResource(source.Resource) || ((ResourceObject*)source.Resource)->Generation != source.Generation)
+                {
+                    _ = report.AppendLine($"[graphics] Texture backing input {slot} no longer has a live resource generation.");
 
+                    continue;
+                }
+
+                var resource = (ResourceObject*)source.Resource;
                 var description = resource->Description;
 
                 var size = ResourceFootprint(description, out var footprint)
@@ -221,50 +247,88 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var (mappedBacking, mappingStatus) = _describeTextureMappedBacking?.Invoke(resource->Address, size) ??
                     (_captureTextureMappedBacking?.Invoke(resource->Address, size) ?? default, "unspecified");
 
-                Console.Error.WriteLine($"[graphics] Texture backing input: slot={slot}; descriptor={source.Token}; " +
-                                        $"generation={resource->Generation}; address=0x{resource->Address:X}; " +
-                                        $"format={description.Format}; flags=0x{description.Flags:X}; " +
-                                        $"writerQueue=0x{GetResourceWriterQueue(source.Resource):X}; " +
-                                        $"mappingStatus={mappingStatus}; mappedBacking={FormatMappedBacking(mappedBacking)}.");
+                _ = report.AppendLine($"[graphics] Texture backing input: slot={slot}; descriptor={source.Token}; " +
+                                      $"generation={resource->Generation}; address=0x{resource->Address:X}; " +
+                                      $"format={description.Format}; flags=0x{description.Flags:X}; " +
+                                      $"writerQueue=0x{GetResourceWriterQueue(source.Resource):X}; " +
+                                      $"mappingStatus={mappingStatus}; mappedBacking={FormatMappedBacking(mappedBacking)}.");
 
-                ReportTextureBackingEvents(history, firstRetained, resource->Address, size, mappedBacking);
+                AppendTextureBackingMatches(report, events, firstRetained, resource->Generation, resource->Address,
+                    size, mappedBacking);
             }
+
+            Console.Error.Write(report.ToString());
+        }
+        finally
+        {
+            ArrayPool<TextureBackingEvent>.Shared.Return(snapshot, clearArray: true);
         }
     }
 
-    private static void ReportTextureBackingEvents(TextureBackingEvent[] history, long firstRetained, ulong address,
-        ulong size, ImmutableArray<MappedBackingRun> mappedBacking)
+    private static void AppendTextureBackingMatches(StringBuilder report, ReadOnlySpan<TextureBackingEvent> history,
+        long firstRetained, long generation, ulong address, ulong size, ImmutableArray<MappedBackingRun> mappedBacking)
     {
-        // O(history capacity) with a fixed mapped-run limit. Only the most recent matches are logged.
-        var reported = 0;
+        const int sameGeneration = 0;
+        const int exactBacking = 1;
+        const int overlap = 2;
+        const int relationCount = 3;
+        const int maximum = MaximumBackingEventsPerSource;
+        Span<int> counts = stackalloc int[relationCount];
+        Span<(int Index, bool VirtualOverlap, TextureBackingMatch PhysicalMatch)> matches =
+            stackalloc (int, bool, TextureBackingMatch)[relationCount * maximum];
 
-        for (var index = _textureBackingEvents - 1; index >= firstRetained && reported < MaximumBackingEventsPerSource;
-             index--)
+        counts.Clear();
+
+        // O(history × physical comparison). Compare each retained candidate once, then format only the bounded results.
+        for (var index = history.Length - 1; index >= 0; index--)
         {
-            var entry = history[(int)(index % TextureBackingHistoryCapacity)];
-            var virtualOverlap = OverlapsTextureBacking(address, size, entry);
-            var physicalMatch = CompareMappedBacking(mappedBacking, entry.MappedBacking);
+            ref readonly var entry = ref history[index];
+            var same = entry.Generation == generation;
 
-            if (!virtualOverlap && physicalMatch is not (TextureBackingMatch.Overlap or TextureBackingMatch.Exact))
+            if ((same && counts[sameGeneration] == maximum) ||
+                (!same && counts[exactBacking] == maximum && counts[overlap] == maximum))
             {
                 continue;
             }
 
-            var description = entry.Description;
-            var callSites = entry.GuestCallSites;
+            var virtualOverlap = OverlapsTextureBacking(address, size, entry);
+            var physicalMatch = CompareMappedBacking(mappedBacking, entry.MappedBacking);
+            var relation = (same, physicalMatch, virtualOverlap) switch
+            {
+                (true, _, _) => sameGeneration,
+                (_, TextureBackingMatch.Exact, _) => exactBacking,
+                (_, TextureBackingMatch.Overlap, _) or (_, _, true) => overlap,
+                _ => -1
+            };
 
-            Console.Error.WriteLine($"[graphics] Texture backing event: order={index + 1}; presents={entry.Presents}; " +
-                                    $"operation={entry.Operation}; generation={entry.Generation}; address=0x{entry.Address:X}; bytes={entry.Size}; " +
-                                    $"extent={description.Width}x{description.Height}x{description.DepthOrArraySize}; " +
-                                    $"format={description.Format}; flags=0x{description.Flags:X}; layout=0x{description.Layout:X}; " +
-                                    $"writerQueue=0x{entry.WriterQueue:X}; guestReturnRva=0x{callSites[0]:X}; " +
-                                    $"guestCallerRvas={FormatTextureBackingGuestReturns(callSites)}; " +
-                                    $"virtualOverlap={virtualOverlap}; physicalMatch={physicalMatch}; " +
-                                    $"mappedBacking={FormatMappedBacking(entry.MappedBacking)}.");
-            reported++;
+            if (relation >= 0 && counts[relation] < maximum)
+            {
+                matches[relation * maximum + counts[relation]++] = (index, virtualOverlap, physicalMatch);
+            }
         }
 
-        Console.Error.WriteLine($"[graphics] Texture backing matches reported={reported}; limit={MaximumBackingEventsPerSource}.");
+        for (var pass = 0; pass < relationCount; pass++)
+        {
+            var relation = pass == sameGeneration ? "generation" : pass == exactBacking ? "exact-backing" : "overlap";
+
+            foreach (var match in matches.Slice(pass * maximum, counts[pass]))
+            {
+                ref readonly var entry = ref history[match.Index];
+                var description = entry.Description;
+                var callSites = entry.GuestCallSites;
+
+                _ = report.AppendLine($"[graphics] Texture backing event: relation={relation}; order={firstRetained + match.Index + 1}; presents={entry.Presents}; " +
+                                      $"operation={entry.Operation}; generation={entry.Generation}; address=0x{entry.Address:X}; bytes={entry.Size}; " +
+                                      $"extent={description.Width}x{description.Height}x{description.DepthOrArraySize}; " +
+                                      $"format={description.Format}; flags=0x{description.Flags:X}; layout=0x{description.Layout:X}; " +
+                                      $"writerQueue=0x{entry.WriterQueue:X}; guestReturnRva=0x{callSites[0]:X}; " +
+                                      $"guestCallerRvas={FormatTextureBackingGuestReturns(callSites)}; " +
+                                      $"virtualOverlap={match.VirtualOverlap}; physicalMatch={match.PhysicalMatch}; " +
+                                      $"mappedBacking={FormatMappedBacking(entry.MappedBacking)}.");
+            }
+
+            _ = report.AppendLine($"[graphics] Texture backing pass={pass}; matches={counts[pass]}; limit={maximum}.");
+        }
     }
 
     private static bool OverlapsTextureBacking(ulong address, ulong size, TextureBackingEvent entry)
@@ -280,30 +344,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static TextureBackingMatch CompareMappedBacking(ImmutableArray<MappedBackingRun> current,
         ImmutableArray<MappedBackingRun> previous)
     {
-        if (current.IsDefaultOrEmpty || previous.IsDefaultOrEmpty)
-        {
-            return TextureBackingMatch.Unavailable;
-        }
-
-        if (current.AsSpan().SequenceEqual(previous.AsSpan()))
-        {
-            return TextureBackingMatch.Exact;
-        }
-
-        foreach (var source in current)
-        {
-            foreach (var candidate in previous)
-            {
-                if (source.SectionId == candidate.SectionId &&
-                    source.ByteOffset < candidate.ByteOffset + candidate.ByteLength &&
-                    candidate.ByteOffset < source.ByteOffset + source.ByteLength)
-                {
-                    return TextureBackingMatch.Overlap;
-                }
-            }
-        }
-
-        return TextureBackingMatch.Different;
+        return IraRationis.Graphics.Resources.PhysicalBackingRanges.Compare(current, previous);
     }
 
     private static string FormatMappedBacking(ImmutableArray<MappedBackingRun> backing)

@@ -25,19 +25,26 @@ internal static class BcPackEntropyModel
         var cumulative = CumulativeFrequencies[(width - 1) * ModelCount + model];
         var slot = (int)(state & (ProbabilityTotal - 1));
         var lower = 0;
-        var upper = cumulative.Length - 1;
-
-        while (upper - lower > 1)
+        if (model == 0)
         {
-            var middle = (lower + upper) / 2;
-
-            if (cumulative[middle] <= slot)
+            // Uniform models have equal buckets except for the reserved final slot 0.
+            // Keep the original cumulative-frequency arithmetic below, including symbol zero.
+            lower = slot >> (ProbabilityBits - width);
+        }
+        else
+        {
+            var upper = cumulative.Length - 1;
+            while (upper - lower > 1)
             {
-                lower = middle;
-            }
-            else
-            {
-                upper = middle;
+                var middle = (lower + upper) / 2;
+                if (cumulative[middle] <= slot)
+                {
+                    lower = middle;
+                }
+                else
+                {
+                    upper = middle;
+                }
             }
         }
 

@@ -20,7 +20,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool TryResolveColorPassAttachments(nint list, ReadOnlySpan<ulong> handles,
         ReadOnlySpan<DXGI_FORMAT> formats, ulong width, uint height, nint excludedSource, nint excludedDepth,
-        Span<ColorPassAttachment> attachments, bool allowMipViews)
+        Span<ColorPassAttachment> attachments, bool allowMipViews, uint? writableSlots = null)
     {
         if (handles.Length != formats.Length || handles.Length != attachments.Length ||
             handles.Length is 0 or > D3D12.D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT)
@@ -28,8 +28,26 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
+        var availableSlots = (1U << handles.Length) - 1;
+        var activeSlots = writableSlots ?? availableSlots;
+
+        if (activeSlots == 0 || (activeSlots & ~availableSlots) != 0)
+        {
+            return false;
+        }
+
         for (var slot = 0; slot < handles.Length; slot++)
         {
+            if ((activeSlots & (1U << slot)) == 0)
+            {
+                if (!TryResolveNullColorPassAttachment(list, formats[slot], out attachments[slot]))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
             if (!TryResolveClear(list, handles[slot], ColorPassDescriptorKind, out var host, out var descriptor,
                     out var format, out var resource, out var view, allowMipViews, reportFailure: true) ||
                 format != (uint)formats[slot] || host == excludedSource || host == excludedDepth ||
@@ -52,6 +70,69 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         return true;
+    }
+
+    private static bool TryResolveNullColorPassAttachment(nint list, DXGI_FORMAT format,
+        out ColorPassAttachment attachment)
+    {
+        attachment = default;
+
+        if (_host == null || Host(list) == 0 || format == DXGI_FORMAT.DXGI_FORMAT_UNKNOWN)
+        {
+            return false;
+        }
+
+        var state = StateFor(list);
+
+        if (state.NullColorTargetViews is { } views && views.TryGetValue(format, out var cached))
+        {
+            attachment = new ColorPassAttachment(0, 0, cached, 0, false);
+
+            return true;
+        }
+
+        if (state.HostViews.Count >= MaximumCommandHostViews ||
+            !SupportsHostTextureAccess((uint)format, D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_RENDER_TARGET))
+        {
+            return false;
+        }
+
+        var heapDescription = new D3D12_DESCRIPTOR_HEAP_DESC
+        {
+            Type = D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+            NumDescriptors = 1
+        };
+        var iid = DescriptorHeapId;
+        void* heap = null;
+
+        try
+        {
+            if ((int)_host->CreateDescriptorHeap(&heapDescription, &iid, &heap) < 0 || heap == null)
+            {
+                return false;
+            }
+
+            var descriptor = ((ID3D12DescriptorHeap*)heap)->GetCPUDescriptorHandleForHeapStart();
+
+            if (descriptor.ptr == 0)
+            {
+                return false;
+            }
+
+            var view = RenderTargetClearView.SingleTexture.CreateHostView((uint)format);
+
+            _host->CreateRenderTargetView(null, &view, descriptor);
+            state.HostViews.Add((nint)heap);
+            heap = null;
+            (state.NullColorTargetViews ??= new Dictionary<DXGI_FORMAT, nuint>()).Add(format, descriptor.ptr);
+            attachment = new ColorPassAttachment(0, 0, descriptor.ptr, 0, false);
+
+            return true;
+        }
+        finally
+        {
+            ReleaseHostObject((nint)heap);
+        }
     }
 
     private static bool TryGetColorPassSubresource(in ResourceDescription texture,
@@ -85,8 +166,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var attachment = attachments[slot];
 
-            TransitionHostResource(list, attachment.Host, ColorPassCommonState, ColorPassTargetState,
-                subresource: attachment.Subresource);
+            if (attachment.Host != 0)
+            {
+                TransitionHostResource(list, attachment.Host, ColorPassCommonState, ColorPassTargetState,
+                    subresource: attachment.Subresource);
+            }
+
             descriptors[slot] = new D3D12_CPU_DESCRIPTOR_HANDLE { ptr = attachment.Descriptor };
         }
 
@@ -101,6 +186,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         for (var slot = 0; slot < attachments.Length; slot++)
         {
             var attachment = attachments[slot];
+
+            if (attachment.Host == 0)
+            {
+                continue;
+            }
 
             TransitionHostResource(list, attachment.Host, ColorPassTargetState, ColorPassCommonState,
                 subresource: attachment.Subresource);

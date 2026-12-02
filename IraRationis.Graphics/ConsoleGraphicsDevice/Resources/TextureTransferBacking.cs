@@ -57,36 +57,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool CoversBacking(ImmutableArray<MappedBackingRun> runs, ulong bytes)
     {
-        if (bytes == 0 || runs.IsDefaultOrEmpty)
-        {
-            return false;
-        }
-
-        var remaining = bytes;
-
-        for (var index = 0; index < runs.Length; index++)
-        {
-            var run = runs[index];
-            if (run.SectionId == 0 || run.ByteLength == 0 || run.ByteLength > remaining ||
-                run.ByteLength > ulong.MaxValue - run.ByteOffset)
-            {
-                return false;
-            }
-
-            for (var earlier = 0; earlier < index; earlier++)
-            {
-                var prior = runs[earlier];
-                if (run.SectionId == prior.SectionId && run.ByteOffset < prior.ByteOffset + prior.ByteLength &&
-                    prior.ByteOffset < run.ByteOffset + run.ByteLength)
-                {
-                    return false; // Self-aliasing is not a one-to-one backing.
-                }
-            }
-
-            remaining -= run.ByteLength;
-        }
-
-        return remaining == 0;
+        return IraRationis.Graphics.Resources.PhysicalBackingRanges.Covers(runs, bytes);
     }
 
     private static bool IsTextureTransferBackingCurrent(ResourceObject* source, ResourceObject* destination,
@@ -119,6 +90,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         ImmutableArray<MappedBackingRun> separate = [(1UL, 64UL, 64UL)];
         ImmutableArray<MappedBackingRun> overlap = [(1UL, 32UL, 64UL)];
         ImmutableArray<MappedBackingRun> selfAlias = [(1UL, 0UL, 32UL), (1UL, 0UL, 32UL)];
+        ImmutableArray<MappedBackingRun> split = [(1UL, 0UL, 16UL), (1UL, 16UL, 48UL)];
+        ImmutableArray<MappedBackingRun> reordered = [(1UL, 16UL, 48UL), (1UL, 0UL, 16UL)];
+        ImmutableArray<MappedBackingRun> overflow = [(1UL, ulong.MaxValue, 2UL)];
+        if (CompareMappedBacking(first, split) != TextureBackingMatch.Exact ||
+            CompareMappedBacking(first, reordered) != TextureBackingMatch.Overlap ||
+            CompareMappedBacking(first, selfAlias) != TextureBackingMatch.Unavailable ||
+            CompareMappedBacking(first, overflow) != TextureBackingMatch.Unavailable ||
+            !CoversBacking(split, 64))
+        {
+            throw new InvalidOperationException("R25 logical physical-run equivalence contract failed.");
+        }
 
         if (!IsCompleteDisjointBacking(first, 64, separate, 64) ||
             IsCompleteDisjointBacking(first, 64, overlap, 64) ||

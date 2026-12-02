@@ -400,9 +400,8 @@ namespace
     }
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallHandlerWithOptions(const ImageRange* input, unsigned count,
-                                                                           const irx::InstructionHandlerOptions*
-                                                                           options) noexcept
+static DWORD InstallHandlerCore(const ImageRange* input, unsigned count, const ImageRange* prepared,
+                                unsigned preparedCount, const irx::InstructionHandlerOptions* options) noexcept
 {
     // Called once, before title threads start. Ranges immutable until process exit.
     if (!input || count == 0 || count > MaxRanges || registration || !options ||
@@ -418,7 +417,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallHandlerWithOptions(const
         }
         ranges[i] = input[i];
     }
-    if (!imageIndex.Build(ranges, count))
+    if (!(prepared ? imageIndex.BuildPrepared(prepared, preparedCount) : imageIndex.Build(ranges, count)))
     {
         return ERROR_INVALID_PARAMETER;
     }
@@ -446,6 +445,65 @@ extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallHandlerWithOptions(const
                                    : "[performance] Resident-page CLZERO validation disabled; region validation active.\r\n";
     WriteDiagnostic(queryMessage, static_cast<DWORD>(std::strlen(queryMessage)));
     return ERROR_SUCCESS;
+}
+
+extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallPreparedHandlerWithOptions(
+    const ImageRange* input, unsigned count, const ImageRange* prepared, unsigned preparedCount,
+    const irx::InstructionHandlerOptions* options) noexcept
+{
+    if (!input || !prepared || preparedCount == 0 || preparedCount > count || count > MaxRanges)
+    {
+        return ERROR_INVALID_PARAMETER;
+    }
+    // Require exactly the original union, even for a caller outside the managed loader.
+    for (unsigned i = 0; i < count; ++i)
+    {
+        bool covered = false;
+        for (unsigned j = 0; j < preparedCount; ++j)
+        {
+            if (input[i].start < input[i].end && prepared[j].start <= input[i].start &&
+                prepared[j].end >= input[i].end)
+            {
+                covered = true;
+                break;
+            }
+        }
+        if (!covered)
+        {
+            return ERROR_INVALID_PARAMETER;
+        }
+    }
+    for (unsigned j = 0; j < preparedCount; ++j)
+    {
+        auto cursor = prepared[j].start;
+        if (cursor >= prepared[j].end)
+        {
+            return ERROR_INVALID_PARAMETER;
+        }
+        while (cursor < prepared[j].end)
+        {
+            auto next = cursor;
+            for (unsigned i = 0; i < count; ++i)
+            {
+                if (input[i].start <= cursor && input[i].end > next)
+                {
+                    next = input[i].end;
+                }
+            }
+            if (next == cursor || next > prepared[j].end)
+            {
+                return ERROR_INVALID_PARAMETER;
+            }
+            cursor = next;
+        }
+    }
+    return InstallHandlerCore(input, count, prepared, preparedCount, options);
+}
+
+extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallHandlerWithOptions(const ImageRange* input, unsigned count,
+    const irx::InstructionHandlerOptions* options) noexcept
+{
+    return InstallHandlerCore(input, count, nullptr, 0, options);
 }
 
 extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallHandler(const ImageRange* input, unsigned count) noexcept
@@ -507,4 +565,10 @@ extern "C" __declspec(dllexport) BOOL WINAPI IrxTryPublishResidentScalar(
     ULONG_PTR address, ULONG64 value, unsigned bytes) noexcept
 {
     return irx::TryPublishResidentScalar(address, value, bytes) ? TRUE : FALSE;
+}
+
+extern "C" __declspec(dllexport) BOOL WINAPI IrxTryStoreValidatedScalar(
+    ULONG_PTR address, ULONG64 value, unsigned bytes) noexcept
+{
+    return irx::TryStoreValidatedScalar(address, value, bytes) ? TRUE : FALSE;
 }

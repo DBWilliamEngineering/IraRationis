@@ -34,3 +34,6 @@ __pycache__/
 /docs/maintainer-guide.md
 /scripts/Invoke-R77.ps1
 /scripts/
+/IRX-Evidence/
+/IRX-Shader-Corpus.zip
+/docs/DIAGNOSTICS.md

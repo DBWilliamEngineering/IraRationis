@@ -255,6 +255,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var rootRetained = false;
         var published = false;
+        var admittedEntityMask = entityMaskClearDepth;
 
         try
         {
@@ -326,9 +327,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                     rootRetained = true;
                 }
 
+                admittedEntityMask = entityMaskClearDepth ||
+                    IsOrdinaryEntityMaskPipeline(root, retained, records, stream, complete, inputLayout);
                 GraphicsPipelines.Add((nint)pipeline,
                     new GraphicsPipelineMetadata(root, retained, records, stream, complete, incompleteReason,
-                        inputLayout, entityMaskClearDepth));
+                        inputLayout, admittedEntityMask));
 
                 LiveObjects[(nint)pipeline] = _pipelineTable;
 
@@ -336,6 +339,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             *output = (nint)pipeline;
+
+            if (admittedEntityMask && !entityMaskClearDepth)
+            {
+                TraceGraphicsSuccess("[graphics] Ordinary EntityMask clear and depth-copy pipeline admitted.");
+            }
 
             if (PipelineInventoryDirectory != null)
             {

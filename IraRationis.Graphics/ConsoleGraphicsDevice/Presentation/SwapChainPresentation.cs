@@ -240,7 +240,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var started = Stopwatch.GetTimestamp();
                 var resultCode = presenter.Present(resource->HostResource);
 
-                RecordPresent(resultCode, Stopwatch.GetTimestamp() - started);
+                RecordPresent(resultCode, started, Stopwatch.GetTimestamp());
 
                 if (resultCode < 0)
                 {

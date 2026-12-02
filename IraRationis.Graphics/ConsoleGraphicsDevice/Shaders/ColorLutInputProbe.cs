@@ -37,12 +37,60 @@ public static unsafe partial class ConsoleGraphicsDevice
         ReadOnlySpan<float> texels = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
         var expected = MemoryMarshal.AsBytes(texels);
-        var backingResource = CreateTransferProbeResource(description);
+        // The production writable-address history is deliberately conservative and
+        // survives the release of earlier fixtures. A reused heap address is not
+        // suitable for this positive CPU-backing test. Keep rejected allocations
+        // alive while finding a clean address; do not erase the history or bypass it.
+        const int maximumFixtureAttempts = 64;
+        var rejectedBackings = new List<nint>(maximumFixtureAttempts);
+        nint backingResource = 0;
         nint guest = 0;
         nint readback = 0;
 
         try
         {
+            if (!ResourceFootprint(description, out var extent))
+            {
+                throw new InvalidOperationException("Color LUT fixture footprint unavailable.");
+            }
+
+            for (var attempt = 0; attempt < maximumFixtureAttempts; attempt++)
+            {
+                backingResource = CreateTransferProbeResource(description);
+                var candidate = ((ResourceObject*)backingResource)->Address;
+                string? rejection;
+
+                lock (GpuWritableBackingGate)
+                {
+                    rejection = GetColorLutBackingRejection(candidate, extent.Size);
+                }
+
+                if (rejection == null)
+                {
+                    break;
+                }
+
+                if (rejection != "backing overlaps a GPU-writable allocation")
+                {
+                    throw new InvalidOperationException($"Color LUT fixture backing refused: {rejection}.");
+                }
+
+                rejectedBackings.Add(backingResource);
+                backingResource = 0;
+            }
+
+            if (backingResource == 0)
+            {
+                throw new InvalidOperationException($"Color LUT fixture: all {maximumFixtureAttempts} " +
+                    "candidate addresses overlap the conservative GPU-writable history.");
+            }
+
+            if (rejectedBackings.Count != 0)
+            {
+                Console.WriteLine($"[graphics-probe] Color LUT fixture avoided {rejectedBackings.Count} " +
+                    "previously GPU-writable backing ranges; production policy unchanged.");
+            }
+
             var iid = ResourceId;
             var address = ((ResourceObject*)backingResource)->Address;
 
@@ -54,11 +102,22 @@ public static unsafe partial class ConsoleGraphicsDevice
             var resource = (ResourceObject*)guest;
             var source = new TextureSource(0, 0, 18, guest, resource->Generation, null);
 
-            if (!TryGetTextureView(source, out var inputFormat) || !IsCpuBackedColorLutInput(source, inputFormat) ||
-                IsCpuBackedColorLutInput(source, 28))
+            if (!TryGetTextureView(source, out var inputFormat))
             {
-                throw new InvalidOperationException(
-                    "Color LUT input probe did not enforce the RGBA32_FLOAT upload contract.");
+                throw new InvalidOperationException("Color LUT input probe rejected the default texture view.");
+            }
+
+            var inputRejection = GetColorLutCpuInputRejection(source, inputFormat);
+
+            if (inputRejection != null)
+            {
+                throw new InvalidOperationException($"Color LUT input probe refused the positive RGBA32_FLOAT " +
+                    $"fixture: format={inputFormat}; address=0x{address:X}; reason={inputRejection}.");
+            }
+
+            if (IsCpuBackedColorLutInput(source, 28))
+            {
+                throw new InvalidOperationException("Color LUT input probe incorrectly admitted RGBA8_UNORM.");
             }
 
             var plane = plan.Layout.Planes[0];
@@ -120,6 +179,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReleaseHostObject(readback);
             ReleaseProbe(ref guest);
             ReleaseProbe(ref backingResource);
+
+            foreach (var rejected in rejectedBackings)
+            {
+                var resource = rejected;
+                ReleaseProbe(ref resource);
+            }
         }
     }
 }

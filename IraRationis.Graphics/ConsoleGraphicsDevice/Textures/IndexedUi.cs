@@ -397,52 +397,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        foreach (var heap in state.Heaps)
+        if (!TryReadNativeSampler(state.Heaps, words[0], out sampler, out handle, out token))
         {
-            if (!IsDescriptorHeap(heap))
-            {
-                continue;
-            }
-
-            var d = (DescriptorHeapObject*)heap;
-            if (d->Description.Kind != 1 || words[0] >= d->Description.Count)
-            {
-                continue;
-            }
-
-            var offset = (ulong)words[0] * DescriptorStride(1);
-            if (d->Start > ulong.MaxValue - offset)
-            {
-                return false;
-            }
-
-            handle = d->Start + offset;
-            if (!TryReadMappingRecord(handle, out token) || token.Tag != DescriptorTag || token.Kind is not (22 or 61))
-            {
-                return false;
-            }
-
-            lock (DescriptorGate)
-            {
-                if (!DescriptorRecords.TryGetValue(token.Id, out var record) || record.Kind != token.Kind)
-                {
-                    return false;
-                }
-
-                if (!TryTranslateUiSampler(record, out sampler))
-                {
-                    Console.Error.WriteLine(
-                        $"[graphics] indexed-ui sampler rejected: index={words[0]}; kind={record.Kind}; desc=" +
-                        (record.Description == null ? "default" : Convert.ToHexString(record.Description)));
-
-                    return false;
-                }
-
-                return true;
-            }
+            Console.Error.WriteLine($"[graphics] indexed-ui sampler rejected: index={words[0]}; native heap or descriptor contract.");
+            return false;
         }
-
-        return false;
+        return true;
     }
 
     private static byte[]? SerializeIndexedUiRoot(bool twoTextures = true, bool usesSampler = true)

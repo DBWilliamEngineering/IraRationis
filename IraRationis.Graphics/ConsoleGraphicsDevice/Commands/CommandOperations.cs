@@ -295,11 +295,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         TransitionClearColorView(list, resource, description, colorView, coversResource, renderTargetState, commonState);
 
-        if (coversResource && (count == 0 || (description.SampleCount == 1 && description.DepthOrArraySize == 1)))
+        var fullClear = ClearRectanglesCoverTexture(count, rects,
+            Math.Max(1UL, description.Width >> (int)colorView.Mip),
+            Math.Max(1U, description.Height >> (int)colorView.Mip));
+        if (coversResource && fullClear)
         {
             StateFor(self).RecordAttachmentWrite(guestResource);
         }
-        else if (!coversResource && count == 0 && SupportsColorSubresourceTracking(description))
+        else if (!coversResource && fullClear && SupportsColorSubresourceTracking(description))
         {
             var firstSubresource = colorView.Mip + colorView.FirstSlice * description.MipLevels;
 
@@ -367,9 +370,23 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         TransitionHostResource(list, resource, 0x10, 0);
 
-        if ((flags & (uint)D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_DEPTH) != 0)
+        var description = ((ResourceObject*)guestResource)->Description;
+        var completeCoverage = ClearRectanglesCoverTexture(count, rects, description.Width, description.Height);
+        var state = StateFor(self);
+        if (viewFormat is 20 or 45)
         {
-            StateFor(self).RecordAttachmentWrite(guestResource);
+            if (completeCoverage && flags == 3)
+            {
+                state.RecordAttachmentWrite(guestResource);
+            }
+            else
+            {
+                state.RecordDepthStencilWrite(guestResource, flags, completeCoverage);
+            }
+        }
+        else if (completeCoverage && (flags & 1) != 0)
+        {
+            state.RecordAttachmentWrite(guestResource);
         }
     }
 
@@ -417,6 +434,38 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void ExecuteDeferredCopy(DeferredCopy copy, nint queue = 0)
     {
+        if (copy.BlockEncoder is { } encoder)
+        {
+            try
+            {
+                ExecuteCapturedBlockEncoder(queue, encoder);
+            }
+            catch (Exception exception)
+            {
+                Environment.FailFast($"[graphics] IRX-BLOCK submission refused: {exception.Message}", exception);
+            }
+            return;
+        }
+
+        if (copy.DecorationAtlas is { } atlas)
+        {
+            try
+            {
+                ExecuteDecorationMaterialDraw(queue, atlas);
+            }
+            catch (Exception exception)
+            {
+                Environment.FailFast($"[graphics] IRX-ATLAS submission refused: {exception.Message}", exception);
+            }
+            return;
+        }
+
+        if (copy.DepthDownsample is { } downsample)
+        {
+            ExecuteMaximumDepthDownsample(queue, downsample);
+            return;
+        }
+
         if (copy.MipReduction is { } reduction)
         {
             ExecuteWaveMipReduction(queue, reduction);
@@ -632,6 +681,16 @@ public static unsafe partial class ConsoleGraphicsDevice
             return;
         }
 
+        if (TryRecordMaximumDepthDownsample(self, state, vertices, instances, first, firstInstance))
+        {
+            return;
+        }
+
+        if (TryRecordDecorationMaterialDraw(self, state, vertices, instances, first, firstInstance))
+        {
+            return;
+        }
+
         var recorded = state.Topology switch
         {
             TriangleStripTopology => TryRecordPlanarColorGuestDraw(self, vertices, instances, first, firstInstance),
@@ -688,13 +747,12 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void CopyTextureGuest(nint self, nint dst, uint coordinateX, uint coordinateY, uint coordinateZ,
         nint src, nint box)
     {
-        if (TryRecordGpuMipCopy(self, dst, coordinateX, coordinateY, coordinateZ, src, box) ||
-            (LinearTextureTransferEnabled &&
-             TryRecordLinearTextureTransfer(self, dst, coordinateX, coordinateY, coordinateZ, src, box)))
+        if (TryRecordTextureCopyCore(self, dst, coordinateX, coordinateY, coordinateZ, src, box))
         {
             return;
         }
 
+        TraceCopyTextureRefusal(dst, coordinateX, coordinateY, coordinateZ, src, box, 0);
         IncompleteOperation(self, "CopyTextureRegion", "unsupported texture layout, copy ABI or resource coherence");
     }
 
@@ -754,7 +812,21 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void CopyTextureGuestX(nint self, nint dst, uint coordinateX, uint coordinateY, uint coordinateZ,
         nint src, nint box, uint flags)
     {
+        if (flags == 0 && TryRecordTextureCopyCore(self, dst, coordinateX, coordinateY, coordinateZ, src, box))
+        {
+            return;
+        }
+
+        TraceCopyTextureRefusal(dst, coordinateX, coordinateY, coordinateZ, src, box, flags);
         IncompleteOperation(self, "CopyTextureRegionX", "texture upload/readback and resource coherence");
+    }
+
+    private static bool TryRecordTextureCopyCore(nint self, nint destination, uint x, uint y, uint z,
+        nint source, nint box)
+    {
+        return TryRecordBlockMipCopy(self, destination, x, y, z, source, box) ||
+               TryRecordGpuMipCopy(self, destination, x, y, z, source, box) ||
+               (LinearTextureTransferEnabled && TryRecordLinearTextureTransfer(self, destination, x, y, z, source, box));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

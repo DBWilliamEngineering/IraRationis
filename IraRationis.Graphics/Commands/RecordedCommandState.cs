@@ -28,6 +28,7 @@ internal sealed class RecordedCommandState
     public RecordedUploadPage? LargeRectangleUploadPage;
     public string? LastHostCommand;
     public nint Pipeline;
+    public Dictionary<DXGI_FORMAT, nuint>? NullColorTargetViews;
     public Dictionary<nint, RectangleUploadBuffer>? RectangleUploadBuffers;
     public RecordedUploadPage? RectangleUploadPage;
     public int RectangleUploadSliceCount;
@@ -49,6 +50,12 @@ internal sealed class RecordedCommandState
     {
         (AttachmentWrites ??= []).Add(new AttachmentWrite(MemoryBoundaries.Count, resource,
             firstSubresource, count, stride));
+    }
+
+    internal void RecordDepthStencilWrite(nint resource, uint planes, bool completeCoverage)
+    {
+        (AttachmentWrites ??= []).Add(new AttachmentWrite(MemoryBoundaries.Count, resource,
+            DepthStencilPlanes: planes, CompleteCoverage: completeCoverage));
     }
 
     public void RetainObject(nint value)

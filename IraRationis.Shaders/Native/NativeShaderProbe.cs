@@ -12,6 +12,8 @@ public static class NativeShaderProbe
 {
     public static void Verify()
     {
+        VerifyControlFlow();
+        ShaderNextContracts.Verify();
         uint[] words = [0xbe800385, 0x80018100, 0xb002fffe, 0x8003ff01, 0x12345678, 0xbf810000];
 
         var code = new byte[words.Length * 4];
@@ -88,6 +90,71 @@ public static class NativeShaderProbe
         {
             //? Log or Write
         }
+    }
+
+    private static void VerifyControlFlow()
+    {
+        // Conditional skips an ordinary move, both paths merge at the end. An unreachable
+        // trailing word is deliberately not a valid instruction.
+        uint[] words = [0xbe800385, 0xbf068500, 0xbf850001, 0xbe800386, 0xbf810000, 0xffffffff];
+        var code = new byte[words.Length * 4];
+        for (var i = 0; i < words.Length; i++)
+        {
+            Write32(code, i * 4, words[i]);
+        }
+        var instructions = Gfx10ControlFlow.Decode(code);
+        if (instructions.Length != 5 || instructions[2].Target != 16 || Gfx10ControlFlow.CountBlocks(instructions) != 3 ||
+            !ScalarFlowCompiler.Lower(code).Contains("pc=(scc!=0u)?16u:12u", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("GFX10 reachable control-flow contract failed.");
+        }
+
+        // Conditional taken path points into the literal of the fallthrough instruction.
+        Write32(code, 0, 0xbf840001);
+        Write32(code, 4, 0xbe8003ff);
+        Write32(code, 8, 0xbf810000);
+        Write32(code, 12, 0xbf810000);
+        try
+        {
+            _ = Gfx10ControlFlow.Decode(code);
+            throw new InvalidOperationException("GFX10 branch into literal was accepted.");
+        }
+        catch (InvalidDataException)
+        {
+        }
+        // RDNA2 vector literal and MIMG with one NSA word. These are boundary checks only.
+        Write32(code, 0, 0x7e0002ff);
+        Write32(code, 4, 0x12345678);
+        Write32(code, 8, 0xf0000002);
+        Write32(code, 12, 0);
+        Write32(code, 16, 0);
+        Write32(code, 20, 0xbf810000);
+        instructions = Gfx10ControlFlow.Decode(code);
+        if (instructions.Length != 3 || instructions[0].Bytes != 8 || instructions[1].Bytes != 12 ||
+            instructions[1].Encoding != Gfx10Encoding.Mimg)
+        {
+            throw new InvalidOperationException("GFX10 variable-width instruction contract failed.");
+        }
+        try
+        {
+            _ = ScalarFlowCompiler.Lower(code);
+            throw new InvalidOperationException("GFX10 vector/memory program was accepted by SALU lowering.");
+        }
+        catch (NotSupportedException)
+        {
+        }
+        // v_mov_b32 v0, 1; v_add_nc_u32 v1, v0, v0; endpgm.
+        Write32(code, 0, 0x7e000281);
+        Write32(code, 4, 0x4a020100);
+        Write32(code, 8, 0xbf810000);
+        var waveSource = WaveRegisterCompiler.Lower(code.AsSpan(0, 12), true, 2);
+        if (!waveSource.Contains("numthreads(64,1,1)", StringComparison.Ordinal) ||
+            !waveSource.Contains("if(active)", StringComparison.Ordinal) ||
+            !waveSource.Contains("v[1]=a+b", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("GFX10 wave-register lowering contract failed.");
+        }
+        Console.WriteLine("GFX10 structural decode, branch boundaries and SALU/VALU register-wave lowering contracts passed.");
     }
 
     internal static byte[] MakeFixture(byte[] code)

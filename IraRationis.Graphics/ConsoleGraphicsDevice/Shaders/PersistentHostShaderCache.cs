@@ -16,16 +16,27 @@ public static partial class ConsoleGraphicsDevice
     private const long MaximumPersistentShaderBytes = 128L << 20;
     private const int MaximumPersistentShaderEntries = 256;
     private const int PersistentShaderHeaderBytes = 76;
-    private static readonly bool PersistentShaderCacheEnabled =
-        Environment.GetEnvironmentVariable("IRX_HOST_SHADER_DISK_CACHE") == "1";
+    private static bool PersistentShaderCacheEnabled
+    {
+        get
+        {
+            return Environment.GetEnvironmentVariable("IRX_HOST_SHADER_DISK_CACHE") == "1";
+        }
+    }
+
     private static readonly Lazy<byte[]?> HostShaderCompilerIdentity = new(ReadCompilerIdentity);
 
-    private static byte[]? CompilePersistentShader(string source, string profile, TextWriter report)
+    private static byte[]? CompilePersistentShader(string source, string profile, TextWriter report,
+        bool requirePersistence = false)
     {
+        if (!requirePersistence)
+        {
+            CaptureHostShaderRequest(source, profile, report);
+        }
         if (!PersistentShaderCacheEnabled || !OperatingSystem.IsWindows() || source.Length > 1024 * 1024 ||
             HostShaderCompilerIdentity.Value is not { } compiler)
         {
-            return CompileShaderUncached(source, profile, report);
+            return requirePersistence ? null : CompileShaderUncached(source, profile, report);
         }
 
         var directory = Environment.GetEnvironmentVariable("IRX_HOST_SHADER_CACHE_DIR");
@@ -66,7 +77,8 @@ public static partial class ConsoleGraphicsDevice
             }
         }
 
-        return bytes;
+        // A warm job is only successful when the runtime's own cache reader can reopen its artifact.
+        return requirePersistence ? ReadBytecode(path, key) : bytes;
     }
 
     private static byte[]? ReadCompilerIdentity()

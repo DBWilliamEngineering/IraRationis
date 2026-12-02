@@ -547,12 +547,7 @@ public sealed class TypedComputeProgram
         source.AppendLine($"    Output[{StatusWord}] = 1u;");
         source.AppendLine("}");
 
-        var result = source.ToString();
-
-        // Temporary diagnostic for R66 validation.
-        File.WriteAllText("R66-generated.hlsl", result);
-
-        return result;
+        return source.ToString();
     }
 
     private string FromBits(int register, string expression)

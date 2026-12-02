@@ -27,6 +27,7 @@ public sealed unsafe class ConsoleInstructionHandler : IDisposable
 
     private ConsoleInstructionHandler(ConsoleInstructionHandlerImageRange[] ranges, InstructionEmulationOptions options)
     {
+        var prepared = PreparedImageRanges.Normalize(ranges);
         var nativeOptions = new NativeInstructionHandlerOptions(options);
         var path = Path.Combine(AppContext.BaseDirectory, "irx-native.dll");
 
@@ -39,21 +40,22 @@ public sealed unsafe class ConsoleInstructionHandler : IDisposable
         // Intentionally keep the native DLL loaded for the process lifetime.
         var module = NativeLibrary.Load(path);
 
-        if (!NativeLibrary.TryGetExport(module, "IrxInstallHandlerWithOptions", out var installAddress))
+        if (!NativeLibrary.TryGetExport(module, "IrxInstallPreparedHandlerWithOptions", out var installAddress))
         {
             throw new EntryPointNotFoundException(
-                $"Native VEH component is outdated: {path} does not export IrxInstallHandlerWithOptions. Rebuild and publish the managed and native components together.");
+                $"Native VEH component is outdated: {path} does not export IrxInstallPreparedHandlerWithOptions. Rebuild and publish the managed and native components together.");
         }
 
         var install =
-            (delegate* unmanaged[Stdcall]<ConsoleInstructionHandlerImageRange*, uint, NativeInstructionHandlerOptions*,
-                uint>)installAddress;
+            (delegate* unmanaged[Stdcall]<ConsoleInstructionHandlerImageRange*, uint,
+                ConsoleInstructionHandlerImageRange*, uint, NativeInstructionHandlerOptions*, uint>)installAddress;
 
         _disable = (delegate* unmanaged[Stdcall]<void>)NativeLibrary.GetExport(module, "IrxDisableHandler");
 
         fixed (ConsoleInstructionHandlerImageRange* pointer = ranges)
+        fixed (ConsoleInstructionHandlerImageRange* index = prepared)
         {
-            var error = install(pointer, (uint)ranges.Length, &nativeOptions);
+            var error = install(pointer, (uint)ranges.Length, index, (uint)prepared.Length, &nativeOptions);
 
             if (error != 0)
             {
@@ -76,6 +78,7 @@ public sealed unsafe class ConsoleInstructionHandler : IDisposable
 
     public static void VerifyManagedExceptionDispatch()
     {
+        PreparedImageRanges.Verify();
         // A non-executable dummy range: no instruction can be emulated by this probe.
         using var handler = new ConsoleInstructionHandler([new ConsoleInstructionHandlerImageRange(1, 2)],
             new InstructionEmulationOptions());
