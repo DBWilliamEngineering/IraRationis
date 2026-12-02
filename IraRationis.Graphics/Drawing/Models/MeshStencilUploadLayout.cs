@@ -45,6 +45,33 @@ internal readonly record struct MeshStencilUploadLayout(int GeometryLength, int 
         }
     }
 
+    internal bool CanFitGeometry(int bytes)
+    {
+        return bytes > 0 && bytes <= GeometryBytes;
+    }
+
+    internal bool CanFitUv(int bytes)
+    {
+        return bytes > 0 && bytes <= UvBytes;
+    }
+
+    internal static bool TryGetUvLength(IraRationis.Shaders.Mesh.MeshVertexStream stream, uint maximumReference,
+        ulong root, int inputLimit, out int bytes)
+    {
+        bytes = 0;
+
+        if (root == 0 || inputLimit <= 0 || stream.Format is not (2 or 8) ||
+            stream.ElementBytes != (stream.Format == 2 ? 8 : 4) || stream.Stride < stream.ElementBytes ||
+            (stream.Stride & 3U) != 0 || !stream.TryGetExtent(maximumReference, out var extent) ||
+            extent > (ulong)inputLimit || extent <= stream.BaseOffset || root > ulong.MaxValue - extent)
+        {
+            return false;
+        }
+
+        bytes = (int)(extent - stream.BaseOffset);
+        return true;
+    }
+
     private static int Align(int length, int alignment)
     {
         return (length + alignment - 1) & ~(alignment - 1);

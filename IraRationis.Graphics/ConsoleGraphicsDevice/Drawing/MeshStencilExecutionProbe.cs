@@ -34,8 +34,65 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const float MeshStencilProbeRight = 7.0f;
     private const float MeshStencilProbeBottom = 7.5f;
 
+    private static void VerifyMeshSubmissionRanges()
+    {
+        var retained = new MeshStencilUploadLayout(38, 24);
+        var stream = new MeshVertexStream(12, 2, 8, 128, 8);
+        const ulong root = 0x10000;
+
+        if (!retained.CanFitGeometry(36) || !retained.CanFitGeometry(48) || retained.CanFitGeometry(49) ||
+            retained.CanFitGeometry(0) || !retained.CanFitUv(16) || retained.CanFitUv(25) ||
+            !MeshStencilUploadLayout.TryGetUvLength(stream, 1, root, MeshInputLimit, out var shorter) || shorter != 16 ||
+            !MeshStencilUploadLayout.TryGetUvLength(stream, 2, root, MeshInputLimit, out var exact) || exact != 24 ||
+            !MeshStencilUploadLayout.TryGetUvLength(stream, 3, root, MeshInputLimit, out var larger) ||
+            retained.CanFitUv(larger) || MeshStencilUploadLayout.TryGetUvLength(stream, 2, ulong.MaxValue, MeshInputLimit, out _) ||
+            MeshStencilUploadLayout.TryGetUvLength(stream, 2, root, 140, out _) ||
+            MeshStencilUploadLayout.TryGetUvLength(stream with { Format = 7 }, 2, root, MeshInputLimit, out _))
+        {
+            throw new InvalidOperationException("Mesh retained upload and live range contracts failed.");
+        }
+
+        Span<byte> material = stackalloc byte[304];
+        Span<byte> snapshot = stackalloc byte[MeshStencilUploadLayout.ConstantsAllocation];
+        material.Clear();
+        snapshot.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(material[0x64..], 0x000000FF);
+
+        if (!TryWriteMeshColorProbeConstants(material, 1, snapshot, out _) ||
+            BinaryPrimitives.ReadSingleLittleEndian(snapshot[MeshStencilProjection.HostConstantBytes..]) != 1.0f ||
+            TryWriteMeshColorProbeConstants(material, 0, snapshot, out _) ||
+            TryWriteMeshColorProbeConstants(material, 2, snapshot, out _))
+        {
+            throw new InvalidOperationException("Mesh diagnostic palette count contract failed.");
+        }
+
+        Span<byte> twoMaterials = stackalloc byte[608];
+        twoMaterials.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(twoMaterials[0x64..], 0x000000FF);
+        BinaryPrimitives.WriteUInt32LittleEndian(twoMaterials[(304 + 0x64)..], 0x0000FF00);
+        BinaryPrimitives.WriteSingleLittleEndian(twoMaterials[(304 + 0xAC)..], 0.25f);
+
+        if (!TryWriteMeshColorProbeConstants(twoMaterials, 2, snapshot, out _) ||
+            BinaryPrimitives.ReadSingleLittleEndian(snapshot[MeshStencilProjection.HostConstantBytes..]) != 0.75f ||
+            BinaryPrimitives.ReadSingleLittleEndian(snapshot[(MeshStencilProjection.HostConstantBytes + 4)..]) != 0.25f)
+        {
+            throw new InvalidOperationException("Mesh diagnostic two-material palette regression failed.");
+        }
+
+        BinaryPrimitives.WriteSingleLittleEndian(twoMaterials[(304 + 0xAC)..], float.NaN);
+
+        if (TryWriteMeshColorProbeConstants(twoMaterials, 2, snapshot, out _))
+        {
+            throw new InvalidOperationException("Mesh diagnostic palette accepted non-finite opacity.");
+        }
+
+        Console.WriteLine("[graphics-probe] Mesh retained upload/live UV range and diagnostic palette count contracts passed (CPU only).");
+    }
+
     private static void VerifyMeshStencilDispatchGpu(nint queue)
     {
+        VerifyMeshSubmissionRanges();
+
         if (!EnableMeshStencilProbe)
         {
             return;

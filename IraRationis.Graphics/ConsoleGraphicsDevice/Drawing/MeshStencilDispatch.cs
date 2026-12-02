@@ -339,10 +339,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
         }
 
-        if (!TryReadMeshStencilBindings(preparation.Table, preparation.NativeBindings, out var bindings) ||
-            bindings.Geometry.Length != preparation.Layout.GeometryLength)
+        if (!TryReadMeshStencilBindings(preparation.Table, preparation.NativeBindings, out var bindings))
         {
-            Environment.FailFast("[graphics] Mesh stencil submission input contract changed or was refused.");
+            Environment.FailFast("[graphics] Mesh submission refused: material, geometry or constant descriptor unavailable.");
+        }
+
+        if (!preparation.Layout.CanFitGeometry(bindings.Geometry.Length))
+        {
+            Environment.FailFast($"[graphics] Mesh submission refused: geometry length={bindings.Geometry.Length}; " +
+                                 $"retained capacity={preparation.Layout.GeometryBytes}; groups={preparation.Groups}.");
         }
 
         var layout = preparation.Layout;
@@ -353,10 +358,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             var snapshot = rented.AsSpan(0, layout.Capacity);
             var materials = rented.AsSpan(layout.Capacity, bindings.Materials.Length);
 
-            if (!TryFillMeshStencilUpload(preparation, bindings, snapshot, materials))
+            if (!TryFillMeshStencilUpload(preparation, bindings, snapshot, materials, out var reason))
             {
-                Environment.FailFast(
-                    "[graphics] Mesh stencil submission data no longer satisfies the verified layout.");
+                Environment.FailFast($"[graphics] Mesh submission refused: {reason}; " +
+                                     $"color={preparation.ColorTargets != null}; groups={preparation.Groups}; " +
+                                     $"table=0x{preparation.Table:X}; root=0x{preparation.RootAddress:X}; " +
+                                     $"geometryBytes={bindings.Geometry.Length}; materialBytes={bindings.Materials.Length}; " +
+                                     $"recordedGeometry={layout.GeometryLength}; recordedUv={layout.UvLength}; " +
+                                     $"geometryCapacity={layout.GeometryBytes}; uvCapacity={layout.UvBytes}.");
             }
 
             MapPlanarColorUpload(preparation.Upload, snapshot);
@@ -398,13 +407,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (!TryReadGuestMemory(bindings.Geometry.Address, meshlets) ||
                 !MeshletBuffer.TryGetMaximumVertexReference(meshlets, groups, out var maximumReference) ||
-                !stream.TryGetExtent(maximumReference, out var extent) || extent > MeshInputLimit ||
-                extent <= stream.BaseOffset || root > ulong.MaxValue - extent)
+                !MeshStencilUploadLayout.TryGetUvLength(stream, maximumReference, root, MeshInputLimit, out var uvLength))
             {
                 return false;
             }
 
-            layout = new MeshStencilUploadLayout(bindings.Geometry.Length, (int)(extent - stream.BaseOffset));
+            layout = new MeshStencilUploadLayout(bindings.Geometry.Length, uvLength);
 
             return true;
         }
@@ -415,39 +423,123 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static bool TryFillMeshStencilUpload(MeshStencilPreparation preparation, in MeshStencilBindings bindings,
-        Span<byte> snapshot, Span<byte> materials)
+        Span<byte> snapshot, Span<byte> materials, out string? reason)
     {
+        reason = null;
         var layout = preparation.Layout;
         var root = preparation.RootAddress;
         Span<byte> constants = stackalloc byte[MeshStencilProjection.ConstantBytes];
         Span<byte> header = stackalloc byte[MeshVertexStreams.HeaderBytes];
-        var geometry = snapshot.Slice(MeshStencilUploadLayout.ConstantsAllocation, layout.GeometryLength);
-        var uv = snapshot.Slice(layout.UvOffset, layout.UvLength);
 
-        if (!TryReadGuestMemory(bindings.ConstantsAddress, constants) || !TryReadGuestMemory(root, header) ||
-            !TryReadGuestMemory(bindings.Materials.Address, materials) ||
-            !MeshStencilProjection.TryCreate(constants, materials, header, out var projection) ||
-            !MeshVertexStreams.TryReadUvStream(header, (int)projection.UvSelector + 2, out var stream) ||
-            (ulong)stream.BaseOffset + (uint)layout.UvLength > MeshInputLimit ||
-            root > ulong.MaxValue - stream.BaseOffset - (uint)layout.UvLength ||
-            !TryReadGuestMemory(bindings.Geometry.Address, geometry) ||
-            !TryReadGuestMemory(root + stream.BaseOffset, uv) ||
-            !projection.TryValidateVertices(geometry, uv, stream, (int)preparation.Groups) ||
-            !projection.TryWriteHostConstants(stream, (int)preparation.Groups, snapshot))
+        if (snapshot.Length != layout.Capacity || materials.Length != bindings.Materials.Length ||
+            !layout.CanFitGeometry(bindings.Geometry.Length))
         {
+            reason = "invalid retained upload capacity";
+            return false;
+        }
+
+        if (!TryReadGuestMemory(bindings.ConstantsAddress, constants))
+        {
+            reason = "constant buffer unreadable";
+            return false;
+        }
+
+        if (!TryReadGuestMemory(root, header))
+        {
+            reason = "vertex header unreadable";
+            return false;
+        }
+
+        if (!TryReadGuestMemory(bindings.Materials.Address, materials))
+        {
+            reason = "material buffer unreadable";
+            return false;
+        }
+
+        if (!MeshStencilProjection.TryCreate(constants, materials, header, out var projection, out reason))
+        {
+            return false;
+        }
+
+        if (!MeshVertexStreams.TryReadUvStream(header, (int)projection.UvSelector + 2, out var stream))
+        {
+            reason = $"invalid projected UV stream, selector={projection.UvSelector}";
+            return false;
+        }
+
+        // The recorded SRV lengths are capacities. Recompute logical lengths from the
+        // same geometry bytes that the GPU will read, after the previous segment fence.
+        var geometry = snapshot.Slice(MeshStencilUploadLayout.ConstantsAllocation, bindings.Geometry.Length);
+
+        if (!TryReadGuestMemory(bindings.Geometry.Address, geometry))
+        {
+            reason = "meshlet buffer unreadable";
+            return false;
+        }
+
+        if (!MeshletBuffer.TryGetMaximumVertexReference(geometry, (int)preparation.Groups, out var maximumReference))
+        {
+            reason = "meshlet group count or reference range invalid";
+            return false;
+        }
+
+        if (!MeshStencilUploadLayout.TryGetUvLength(stream, maximumReference, root, MeshInputLimit, out var uvLength) ||
+            !layout.CanFitUv(uvLength))
+        {
+            reason = $"live UV extent exceeds retained capacity or guest limit: selector={projection.UvSelector}; " +
+                     $"format={stream.Format}; stride={stream.Stride}; base={stream.BaseOffset}; " +
+                     $"maximumReference={maximumReference}; required={uvLength}; capacity={layout.UvBytes}";
+            return false;
+        }
+
+        var uv = snapshot.Slice(layout.UvOffset, uvLength);
+
+        if (!TryReadGuestMemory(root + stream.BaseOffset, uv))
+        {
+            reason = $"projected UV range unreadable: base={stream.BaseOffset}; bytes={uvLength}";
+            return false;
+        }
+
+        if (!projection.TryValidateVertices(geometry, uv, stream, (int)preparation.Groups))
+        {
+            reason = "meshlet vertex projection invalid or non-finite";
+            return false;
+        }
+
+        if (!projection.TryWriteHostConstants(stream, (int)preparation.Groups, snapshot))
+        {
+            reason = "host projection constants invalid";
             return false;
         }
 
         snapshot[MeshStencilProjection.HostConstantBytes..MeshStencilUploadLayout.ConstantsAllocation].Clear();
 
-        if (preparation.ColorTargets != null && !TryWriteMeshColorProbeConstants(materials, snapshot))
+        var materialCount = BinaryPrimitives.ReadUInt32LittleEndian(constants);
+
+        if (preparation.ColorTargets != null &&
+            !TryWriteMeshColorProbeConstants(materials, materialCount, snapshot, out reason))
         {
             return false;
         }
 
-        snapshot.Slice(MeshStencilUploadLayout.ConstantsAllocation + layout.GeometryLength,
-            layout.GeometryBytes - layout.GeometryLength).Clear();
-        snapshot.Slice(layout.UvOffset + layout.UvLength, layout.UvBytes - layout.UvLength).Clear();
+        // Detect descriptor/header changes during preparation; this is not a substitute
+        // for guest synchronization or a complete physical-alias coherence model.
+        Span<byte> recheckConstants = stackalloc byte[MeshStencilProjection.ConstantBytes];
+        Span<byte> recheckHeader = stackalloc byte[MeshVertexStreams.HeaderBytes];
+
+        if (!TryReadMeshStencilBindings(preparation.Table, preparation.NativeBindings, out var recheck) ||
+            recheck != bindings || !TryReadGuestMemory(bindings.ConstantsAddress, recheckConstants) ||
+            !constants.SequenceEqual(recheckConstants) || !TryReadGuestMemory(root, recheckHeader) ||
+            !header.SequenceEqual(recheckHeader))
+        {
+            reason = "binding or vertex header/constant metadata changed during snapshot";
+            return false;
+        }
+
+        // Zero unused capacity on each submission, including final raw SRV word padding.
+        snapshot.Slice(MeshStencilUploadLayout.ConstantsAllocation + geometry.Length,
+            layout.GeometryBytes - geometry.Length).Clear();
+        snapshot.Slice(layout.UvOffset + uv.Length, layout.UvBytes - uv.Length).Clear();
 
         return true;
     }
@@ -525,25 +617,37 @@ public static unsafe partial class ConsoleGraphicsDevice
         return false;
     }
 
-    private static bool TryWriteMeshColorProbeConstants(ReadOnlySpan<byte> materials,
-        Span<byte> snapshot)
+    private static bool TryWriteMeshColorProbeConstants(ReadOnlySpan<byte> materials, uint materialCount,
+        Span<byte> snapshot, out string? reason)
     {
-        const int SecondMaterialOpacityOffset = 304 + 0xAC;
+        const int MaterialBytes = 304;
+        const int PaletteOffset = 0x64;
+        const int OpacityOffset = 0xAC;
+        reason = null;
 
-        if (materials.Length < SecondMaterialOpacityOffset + sizeof(float))
+        if (materialCount == 0 || (ulong)materialCount * MaterialBytes > (ulong)materials.Length ||
+            snapshot.Length < MeshStencilProjection.HostConstantBytes + 16)
         {
+            reason = $"diagnostic palette material range invalid: count={materialCount}; bytes={materials.Length}";
             return false;
         }
 
-        // Only a diagnostic palette approximation. The native texture lookups, alpha,
-        // palette interpolation and material compositing are not reproduced here.
-        var first = ReadMeshWord(materials, 0x64);
-        var second = ReadMeshWord(materials, 304 + 0x64);
-        var weight = BinaryPrimitives.ReadSingleLittleEndian(materials[SecondMaterialOpacityOffset..]);
+        // Diagnostic approximation only. A one-material draw must not read a second
+        // record. The prior two-layer approximation remains unchanged for count >= 2.
+        var first = ReadMeshWord(materials, PaletteOffset);
+        var second = first;
+        var weight = 0.0f;
 
-        if (!float.IsFinite(weight) || weight < 0.0f || weight > 1.0f)
+        if (materialCount >= 2)
         {
-            return false;
+            second = ReadMeshWord(materials, MaterialBytes + PaletteOffset);
+            weight = BinaryPrimitives.ReadSingleLittleEndian(materials[(MaterialBytes + OpacityOffset)..]);
+
+            if (!float.IsFinite(weight) || weight < 0.0f || weight > 1.0f)
+            {
+                reason = $"diagnostic second material opacity outside verified range: {weight:R}";
+                return false;
+            }
         }
 
         var color = snapshot.Slice(MeshStencilProjection.HostConstantBytes, 16);

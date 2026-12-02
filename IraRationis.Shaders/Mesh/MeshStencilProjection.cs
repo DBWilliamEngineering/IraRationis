@@ -33,18 +33,32 @@ public readonly record struct MeshStencilProjection(
     public static bool TryCreate(ReadOnlySpan<byte> constants, ReadOnlySpan<byte> materials,
         ReadOnlySpan<byte> header, out MeshStencilProjection projection)
     {
+        return TryCreate(constants, materials, header, out projection, out _);
+    }
+
+    public static bool TryCreate(ReadOnlySpan<byte> constants, ReadOnlySpan<byte> materials,
+        ReadOnlySpan<byte> header, out MeshStencilProjection projection, out string? reason)
+    {
         projection = default;
+        reason = null;
 
         if (constants.Length != ConstantBytes || header.Length < MeshVertexStreams.HeaderBytes)
         {
+            reason = "projection constant or vertex header length invalid";
             return false;
         }
 
         var count = BinaryPrimitives.ReadUInt32LittleEndian(constants);
 
-        if (!MeshUvSelection.TryRead(constants, out var selection) ||
-            (ulong)count * MaterialRecordBytes > (ulong)materials.Length)
+        if (!MeshUvSelection.TryRead(constants, out var selection))
         {
+            reason = "projection or material UV selector outside verified range";
+            return false;
+        }
+
+        if ((ulong)count * MaterialRecordBytes > (ulong)materials.Length)
+        {
+            reason = $"projection material range invalid: count={count}; bytes={materials.Length}";
             return false;
         }
 
@@ -55,6 +69,7 @@ public readonly record struct MeshStencilProjection(
 
             if ((flags & 0x42U) != 0)
             {
+                reason = $"unsupported projection material branch: index={index}; flags=0x{flags:X8}";
                 return false;
             }
         }
@@ -72,6 +87,7 @@ public readonly record struct MeshStencilProjection(
             !float.IsFinite(rowY.X) || !float.IsFinite(rowY.Y) || !float.IsFinite(rowY.Z) ||
             !float.IsFinite(bias.X) || !float.IsFinite(bias.Y) || !float.IsFinite(scale))
         {
+            reason = "projection transform contains a non-finite coefficient";
             return false;
         }
 
@@ -233,6 +249,14 @@ public readonly record struct MeshStencilProjection(
             throw new InvalidOperationException("Mesh stencil host constants contract failed.");
         }
 
+        BinaryPrimitives.WriteSingleLittleEndian(constants[0x88..], float.NaN);
+
+        if (TryCreate(constants, materials, header, out _, out var failure) || failure == null)
+        {
+            throw new InvalidOperationException("Mesh stencil projection accepted non-finite bias.");
+        }
+
+        BinaryPrimitives.WriteSingleLittleEndian(constants[0x88..], 0);
         BinaryPrimitives.WriteUInt32LittleEndian(materials[MaterialFlagsOffset..], 2);
 
         if (TryCreate(constants, materials, header, out _))
