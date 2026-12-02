@@ -1,4 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * @file CapturedBlockEncoderBoundary.cs
+ * @description Retains the resource and dispatch contract for deferred block encoding.
+ * @author Damon William
+ * @date 2026-12-02
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
 
 namespace IraRationis.Graphics.Textures.Models;
 
@@ -12,4 +19,5 @@ internal sealed record CapturedBlockEncoderBoundary(
     uint GroupsY,
     ulong InputAddress,
     ulong OutputAddress,
-    TextureTransferBackingProof? BackingProof);
+    TextureTransferBackingProof? BackingProof,
+    bool EncodeBc7);

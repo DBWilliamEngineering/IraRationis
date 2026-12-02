@@ -122,12 +122,12 @@ Successful validation uploads `irx-win-x64.zip` and the unpacked distribution. E
 
 Distribution excludes PDB files. Local publication retains the matching NativeAOT and native-bridge symbols. Preserve them with the exact binaries used for a trace; a later build's PDB is not interchangeable.
 
-## Tags and draft releases
+## Automatic releases and manual drafts
 
 The current workflow has two separate mechanisms:
 
-- After Native AOT validation succeeds, a push to `main` with an `R<number>:` commit subject creates an annotated tag and publishes a prerelease with generated release notes and the packaged assets in the same workflow run.
-- A pushed `v*` tag triggers validation and then `release`, which creates a draft prerelease with the binary ZIP, matching tracked-source archive, and SHA-256 manifest. This job also has `contents: write`. An automatically created revision tag is not a `v*` tag and does not itself request this release flow.
+- Each successful push to `main` creates an annotated tag on the validated commit and publishes a prerelease with the Windows binary ZIP, matching tracked-source ZIP, SHA-256 manifest, and GitHub's generated release notes. Ordinary commits use the version from `Directory.Build.props` and the workflow run number, such as `v0.2.0-preview.1.ci.81`. A commit subject beginning with `R<number>:` selects that revision tag.
+- A directly pushed `v*` tag triggers validation and creates a draft prerelease with the same assets. The release job uses the repository workflow token to create its automatic tags. GitHub suppresses the resulting tag push as a trigger for another build.
 
 The normal validation job is read-only. Tags do not change the assembly version automatically.
 
@@ -138,4 +138,4 @@ Before a version-tag release:
 3. Select a new `v*` tag, such as `v0.1.0`, for the validated source. Inspect the Actions result for that exact tagged commit.
 4. Download the archives, verify checksums and contents, and review the draft notes before publishing manually.
 
-The manual version-tag route creates a draft for review. Inspect an existing draft if a rerun fails because its tag already has one. Successful packaging is separate evidence from working game startup, graphics correctness, or performance.
+Reruns reuse the release tag. If asset upload left a draft, the workflow refreshes the package and publishes it for a `main` push or keeps it as a draft for a directly pushed tag. It verifies the required assets on an already published release. Successful packaging is separate evidence from working game startup, graphics correctness, or performance.

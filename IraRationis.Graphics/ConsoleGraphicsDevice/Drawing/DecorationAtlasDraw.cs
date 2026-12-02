@@ -973,7 +973,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     }
                     else
                     {
-                        PublishAtlasMip(queue, target.Resource, target.Subresource);
+                        PublishCompleteColorMip(queue, target.Resource, target.Subresource);
                     }
                 }
             }
@@ -1063,28 +1063,6 @@ public static unsafe partial class ConsoleGraphicsDevice
         finally
         {
             ReleaseHostObject(scratch);
-        }
-    }
-
-    private static void PublishAtlasMip(nint queue, nint resource, uint mip)
-    {
-        // Full coverage and a completed fence are prerequisites. A real overwrite
-        // replaces a diagnostic result for this mip, not for any other plane or mip.
-        lock (TextureSubresourceWriterGate)
-        {
-            MarkSubmittedColorSubresources(queue, new AttachmentWrite(0, resource, mip, 1, 1));
-            var backing = (ResourceObject*)resource;
-            var key = (resource, backing->Generation);
-
-            if (DecorationDiagnosticWriters.TryGetValue(key, out var diagnostics))
-            {
-                _ = diagnostics.Remove(mip);
-
-                if (diagnostics.Count == 0)
-                {
-                    _ = DecorationDiagnosticWriters.Remove(key);
-                }
-            }
         }
     }
 

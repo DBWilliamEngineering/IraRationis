@@ -98,10 +98,16 @@ public static unsafe partial class ConsoleGraphicsDevice
             Console.WriteLine(
                 "[graphics-probe] IRX-BLOCK standalone encoder -> BC3 SRGB copy and diagnostic ownership passed (2 fixtures).");
         }
+
+        if (Volatile.Read(ref _bc7BlockProgram) != null)
+        {
+            VerifyBlockMipCopyExtentGpu(queue, allocator, 32, 3, encode: true, encodeBc7: true);
+            VerifyBlockMipCopyExtentGpu(queue, allocator, 32, 5, encode: true, encodeBc7: true);
+        }
     }
 
     private static void VerifyBlockMipCopyExtentGpu(nint queue, nint allocator, uint baseWidth, uint targetMip,
-        bool encode = false)
+        bool encode = false, bool encodeBc7 = false)
     {
         var width = Math.Max(1U, baseWidth >> (int)targetMip);
         var blocks = (width + 3U) / 4U;
@@ -117,7 +123,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var destinationDescription = RasterTexture(checked((int)baseWidth), checked((int)baseWidth), 0);
-        destinationDescription.Format = encode ? 78U : 77U;
+        destinationDescription.Format = (uint)(encodeBc7 ? DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM_SRGB :
+            encode ? DXGI_FORMAT.DXGI_FORMAT_BC3_UNORM_SRGB : DXGI_FORMAT.DXGI_FORMAT_BC3_UNORM);
         destinationDescription.MipLevels = checked((ushort)(targetMip + 1));
         nint source = 0, destination = 0, guestList = 0, readback = 0;
 
@@ -133,11 +140,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             var sourceFootprint = GetBlockCopyFootprint(sourceHost, 0, blocks, (uint)rowBytes, out var sourceBytes);
             var targetFootprint =
                 GetBlockCopyFootprint(destinationHost, targetMip, blocks, (uint)rowBytes, out var targetBytes);
-            var expected = new byte[checked((int)blocks * rowBytes)];
+            var expected = encodeBc7 ? Array.Empty<byte>() : new byte[checked((int)blocks * rowBytes)];
 
             if (encode)
             {
-                VerifyAndProduceStandaloneEncodedBlocks(queue, source, sourceHost, baseWidth, targetMip, expected);
+                VerifyAndProduceStandaloneEncodedBlocks(queue, source, sourceHost, baseWidth, targetMip, expected,
+                    encodeBc7);
             }
             else
             {
@@ -203,7 +211,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             CheckHostResult(close(guestList), "IRX BC copy probe close");
             SubmitWithCommandMemory(queue, guestList, Host(guestList));
 
-            if (encode)
+            if (encode && !encodeBc7)
             {
                 if (GetColorSubresourceWriter(destination, targetMip) != 0 ||
                     GetResourceWriterQueue(destination) != 0 ||
@@ -249,10 +257,18 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 for (var row = 0; row < (int)blocks; row++)
                 {
-                    var bytes = new ReadOnlySpan<byte>((byte*)mapped + row * (int)targetFootprint.Footprint.RowPitch,
-                        rowBytes);
+                    var address = (byte*)mapped + row * (int)targetFootprint.Footprint.RowPitch;
 
-                    if (!bytes.SequenceEqual(expected.AsSpan(row * rowBytes, rowBytes)))
+                    if (encodeBc7)
+                    {
+                        for (var blockIndex = 0; blockIndex < (int)blocks; blockIndex++)
+                        {
+                            var words = new ReadOnlySpan<uint>((uint*)address + blockIndex * 4, 4);
+                            VerifyBc7Mode6Texels(words, mode: 0, alphaRamp: false);
+                        }
+                    }
+                    else if (!new ReadOnlySpan<byte>(address, rowBytes).SequenceEqual(
+                                 expected.AsSpan(row * rowBytes, rowBytes)))
                     {
                         throw new InvalidOperationException($"IRX BC copy packed bytes differ at row {row}.");
                     }
@@ -265,7 +281,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             Console.WriteLine(
-                $"[graphics-probe] IRX-BC-COPY CopyTextureRegionX packed UINT -> BC3 mip GPU byte readback passed; " +
+                $"[graphics-probe] IRX-BC-COPY CopyTextureRegionX packed UINT -> {(encodeBc7 ? "BC7" : "BC3")} mip GPU readback passed; " +
                 $"{blocks}x{blocks} -> {width}x{width}; mip={targetMip}; encoder={encode}.");
         }
         finally
@@ -278,7 +294,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void VerifyAndProduceStandaloneEncodedBlocks(nint queue, nint outputResource, nint outputHost,
-        uint baseWidth, uint inputMip, Span<byte> expected)
+        uint baseWidth, uint inputMip, Span<byte> expected, bool encodeBc7)
     {
         var width = Math.Max(1U, baseWidth >> (int)inputMip);
         var blocks = (width + 3U) / 4U;
@@ -327,9 +343,23 @@ public static unsafe partial class ConsoleGraphicsDevice
             commands->ClearRenderTargetView(rtv, green, 0, null);
             TransitionHostResource(utility.List, sourceHost, ColorPassTargetState, 0, inputMip);
             RecordCapturedBlockDispatch(utility.List, utility.Heap, utility.Upload, sourceHost, outputHost,
-                inputMip, 0, groups, groups);
+                inputMip, 0, groups, groups, encodeBc7);
             utility.SubmitAndWait(queue);
             CheckHostResult(_host->GetDeviceRemovedReason(), "IRX combined fixture encoder device status");
+
+            if (encodeBc7)
+            {
+                PublishCompleteColorMip(queue, outputResource, 0);
+
+                if (GetResourceWriterQueue(outputResource) != queue ||
+                    !TryReadDecorationProducer(outputResource, 0, queue, out var diagnosticOutput) || diagnosticOutput)
+                {
+                    throw new InvalidOperationException("IRX BC7 single-mip writer publication failed.");
+                }
+
+                return;
+            }
+
             MarkDecorationDiagnosticWrite(queue, outputResource, 0);
 
             if (GetResourceWriterQueue(outputResource) != 0 || GetColorSubresourceWriter(outputResource, 0) != 0 ||

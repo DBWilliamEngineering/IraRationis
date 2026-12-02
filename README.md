@@ -263,7 +263,7 @@ The [Windows x64 workflow](.github/workflows/build.yml) defines builds, explicit
 
 Successful runs publish a Windows ZIP and unpacked distribution. Keep `irx.exe`, `irx-native.dll`, and the other dependencies together. The package includes the authored Vindex fixture, documentation, and network-export script; it does not bundle FFmpeg or commercial title files. Distribution archives omit PDBs, so retain local publish output for profiling.
 
-After validation passes, a main-branch commit with an `R<number>:` subject creates an annotated tag and publishes a prerelease with generated changelog notes. Manually pushed `v*` tags still create drafts. See [Release Procedure](docs/RELEASING.md).
+A successful push to `main` publishes a GitHub prerelease with generated changelog notes. The workflow tags the validated commit with the project version and run number, for example `v0.2.0-preview.1.ci.81`. An `R<number>:` subject selects that revision as the tag. [Release Procedure](docs/RELEASING.md)
 
 | Version | Codename | State |
 | --- | --- | --- |

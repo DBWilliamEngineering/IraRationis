@@ -1,6 +1,6 @@
 /*
  * @file CapturedBlockEncoder.cs
- * @description Checks the captured texture encoder's bindings and records its diagnostic dispatch.
+ * @description Binds and executes supported native BC3 and BC7 texture encoders.
  * @author Damon William
  * @date 2026-12-02
  *
@@ -29,7 +29,13 @@ public static unsafe partial class ConsoleGraphicsDevice
     // Never promote its result to the authoritative writer ledger.
     private static readonly bool EnableCapturedBlockEncoder =
         Environment.GetEnvironmentVariable("IRX_EXPERIMENTAL_BLOCK_ENCODER") == "1";
-    private static readonly Lazy<(nint Root, nint Pipeline)> CapturedBlockPipeline = new(CreateCapturedBlockPipeline);
+    private static readonly Lazy<(nint Root, nint Pipeline)> CapturedBlockPipeline =
+        new(static () => CreateCapturedBlockPipeline(CapturedBlockEncoderCompiler.HostSource));
+    private static readonly Lazy<(nint Root, nint Pipeline)> Bc7BlockPipeline =
+        new(static () => CreateCapturedBlockPipeline(Bc7BlockEncoderCompiler.Lower(
+            Volatile.Read(ref _bc7BlockProgram) ?? throw new InvalidOperationException("BC7 program unavailable."))));
+
+    private static NativeProgram? _bc7BlockProgram;
     private static long _capturedBlocksCompleted;
 
     private static bool RejectCapturedBlock(string reason)
@@ -39,22 +45,30 @@ public static unsafe partial class ConsoleGraphicsDevice
         return false;
     }
 
-    private static bool TryGetBlockBindingOffsets(ComputePipelineState metadata, out ulong srvOffset,
-        out ulong uavOffset, out ulong cbvOffset)
+    private static bool TryGetBlockBindingOffsets(byte[] shaderBytes, bool encodeBc7, out NativeTextureBlockLayout layout)
     {
-        srvOffset = uavOffset = cbvOffset = 0;
-        var programs = NativeProgramReader.Read(ShaderContainer.Parse(metadata.Shader.Bytes));
+        layout = default;
+        var programs = NativeProgramReader.Read(ShaderContainer.Parse(shaderBytes));
 
-        if (programs.Count != 1 ||
-            Convert.ToHexString(SHA256.HashData(programs[0].Code)) != CapturedBlockEncoderCompiler.NativeHash ||
-            !NativeTextureBlockLayout.TryRead(programs[0], out var layout))
+        if (programs.Count != 1)
         {
             return false;
         }
 
-        srvOffset = layout.InputOffset;
-        uavOffset = layout.OutputOffset;
-        cbvOffset = layout.ConstantsOffset;
+        var program = programs[0];
+        var matches = encodeBc7
+            ? Bc7BlockEncoderCompiler.Matches(program)
+            : Convert.ToHexString(SHA256.HashData(program.Code)) == CapturedBlockEncoderCompiler.NativeHash;
+
+        if (!matches || !NativeTextureBlockLayout.TryRead(program, out layout))
+        {
+            return false;
+        }
+
+        if (encodeBc7)
+        {
+            _ = Interlocked.CompareExchange(ref _bc7BlockProgram, program, null);
+        }
 
         return true;
     }
@@ -99,7 +113,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryRecordCapturedBlockEncoder(nint self, RecordedCommandState state,
         ComputePipelineState metadata, uint x, uint y, uint z, uint flags)
     {
-        if (!EnableCapturedBlockEncoder)
+        var encodeBc7 = metadata.Hash == Bc7BlockEncoderCompiler.ContainerHash;
+
+        if (!encodeBc7 && !EnableCapturedBlockEncoder)
         {
             return RejectCapturedBlock(
                 "exact lowering available; IRX_EXPERIMENTAL_BLOCK_ENCODER=1 required until differential GPU validation");
@@ -114,22 +130,24 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectCapturedBlock("dispatch or root-table contract");
         }
 
-        if (Convert.ToHexString(SHA256.HashData(metadata.Shader.Bytes)) != CapturedBlockEncoderCompiler.ContainerHash ||
+        var containerHash = encodeBc7 ? Bc7BlockEncoderCompiler.ContainerHash : CapturedBlockEncoderCompiler.ContainerHash;
+
+        if (Convert.ToHexString(SHA256.HashData(metadata.Shader.Bytes)) != containerHash ||
             Convert.ToHexString(SHA256.HashData(RootSignatureBlob(metadata.Root)))
             != CapturedBlockEncoderCompiler.RootHash ||
-            !TryGetBlockBindingOffsets(metadata, out var srvOffset, out var uavOffset, out var cbvOffset))
+            !TryGetBlockBindingOffsets(metadata.Shader.Bytes, encodeBc7, out var layout))
         {
             return RejectCapturedBlock("container, root or native metadata identity");
         }
 
-        if (!TryGetTextureSource(state, table + srvOffset, out var input) || input is not { Kind: 18 } ||
+        if (!TryGetTextureSource(state, table + layout.InputOffset, out var input) || input is not { Kind: 18 } ||
             input.Description is not { Length: 40 } srv || ReadDescriptorUInt32(srv, 0) != 29 ||
             ReadDescriptorUInt32(srv, 4) != 4 || ReadDescriptorUInt32(srv, 8) != 5768 ||
             ReadDescriptorUInt32(srv, 20) != 1 || ReadDescriptorUInt32(srv, 24) != 0
             || ReadDescriptorUInt32(srv, 28) != 0 ||
-            !TryReadMappingRecord(table + uavOffset, out DescriptorToken token) || token.Tag != DescriptorTag
+            !TryReadMappingRecord(table + layout.OutputOffset, out DescriptorToken token) || token.Tag != DescriptorTag
             || token.Kind != 19 ||
-            !TryReadConstantDescriptor(table + cbvOffset, CapturedBlockEncoderCompiler.ConstantBytes, out var constants)
+            !TryReadConstantDescriptor(table + layout.ConstantsOffset, CapturedBlockEncoderCompiler.ConstantBytes, out var constants)
             ||
             constants.Size != CapturedBlockEncoderCompiler.ConstantBytes)
         {
@@ -197,17 +215,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectCapturedBlock($"physical backing: {reason}");
         }
 
-        var output = new TextureSource(table + uavOffset, token.Id, token.Kind, record.Resource,
+        var output = new TextureSource(table + layout.OutputOffset, token.Id, token.Kind, record.Resource,
             record.ResourceGeneration, record.Description);
 
         state.RetainObject(input.Resource);
         state.RetainObject(output.Resource);
 
-        var boundary = new CapturedBlockEncoderBoundary(input, output, table + cbvOffset, inputMip, outputMip,
-            x, y, source->Address, destination->Address, proof);
+        var boundary = new CapturedBlockEncoderBoundary(input, output, table + layout.ConstantsOffset, inputMip, outputMip,
+            x, y, source->Address, destination->Address, proof, encodeBc7);
 
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, BlockEncoder: boundary));
-        TraceGraphicsSuccess($"[graphics] IRX-BLOCK: RECORDED {width}x{height} -> {outputWidth}x{outputHeight}; " +
+        TraceGraphicsSuccess($"[graphics] IRX-BLOCK: RECORDED {(encodeBc7 ? "BC7" : "BC3")} {width}x{height} -> {outputWidth}x{outputHeight}; " +
                              $"inputMip={inputMip}; outputMip={outputMip}; groups={x}x{y}; backing={reason}.");
 
         return true;
@@ -255,7 +273,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                                                 $"groups={boundary.GroupsX}x{boundary.GroupsY}; bytes={Convert.ToHexString(guest)}");
         }
 
-        if (!TryReadDecorationProducer(boundary.Input.Resource, boundary.InputMip, queue, out _)
+        if (!TryReadDecorationProducer(boundary.Input.Resource, boundary.InputMip, queue, out var diagnosticInput)
             || source->HostResource == 0 ||
             !CheckDecorationDestination(boundary.Output.Resource, boundary.OutputMip, queue, out _))
         {
@@ -274,12 +292,21 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         MapPlanarColorUpload(utility.Upload, bytes);
         RecordCapturedBlockDispatch(utility.List, utility.Heap, utility.Upload, source->HostResource, host,
-            boundary.InputMip, boundary.OutputMip, boundary.GroupsX, boundary.GroupsY);
+            boundary.InputMip, boundary.OutputMip, boundary.GroupsX, boundary.GroupsY, boundary.EncodeBc7);
 
         utility.SubmitAndWait(queue);
 
         CheckHostResult(_host->GetDeviceRemovedReason(), "IRX block encoder device status");
-        MarkDecorationDiagnosticWrite(queue, boundary.Output.Resource, boundary.OutputMip);
+        var diagnostic = !boundary.EncodeBc7 || diagnosticInput;
+
+        if (diagnostic)
+        {
+            MarkDecorationDiagnosticWrite(queue, boundary.Output.Resource, boundary.OutputMip);
+        }
+        else
+        {
+            PublishCompleteColorMip(queue, boundary.Output.Resource, boundary.OutputMip);
+        }
 
         Interlocked.Increment(ref _dispatches);
 
@@ -290,14 +317,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             Console.Error.WriteLine($"[graphics] IRX-BLOCK: GPU COMPLETED count={count}; " +
                                     $"{width}x{height} -> {outputWidth}x{outputHeight}; outputMip={boundary.OutputMip}; "
                                     +
-                                    $"diagnostic=True; CBV={Convert.ToHexString(guest)}.");
+                                    $"codec={(boundary.EncodeBc7 ? "BC7" : "BC3")}; diagnostic={diagnostic}.");
         }
     }
 
     private static void RecordCapturedBlockDispatch(nint list, nint heapValue, nint upload, nint input, nint output,
-        uint inputMip, uint outputMip, uint groupsX, uint groupsY)
+        uint inputMip, uint outputMip, uint groupsX, uint groupsY, bool encodeBc7 = false)
     {
-        var pipeline = CapturedBlockPipeline.Value;
+        var pipeline = encodeBc7 ? Bc7BlockPipeline.Value : CapturedBlockPipeline.Value;
         var heap = (ID3D12DescriptorHeap*)heapValue;
         var cpu = heap->GetCPUDescriptorHandleForHeapStart();
         var srv = new D3D12_SHADER_RESOURCE_VIEW_DESC
@@ -341,7 +368,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         TransitionHostResource(list, input, shaderRead, 0, inputMip);
     }
 
-    private static (nint Root, nint Pipeline) CreateCapturedBlockPipeline()
+    private static (nint Root, nint Pipeline) CreateCapturedBlockPipeline(string shaderSource)
     {
         var feature = new D3D12_FEATURE_DATA_FORMAT_SUPPORT { Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_UINT };
 
@@ -353,7 +380,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new NotSupportedException("block encoder requires SRGB gather and UINT typed stores");
         }
 
-        var code = CompileHostShader(CapturedBlockEncoderCompiler.HostSource, "cs_5_1", Console.Error)
+        var code = CompileHostShader(shaderSource, "cs_5_1", Console.Error)
                    ?? throw new InvalidOperationException("block encoder shader compilation failed");
         var parameters = stackalloc D3D12_ROOT_PARAMETER1[2];
         var ranges = stackalloc D3D12_DESCRIPTOR_RANGE1[2];

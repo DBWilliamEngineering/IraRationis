@@ -1,8 +1,17 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * @file CapturedBlockEncoderProbe.cs
+ * @description Checks texture encoder resource admission and decodes GPU readbacks against authored texels.
+ * @author Damon William
+ * @date 2026-12-02
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
 
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using IraRationis.Shaders.Compute;
 using TerraFX.Interop.DirectX;
+using TerraFX.Interop.Windows;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
@@ -10,6 +19,30 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private static void VerifyCapturedBlockEncoderGpu(nint queue)
     {
+        var bc7Fixture = Environment.GetEnvironmentVariable("IRX_BC7_PROBE_SHADER");
+
+        if (!string.IsNullOrWhiteSpace(bc7Fixture))
+        {
+            var file = new FileInfo(bc7Fixture);
+
+            if (!file.Exists || file.Length is 0 or > (8L << 20))
+            {
+                throw new InvalidDataException("BC7 probe requires a local captured shader container.");
+            }
+
+            var shader = File.ReadAllBytes(file.FullName);
+
+            if (Convert.ToHexString(SHA256.HashData(shader)) != Bc7BlockEncoderCompiler.ContainerHash ||
+                !TryGetBlockBindingOffsets(shader, true, out _))
+            {
+                throw new InvalidDataException("BC7 probe shader identity or resource layout mismatch.");
+            }
+
+            VerifyCapturedBlockEncoderExtentGpu(queue, 32, 1, 1, true);
+            VerifyCapturedBlockEncoderExtentGpu(queue, 4, 1, 0, true);
+            VerifyCapturedBlockEncoderExtentGpu(queue, 1, 3, 0, true);
+        }
+
         if (!EnableCapturedBlockEncoder)
         {
             return;
@@ -114,7 +147,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             "[graphics-probe] IRX-BLOCK standalone guest UAV admission and invalid-resource contracts passed.");
     }
 
-    private static void VerifyCapturedBlockEncoderExtentGpu(nint queue, uint width, uint inputMip, uint outputMip)
+    private static void VerifyCapturedBlockEncoderExtentGpu(nint queue, uint width, uint inputMip, uint outputMip,
+        bool encodeBc7 = false)
     {
         var blocks = (width + 3U) / 4U;
         var groups = (blocks + 7U) / 8U;
@@ -177,10 +211,27 @@ public static unsafe partial class ConsoleGraphicsDevice
                 MapPlanarColorUpload(utility.Upload, constants);
                 var commands = (ID3D12GraphicsCommandList*)utility.List;
                 TransitionHostResource(utility.List, source, 0, ColorPassTargetState, inputMip);
-                commands->ClearRenderTargetView(rtv, mode == 0 ? green : red, 0, null);
+                var color = mode == 0 ? green : red;
+
+                if (encodeBc7 && width == 4)
+                {
+                    for (var texel = 0; texel < 16; texel++)
+                    {
+                        var left = texel % 4;
+                        var top = texel / 4;
+                        var rect = new RECT { left = left, top = top, right = left + 1, bottom = top + 1 };
+                        color[3] = (mode == 0 ? 15 - texel : texel) / 15f;
+                        commands->ClearRenderTargetView(rtv, color, 1, &rect);
+                    }
+                }
+                else
+                {
+                    commands->ClearRenderTargetView(rtv, color, 0, null);
+                }
+
                 TransitionHostResource(utility.List, source, ColorPassTargetState, 0, inputMip);
                 RecordCapturedBlockDispatch(utility.List, utility.Heap, utility.Upload, source, output, inputMip,
-                    outputMip, groups, groups);
+                    outputMip, groups, groups, encodeBc7);
                 TransitionHostResource(utility.List, output, 0, CopySource, outputMip);
                 CopyEntityMaskProbePlane(commands, output, outputMip, readback, footprint);
                 TransitionHostResource(utility.List, output, CopySource, 0, outputMip);
@@ -208,7 +259,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                         {
                             var words = new ReadOnlySpan<uint>((uint*)row + 4 * x, 4);
 
-                            if (words[0] != 0x0000ffff || words[1] != 0 || words[2] != expectedColor || words[3] != 0)
+                            if (encodeBc7)
+                            {
+                                VerifyBc7Mode6Texels(words, mode, width == 4);
+                            }
+                            else if (words[0] != 0x0000ffff || words[1] != 0 || words[2] != expectedColor || words[3] != 0)
                             {
                                 throw new InvalidOperationException(
                                     $"block probe packed output mismatch: width={width}; inputMip={inputMip}; outputMip={outputMip}; "
@@ -225,7 +280,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
             }
 
-            Console.WriteLine($"[graphics-probe] IRX-BLOCK constant-color BC3 packed UINT outputs passed GPU readback; "
+            Console.WriteLine($"[graphics-probe] IRX-BLOCK {(encodeBc7 ? "BC7 Mode 6 texels" : "BC3 packed blocks")} passed GPU readback; "
                               +
                               $"{width}x{width} -> {blocks}x{blocks}; inputMip={inputMip}; outputMip={outputMip}; groups={groups}x{groups}; 2 modes.");
         }
@@ -236,5 +291,64 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReleaseHostObject(output);
             ReleaseHostObject(source);
         }
+    }
+
+    private static void VerifyBc7Mode6Texels(ReadOnlySpan<uint> words, int mode, bool alphaRamp)
+    {
+        const int TexelsPerBlock = 16;
+        const int ModeBits = 7;
+        const int EndpointBits = 7;
+        const int EndpointParityStart = 63;
+        const int IndexStart = 65;
+        const int MaximumColorError = 2;
+        const int MaximumRampError = 17;
+        ReadOnlySpan<int> weights = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
+        var packed = (UInt128)words[0] | ((UInt128)words[1] << 32) | ((UInt128)words[2] << 64) |
+                     ((UInt128)words[3] << 96);
+
+        if (ExtractBc7Bits(packed, 0, ModeBits) != 1 << 6)
+        {
+            throw new InvalidOperationException($"BC7 probe expected Mode 6, got block {packed:X32}.");
+        }
+
+        var firstParity = ExtractBc7Bits(packed, EndpointParityStart, 1);
+        var secondParity = ExtractBc7Bits(packed, EndpointParityStart + 1, 1);
+        var cursor = IndexStart;
+
+        for (var texel = 0; texel < TexelsPerBlock; texel++)
+        {
+            var indexWidth = texel == 0 ? 3 : 4;
+            var weight = weights[ExtractBc7Bits(packed, cursor, indexWidth)];
+            cursor += indexWidth;
+
+            for (var component = 0; component < 4; component++)
+            {
+                var firstPosition = ModeBits + component * EndpointBits * 2;
+                var first = (ExtractBc7Bits(packed, firstPosition, EndpointBits) << 1) | firstParity;
+                var second = (ExtractBc7Bits(packed, firstPosition + EndpointBits, EndpointBits) << 1) | secondParity;
+                var decoded = ((64 - weight) * first + weight * second + 32) >> 6;
+                var expected = component switch
+                {
+                    0 => mode == 0 ? 0 : 255,
+                    1 => mode == 0 ? 255 : 0,
+                    2 => 0,
+                    _ when alphaRamp => (mode == 0 ? TexelsPerBlock - 1 - texel : texel) * 17,
+                    _ => 255
+                };
+                var tolerance = alphaRamp && component == 3 ? MaximumRampError : MaximumColorError;
+
+                if (Math.Abs(decoded - expected) > tolerance)
+                {
+                    throw new InvalidOperationException($"BC7 gradient error at texel {texel}, component {component}. " +
+                                                        $"Decoded {decoded}, expected {expected}, tolerance {tolerance}, " +
+                                                        $"mode {mode}, block {packed:X32}.");
+                }
+            }
+        }
+    }
+
+    private static int ExtractBc7Bits(UInt128 block, int offset, int width)
+    {
+        return (int)((block >> offset) & ((1u << width) - 1u));
     }
 }

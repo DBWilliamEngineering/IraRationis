@@ -58,6 +58,36 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
+    private static void PublishCompleteColorMip(nint queue, nint resource, uint mip)
+    {
+        var backing = (ResourceObject*)resource;
+        var key = (resource, backing->Generation);
+
+        lock (TextureSubresourceWriterGate)
+        {
+            if (SupportsColorSubresourceTracking(backing->Description))
+            {
+                MarkSubmittedColorSubresources(queue, new AttachmentWrite(0, resource, mip, 1));
+            }
+            else
+            {
+                MarkGpuWrite(resource, queue);
+            }
+
+            if (!DecorationDiagnosticWriters.TryGetValue(key, out var diagnostics))
+            {
+                return;
+            }
+
+            _ = diagnostics.Remove(mip);
+
+            if (diagnostics.Count == 0)
+            {
+                _ = DecorationDiagnosticWriters.Remove(key);
+            }
+        }
+    }
+
     private static nint GetColorSubresourceWriter(nint value, uint subresource)
     {
         if (!IsResource(value))

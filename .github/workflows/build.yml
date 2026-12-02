@@ -185,6 +185,9 @@ jobs:
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         runs-on: windows-latest
         timeout-minutes: 10
+        concurrency:
+            group: irx-release-${{ github.ref }}-${{ github.sha }}
+            cancel-in-progress: false
         permissions:
             contents: write
         steps:
@@ -193,44 +196,40 @@ jobs:
                   fetch-depth: 0
             - name: Select release
               id: revision
-              env:
-                  GH_TOKEN: ${{ github.token }}
               run: |
                   $ErrorActionPreference = 'Stop'
                   $tag = $env:GITHUB_REF_NAME
                   if ($env:GITHUB_REF -eq 'refs/heads/main') {
                       $subject = git show -s --format=%s $env:GITHUB_SHA
                       if ($LASTEXITCODE -ne 0) { throw 'Commit inspection failed.' }
-                      if ($subject -notmatch '^(R[1-9][0-9]*(\.[0-9]+)*):\s') { return }
-                      $tag = $Matches[1]
-                      $existing = git tag --list $tag
-                      if ($LASTEXITCODE -ne 0) { throw 'Tag lookup failed.' }
-                      if ($existing) {
-                          $target = git rev-parse "$tag^{commit}"
-                          if ($LASTEXITCODE -ne 0 -or $target -ne $env:GITHUB_SHA) {
-                              throw "Tag $tag belongs to another commit."
-                          }
+                      if ($subject -cmatch '^(R[1-9][0-9]*(\.[0-9]+)*):\s') {
+                          $tag = $Matches[1]
                       } else {
-                          git -c user.name=github-actions[bot] -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' tag -a $tag $env:GITHUB_SHA -m $subject
-                          if ($LASTEXITCODE -ne 0) { throw 'Tag creation failed.' }
-                          git push origin "refs/tags/$tag"
-                          if ($LASTEXITCODE -ne 0) { throw 'Tag push failed.' }
+                          [xml]$properties = Get-Content -LiteralPath Directory.Build.props -Raw
+                          $version = [string]$properties.Project.PropertyGroup.Version
+                          $version = $version.Split('+', 2)[0]
+                          if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$' -or
+                              $env:GITHUB_RUN_NUMBER -cnotmatch '^[1-9][0-9]*$') {
+                              throw 'A version and run number are required to name the CI release.'
+                          }
+
+                          $separator = if ($version.Contains('-')) { '.' } else { '-' }
+                          $tag = "v${version}${separator}ci.$env:GITHUB_RUN_NUMBER"
                       }
-                      gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
-                      if ($LASTEXITCODE -eq 0) { return }
                   }
+
+                  git check-ref-format "refs/tags/$tag"
+                  if ($LASTEXITCODE -ne 0) { throw "Invalid release tag $tag." }
+
                   "tag=$tag" >> $env:GITHUB_OUTPUT
             - uses: actions/download-artifact@v4
-              if: steps.revision.outputs.tag != ''
               with:
                   name: irx-win-x64
                   path: artifacts/release
             - name: Package matching source and checksums
-              if: steps.revision.outputs.tag != ''
               run: |
                   $ErrorActionPreference = 'Stop'
-                  # Archive the exact tagged source, not the runner's generated outputs.
-                  git archive --format=zip --output=artifacts/release/irx-source.zip HEAD
+                  git archive --format=zip --output=artifacts/release/irx-source.zip $env:GITHUB_SHA
                   if ($LASTEXITCODE -ne 0) { throw 'Source archive failed.' }
                   $files = Get-ChildItem artifacts/release -Filter '*.zip' | Sort-Object Name
                   if ($files.Count -ne 2) { throw 'Expected binary and source archives.' }
@@ -239,11 +238,62 @@ jobs:
                       "$hash  $($_.Name)"
                   } | Set-Content artifacts/release/SHA256SUMS.txt -Encoding ascii
             - name: Create GitHub prerelease
-              if: steps.revision.outputs.tag != ''
               env:
                   GH_TOKEN: ${{ github.token }}
                   RELEASE_TAG: ${{ steps.revision.outputs.tag }}
               run: |
-                  [string[]]$releaseMode = if ($env:GITHUB_REF -eq 'refs/heads/main') { @() } else { @('--draft') }
-                  gh release create $env:RELEASE_TAG artifacts/release/irx-win-x64.zip artifacts/release/irx-source.zip artifacts/release/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --verify-tag @releaseMode --prerelease --generate-notes --title "Ira Rationis $env:RELEASE_TAG"
-                  if ($LASTEXITCODE -ne 0) { throw 'Release creation failed; inspect any existing draft before retrying.' }
+                  $ErrorActionPreference = 'Stop'
+                  $PSNativeCommandUseErrorActionPreference = $false
+                  $publishImmediately = $env:GITHUB_REF -eq 'refs/heads/main'
+                  $tag = $env:RELEASE_TAG
+                  $tagRef = "refs/tags/$tag"
+                  $assets = @(
+                      'artifacts/release/irx-win-x64.zip',
+                      'artifacts/release/irx-source.zip',
+                      'artifacts/release/SHA256SUMS.txt'
+                  )
+                  foreach ($asset in $assets) {
+                      if (!(Test-Path -LiteralPath $asset -PathType Leaf)) {
+                          throw "Missing release asset $asset."
+                      }
+                  }
+
+                  $commit = git rev-parse --verify "$env:GITHUB_SHA^{commit}"
+                  if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the validated commit.' }
+
+                  $target = git rev-parse --verify --quiet "$tagRef^{commit}"
+                  if ($LASTEXITCODE -eq 0) {
+                      if ($target -ne $commit) { throw "Tag $tag belongs to another commit." }
+                  } elseif ($publishImmediately) {
+                      git -c user.name=github-actions[bot] -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' tag -a $tag $commit -m "Ira Rationis $tag"
+                      if ($LASTEXITCODE -ne 0) { throw 'Tag creation failed.' }
+                      git push origin $tagRef
+                      if ($LASTEXITCODE -ne 0) { throw 'Tag push failed.' }
+                  } else {
+                      throw "Cannot resolve the requested tag $tag."
+                  }
+
+                  $existing = gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft,assets 2>$null
+                  if ($LASTEXITCODE -eq 0) {
+                      $release = $existing | ConvertFrom-Json
+                      $missing = @($assets | Where-Object { (Split-Path -Leaf $_) -notin $release.assets.name })
+                      if (!$release.isDraft) {
+                          if ($missing.Count -ne 0) { throw "Published release $tag is missing assets." }
+                          return
+                      }
+
+                      if ($missing.Count -ne 0 -or $publishImmediately) {
+                          gh release upload $tag @assets --repo $env:GITHUB_REPOSITORY --clobber
+                          if ($LASTEXITCODE -ne 0) { throw 'Draft asset upload failed.' }
+                      }
+                      if ($publishImmediately) {
+                          gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false
+                          if ($LASTEXITCODE -ne 0) { throw 'Draft publication failed.' }
+                      }
+                      return
+                  }
+
+                  $releaseMode = @()
+                  if (!$publishImmediately) { $releaseMode += '--draft' }
+                  gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --verify-tag @releaseMode --prerelease --generate-notes --title "Ira Rationis $tag"
+                  if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }

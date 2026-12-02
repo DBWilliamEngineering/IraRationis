@@ -1,4 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * @file ColorLutCompute.cs
+ * @description Routes supported guest compute programs and executes the color lookup-table pipeline.
+ * @author Damon William
+ * @date 2026-12-02
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
 
 using System.Text;
 using IraRationis.Graphics.Commands;
@@ -338,7 +345,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             return TryRecordDecorationDilation(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
         }
 
-        if (metadata.Hash == CapturedBlockEncoderCompiler.ContainerHash)
+        if (metadata.Hash is CapturedBlockEncoderCompiler.ContainerHash or Bc7BlockEncoderCompiler.ContainerHash)
         {
             return TryRecordCapturedBlockEncoder(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
         }
