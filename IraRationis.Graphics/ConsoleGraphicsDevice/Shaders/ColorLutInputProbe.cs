@@ -82,13 +82,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (backingResource == 0)
             {
                 throw new InvalidOperationException($"Color LUT fixture: all {maximumFixtureAttempts} " +
-                    "candidate addresses overlap the conservative GPU-writable history.");
+                                                    "candidate addresses overlap the conservative GPU-writable history.");
             }
 
             if (rejectedBackings.Count != 0)
             {
                 Console.WriteLine($"[graphics-probe] Color LUT fixture avoided {rejectedBackings.Count} " +
-                    "previously GPU-writable backing ranges; production policy unchanged.");
+                                  "previously GPU-writable backing ranges; production policy unchanged.");
             }
 
             var iid = ResourceId;
@@ -112,7 +112,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (inputRejection != null)
             {
                 throw new InvalidOperationException($"Color LUT input probe refused the positive RGBA32_FLOAT " +
-                    $"fixture: format={inputFormat}; address=0x{address:X}; reason={inputRejection}.");
+                                                    $"fixture: format={inputFormat}; address=0x{address:X}; reason={inputRejection}.");
             }
 
             if (IsCpuBackedColorLutInput(source, 28))

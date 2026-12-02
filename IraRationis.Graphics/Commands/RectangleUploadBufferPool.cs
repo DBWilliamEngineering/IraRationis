@@ -48,6 +48,7 @@ internal sealed class RectangleUploadBufferPool(int smallPageBytes)
                 _idleBuffers[index] = _idleBuffers[_idleCount];
                 _idleBuffers[_idleCount] = default;
                 _idleBytes -= bytes;
+
                 if (bytes == smallPageBytes)
                 {
                     _idleSmallPages--;
@@ -67,6 +68,7 @@ internal sealed class RectangleUploadBufferPool(int smallPageBytes)
         lock (_gate)
         {
             var smallPage = buffer.Bytes == smallPageBytes;
+
             if (buffer.Host == 0 || buffer.Bytes <= 0 || buffer.Device != _device || _idleCount == MaximumIdleBuffers ||
                 buffer.Bytes > MaximumIdleBytes - _idleBytes || (smallPage && _idleSmallPages == MaximumIdleSmallPages))
             {
@@ -76,6 +78,7 @@ internal sealed class RectangleUploadBufferPool(int smallPageBytes)
             _idleBuffers[_idleCount] = buffer;
             _idleCount++;
             _idleBytes += buffer.Bytes;
+
             if (smallPage)
             {
                 _idleSmallPages++;

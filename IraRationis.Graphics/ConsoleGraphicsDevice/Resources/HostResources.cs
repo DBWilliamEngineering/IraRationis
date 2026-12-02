@@ -24,9 +24,10 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int HostUnmapResourceSlot = 9;
     private const uint PrimaryNodeMask = 1;
     private const uint HostTextureResourceFlags = (uint)(D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
-        D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL |
-        D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS |
-        D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE);
+                                                         D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL |
+                                                         D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS
+                                                         |
+                                                         D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE);
 
     //TODO: Damon William -> Replace the fixed budget with measured DXGI headroom after alias coherence and fence-safe eviction exist.
     internal const uint CopyDestination = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST;
@@ -53,7 +54,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         // PC heap properties and resource description have the same sizes, but console swizzles/flags do not.
         var properties =
-            new GraphicsHeapProperties { Kind = heapKind, CreationNodes = PrimaryNodeMask, VisibleNodes = PrimaryNodeMask };
+            new GraphicsHeapProperties
+                { Kind = heapKind, CreationNodes = PrimaryNodeMask, VisibleNodes = PrimaryNodeMask };
 
         var iid = ResourceId;
         var device = (nint)_host;
@@ -105,7 +107,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             else
             {
                 if (description.Dimension is < (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE1D
-                    or > (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE3D ||
+                        or > (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE3D ||
                     (description.SampleCount != 1 && !MultisampleColorPolicy.IsSource(description)))
                 {
                     return NotImplemented;
@@ -343,7 +345,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(readback, HostMapResourceSlot))
                 (readback, 0, &read, &mapped), "Map readback");
 
-            var same = new ReadOnlySpan<byte>(mapped, roundTripBytes).SequenceEqual(new ReadOnlySpan<byte>(data, roundTripBytes));
+            var same = new ReadOnlySpan<byte>(mapped, roundTripBytes).SequenceEqual(
+                new ReadOnlySpan<byte>(data, roundTripBytes));
 
             ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(readback, HostUnmapResourceSlot))
                 (readback, 0, &noRead);
@@ -353,7 +356,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidOperationException("GPU resource round-trip bytes differ.");
             }
 
-            Console.WriteLine($"[graphics-probe] DEFAULT/UPLOAD/READBACK GPU resource round trip passed ({roundTripBytes} bytes).");
+            Console.WriteLine(
+                $"[graphics-probe] DEFAULT/UPLOAD/READBACK GPU resource round trip passed ({roundTripBytes} bytes).");
 
             VerifyVersionedUpload(
                 hostDevice,
@@ -373,16 +377,19 @@ public static unsafe partial class ConsoleGraphicsDevice
             VerifyMeshStencilDispatchGpu(hostQueue);
             VerifySparseColorPassGpu(hostQueue, allocator);
             VerifyDecorationAtlasGpu(hostQueue);
-            VerifyDecorationBlendGpu(hostQueue);
+            VerifyDecorationMaterialGpu(hostQueue);
             VerifyCapturedBlockEncoderGpu(hostQueue);
             VerifyBlockMipCopyGpu(hostQueue, allocator);
+
             if (Environment.GetEnvironmentVariable("IRX_MANAGED_PUBLICATION") == "1")
             {
-                IraRationis.Graphics.Commands.ResidentPublicationPolicy.VerifyContracts();
+                ResidentPublicationPolicy.VerifyContracts();
             }
+
             VerifyStencilDilationGpu(hostQueue);
             VerifyWaveMipReductionGpu(hostQueue);
             VerifyTiledBc3Transfer(hostQueue);
+
             if (SupportsHostTextureSampling(HostTextureViewFormats.A8Unorm))
             {
                 VerifyHostTextureTransfers(hostQueue, true, HostTextureViewFormats.A8Unorm,

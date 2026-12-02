@@ -62,9 +62,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         return Math.Max(1UL, source.Width >> (int)sourceMip) ==
-                   Math.Max(1UL, destination.Width >> (int)destinationMip) &&
+               Math.Max(1UL, destination.Width >> (int)destinationMip) &&
                Math.Max(1U, source.Height >> (int)sourceMip) ==
-                   Math.Max(1U, destination.Height >> (int)destinationMip);
+               Math.Max(1U, destination.Height >> (int)destinationMip);
     }
 
     private static bool IsColorMipCopySurface(in ResourceDescription description, uint mip)
@@ -87,7 +87,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void RecordGpuTextureSubresourceCopy(ID3D12GraphicsCommandList* list, nint destination, nint source,
         in GpuTextureSubresourceCopy subresources)
     {
-        const D3D12_TEXTURE_COPY_TYPE subresourceLocation = D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        const D3D12_TEXTURE_COPY_TYPE subresourceLocation =
+            D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         var destinationLocation = new D3D12_TEXTURE_COPY_LOCATION
         {
             pResource = (ID3D12Resource*)destination,

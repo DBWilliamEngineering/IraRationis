@@ -1006,25 +1006,30 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (hasMemory)
         {
             var index = 0;
+
             while (index < length)
             {
                 if (CommandStates.TryGetValue(lists[index], out var state) && state.MemoryBoundaries.Count != 0)
                 {
                     SubmitWithCommandMemory(host, lists[index], hosts[index]);
                     index++;
+
                     continue;
                 }
 
                 // Preserve every segmented boundary. Only adjacent plain lists from the same
                 // guest submission are combined, using the existing ordinary submission semantics.
                 var first = index++;
+
                 while (index < length && (!CommandStates.TryGetValue(lists[index], out var next) ||
-                                           next.MemoryBoundaries.Count == 0))
+                                          next.MemoryBoundaries.Count == 0))
                 {
                     index++;
                 }
+
                 SubmitPlainHostLists(host, lists + first, hosts.Slice(first, index - first), hasAttachmentWrites);
             }
+
             return;
         }
 

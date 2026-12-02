@@ -501,7 +501,8 @@ extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallPreparedHandlerWithOptio
 }
 
 extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallHandlerWithOptions(const ImageRange* input, unsigned count,
-    const irx::InstructionHandlerOptions* options) noexcept
+                                                                           const irx::InstructionHandlerOptions*
+                                                                           options) noexcept
 {
     return InstallHandlerCore(input, count, nullptr, 0, options);
 }

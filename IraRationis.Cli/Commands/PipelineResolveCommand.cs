@@ -31,7 +31,9 @@ internal static class PipelineResolveCommand
             throw new InvalidDataException("Pipeline capture directory exceeds its sample budget.");
         }
 
-        var requests = new List<(string Directory, string Capture, int Slot, NativeShaderStage Stage, ShaderProgramIdentity Identity)>();
+        var requests =
+            new List<(string Directory, string Capture, int Slot, NativeShaderStage Stage, ShaderProgramIdentity
+                Identity)>();
         var requested = new HashSet<ShaderProgramIdentity>();
         var unsupported = 0;
 
@@ -98,23 +100,29 @@ internal static class PipelineResolveCommand
         foreach (var request in requests)
         {
             var outcome = index.Resolve(request.Identity, request.Stage, out var match);
-            writer.Write($"capture={request.Capture} slot={request.Slot} stage={request.Stage} identity={request.Identity} status={outcome}");
+            writer.Write(
+                $"capture={request.Capture} slot={request.Slot} stage={request.Stage} identity={request.Identity} status={outcome}");
 
             if (match is not null)
             {
-                writer.Write($" archiveOffset=0x{match.ArchiveOffset:X} programIndex={match.ProgramIndex} containerBytes={match.Container.Length}" +
-                             $" containerSha256={match.ContainerSha256} nativeSha256={match.ProgramSha256} name={match.Name ?? "<unnamed>"}");
+                writer.Write(
+                    $" archiveOffset=0x{match.ArchiveOffset:X} programIndex={match.ProgramIndex} containerBytes={match.Container.Length}"
+                    +
+                    $" containerSha256={match.ContainerSha256} nativeSha256={match.ProgramSha256} name={match.Name ?? "<unnamed>"}");
 
-                if (match.Stage == NativeShaderStage.Pixel && match.ContainerSha256 == DepthDownsampleCompiler.ContainerHash &&
+                if (match.Stage == NativeShaderStage.Pixel
+                    && match.ContainerSha256 == DepthDownsampleCompiler.ContainerHash &&
                     DepthDownsampleCompiler.TryTranslate(match.Container, out _))
                 {
                     var code = ReadCaptureMetadata(request.Directory, request.Capture, $"{request.Slot}-code.bin",
                         "cachedCode", TextWriter.Null);
-                    var bindings = ReadCaptureMetadata(request.Directory, request.Capture, $"{request.Slot}-metadata.bin",
+                    var bindings = ReadCaptureMetadata(request.Directory, request.Capture,
+                        $"{request.Slot}-metadata.bin",
                         "cachedBindings", TextWriter.Null);
                     var cachedProgramVerified = DepthDownsampleCompiler.HasVerifiedCachedProgram(code, bindings);
 
-                    writer.Write($" lowering=VerifiedDepthDownsampleMaxPixel cachedProgramVerified={cachedProgramVerified}");
+                    writer.Write(
+                        $" lowering=VerifiedDepthDownsampleMaxPixel cachedProgramVerified={cachedProgramVerified}");
                 }
 
                 resolved++;
@@ -124,7 +132,8 @@ internal static class PipelineResolveCommand
         }
 
         var unresolved = requests.Count - resolved;
-        writer.WriteLine($"Pipeline archive stages resolved={resolved} unresolved={unresolved} unsupported={unsupported}.");
+        writer.WriteLine(
+            $"Pipeline archive stages resolved={resolved} unresolved={unresolved} unsupported={unsupported}.");
 
         return unresolved == 0 && unsupported == 0 ? 0 : 1;
     }
@@ -146,7 +155,8 @@ internal static class PipelineResolveCommand
         }
 
         writer.WriteLine($"capture={capture} rtvs=[{string.Join(",", layout.RenderTargetFormats.ToArray())}] " +
-                         $"dsv={layout.DepthFormat} topology={layout.Topology} modifiers=0x{layout.TopologyModifiers:X} " +
+                         $"dsv={layout.DepthFormat} topology={layout.Topology} modifiers=0x{layout.TopologyModifiers:X} "
+                         +
                          $"samples={layout.SampleCount} vertexInputs={layout.VertexInputCount}");
     }
 
@@ -166,7 +176,8 @@ internal static class PipelineResolveCommand
             return;
         }
 
-        writer.WriteLine($"capture={capture} threads={dispatch.ThreadsX}x{dispatch.ThreadsY}x{dispatch.ThreadsZ} wave32={dispatch.Wave32}");
+        writer.WriteLine(
+            $"capture={capture} threads={dispatch.ThreadsX}x{dispatch.ThreadsY}x{dispatch.ThreadsZ} wave32={dispatch.Wave32}");
     }
 
     private static byte[]? ReadCaptureMetadata(string directory, string capture, string filename, string field,

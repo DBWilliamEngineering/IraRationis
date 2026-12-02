@@ -26,7 +26,10 @@ internal sealed class BcPackBc1Dictionary
         _quadrantCodes = quadrantCodes;
     }
 
-    internal static BcPackBc1Dictionary Empty { get; } = new([], []);
+    internal static BcPackBc1Dictionary Empty
+    {
+        get;
+    } = new([], []);
 
     internal static bool TryCreate(ReadOnlySpan<uint?> endpointHistory, ReadOnlySpan<byte?> quadrantCodes,
         out BcPackBc1Dictionary? dictionary)

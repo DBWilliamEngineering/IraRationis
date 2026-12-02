@@ -25,47 +25,47 @@ public static class EntityMaskClearDepthCompiler
     private const string PixelUsedResourcesHash = "B60B69585E579F847CEE02E37BA0D7A2A630B65141D13281FC75913301AD3D6F";
 
     private const string Varyings = """
-        struct FullscreenVertex
-        {
-            float4 Position : SV_Position;
-            float2 TextureCoordinate : TEXCOORD0;
-        };
-        """ + "\n";
+                                    struct FullscreenVertex
+                                    {
+                                        float4 Position : SV_Position;
+                                        float2 TextureCoordinate : TEXCOORD0;
+                                    };
+                                    """ + "\n";
 
     public const string VertexSource = Varyings + """
-        FullscreenVertex main(uint vertexId : SV_VertexID)
-        {
-            float2 uv = float2(vertexId & 2u, (vertexId << 1u) & 2u);
-            FullscreenVertex output;
-            output.Position = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, 0.0f, 1.0f);
-            output.TextureCoordinate = uv;
-            return output;
-        }
-        """;
+                                                  FullscreenVertex main(uint vertexId : SV_VertexID)
+                                                  {
+                                                      float2 uv = float2(vertexId & 2u, (vertexId << 1u) & 2u);
+                                                      FullscreenVertex output;
+                                                      output.Position = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, 0.0f, 1.0f);
+                                                      output.TextureCoordinate = uv;
+                                                      return output;
+                                                  }
+                                                  """;
 
     // Host t0 maps guest t136, space1 at table 1 byte 0. Host s0 must match guest static sampler s0 at index 1.
     public const string PixelSource = Varyings + """
-        Texture2D<float> SourceDepth : register(t0);
-        SamplerState DepthSampler : register(s0);
+                                                 Texture2D<float> SourceDepth : register(t0);
+                                                 SamplerState DepthSampler : register(s0);
 
-        struct ClearOutput
-        {
-            float4 Color0 : SV_Target0;
-            float2 Color1 : SV_Target1;
-            float4 Color2 : SV_Target2;
-            float Depth : SV_Depth;
-        };
+                                                 struct ClearOutput
+                                                 {
+                                                     float4 Color0 : SV_Target0;
+                                                     float2 Color1 : SV_Target1;
+                                                     float4 Color2 : SV_Target2;
+                                                     float Depth : SV_Depth;
+                                                 };
 
-        ClearOutput main(FullscreenVertex input)
-        {
-            ClearOutput output;
-            output.Color0 = 0.0f;
-            output.Color1 = 0.0f;
-            output.Color2 = 0.0f;
-            output.Depth = SourceDepth.SampleLevel(DepthSampler, input.TextureCoordinate, 0.0f);
-            return output;
-        }
-        """;
+                                                 ClearOutput main(FullscreenVertex input)
+                                                 {
+                                                     ClearOutput output;
+                                                     output.Color0 = 0.0f;
+                                                     output.Color1 = 0.0f;
+                                                     output.Color2 = 0.0f;
+                                                     output.Depth = SourceDepth.SampleLevel(DepthSampler, input.TextureCoordinate, 0.0f);
+                                                     return output;
+                                                 }
+                                                 """;
 
     public static bool TryTranslate(ReadOnlyMemory<byte> vertex, ReadOnlyMemory<byte> pixel,
         out string? vertexSource, out string? pixelSource)

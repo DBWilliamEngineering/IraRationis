@@ -298,6 +298,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var vertex = metadata.Shaders.SingleOrDefault(static stage => stage.Stage == 1);
         var pixel = metadata.Shaders.SingleOrDefault(static stage => stage.Stage == 2);
+
         if (vertex == null || pixel == null)
         {
             _ = RejectRectangleDraw("shader stages unsupported");

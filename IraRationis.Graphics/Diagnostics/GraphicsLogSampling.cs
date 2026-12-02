@@ -32,6 +32,7 @@ internal sealed class GraphicsLogSampling
         }
 
         var count = Interlocked.Increment(ref _resourceLines);
+
         if (_sampleGraphics && !IsSample(count))
         {
             return false;
@@ -45,15 +46,18 @@ internal sealed class GraphicsLogSampling
     internal bool ShouldEmitCommandList(uint kind, out long sampledKindCount)
     {
         sampledKindCount = 0;
+
         if (!Enabled)
         {
             return true;
         }
 
         var count = Interlocked.Increment(ref _listLines);
+
         if (_sampleListKinds && kind < (uint)_listKindCounts.Length)
         {
             sampledKindCount = Interlocked.Increment(ref _listKindCounts[(int)kind]);
+
             if (!IsSample(sampledKindCount))
             {
                 return false;

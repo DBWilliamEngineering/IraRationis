@@ -9,6 +9,13 @@ namespace IraRationis.Graphics.Resources.Models;
 
 internal sealed class TextureSubresourceWriters(nint previousWholeWriter)
 {
-    internal Dictionary<uint, nint> Queues { get; } = new();
-    internal nint PreviousWholeWriter { get; } = previousWholeWriter;
+    internal Dictionary<uint, nint> Queues
+    {
+        get;
+    } = new();
+
+    internal nint PreviousWholeWriter
+    {
+        get;
+    } = previousWholeWriter;
 }

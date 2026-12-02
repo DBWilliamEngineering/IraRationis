@@ -16,6 +16,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var secondFootprint = firstFootprint with { Offset = secondOffset };
 
         nint first = 0, second = 0, readback = 0;
+
         try
         {
             var description = RasterTexture(1, 1, 0);
@@ -50,6 +51,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             ordered.CompleteAfterFence();
 
             var pixels = ReadRasterPixels(readback, 1, 3, rowPitch);
+
             if (Interlocked.Read(ref _textureUploadSubmitsSaved) != previousSavings + 1 ||
                 !pixels.AsSpan(0, 4).SequenceEqual(new byte[] { 144, 160, 176, 192 }) ||
                 !pixels.AsSpan(8, 4).SequenceEqual(new byte[] { 80, 96, 112, 128 }))

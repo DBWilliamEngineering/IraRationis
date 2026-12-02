@@ -130,6 +130,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     + $"threads={(threads == null ? "unknown" : string.Join(",", threads))}, codeBytes={program.Code.Length}.");
 
                 WriteResourceLayout(report, state.Compute, program, captureDirectory != null);
+
                 // The instruction dump is opt-in and bounded. The default report
                 // contains only the dispatch and resource ABI metadata.
                 if (Environment.GetEnvironmentVariable("IRX_COMPUTE_INSTRUCTION_TRACE") != "1")
@@ -303,13 +304,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (metadata.Resource != 0)
         {
             if (IsResource(metadata.Resource) &&
-                TryReadMappingRecord((ulong)(nuint)metadata.Resource, out ResourceObject snapshot) &&
+                TryReadMappingRecord((nuint)metadata.Resource, out ResourceObject snapshot) &&
                 snapshot.Header.Table == _resourceTable && snapshot.Generation == metadata.ResourceGeneration)
             {
                 var description = snapshot.Description;
                 report.WriteLine($"[graphics] R16.1 descriptor[{index}] resource: format={description.Format}; " +
-                                 $"dimension={description.Dimension}; extent={description.Width}x{description.Height}x{description.DepthOrArraySize}; " +
-                                 $"mips={description.MipLevels}; samples={description.SampleCount}; quality={description.SampleQuality}; " +
+                                 $"dimension={description.Dimension}; extent={description.Width}x{description.Height}x{description.DepthOrArraySize}; "
+                                 +
+                                 $"mips={description.MipLevels}; samples={description.SampleCount}; quality={description.SampleQuality}; "
+                                 +
                                  $"layout=0x{description.Layout:X}; flags=0x{description.Flags:X}.");
                 report.WriteLine($"[graphics] R19 descriptor[{index}] backing: address=0x{snapshot.Address:X}; " +
                                  $"owningHeap=0x{snapshot.OwningHeap:X}; owned=0x{snapshot.OwnedMemory:X}; " +

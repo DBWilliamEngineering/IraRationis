@@ -48,7 +48,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             var output = ((ResourceObject*)destination)->HostResource;
 
             CheckHostResult(CreateHostResource(HostBufferDescription(rowPitch),
-                (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK, CopyDestination, &readback), "GPU texture copy readback");
+                    (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK, CopyDestination, &readback),
+                "GPU texture copy readback");
             RequireHostObject(readback, "GPU texture copy readback");
 
             using var consumer = AcquireUtilityContext(0, 0);

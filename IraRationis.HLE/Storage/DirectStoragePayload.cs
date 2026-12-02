@@ -24,7 +24,7 @@ internal static class DirectStoragePayload
 
         try
         {
-            using var input = new MemoryStream(source.Array!, source.Offset, source.Count, writable: false);
+            using var input = new MemoryStream(source.Array!, source.Offset, source.Count, false);
             using var inflater = new ZLibStream(input, CompressionMode.Decompress);
 
             while (written < destination.Length)

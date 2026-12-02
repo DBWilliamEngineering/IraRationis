@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 using System.Collections.Immutable;
 using IraRationis.Graphics.Diagnostics.Models;
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Textures.Models;
 using MappedBackingRun = (ulong SectionId, ulong ByteOffset, ulong ByteLength);
@@ -21,11 +23,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var describePair = _describeTextureMappedBackingPair;
+
         if (describePair == null ||
             !ResourceFootprint(source->Description, out var sourceFootprint) ||
             !ResourceFootprint(destination->Description, out var destinationFootprint))
         {
             reason = "paired physical mapping provider or allocation footprint unavailable";
+
             return false;
         }
 
@@ -38,6 +42,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             reason = $"source={from.Status}; destination={to.Status}; " +
                      $"physicalMatch={CompareMappedBacking(from.Runs, to.Runs)}; " +
                      $"owned={HasOwnedTextureBacking(source)}/{HasOwnedTextureBacking(destination)}";
+
             return false;
         }
 
@@ -57,13 +62,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool CoversBacking(ImmutableArray<MappedBackingRun> runs, ulong bytes)
     {
-        return IraRationis.Graphics.Resources.PhysicalBackingRanges.Covers(runs, bytes);
+        return PhysicalBackingRanges.Covers(runs, bytes);
     }
 
     private static bool IsTextureTransferBackingCurrent(ResourceObject* source, ResourceObject* destination,
         TextureTransferBackingProof proof)
     {
         var describePair = _describeTextureMappedBackingPair;
+
         if (source->Address != proof.SourceAddress || destination->Address != proof.DestinationAddress ||
             describePair == null)
         {
@@ -75,7 +81,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (from.Status != "complete" || to.Status != "complete")
         {
-            Console.Error.WriteLine($"[graphics] R20 submission backing unavailable: source={from.Status}; destination={to.Status}.");
+            Console.Error.WriteLine(
+                $"[graphics] R20 submission backing unavailable: source={from.Status}; destination={to.Status}.");
+
             return false;
         }
 
@@ -93,6 +101,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         ImmutableArray<MappedBackingRun> split = [(1UL, 0UL, 16UL), (1UL, 16UL, 48UL)];
         ImmutableArray<MappedBackingRun> reordered = [(1UL, 16UL, 48UL), (1UL, 0UL, 16UL)];
         ImmutableArray<MappedBackingRun> overflow = [(1UL, ulong.MaxValue, 2UL)];
+
         if (CompareMappedBacking(first, split) != TextureBackingMatch.Exact ||
             CompareMappedBacking(first, reordered) != TextureBackingMatch.Overlap ||
             CompareMappedBacking(first, selfAlias) != TextureBackingMatch.Unavailable ||

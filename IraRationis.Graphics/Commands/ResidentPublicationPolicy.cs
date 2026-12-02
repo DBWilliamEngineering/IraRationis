@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 using System.Runtime.InteropServices;
 
 namespace IraRationis.Graphics.Commands;
@@ -10,13 +11,6 @@ internal static unsafe partial class ResidentPublicationPolicy
     private const ulong Bad = 1UL << 31;
     private const ulong ProtectionMask = 0x7FFUL;
     private const ulong ReadWrite = 4UL;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WorkingSetEntry
-    {
-        internal nuint Address;
-        internal nuint Attributes;
-    }
 
     [LibraryImport("kernel32.dll", EntryPoint = "K32QueryWorkingSetEx")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -45,8 +39,9 @@ internal static unsafe partial class ResidentPublicationPolicy
         }
 
         var entry = new WorkingSetEntry { Address = address };
+
         if (QueryWorkingSet(-1, &entry, (uint)sizeof(WorkingSetEntry)) == 0 ||
-            !IsOrdinaryResidentPage((ulong)entry.Attributes))
+            !IsOrdinaryResidentPage(entry.Attributes))
         {
             return false;
         }
@@ -70,11 +65,20 @@ internal static unsafe partial class ResidentPublicationPolicy
         var value = 0x1122334455667788UL;
         var accepted = TryPublish((nuint)(&value), 0xAABBCCDD, 4);
         var expected = accepted ? 0x11223344AABBCCDDUL : 0x1122334455667788UL;
+
         if (value != expected || TryPublish((nuint)(&value) + 1, 0, 4))
         {
             throw new InvalidOperationException("IRX managed resident publication did not preserve scalar width.");
         }
 
-        Console.WriteLine($"[graphics-probe] IRX managed publication policy passed; resident write accepted={accepted}.");
+        Console.WriteLine(
+            $"[graphics-probe] IRX managed publication policy passed; resident write accepted={accepted}.");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WorkingSetEntry
+    {
+        internal nuint Address;
+        internal nuint Attributes;
     }
 }

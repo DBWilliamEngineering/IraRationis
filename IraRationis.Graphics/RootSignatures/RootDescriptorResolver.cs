@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Authored IRX resolver for serialized D3D12 root descriptor tables.
+
 using System.Buffers.Binary;
 using IraRationis.Graphics.RootSignatures.Models;
 
@@ -24,12 +25,14 @@ internal static class RootDescriptorResolver
     private static bool TryGetRoot(ReadOnlySpan<byte> blob, out ReadOnlySpan<byte> root)
     {
         root = default;
+
         if (blob.Length < 36 || !blob[..4].SequenceEqual("DXBC"u8) || Word(blob, 24) != (uint)blob.Length)
         {
             return false;
         }
 
         var count = Word(blob, 28);
+
         if (count is 0 or > 64 || !Fits(blob, 32, count * 4UL))
         {
             return false;
@@ -164,7 +167,8 @@ internal static class RootDescriptorResolver
                 var length =
                     descriptors == uint.MaxValue ? MaximumDescriptors - start : descriptors;
 
-                if (start >= MaximumDescriptors || start < highest || length == 0 || length > MaximumDescriptors - start ||
+                if (start >= MaximumDescriptors || start < highest || length == 0 || length > MaximumDescriptors - start
+                    ||
                     (descriptors == uint.MaxValue && i + 1 != ranges) ||
                     (descriptors != uint.MaxValue && (ulong)firstRegister + descriptors > MaximumDescriptors))
                 {
@@ -174,7 +178,8 @@ internal static class RootDescriptorResolver
                 next = start + length;
                 highest = next;
 
-                if ((stage != 0 && stage != visibility) || rangeKind != kind || rangeSpace != space || register < firstRegister)
+                if ((stage != 0 && stage != visibility) || rangeKind != kind || rangeSpace != space
+                    || register < firstRegister)
                 {
                     continue;
                 }
@@ -189,6 +194,7 @@ internal static class RootDescriptorResolver
                 if (matched)
                 {
                     binding = default;
+
                     return false;
                 }
 
@@ -203,18 +209,21 @@ internal static class RootDescriptorResolver
     internal static bool TryAddress(RootTableBinding binding, ulong tableBase, uint stride, out ulong address)
     {
         address = 0;
+
         if (tableBase == 0 || stride == 0 || tableBase % stride != 0 || tableBase > (ulong)nint.MaxValue)
         {
             return false;
         }
 
         var offset = (ulong)binding.DescriptorIndex * stride;
+
         if (offset > (ulong)nint.MaxValue - tableBase || stride > (ulong)nint.MaxValue - tableBase - offset)
         {
             return false;
         }
 
         address = tableBase + offset;
+
         return true;
     }
 
@@ -228,16 +237,19 @@ internal static class RootDescriptorResolver
 
         var count = Word(root, 12);
         var offset = Word(root, 16);
+
         if (count > 2048 || !Fits(root, offset, count * 52UL))
         {
             return false;
         }
 
         var matched = false;
+
         for (var i = 0U; i < count; i++)
         {
             var sampler = root[(int)(offset + i * 52)..];
             var stage = Word(sampler, 48);
+
             if (Word(sampler, 40) != register || Word(sampler, 44) != space || (stage != 0 && stage != visibility))
             {
                 continue;
@@ -265,28 +277,54 @@ internal static class RootDescriptorResolver
         {
             var rangeBytes = version == 1 ? 20 : 24;
             var root = new byte[64 + rangeBytes * 3];
-            void Write(int at, uint value) { BinaryPrimitives.WriteUInt32LittleEndian(root.AsSpan(at), value); }
-            Write(0, version); Write(4, 2); Write(8, 24);
-            Write(28, 5); Write(32, 48); Write(40, 1); Write(44, 56);
-            Write(48, 2); Write(52, 64); Write(56, 1); Write(60, (uint)(64 + 2 * rangeBytes));
-            Write(64, 2); Write(68, 2); Write(72, 27); Write(76, 1); Write(64 + rangeBytes - 4, 2);
+
+            void Write(int at, uint value)
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(root.AsSpan(at), value);
+            }
+
+            Write(0, version);
+            Write(4, 2);
+            Write(8, 24);
+            Write(28, 5);
+            Write(32, 48);
+            Write(40, 1);
+            Write(44, 56);
+            Write(48, 2);
+            Write(52, 64);
+            Write(56, 1);
+            Write(60, (uint)(64 + 2 * rangeBytes));
+            Write(64, 2);
+            Write(68, 2);
+            Write(72, 27);
+            Write(76, 1);
+            Write(64 + rangeBytes - 4, 2);
             var second = 64 + rangeBytes;
-            Write(second + 4, 8); Write(second + 8, 252); Write(second + 12, 1); Write(second + rangeBytes - 4, uint.MaxValue);
+            Write(second + 4, 8);
+            Write(second + 8, 252);
+            Write(second + 12, 1);
+            Write(second + rangeBytes - 4, uint.MaxValue);
             var third = second + rangeBytes;
-            Write(third + 4, 1); Write(third + 8, 255); Write(third + 12, 1);
+            Write(third + 4, 1);
+            Write(third + 8, 255);
+            Write(third + 12, 1);
+
             byte[] Wrap()
             {
                 var blob = new byte[44 + root.Length];
-                "DXBC"u8.CopyTo(blob); "RTS0"u8.CopyTo(blob.AsSpan(36));
+                "DXBC"u8.CopyTo(blob);
+                "RTS0"u8.CopyTo(blob.AsSpan(36));
                 BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(24), (uint)blob.Length);
                 BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(28), 1);
                 BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(32), 36);
                 BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(40), (uint)root.Length);
                 root.CopyTo(blob, 44);
+
                 return blob;
             }
 
             var bytes = Wrap();
+
             if (!TryResolve(bytes, 0, 255, 1, 5, out var ps) || ps != new RootTableBinding(0, 7, 0) ||
                 !TryResolve(bytes, 0, 255, 1, 1, out var vs) || vs != new RootTableBinding(1, 0, 0) ||
                 !TryResolve(bytes, 2, 28, 1, 5, out var cb) || cb.DescriptorIndex != 3 ||
@@ -299,12 +337,15 @@ internal static class RootDescriptorResolver
             }
 
             Write(40, 5); // overlapping visibility, ambiguous SRV
+
             if (TryResolve(Wrap(), 0, 255, 1, 5, out _))
             {
                 throw new InvalidOperationException("Ambiguous root descriptor accepted.");
             }
 
-            Write(40, 1); Write(second + rangeBytes - 4, 3); // overlaps CBV table storage
+            Write(40, 1);
+            Write(second + rangeBytes - 4, 3); // overlaps CBV table storage
+
             if (TryResolve(Wrap(), 0, 255, 1, 5, out _))
             {
                 throw new InvalidOperationException("Overlapping root table ranges accepted.");
@@ -312,12 +353,14 @@ internal static class RootDescriptorResolver
 
             Write(second + rangeBytes - 4, uint.MaxValue);
             Write(second + 4, uint.MaxValue);
+
             if (!TryResolve(Wrap(), 0, 300, 1, 5, out var unbounded) || unbounded.DescriptorIndex != 52)
             {
                 throw new InvalidOperationException("Unbounded root descriptor range refused.");
             }
 
             Write(20, 0x20);
+
             if (TryResolve(Wrap(), 0, 255, 1, 5, out _))
             {
                 throw new InvalidOperationException("Denied pixel stage root access accepted.");
@@ -326,22 +369,28 @@ internal static class RootDescriptorResolver
             Write(20, 0);
             var samplerOffset = root.Length;
             Array.Resize(ref root, samplerOffset + 52);
-            Write(12, 1); Write(16, (uint)samplerOffset);
-            Write(samplerOffset + 4, 3); Write(samplerOffset + 8, 3); Write(samplerOffset + 12, 3);
+            Write(12, 1);
+            Write(16, (uint)samplerOffset);
+            Write(samplerOffset + 4, 3);
+            Write(samplerOffset + 8, 3);
+            Write(samplerOffset + 12, 3);
             Write(samplerOffset + 36, 0x7f7fffff);
             Write(samplerOffset + 48, 5);
+
             if (!HasPointClampSampler(Wrap(), 0, 0, 5) || HasPointClampSampler(Wrap(), 0, 0, 1))
             {
                 throw new InvalidOperationException("Point/clamp sampler visibility contract failed.");
             }
 
             Write(samplerOffset + 4, 1);
+
             if (HasPointClampSampler(Wrap(), 0, 0, 5))
             {
                 throw new InvalidOperationException("Wrap sampler mistaken for point/clamp sampler.");
             }
         }
 
-        Console.WriteLine("[graphics-probe] Versioned root table resolution, register spaces, offsets and bounds passed (CPU only).");
+        Console.WriteLine(
+            "[graphics-probe] Versioned root table resolution, register spaces, offsets and bounds passed (CPU only).");
     }
 }

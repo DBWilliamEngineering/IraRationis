@@ -35,31 +35,31 @@ public static class DepthDownsampleCompiler
     // Matched by the full local archive container hash and verified cached vertex fetch.
     public const string VertexContainerHash = "1A3D9398072819719CFA29D1D2754CD206DC2EF24E6CC09C37C9FB31841EF284";
     public const string VertexHostSource = """
-        struct Output
-        {
-            float4 Position : SV_Position;
-            float2 Coordinates : TEXCOORD0;
-        };
-        Output main(float3 position : POSITION0, float2 uv : TEXCOORD0)
-        {
-            Output output;
-            output.Position = float4(position, 1.0f);
-            output.Coordinates = uv;
-            return output;
-        }
-        """;
+                                           struct Output
+                                           {
+                                               float4 Position : SV_Position;
+                                               float2 Coordinates : TEXCOORD0;
+                                           };
+                                           Output main(float3 position : POSITION0, float2 uv : TEXCOORD0)
+                                           {
+                                               Output output;
+                                               output.Position = float4(position, 1.0f);
+                                               output.Coordinates = uv;
+                                               return output;
+                                           }
+                                           """;
 
     // The host bind remaps the guest's table-0 t255, space1 to t0 and preserves s0 addressing.
     public const string HostSource = """
-        Texture2D<float> SourceDepth : register(t0);
-        SamplerState SourceSampler : register(s0);
+                                     Texture2D<float> SourceDepth : register(t0);
+                                     SamplerState SourceSampler : register(s0);
 
-        float main(float2 coordinates : TEXCOORD0) : SV_Depth
-        {
-            float4 depth = SourceDepth.GatherRed(SourceSampler, coordinates);
-            return max(max(depth.x, depth.y), max(depth.z, depth.w));
-        }
-        """;
+                                     float main(float2 coordinates : TEXCOORD0) : SV_Depth
+                                     {
+                                         float4 depth = SourceDepth.GatherRed(SourceSampler, coordinates);
+                                         return max(max(depth.x, depth.y), max(depth.z, depth.w));
+                                     }
+                                     """;
 
     public static bool TryTranslate(ReadOnlyMemory<byte> container, out string? source)
     {

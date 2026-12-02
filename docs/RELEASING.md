@@ -126,8 +126,8 @@ Distribution excludes PDB files. Local publication retains the matching NativeAO
 
 The current workflow has two separate mechanisms:
 
-- A successful push to `main` whose subject begins with an `R` revision followed by a colon can create an annotated revision tag. This existing `auto-tag` job has `contents: write` permission.
-- A pushed `v*` tag triggers validation and then `draft-release`, which creates a draft prerelease with the binary ZIP, matching tracked-source archive, and SHA-256 manifest. This job also has `contents: write`. An automatically created revision tag is not a `v*` tag and does not itself request this release flow.
+- After Native AOT validation succeeds, a push to `main` with an `R<number>:` commit subject creates an annotated tag and publishes a prerelease with generated release notes and the packaged assets in the same workflow run.
+- A pushed `v*` tag triggers validation and then `release`, which creates a draft prerelease with the binary ZIP, matching tracked-source archive, and SHA-256 manifest. This job also has `contents: write`. An automatically created revision tag is not a `v*` tag and does not itself request this release flow.
 
 The normal validation job is read-only. Tags do not change the assembly version automatically.
 
@@ -138,4 +138,4 @@ Before a version-tag release:
 3. Select a new `v*` tag, such as `v0.1.0`, for the validated source. Inspect the Actions result for that exact tagged commit.
 4. Download the archives, verify checksums and contents, and review the draft notes before publishing manually.
 
-The draft-release job does not publish automatically or overwrite an existing release. Inspect an existing draft if a rerun fails because its tag already has one. Successful packaging is separate evidence from working game startup, graphics correctness, or performance.
+The manual version-tag route creates a draft for review. Inspect an existing draft if a rerun fails because its tag already has one. Successful packaging is separate evidence from working game startup, graphics correctness, or performance.

@@ -155,6 +155,7 @@ public sealed unsafe partial class AudioMixerScheduling : IDisposable
         if (start >= image && start - image == ThreadWrapperRva && parameter != 0)
         {
             var read = (nuint)0;
+
             if (ReadProcessMemory(-1, (void*)parameter, &entry, (nuint)sizeof(nuint), &read) == 0 ||
                 read != (nuint)sizeof(nuint))
             {
@@ -208,11 +209,13 @@ public sealed unsafe partial class AudioMixerScheduling : IDisposable
             }
 
             uint taskIndex = 0;
+
             // The observed movie wrapper starts below normal. Avoid real-time priority;
             // give its producer a normal baseline and the separate Playback MMCSS class.
             if (movie)
             {
                 var previous = GetThreadPriority(-2);
+
                 if (previous != int.MaxValue && previous < 0 && SetThreadPriority(-2, 0) != 0)
                 {
                     scope._previousPriority = previous;

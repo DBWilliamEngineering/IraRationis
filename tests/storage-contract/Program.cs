@@ -40,7 +40,8 @@ staging.AsSpan().Fill(0xff);
 compressed.AsSpan().CopyTo(staging.AsSpan(4));
 var stagedSource = new ArraySegment<byte>(staging, 4, compressed.Length);
 Require(DirectStoragePayload.TryInflate(stagedSource, exact, true, out var stagedWritten)
-        && stagedWritten == expected.Length && exact.AsSpan().SequenceEqual(expected), "exact zlib from a staged segment");
+        && stagedWritten == expected.Length && exact.AsSpan().SequenceEqual(expected),
+    "exact zlib from a staged segment");
 var longer = new byte[expected.Length + 64];
 
 Require(!DirectStoragePayload.TryInflate(compressed, longer, true, out _), "short zlib rejected");

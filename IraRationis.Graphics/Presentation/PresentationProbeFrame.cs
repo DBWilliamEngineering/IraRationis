@@ -1,15 +1,15 @@
 /*
-* @file        PresentationProbeFrame.cs
-* @description Owns the back buffer, upload and allocator for one presentation probe slot.
-* @author      Damon William
-* @date        2026-11-27
-*
-* See the repository license and attribution notices.
-*/
+ * @file        PresentationProbeFrame.cs
+ * @description Owns the back buffer, upload and allocator for one presentation probe slot.
+ * @author      Damon William
+ * @date        2026-11-27
+ *
+ * See the repository license and attribution notices.
+ */
 
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
-using Win32 = global::TerraFX.Interop.Windows.Windows;
+using Win32 = TerraFX.Interop.Windows.Windows;
 using static TerraFX.Interop.DirectX.D3D12_COMMAND_LIST_TYPE;
 using static TerraFX.Interop.DirectX.D3D12_HEAP_FLAGS;
 using static TerraFX.Interop.DirectX.D3D12_RESOURCE_BARRIER_TYPE;
@@ -31,12 +31,12 @@ internal sealed unsafe class PresentationProbeFrame : IDisposable
     private const int GreenChannelShift = 8;
     private const int BlueChannelShift = 16;
     private const uint OpaqueRgba8Alpha = 0xFF000000;
-
-    private ComPtr<ID3D12Resource> _target;
-    private ComPtr<ID3D12Resource> _upload;
     private ComPtr<ID3D12CommandAllocator> _allocator;
     private D3D12_PLACED_SUBRESOURCE_FOOTPRINT _footprint;
     private byte* _mappedUpload;
+
+    private ComPtr<ID3D12Resource> _target;
+    private ComPtr<ID3D12Resource> _upload;
 
     internal ID3D12CommandAllocator* Allocator
     {
@@ -46,11 +46,29 @@ internal sealed unsafe class PresentationProbeFrame : IDisposable
         }
     }
 
-    internal ulong FenceValue { get; set; }
+    internal ulong FenceValue
+    {
+        get;
+        set;
+    }
+
+    public void Dispose()
+    {
+        if (_mappedUpload != null)
+        {
+            _upload.Get()->Unmap(0, null);
+            _mappedUpload = null;
+        }
+
+        _allocator.Dispose();
+        _upload.Dispose();
+        _target.Dispose();
+    }
 
     internal int Create(ID3D12Device* device, IDXGISwapChain3* swapChain, uint index, D3D12_HEAP_TYPE heapType)
     {
         int result;
+
         fixed (ID3D12Resource** target = _target)
         {
             result = swapChain->GetBuffer(index, Win32.__uuidof<ID3D12Resource>(), (void**)target);
@@ -106,19 +124,6 @@ internal sealed unsafe class PresentationProbeFrame : IDisposable
             return device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
                 Win32.__uuidof<ID3D12CommandAllocator>(), (void**)allocator);
         }
-    }
-
-    public void Dispose()
-    {
-        if (_mappedUpload != null)
-        {
-            _upload.Get()->Unmap(0, null);
-            _mappedUpload = null;
-        }
-
-        _allocator.Dispose();
-        _upload.Dispose();
-        _target.Dispose();
     }
 
     internal void Fill(int width, int height, uint frameNumber)

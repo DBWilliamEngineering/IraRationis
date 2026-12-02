@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 using System.Buffers.Binary;
 using IraRationis.Shaders.Native;
 
@@ -12,7 +13,8 @@ internal static class Rdna2EntryPreludeTests
         var first = Convert.FromHexString("E23680D5963DFF03DC20FCBE0300A0BF800383BE000081BF00009FBF");
         var other = (byte[])first.Clone();
         other[8] ^= 0x31; // The unused literal does not affect V_NOP.
-        Require(Rdna2EntryPrelude.TrySkip(first, out var offset) && offset == 16, "prelude literal and prefetch length");
+        Require(Rdna2EntryPrelude.TrySkip(first, out var offset) && offset == 16,
+            "prelude literal and prefetch length");
         Require(Rdna2EntryPrelude.MatchesStraightLineBody(first, body), "canonical body");
         Require(Rdna2EntryPrelude.MatchesStraightLineBody(other, body), "different inert literal");
         Require(Rdna2EntryPrelude.MatchesStraightLineBody(body, body), "no prelude or padding");

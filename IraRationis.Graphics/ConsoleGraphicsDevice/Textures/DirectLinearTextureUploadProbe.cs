@@ -20,7 +20,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         const uint rowPitch = D3D12.D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
         const int pixelSeed = 71;
         const uint format = HostTextureViewFormats.Rgba8Unorm;
-        var description = RasterTexture(width, height, flags: 0);
+        var description = RasterTexture(width, height, 0);
         var guestDescription = description;
         guestDescription.Layout = (uint)D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
@@ -55,7 +55,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var footprint = new HostTextureTransferFootprint(0, format, width, height, rowPitch, 0);
 
-        VerifyHostTextureRoundTrip(queue, description, [footprint], activePixels, utility, deferUpload: false);
+        VerifyHostTextureRoundTrip(queue, description, [footprint], activePixels, utility, false);
         Console.WriteLine("[graphics-probe] Direct linear texture upload GPU readback and pitch checks passed.");
     }
 }

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 namespace IraRationis.Graphics.Resources;
 
 /// <summary>Conservative historical union. Caller serializes access; no removal on free.</summary>
 internal sealed class GpuWriteRangeHistory
 {
-    private readonly List<(ulong Start, ulong End)> _ranges = new();
     private readonly int _capacity;
+    private readonly List<(ulong Start, ulong End)> _ranges = new();
 
     internal GpuWriteRangeHistory(int capacity)
     {
@@ -21,8 +22,9 @@ internal sealed class GpuWriteRangeHistory
         }
 
         var end = start + bytes;
-        var first = LowerBound(start, includeAdjacent: true);
+        var first = LowerBound(start, true);
         var last = first;
+
         while (last < _ranges.Count && _ranges[last].Start <= end)
         {
             start = Math.Min(start, _ranges[last].Start);
@@ -42,6 +44,7 @@ internal sealed class GpuWriteRangeHistory
         else
         {
             _ranges[first] = (start, end);
+
             if (last - first > 1)
             {
                 _ranges.RemoveRange(first + 1, last - first - 1);
@@ -58,7 +61,8 @@ internal sealed class GpuWriteRangeHistory
             return true;
         }
 
-        var index = LowerBound(start, includeAdjacent: false);
+        var index = LowerBound(start, false);
+
         return index < _ranges.Count && _ranges[index].Start < start + bytes;
     }
 
@@ -66,10 +70,12 @@ internal sealed class GpuWriteRangeHistory
     {
         var low = 0;
         var high = _ranges.Count;
+
         while (low < high)
         {
             var middle = low + ((high - low) >> 1);
             var end = _ranges[middle].End;
+
             if (end < start || (!includeAdjacent && end == start))
             {
                 low = middle + 1;

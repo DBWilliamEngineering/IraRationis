@@ -39,7 +39,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool TryReserveRectangleUpload(RecordedCommandState state, int bytes, out RecordedUploadSlice slice)
     {
-        return TryReserveDrawUpload(state, bytes, allowSharedPage: true, out slice);
+        return TryReserveDrawUpload(state, bytes, true, out slice);
     }
 
     private static bool TryReserveDrawUpload(RecordedCommandState state, int bytes, bool allowSharedPage,
@@ -76,6 +76,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var remainingBudget = UploadBudget - state.UploadBytes;
+
         if ((ulong)pageBytes > remainingBudget)
         {
             pageBytes = 0;
@@ -144,6 +145,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (pool.TryRent(device, bytes, out buffer))
             {
                 Interlocked.Increment(ref _recycledRectangleUploadBuffers);
+
                 if (bytes == RectangleUploadPageBytes)
                 {
                     Interlocked.Increment(ref _recycledRectangleUploadPages);
@@ -366,11 +368,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             upperCapacity != MinimumLargeRectangleUpload ||
             GetRectangleUploadPageSize(mediumRequestBytes, true, true) != 0)
         {
-            throw new InvalidOperationException("Medium rectangle recycling capacity or dedicated upload checks failed.");
+            throw new InvalidOperationException(
+                "Medium rectangle recycling capacity or dedicated upload checks failed.");
         }
 
         var buffer = new RectangleUploadBuffer(1, 2, 0x10000, allocationBytes);
         var pool = new RectangleUploadBufferPool(RectangleUploadPageBytes);
+
         if (pool.TryRent(buffer.Device, allocationBytes, out _) || !pool.TryReturn(buffer) ||
             pool.TryRent(buffer.Device, allocationBytes - RecycledUploadAlignment, out _) ||
             !pool.TryRent(buffer.Device, allocationBytes, out var rented) || rented != buffer ||
@@ -383,6 +387,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         for (var index = 0; index < 8; index++)
         {
             var page = new RectangleUploadBuffer(buffer.Device, 100 + index, 0x20000, RectangleUploadPageBytes);
+
             if (!pool.TryReturn(page))
             {
                 throw new InvalidOperationException("Rectangle upload pool refused an eligible small page.");
@@ -390,6 +395,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var excessPage = new RectangleUploadBuffer(buffer.Device, 108, 0x20000, RectangleUploadPageBytes);
+
         if (pool.TryReturn(excessPage) || !pool.TryReturn(buffer) ||
             !pool.TryRent(buffer.Device, RectangleUploadPageBytes, out _) || !pool.TryReturn(excessPage))
         {
@@ -403,18 +409,21 @@ public static unsafe partial class ConsoleGraphicsDevice
         };
         var upload = new RectangleUpload(0, 0, 0, default);
         var boundary = new RectangleDrawBoundary(upload, true);
+
         if (WasCompletedRectangleSlice(boundary))
         {
             throw new InvalidOperationException("Unsubmitted rectangle allowed upload recycling.");
         }
 
         upload.Phase = 1;
+
         if (WasCompletedRectangleSlice(boundary) || CanRecycleRectangleUploads(state, true, 0))
         {
             throw new InvalidOperationException("In-flight rectangle allowed upload recycling.");
         }
 
         upload.Phase = 2;
+
         if (!WasCompletedRectangleSlice(boundary) || WasCompletedRectangleSlice(boundary with { Complete = false }) ||
             CanRecycleRectangleUploads(state, false, 1) || !CanRecycleRectangleUploads(state, true, 1))
         {

@@ -129,8 +129,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             fixed (byte* pixelBytes = pixel)
             {
                 var state = CreateEntityMaskHostState((ID3D12RootSignature*)nativeRoot);
-                state.VS = new D3D12_SHADER_BYTECODE { pShaderBytecode = vertexBytes, BytecodeLength = (nuint)vertex.Length };
-                state.PS = new D3D12_SHADER_BYTECODE { pShaderBytecode = pixelBytes, BytecodeLength = (nuint)pixel.Length };
+                state.VS = new D3D12_SHADER_BYTECODE
+                    { pShaderBytecode = vertexBytes, BytecodeLength = (nuint)vertex.Length };
+                state.PS = new D3D12_SHADER_BYTECODE
+                    { pShaderBytecode = pixelBytes, BytecodeLength = (nuint)pixel.Length };
                 var pipelineId = PipelineId;
 
                 result = _host->CreateGraphicsPipelineState(&state, &pipelineId, &nativePipeline);
@@ -280,7 +282,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             _host->CreateShaderResourceView((ID3D12Resource*)depthSource, &depthSrv,
                 heap->GetCPUDescriptorHandleForHeapStart());
 
-            RecordEntityMaskProbeInputs(commands, colorTargets, renderViews, depthSource, depthTarget, sourceView, targetView);
+            RecordEntityMaskProbeInputs(commands, colorTargets, renderViews, depthSource, depthTarget, sourceView,
+                targetView);
             commands->SetDescriptorHeaps(1, &heap);
             commands->SetGraphicsRootSignature((ID3D12RootSignature*)root);
             commands->SetGraphicsRootDescriptorTable(0, heap->GetGPUDescriptorHandleForHeapStart());
@@ -303,7 +306,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             RecordEntityMaskProbeCopies(commands, colorTargets, depthTarget, readback, footprints);
             utility.SubmitAndWait(Host(queue));
             VerifyEntityMaskProbeReadback(readback, bytes, footprints);
-            Console.WriteLine("[graphics-probe] Entity-mask fullscreen clear and depth copy passed GPU readback for three RTVs, depth and stencil.");
+            Console.WriteLine(
+                "[graphics-probe] Entity-mask fullscreen clear and depth copy passed GPU readback for three RTVs, depth and stencil.");
         }
         finally
         {
@@ -428,9 +432,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         *footprint = default;
         _host->GetCopyableFootprints(&description, plane, 1, offset, footprint, null, &rowBytes, null);
 
-        if (footprint->Footprint.Width != EntityMaskProbeExtent || footprint->Footprint.Height != EntityMaskProbeExtent ||
-            footprint->Offset != offset || rowBytes != (ulong)(EntityMaskProbeExtent * texelBytes) ||
-            footprint->Footprint.RowPitch < rowBytes)
+        if (footprint->Footprint.Width != EntityMaskProbeExtent || footprint->Footprint.Height != EntityMaskProbeExtent
+                                                                ||
+                                                                footprint->Offset != offset
+                                                                || rowBytes != (ulong)(EntityMaskProbeExtent
+                                                                    * texelBytes) ||
+                                                                footprint->Footprint.RowPitch < rowBytes)
         {
             throw new InvalidOperationException("Entity-mask probe returned an invalid copy footprint.");
         }
@@ -498,22 +505,26 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                     if (new ReadOnlySpan<byte>(color, EntityMaskProbeExtent * channels).ContainsAnyExcept((byte)0))
                     {
-                        throw new InvalidOperationException($"Entity-mask RTV {targetIndex} row {row} was not cleared.");
+                        throw new InvalidOperationException(
+                            $"Entity-mask RTV {targetIndex} row {row} was not cleared.");
                     }
                 }
 
-                var depth = (float*)EntityMaskProbeReadbackRow((byte*)mapped, footprints[EntityMaskProbeDepthSlot], row);
+                var depth = (float*)EntityMaskProbeReadbackRow((byte*)mapped, footprints[EntityMaskProbeDepthSlot],
+                    row);
                 var stencil = EntityMaskProbeReadbackRow((byte*)mapped, footprints[EntityMaskProbeStencilSlot], row);
 
                 for (var column = 0; column < EntityMaskProbeExtent; column++)
                 {
                     var expected = EntityMaskProbeDepth(row, column);
 
-                    if (!float.IsFinite(depth[column]) || Math.Abs(depth[column] - expected) > EntityMaskProbeDepthTolerance ||
+                    if (!float.IsFinite(depth[column])
+                        || Math.Abs(depth[column] - expected) > EntityMaskProbeDepthTolerance ||
                         stencil[column] != 0)
                     {
-                        throw new InvalidOperationException($"Entity-mask pixel ({column}, {row}) expected depth {expected:R} " +
-                                                            $"and stencil zero. Read depth {depth[column]:R} and stencil {stencil[column]}.");
+                        throw new InvalidOperationException(
+                            $"Entity-mask pixel ({column}, {row}) expected depth {expected:R} " +
+                            $"and stencil zero. Read depth {depth[column]:R} and stencil {stencil[column]}.");
                     }
                 }
             }
@@ -527,7 +538,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static byte* EntityMaskProbeReadbackRow(byte* data, D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout, int row)
     {
-        return data + (nuint)layout.Offset + (nuint)layout.Footprint.RowPitch * (nuint)row;
+        return data + (nuint)layout.Offset + layout.Footprint.RowPitch * (nuint)row;
     }
 
     private static float EntityMaskProbeDepth(int row, int column)

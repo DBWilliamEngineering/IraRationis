@@ -624,7 +624,8 @@ public sealed unsafe class MovieAudioImportTrace : IImportResolver, IDisposable
 
     private bool ReportSample(TimeSpan elapsed, long timestamp, string report)
     {
-        Note(FormattableString.Invariant($"elapsedMs={elapsed.TotalMilliseconds:F0}; qpc={timestamp}; qpcFrequency={Stopwatch.Frequency}; {report}"));
+        Note(FormattableString.Invariant(
+            $"elapsedMs={elapsed.TotalMilliseconds:F0}; qpc={timestamp}; qpcFrequency={Stopwatch.Frequency}; {report}"));
 
         if (Interlocked.Increment(ref _reports) < MaximumReports)
         {

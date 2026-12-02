@@ -1,9 +1,9 @@
 /*
-* @file        D3D12MemoryProbeSession.cs
-* @description Owns the D3D12 resources and GPU timing for one synthetic memory benchmark mode.
-* @author      Damon William
-* @date        2026-11-27
-*/
+ * @file        D3D12MemoryProbeSession.cs
+ * @description Owns the D3D12 resources and GPU timing for one synthetic memory benchmark mode.
+ * @author      Damon William
+ * @date        2026-11-27
+ */
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Diagnostics;
@@ -19,7 +19,7 @@ using static TerraFX.Interop.DirectX.D3D12_COMMAND_LIST_TYPE;
 using static TerraFX.Interop.DirectX.D3D12_HEAP_TYPE;
 using static TerraFX.Interop.DirectX.D3D12_RESOURCE_FLAGS;
 using static TerraFX.Interop.DirectX.D3D12_RESOURCE_STATES;
-using Win32 = global::TerraFX.Interop.Windows.Windows;
+using Win32 = TerraFX.Interop.Windows.Windows;
 
 namespace IraRationis.Cli.Diagnostics.Memory;
 
@@ -44,55 +44,55 @@ internal sealed unsafe class D3D12MemoryProbeSession(MemoryResidency mode, ulong
     private const uint ShaderOptimizationLevel3 = 1U << 15;
 
     private static readonly byte[] Shader = Encoding.UTF8.GetBytes(FormattableString.Invariant($$"""
-        #define LANES {{LaneCount}}
-        #define WORDS_PER_LANE {{WordsPerLane}}
-        #define WORD_BYTES {{sizeof(uint)}}
-        ByteAddressBuffer inputData : register(t0);
-        RWByteAddressBuffer outputData : register(u0);
-        groupshared uint sums[LANES];
+          #define LANES {{LaneCount}}
+          #define WORDS_PER_LANE {{WordsPerLane}}
+          #define WORD_BYTES {{sizeof(uint)}}
+          ByteAddressBuffer inputData : register(t0);
+          RWByteAddressBuffer outputData : register(u0);
+          groupshared uint sums[LANES];
 
-        [numthreads(LANES, 1, 1)]
-        void main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
-        {
-            uint total = 0;
-            [unroll]
-            for (uint word = 0; word < WORDS_PER_LANE; ++word)
-            {
-                uint index = group.x * LANES * WORDS_PER_LANE + word * LANES + lane;
-                total += inputData.Load(index * WORD_BYTES);
-            }
+          [numthreads(LANES, 1, 1)]
+          void main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
+          {
+              uint total = 0;
+              [unroll]
+              for (uint word = 0; word < WORDS_PER_LANE; ++word)
+              {
+                  uint index = group.x * LANES * WORDS_PER_LANE + word * LANES + lane;
+                  total += inputData.Load(index * WORD_BYTES);
+              }
 
-            sums[lane] = total;
-            GroupMemoryBarrierWithGroupSync();
-            for (uint stride = LANES / 2; stride > 0; stride >>= 1)
-            {
-                if (lane < stride) sums[lane] += sums[lane + stride];
-                GroupMemoryBarrierWithGroupSync();
-            }
+              sums[lane] = total;
+              GroupMemoryBarrierWithGroupSync();
+              for (uint stride = LANES / 2; stride > 0; stride >>= 1)
+              {
+                  if (lane < stride) sums[lane] += sums[lane + stride];
+                  GroupMemoryBarrierWithGroupSync();
+              }
 
-            if (lane == 0) outputData.Store(group.x * WORD_BYTES, sums[0]);
-        }
-        """));
-
-    private ComPtr<ID3D12Device> _device;
-    private ComPtr<ID3D12CommandQueue> _queue;
+              if (lane == 0) outputData.Store(group.x * WORD_BYTES, sums[0]);
+          }
+          """));
     private ComPtr<ID3D12CommandAllocator> _allocator;
     private ComPtr<ID3D12GraphicsCommandList> _commands;
+    private HANDLE _completion;
+    private void* _cpuAddress;
+
+    private ComPtr<ID3D12Device> _device;
+    private ComPtr<ID3D12Heap> _existingHeap;
     private ComPtr<ID3D12Fence> _fence;
-    private ComPtr<ID3D12RootSignature> _root;
+    private ulong _fenceValue;
+    private ComPtr<ID3D12Resource> _output;
     private ComPtr<ID3D12PipelineState> _pipeline;
     private ComPtr<ID3D12QueryHeap> _queries;
-    private ComPtr<ID3D12Heap> _existingHeap;
+    private ComPtr<ID3D12CommandQueue> _queue;
+    private void* _ram;
+    private ComPtr<ID3D12Resource> _readback;
+    private ComPtr<ID3D12RootSignature> _root;
     private ComPtr<ID3D12Resource> _source;
     private ComPtr<ID3D12Resource> _staging;
-    private ComPtr<ID3D12Resource> _output;
-    private ComPtr<ID3D12Resource> _readback;
-    private ComPtr<ID3D12Resource> _timestamps;
-    private HANDLE _completion;
-    private void* _ram;
-    private void* _cpuAddress;
-    private ulong _fenceValue;
     private ulong _timestampFrequency;
+    private ComPtr<ID3D12Resource> _timestamps;
 
     internal nuint CpuAddress
     {
@@ -108,6 +108,44 @@ internal sealed unsafe class D3D12MemoryProbeSession(MemoryResidency mode, ulong
         {
             return _source.Get()->GetGPUVirtualAddress();
         }
+    }
+
+    public void Dispose()
+    {
+        if (_completion != default)
+        {
+            _ = Win32.CloseHandle(_completion);
+            _completion = default;
+        }
+
+        if (_cpuAddress != null && _ram == null)
+        {
+            _source.Get()->Unmap(0, null);
+        }
+
+        _cpuAddress = null;
+        _commands.Dispose();
+        _allocator.Dispose();
+        _fence.Dispose();
+        _queue.Dispose();
+        _queries.Dispose();
+        _pipeline.Dispose();
+        _root.Dispose();
+        _timestamps.Dispose();
+        _readback.Dispose();
+        _output.Dispose();
+        _staging.Dispose();
+        _source.Dispose();
+        _existingHeap.Dispose();
+
+        if (_ram != null)
+        {
+            _ = Win32.VirtualFree(_ram, 0, MEM.MEM_RELEASE);
+
+            _ram = null;
+        }
+
+        _device.Dispose();
     }
 
     internal static void ReadAdapter(uint index, out string name, out ulong dedicatedBytes)
@@ -224,44 +262,6 @@ internal sealed unsafe class D3D12MemoryProbeSession(MemoryResidency mode, ulong
             new MemoryProbeSample(stagingMs, copyMs, computeMs, submitMs, mismatches);
     }
 
-    public void Dispose()
-    {
-        if (_completion != default)
-        {
-            _ = Win32.CloseHandle(_completion);
-            _completion = default;
-        }
-
-        if (_cpuAddress != null && _ram == null)
-        {
-            _source.Get()->Unmap(0, null);
-        }
-
-        _cpuAddress = null;
-        _commands.Dispose();
-        _allocator.Dispose();
-        _fence.Dispose();
-        _queue.Dispose();
-        _queries.Dispose();
-        _pipeline.Dispose();
-        _root.Dispose();
-        _timestamps.Dispose();
-        _readback.Dispose();
-        _output.Dispose();
-        _staging.Dispose();
-        _source.Dispose();
-        _existingHeap.Dispose();
-
-        if (_ram != null)
-        {
-            _ = Win32.VirtualFree(_ram, 0, MEM.MEM_RELEASE);
-
-            _ram = null;
-        }
-
-        _device.Dispose();
-    }
-
     private static void OpenAdapter(uint index, ref ComPtr<IDXGIAdapter1> adapter, out DXGI_ADAPTER_DESC1 description)
     {
         ComPtr<IDXGIFactory6> factory = default;
@@ -312,6 +312,7 @@ internal sealed unsafe class D3D12MemoryProbeSession(MemoryResidency mode, ulong
 
                 break;
             }
+
             case MemoryResidency.MirroredLocal or MemoryResidency.ExistingSystemHeap:
             {
                 _ram =
@@ -333,11 +334,13 @@ internal sealed unsafe class D3D12MemoryProbeSession(MemoryResidency mode, ulong
         {
             case MemoryResidency.ExistingSystemHeap:
                 CreateExistingHeapSource();
+
                 break;
 
             case MemoryResidency.MirroredLocal:
                 Allocate(ref _staging, D3D12_HEAP_TYPE_UPLOAD, bytes, D3D12_RESOURCE_STATE_GENERIC_READ);
                 Allocate(ref _source, D3D12_HEAP_TYPE_DEFAULT, bytes, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+
                 break;
 
             case MemoryResidency.SystemUpload:
@@ -349,6 +352,7 @@ internal sealed unsafe class D3D12MemoryProbeSession(MemoryResidency mode, ulong
                 void* mapped = null;
                 Check(_source.Get()->Map(0, &noRead, &mapped));
                 _cpuAddress = mapped;
+
                 break;
 
             default:
@@ -438,6 +442,7 @@ internal sealed unsafe class D3D12MemoryProbeSession(MemoryResidency mode, ulong
                 D3D_ROOT_SIGNATURE_VERSION.D3D_ROOT_SIGNATURE_VERSION_1, serializedRoot.GetAddressOf(), null));
 
             var blob = serializedRoot.Get();
+
             fixed (ID3D12RootSignature** root = _root)
             {
                 Check(_device.Get()->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
@@ -512,7 +517,8 @@ internal sealed unsafe class D3D12MemoryProbeSession(MemoryResidency mode, ulong
 
         fixed (ID3D12QueryHeap** queries = _queries)
         {
-            Check(_device.Get()->CreateQueryHeap(&queryDescription, Win32.__uuidof<ID3D12QueryHeap>(), (void**)queries));
+            Check(_device.Get()->CreateQueryHeap(&queryDescription, Win32.__uuidof<ID3D12QueryHeap>(),
+                (void**)queries));
         }
 
         fixed (ID3D12Fence** fence = _fence)

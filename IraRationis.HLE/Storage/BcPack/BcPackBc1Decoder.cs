@@ -1,13 +1,13 @@
 /*
-* @file        BcPackBc1Decoder.cs
-* @description Reconstructs BC1 blocks from validated BCPack symbol streams.
-* @author      Damon William
-* @date        2026-11-27
-*
-* @details     The caller supplies staging storage and publishes it only after the complete stream is validated.
-*
-* See the repository license and attribution notices.
-*/
+ * @file        BcPackBc1Decoder.cs
+ * @description Reconstructs BC1 blocks from validated BCPack symbol streams.
+ * @author      Damon William
+ * @date        2026-11-27
+ *
+ * @details     The caller supplies staging storage and publishes it only after the complete stream is validated.
+ *
+ * See the repository license and attribution notices.
+ */
 
 using System.Buffers.Binary;
 
@@ -31,9 +31,11 @@ internal static class BcPackBc1Decoder
     {
         failure = "none";
         failedBlock = -1;
+
         if (source.IsEmpty || destination.IsEmpty || destination.Length % BlockBytes != 0)
         {
             failure = "invalid-length";
+
             return false;
         }
 
@@ -54,12 +56,15 @@ internal static class BcPackBc1Decoder
             {
                 failure = "entropy-unit";
                 failedBlock = block;
+
                 return false;
             }
+
             if (!TryReconstructBlock(symbols, destination, block, dictionary))
             {
                 failure = "block-reconstruction";
                 failedBlock = block;
+
                 return false;
             }
         }
@@ -68,8 +73,10 @@ internal static class BcPackBc1Decoder
         {
             failure = "entropy-finish";
             failedBlock = blockCount;
+
             return false;
         }
+
         return true;
     }
 

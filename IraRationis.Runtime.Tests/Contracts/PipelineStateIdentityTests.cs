@@ -18,6 +18,7 @@ internal static class PipelineStateIdentityTests
         for (var target = 0; target < 8; target++)
         {
             var start = 12 + target * 40;
+
             for (var field = 0; field < fields.Length; field++)
             {
                 BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(start + field * 4), fields[field]);

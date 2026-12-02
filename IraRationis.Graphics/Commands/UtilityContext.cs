@@ -236,6 +236,7 @@ internal sealed unsafe class UtilityContext : IDisposable
         }
 
         Span<nint> lists = stackalloc nint[contexts.Length];
+
         for (var index = 0; index < contexts.Length; index++)
         {
             var context = contexts[index];
@@ -259,6 +260,7 @@ internal sealed unsafe class UtilityContext : IDisposable
         }
 
         GraphicsDevice.CheckHostResult(((ID3D12GraphicsCommandList*)List)->Close(), "R53 utility close");
+
         if (_snapshot is { } snapshot)
         {
             _versions!.MarkSubmitted(snapshot);
@@ -282,6 +284,7 @@ internal sealed unsafe class UtilityContext : IDisposable
         }
 
         _completed = true;
+
         if (_snapshot is { } done)
         {
             _versions!.CompleteAfterFenceWait(done);

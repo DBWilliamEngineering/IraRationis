@@ -336,15 +336,15 @@ public static class IndexedUiCompiler
         """;
 
     private const string BatchedDualTextureVaryings = """
-        struct Varyings
-        {
-            float4 color : COLOR0;
-            float4 batchAndOpacity : COLOR1;
-            float4 addend : TEXCOORD0;
-            float4 multiplier : TEXCOORD1;
-            float4 position : SV_Position;
-        };
-        """;
+                                                      struct Varyings
+                                                      {
+                                                          float4 color : COLOR0;
+                                                          float4 batchAndOpacity : COLOR1;
+                                                          float4 addend : TEXCOORD0;
+                                                          float4 multiplier : TEXCOORD1;
+                                                          float4 position : SV_Position;
+                                                      };
+                                                      """;
 
     public const string BatchedDualTextureVertexSource = BatchedDualTextureVaryings + """
         struct BatchParameters
@@ -395,46 +395,46 @@ public static class IndexedUiCompiler
             float2 textureExtent;
         };
         """ + HalfExport + """
-        float LegacyMultiply(float first, float second)
-        {
-            return first == 0.0f || second == 0.0f ? 0.0f : first * second;
-        }
+                           float LegacyMultiply(float first, float second)
+                           {
+                               return first == 0.0f || second == 0.0f ? 0.0f : first * second;
+                           }
 
-        float4 main(Varyings input) : SV_Target0
-        {
-            float4 color = saturate(mad(input.multiplier, input.color, input.addend));
-            precise float opacity = LegacyMultiply(color.a, input.batchAndOpacity.a);
-            const float packedIdCount = 65536.0f;
-            const float unsignedConversionLimit = 4294967296.0f;
+                           float4 main(Varyings input) : SV_Target0
+                           {
+                               float4 color = saturate(mad(input.multiplier, input.color, input.addend));
+                               precise float opacity = LegacyMultiply(color.a, input.batchAndOpacity.a);
+                               const float packedIdCount = 65536.0f;
+                               const float unsignedConversionLimit = 4294967296.0f;
 
-            [branch] if (coverageOpacity == 1.0f ||
-                (selectionId >= packedIdCount && selectionId < unsignedConversionLimit))
-            {
-                return float4(HalfRtz(color.r), HalfRtz(color.g), HalfRtz(color.b), HalfRtz(opacity));
-            }
+                               [branch] if (coverageOpacity == 1.0f ||
+                                   (selectionId >= packedIdCount && selectionId < unsignedConversionLimit))
+                               {
+                                   return float4(HalfRtz(color.r), HalfRtz(color.g), HalfRtz(color.b), HalfRtz(opacity));
+                               }
 
-            precise float2 inverseExtent = rcp(screenExtent);
-            precise float2 screenUv = float2(LegacyMultiply(input.position.x, inverseExtent.x),
-                LegacyMultiply(input.position.y, inverseExtent.y));
-            precise float2 texel = float2(LegacyMultiply(screenUv.x, textureExtent.x),
-                LegacyMultiply(screenUv.y, textureExtent.y));
-            int3 sampleAddress = int3((int2)texel, 0);
-            uint2 selectionBytes = (uint2)(selectionTexture.Load(sampleAddress).ba * 255.0f);
-            uint packedId = selectionBytes.x | (selectionBytes.y << 8);
+                               precise float2 inverseExtent = rcp(screenExtent);
+                               precise float2 screenUv = float2(LegacyMultiply(input.position.x, inverseExtent.x),
+                                   LegacyMultiply(input.position.y, inverseExtent.y));
+                               precise float2 texel = float2(LegacyMultiply(screenUv.x, textureExtent.x),
+                                   LegacyMultiply(screenUv.y, textureExtent.y));
+                               int3 sampleAddress = int3((int2)texel, 0);
+                               uint2 selectionBytes = (uint2)(selectionTexture.Load(sampleAddress).ba * 255.0f);
+                               uint packedId = selectionBytes.x | (selectionBytes.y << 8);
 
-            [branch] if (packedId == (uint)selectionId)
-            {
-                float coverage = coverageTexture.Load(sampleAddress).r;
+                               [branch] if (packedId == (uint)selectionId)
+                               {
+                                   float coverage = coverageTexture.Load(sampleAddress).r;
 
-                if (coverageThreshold < coverage)
-                {
-                    opacity = LegacyMultiply(coverageOpacity, opacity);
-                }
-            }
+                                   if (coverageThreshold < coverage)
+                                   {
+                                       opacity = LegacyMultiply(coverageOpacity, opacity);
+                                   }
+                               }
 
-            return float4(HalfRtz(color.r), HalfRtz(color.g), HalfRtz(color.b), HalfRtz(opacity));
-        }
-        """;
+                               return float4(HalfRtz(color.r), HalfRtz(color.g), HalfRtz(color.b), HalfRtz(opacity));
+                           }
+                           """;
 
     public static bool TryClassify(string vertex, string pixel, out IndexedUiVariant variant)
     {
@@ -509,7 +509,9 @@ public static class IndexedUiCompiler
     public static int TextureCount(IndexedUiVariant variant)
     {
         return variant is IndexedUiVariant.Dithered or IndexedUiVariant.DualAlphaMask or
-            IndexedUiVariant.BatchedDualTexture ? 2 : 1;
+            IndexedUiVariant.BatchedDualTexture
+            ? 2
+            : 1;
     }
 
     public static int BatchConstantBytes(IndexedUiVariant variant)

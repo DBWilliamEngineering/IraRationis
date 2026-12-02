@@ -7,4 +7,7 @@
 
 namespace IraRationis.Shaders.Mesh;
 
-public readonly record struct MeshDecorationBindings(uint FirstTextureIndex, uint SecondTextureIndex, uint SamplerIndex);
+public readonly record struct MeshDecorationBindings(
+    uint FirstTextureIndex,
+    uint SecondTextureIndex,
+    uint SamplerIndex);

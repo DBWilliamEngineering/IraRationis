@@ -30,6 +30,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const string IndexedUiVertexShaderProfile = "vs_5_1";
     private const string IndexedUiPixelShaderProfile = "ps_5_1";
     private const int MaximumRecordedIndexedUiPipelines = 64;
+
+    private const int IndexedUiSkippedPreparation = 3;
+    private const int IndexedUiSkippedCompletion = 4;
     private static readonly ConditionalWeakTable<RecordedCommandState, Dictionary<nint, IndexedUiPipeline>>
         IndexedUiRecordingPipelines = new();
     private static readonly NativePipelineCache<GraphicsPipelineMetadata, IndexedUiPipeline> SharedIndexedUiPipelines =
@@ -38,6 +41,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static readonly object TextureAccessSupportGate = new();
     private static readonly Dictionary<uint, D3D12_FORMAT_SUPPORT1> TextureAccessSupport = new();
     private static nint _textureAccessSupportDevice;
+    private static readonly bool EnableUnresolvedUiProducerProbe =
+        Environment.GetEnvironmentVariable("IRX_PROBE_SKIP_UNRESOLVED_INDEXED_UI") == "1";
+    private static long _unresolvedIndexedUiDraws;
 
     private static bool RejectIndexedUi(string reason)
     {
@@ -80,6 +86,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var d = ((ResourceObject*)source.Resource)->Description;
         var view = source.Description;
+
         if (d.Dimension != 3 || d.Width < 64 || d.Height < 64 || d.SampleCount != 1 || d.MipLevels == 0 ||
             d.DepthOrArraySize < 32 || (d.Flags & 8U) != 0
             || !HostTextureViewFormats.TryGetColorCopyFormat(d.Format, out _))
@@ -105,6 +112,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryTranslateUiSampler(DescriptorMetadata record, out D3D12_SAMPLER_DESC sampler)
     {
         sampler = default;
+
         if (record.Description is not { } bytes)
         {
             return false;
@@ -136,6 +144,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var u = ReadDescriptorUInt32(bytes, 24);
         var v = ReadDescriptorUInt32(bytes, 28);
         var w = ReadDescriptorUInt32(bytes, 32);
+
         if (mag is < 1 or > 3 || min is < 1 or > 3 || mip is < 1 or > 2 || comparison is not (0 or 1) ||
             reduction > 2 || u is < 1 or > 5 || v is < 1 or > 5 || w is < 1 or > 5)
         {
@@ -152,6 +161,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         words[4] = ReadDescriptorUInt32(bytes, 48);
         words[5] = Math.Clamp(ReadDescriptorUInt32(bytes, 52), 1U, 16U);
         words[6] = 1;
+
         for (var i = 0; i < 4; i++)
         {
             words[7 + i] = ReadDescriptorUInt32(bytes, 68 + i * 4);
@@ -179,6 +189,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         words[13] = 1;
         words[16] = 1;
         var record = new DescriptorMetadata(61, 0, 0, 0, 0, bytes, null);
+
         if (!TryTranslateUiSampler(record, out var sampler) || (uint)sampler.Filter != 5 ||
             (uint)sampler.AddressU != 1 || (uint)sampler.AddressV != 3 || sampler.MaxLOD != 12.0f)
         {
@@ -186,18 +197,21 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         words[5] = 1;
+
         if (!TryTranslateUiSampler(record, out sampler) || (uint)sampler.Filter != 0x105U)
         {
             throw new InvalidOperationException("Indexed UI minimum reduction sampler rejected.");
         }
 
         words[5] = 2;
+
         if (!TryTranslateUiSampler(record, out sampler) || (uint)sampler.Filter != 0x185U)
         {
             throw new InvalidOperationException("Indexed UI maximum reduction sampler rejected.");
         }
 
         words[5] = 3;
+
         if (TryTranslateUiSampler(record, out _))
         {
             throw new InvalidOperationException("Indexed UI unsupported reduction sampler accepted.");
@@ -209,6 +223,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             new("TEXCOORD", 0, 16, 0, 4, 0, 0),
             new("POSITION", 0, 16, 0, 12, 0, 0)
         ];
+
         if (!IsIndexedUiLayout(alphaLayout, IndexedUiVariant.AlphaMask) ||
             IsIndexedUiLayout(alphaLayout, IndexedUiVariant.Plain) ||
             IndexedUiCompiler.VertexStride(IndexedUiVariant.AlphaMask) != 20 ||
@@ -218,6 +233,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         alphaLayout[2] = new VertexInputElement("POSITION", 0, 16, 0, 4, 0, 0);
+
         if (IsIndexedUiLayout(alphaLayout, IndexedUiVariant.AlphaMask))
         {
             throw new InvalidOperationException("Indexed UI invalid position offset accepted.");
@@ -236,6 +252,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         ];
 
         const IndexedUiVariant dualAlpha = IndexedUiVariant.DualAlphaMask;
+
         if (!IndexedUiCompiler.TryClassify(IndexedUiCompiler.DualAlphaVertexHash, IndexedUiCompiler.DualAlphaPixelHash,
                 out var variant) || variant != dualAlpha ||
             IndexedUiCompiler.TryClassify(IndexedUiCompiler.DualAlphaVertexHash, IndexedUiCompiler.AlphaPixelHash,
@@ -249,6 +266,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         layout[1] = new VertexInputElement("TEXCOORD", 0, 16, 0, 8, 0, 0);
+
         if (IsIndexedUiLayout(layout, dualAlpha))
         {
             throw new InvalidOperationException(
@@ -257,8 +275,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (CompileHostShader(IndexedUiCompiler.DualAlphaVertexSource, IndexedUiVertexShaderProfile, Console.Out) ==
             null ||
-            CompileHostShader(IndexedUiCompiler.DualAlphaPixelSource, IndexedUiPixelShaderProfile, Console.Out) == null ||
-            SerializeIndexedUiRoot(true) == null)
+            CompileHostShader(IndexedUiCompiler.DualAlphaPixelSource, IndexedUiPixelShaderProfile, Console.Out) == null
+            ||
+            SerializeIndexedUiRoot() == null)
         {
             throw new InvalidOperationException(
                 "Indexed UI dual alpha mask host shader compilation or root serialization failed.");
@@ -297,7 +316,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (CompileHostShader(IndexedUiCompiler.BatchedMaskVertexSource, IndexedUiVertexShaderProfile, Console.Out) ==
             null ||
-            CompileHostShader(IndexedUiCompiler.BatchedMaskPixelSource, IndexedUiPixelShaderProfile, Console.Out) == null ||
+            CompileHostShader(IndexedUiCompiler.BatchedMaskPixelSource, IndexedUiPixelShaderProfile, Console.Out)
+            == null ||
             SerializeIndexedUiRoot(false) == null)
         {
             throw new InvalidOperationException(
@@ -324,7 +344,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 IndexedUiCompiler.BatchedMaskPixelHash, out _) ||
             IndexedUiCompiler.VertexStride(variant) != 16 || !IsIndexedUiLayout(layout, variant) ||
             IndexedUiCompiler.TextureCount(variant) != 2 || IndexedUiVertexConstantsOffset(variant) != 64 ||
-            IndexedUiCompiler.VertexConstantBytes(variant) != 64 || IndexedUiCompiler.PixelConstantBytes(variant) != 32 ||
+            IndexedUiCompiler.VertexConstantBytes(variant) != 64 || IndexedUiCompiler.PixelConstantBytes(variant) != 32
+            ||
             IndexedUiVertexConstantBytes(variant, 1536) != 1536 ||
             IndexedUiVertexConstantBytes(variant, 1535) != 1472 ||
             IndexedUiVertexConstantBytes(variant, 65536) != 16384 || IndexedUiUsesSampler(variant))
@@ -338,7 +359,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 Console.Out) == null ||
             CompileHostShader(IndexedUiCompiler.BatchedDualTexturePixelSource, IndexedUiPixelShaderProfile,
                 Console.Out) == null ||
-            SerializeIndexedUiRoot(twoTextures: true, usesSampler: false) == null)
+            SerializeIndexedUiRoot(true, false) == null)
         {
             throw new InvalidOperationException(
                 "Indexed UI batched dual texture shader compilation or root serialization failed.");
@@ -380,9 +401,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             !AreIndexedUiBatchesPresent(plan with { IndexFormat = 42, IndexBytes = 12 },
                 [4, 0, 0, 0, 6, 0, 0, 0, 4, 0, 0, 0], vertices, stride, constantBytes, batchBytes) ||
             AreIndexedUiBatchesPresent(plan, [4, 0, 5, 0, 6, 0], vertices, stride, constantBytes, batchBytes) ||
-            AreIndexedUiBatchesPresent(plan, [4, 0, 6, 0, 4, 0], vertices, stride, constantBytes - batchBytes, batchBytes))
+            AreIndexedUiBatchesPresent(plan, [4, 0, 6, 0, 4, 0], vertices, stride, constantBytes - batchBytes,
+                batchBytes))
         {
-            throw new InvalidOperationException($"Indexed UI {variant} selected constants outside the referenced range.");
+            throw new InvalidOperationException(
+                $"Indexed UI {variant} selected constants outside the referenced range.");
         }
     }
 
@@ -392,6 +415,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         sampler = default;
         handle = 0;
         token = default;
+
         if (!state.Graphics.Constants.TryGetValue(1, out var words) || words.Length == 0)
         {
             return false;
@@ -399,9 +423,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!TryReadNativeSampler(state.Heaps, words[0], out sampler, out handle, out token))
         {
-            Console.Error.WriteLine($"[graphics] indexed-ui sampler rejected: index={words[0]}; native heap or descriptor contract.");
+            Console.Error.WriteLine(
+                $"[graphics] indexed-ui sampler rejected: index={words[0]}; native heap or descriptor contract.");
+
             return false;
         }
+
         return true;
     }
 
@@ -409,6 +436,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var parameters = stackalloc D3D12_ROOT_PARAMETER1[4];
         var ranges = stackalloc D3D12_DESCRIPTOR_RANGE1[2];
+
         for (var i = 0; i < 2; i++)
         {
             parameters[i] = new D3D12_ROOT_PARAMETER1 { ParameterType = (D3D12_ROOT_PARAMETER_TYPE)2 };
@@ -429,9 +457,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             { NumParameters = usesSampler ? 4U : 3U, pParameters = parameters, Flags = (D3D12_ROOT_SIGNATURE_FLAGS)1 };
         var blob = (nint)0;
         var errors = (nint)0;
+
         try
         {
             var hr = SerializeRootNative(&desc, &blob, &errors);
+
             if (errors != 0)
             {
                 Console.Error.WriteLine(Encoding.UTF8.GetString(ReadShaderBlob(errors, 1024 * 1024)).TrimEnd('\0'));
@@ -578,6 +608,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         colorFormat = BinaryPrimitives.ReadUInt32LittleEndian(targets.Bytes.AsSpan(4));
+
         if (colorFormat == HostTextureViewFormats.A8Unorm &&
             (variant != IndexedUiVariant.Dithered || !ReferenceEquals(normalized, metadata)))
         {
@@ -646,6 +677,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var ps = CompileHostShader(pixelSource, IndexedUiPixelShaderProfile, Console.Error);
         var blob = SerializeIndexedUiRoot(IndexedUiCompiler.TextureCount(variant) == 2,
             IndexedUiUsesSampler(variant));
+
         if (vs == null || ps == null || blob == null)
         {
             return null;
@@ -653,9 +685,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var root = (void*)null;
         var native = (nint)0;
+
         try
         {
             var iid = RootSignatureId;
+
             fixed (byte* pointer = blob)
             {
                 if (_host->CreateRootSignature(0, pointer, (nuint)blob.Length, &iid, &root) < 0 || root == null)
@@ -665,6 +699,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             native = CreatePlanarColorPipeline(root, vs, ps, normalized, elements, Console.Error, colorFormat);
+
             if (native == 0)
             {
                 return null;
@@ -705,6 +740,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var state = StateFor(self);
         GraphicsPipelineMetadata? metadata;
+
         lock (PipelineGate)
         {
             _ = GraphicsPipelines.TryGetValue(state.Pipeline, out metadata);
@@ -738,6 +774,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var stride = IndexedUiCompiler.VertexStride(variant);
         var minimumConstantBytes = IndexedUiCompiler.VertexConstantBytes(variant);
         var pixelConstantBytes = IndexedUiCompiler.PixelConstantBytes(variant);
+
         if (!ExecuteGuestVertexFetch || _host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 ||
             state.Topology != IndexedUiTriangleListTopology || instances != 1 || firstInstance != 0 || indices == 0 ||
             indices % TriangleIndexCount != 0 ||
@@ -781,6 +818,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             var secondaryStorage = ((ResourceObject*)additionalTexture.Resource)->Description;
+
             if (variant == IndexedUiVariant.BatchedDualTexture &&
                 HostTextureViewFormats.TryGetDepthPlaneShaderView(secondaryStorage, additionalTexture.Description,
                     out var secondaryFormat))
@@ -800,6 +838,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var textureTable = table + (dither ? IndexedUiTextureDescriptorBytes : 0UL);
+
         if (!TryGetTextureSource(state, textureTable, out var colorTexture) || colorTexture == null)
         {
             return RejectIndexedUi($"color descriptor unresolved at 0x{textureTable:X}");
@@ -831,6 +870,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             IndexOffset = plan.IndexOffset + additionalUploadBytes,
             Capacity = plan.Capacity + additionalUploadBytes
         };
+
         if ((ulong)plan.Capacity > UploadBudget || state.UploadBytes > UploadBudget - (ulong)plan.Capacity)
         {
             return RejectIndexedUi("upload budget");
@@ -847,6 +887,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var pipeline = GetIndexedUiPipeline(state, metadata, variant);
+
         if (pipeline == null)
         {
             return RejectIndexedUi("host PSO unavailable or output state unsupported");
@@ -861,6 +902,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         state.RetainObject(colorTexture.Resource);
+
         if (MaterializeHostResource(colorTexture.Resource, out var textureHost) < 0 || textureHost == 0
             || textureHost == targetHost)
         {
@@ -868,9 +910,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         PlanarColorTextureBinding[] textures;
+
         if (additionalTexture != null)
         {
             state.RetainObject(additionalTexture.Resource);
+
             if (MaterializeHostResource(additionalTexture.Resource, out var additionalHost) < 0 ||
                 additionalHost == 0 || additionalHost == targetHost || (dither && additionalHost == textureHost))
             {
@@ -897,6 +941,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var heap = (nint)0;
         var samplers = (nint)0;
         var upload = (nint)0;
+
         try
         {
             if (!CreateIndexedUiHeap(0, (uint)textures.Length, out heap) ||
@@ -910,6 +955,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var srvHeap = (ID3D12DescriptorHeap*)heap;
             var samplerHeap = (ID3D12DescriptorHeap*)samplers;
             var cpu = srvHeap->GetCPUDescriptorHandleForHeapStart();
+
             foreach (var texture in textures)
             {
                 WriteHostTextureShaderView(texture.Source, texture.Host, cpu);
@@ -986,6 +1032,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             TransitionPlanarColorTextures(list, textures, 0x80, 0);
             TransitionHostResource(list, targetHost, 4, 0);
             SealMemoryBoundary(self, state, null, null, indexedUi: new IndexedUiBoundary(deferred, true));
+
             if (format == HostTextureViewFormats.A8Unorm)
             {
                 TraceGraphicsSuccess(
@@ -1039,7 +1086,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         var viewBytes = source.Description == null ? "default" : Convert.ToHexString(source.Description);
 
         return $"{binding} SRV: descriptor={source.Token}; storage={description.Format}; view={viewFormat}; " +
-               $"dimension={description.Dimension}; extent={description.Width}x{description.Height}x{description.DepthOrArraySize}; " +
+               $"dimension={description.Dimension}; extent={description.Width}x{description.Height}x{description.DepthOrArraySize}; "
+               +
                $"mips={description.MipLevels}; layout=0x{description.Layout:X}; flags=0x{description.Flags:X}; desc={viewBytes}";
     }
 
@@ -1056,16 +1104,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         return result >= 0 && heap != 0;
     }
 
-    private const int IndexedUiSkippedPreparation = 3;
-    private const int IndexedUiSkippedCompletion = 4;
-    private static readonly bool EnableUnresolvedUiProducerProbe =
-        Environment.GetEnvironmentVariable("IRX_PROBE_SKIP_UNRESOLVED_INDEXED_UI") == "1";
-    private static long _unresolvedIndexedUiDraws;
-
     private static void ExecuteIndexedUiBoundary(nint queue, IndexedUiBoundary boundary,
         OrderedTextureUploads? ordered = null)
     {
         var upload = boundary.Upload;
+
         if (boundary.Complete)
         {
             if (Interlocked.CompareExchange(ref upload.Phase, IndexedUiSkippedCompletion,
@@ -1081,9 +1124,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             MarkGpuWrite(upload.Target, queue);
             Interlocked.Increment(ref _draws);
+
             if (upload.UnoccludedOriginalCoverage.HasValue)
             {
                 var count = Interlocked.Increment(ref _unoccludedIndexedUiCompletions);
+
                 if (count <= 4 || (count & (count - 1)) == 0)
                 {
                     Console.Error.WriteLine($"[graphics] Indexed UI UNOCCLUDED PROBE GPU completed: count={count}; " +
@@ -1130,27 +1175,32 @@ public static unsafe partial class ConsoleGraphicsDevice
             ((ResourceObject*)upload.Target)->Generation != upload.Generation
             || !upload.Textures.All(static t => IsTextureSourceCurrent(t.Source)) ||
             (IndexedUiUsesSampler(upload.Variant) &&
-                (!TryReadMappingRecord(upload.SamplerHandle, out DescriptorToken sampler) ||
-                 sampler.Tag != DescriptorTag || sampler.Id != upload.SamplerToken || sampler.Kind != upload.SamplerKind)) ||
+             (!TryReadMappingRecord(upload.SamplerHandle, out DescriptorToken sampler) ||
+              sampler.Tag != DescriptorTag || sampler.Id != upload.SamplerToken || sampler.Kind != upload.SamplerKind))
+            ||
             !TryReadConstantDescriptor(upload.Table + IndexedUiVertexConstantsOffset(upload.Variant),
                 upload.VertexConstantBytes, out var vc) || !MatchesConstantDescriptor(vc, upload.VertexConstants) ||
             (pixelConstantBytes != 0 &&
-                (!TryReadConstantDescriptor(upload.Table + IndexedUiPixelConstantTableOffset, pixelConstantBytes, out var pc) ||
-                 !MatchesConstantDescriptor(pc, upload.PixelConstants))))
+             (!TryReadConstantDescriptor(upload.Table + IndexedUiPixelConstantTableOffset, pixelConstantBytes,
+                  out var pc) ||
+              !MatchesConstantDescriptor(pc, upload.PixelConstants))))
         {
             Environment.FailFast("[graphics] indexed-ui submission source changed or invalid.");
         }
 
         StageIndexedUiUpload(upload);
         TraceIndexedUiSources(queue, upload);
+
         if (upload.UnoccludedOriginalCoverage is { } originalCoverage)
         {
             var count = Interlocked.Increment(ref _unoccludedIndexedUiPreparations);
+
             if (count <= 4 || (count & (count - 1)) == 0)
             {
                 Console.Error.WriteLine($"[graphics] Indexed UI UNOCCLUDED PROBE prepared: count={count}; " +
                                         $"presents={Interlocked.Read(ref _presentSuccesses)}; " +
-                                        $"originalOpacity={originalCoverage.Opacity:R}; selectionId={originalCoverage.SelectionId:R}; " +
+                                        $"originalOpacity={originalCoverage.Opacity:R}; selectionId={originalCoverage.SelectionId:R}; "
+                                        +
                                         "hostOpacity=1; original guest constants unchanged; occlusion omitted.");
                 ReportTextureBackingFailure(queue, upload.Textures);
             }
@@ -1162,7 +1212,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (isDualTexture && IndexedUiSourceTraceEnabled)
         {
             Console.Error.WriteLine($"[graphics] Indexed UI coverage: threshold={upload.Coverage.Threshold:R}; " +
-                                    $"opacity={upload.Coverage.Opacity:R}; selectionId={upload.Coverage.SelectionId:R}; " +
+                                    $"opacity={upload.Coverage.Opacity:R}; selectionId={upload.Coverage.SelectionId:R}; "
+                                    +
                                     $"requiresTextures={texturesAreRead}.");
         }
 
@@ -1170,10 +1221,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             IsUnresolvedIndexedUiProducerPair(upload))
         {
             var count = Interlocked.Increment(ref _unresolvedIndexedUiDraws);
+
             if (count <= 4 || (count & (count - 1)) == 0)
             {
                 Console.Error.WriteLine($"[graphics] Indexed UI producer probe: skipping unresolved draw #{count}; " +
-                                        $"variant={upload.Variant}; presents={Interlocked.Read(ref _presentSuccesses)}; " +
+                                        $"variant={upload.Variant}; presents={Interlocked.Read(ref _presentSuccesses)}; "
+                                        +
                                         "both GPU-writable inputs have no tracked writer; output NOT produced.");
                 ReportTextureBackingFailure(queue, upload.Textures);
             }

@@ -42,6 +42,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var guest = CreateAlphaVertexFetchProbeState();
+
         if (!TryPrepareVertexFetchHostState(guest, false, out var hostState, out var colorFormat) ||
             colorFormat != HostTextureViewFormats.A8Unorm || ReferenceEquals(guest, hostState))
         {
@@ -259,6 +260,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             rtvHeap = CreateShaderViewHeap(device, 2);
 
             var rtv = ((ID3D12DescriptorHeap*)rtvHeap)->GetCPUDescriptorHandleForHeapStart();
+
             if (rtv.ptr == 0)
             {
                 throw new InvalidOperationException("R11 host view heap returned an invalid handle.");
@@ -269,10 +271,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             host->CreateRenderTargetView((ID3D12Resource*)color, null, rtv);
 
             var dsv = default(D3D12_CPU_DESCRIPTOR_HANDLE);
+
             if (depthBound)
             {
                 dsvHeap = CreateShaderViewHeap(device, 3);
                 dsv = ((ID3D12DescriptorHeap*)dsvHeap)->GetCPUDescriptorHandleForHeapStart();
+
                 if (dsv.ptr == 0)
                 {
                     throw new InvalidOperationException("R11 host depth view heap returned an invalid handle.");
@@ -560,6 +564,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             for (var column = 0U; column < VertexFetchProbeWidth; column++)
             {
                 var alpha = pixels[row * VertexFetchProbePitch + column];
+
                 if (Math.Abs(alpha - expected) <= 1)
                 {
                     covered++;

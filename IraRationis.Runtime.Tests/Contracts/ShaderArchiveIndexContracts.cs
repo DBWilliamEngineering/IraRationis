@@ -44,7 +44,8 @@ internal static class ShaderArchiveIndexContracts
         byte[] duplicateArchive = [.. record, .. record];
         var duplicate = ShaderArchiveIndex.Build(duplicateArchive, requested);
 
-        if (duplicate.Resolve(identity, NativeShaderStage.Compute, out var matched) != ShaderArchiveResolution.Resolved ||
+        if (duplicate.Resolve(identity, NativeShaderStage.Compute, out var matched) != ShaderArchiveResolution.Resolved
+            ||
             matched is null || matched.ContainerSha256 != Convert.ToHexString(SHA256.HashData(container)) ||
             matched.ProgramSha256 != Convert.ToHexString(SHA256.HashData(code)) ||
             duplicate.Resolve(identity, NativeShaderStage.Pixel, out _) != ShaderArchiveResolution.StageMismatch)
@@ -57,7 +58,8 @@ internal static class ShaderArchiveIndexContracts
         byte[] conflictingArchive = [.. record, .. conflicting, .. record];
         var collision = ShaderArchiveIndex.Build(conflictingArchive, requested);
 
-        if (collision.Resolve(identity, NativeShaderStage.Compute, out var ambiguous) != ShaderArchiveResolution.Ambiguous ||
+        if (collision.Resolve(identity, NativeShaderStage.Compute, out var ambiguous)
+            != ShaderArchiveResolution.Ambiguous ||
             ambiguous is not null)
         {
             throw new InvalidOperationException("Conflicting shader content was resolved through a shared prefix.");
@@ -118,7 +120,8 @@ internal static class ShaderArchiveIndexContracts
         BinaryPrimitives.WriteUInt32LittleEndian(archive.AsSpan(ArchiveMarkerOffset - sizeof(uint)), (uint)recordSize);
         BinaryPrimitives.WriteUInt32LittleEndian(archive.AsSpan(ArchiveMarkerOffset), 0x000DDCE7);
         BinaryPrimitives.WriteUInt32LittleEndian(archive.AsSpan(ArchiveMarkerOffset + sizeof(uint)), (uint)recordSize);
-        BinaryPrimitives.WriteUInt32LittleEndian(archive.AsSpan(ArchiveMarkerOffset + 2 * sizeof(uint)), (uint)container.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(archive.AsSpan(ArchiveMarkerOffset + 2 * sizeof(uint)),
+            (uint)container.Length);
         compressed.CopyTo(archive.AsSpan(ArchiveMarkerOffset + recordHeaderBytes));
 
         return archive;

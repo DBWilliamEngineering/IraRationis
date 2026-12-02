@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 using System.Buffers.Binary;
 using IraRationis.Shaders.Containers;
 using IraRationis.Shaders.Native;
@@ -22,12 +23,14 @@ public static class IdentityImageCopyCompiler
         try
         {
             var programs = NativeProgramReader.Read(ShaderContainer.Parse(container));
+
             if (programs.Count != 1)
             {
                 return false;
             }
 
             var program = programs[0];
+
             if (program.Stage != NativeShaderStage.Compute || !program.Wave64 ||
                 program.VectorRegisters != 6 || program.ScalarRegisters != 18 || program.LocalBytes != 0 ||
                 program.Threads is not [8, 8, 1] ||
@@ -45,7 +48,7 @@ public static class IdentityImageCopyCompiler
                    MatchRoot(program.RootLayout.AsSpan(18 * 20, 20), 8, 6);
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or ArgumentException or
-                                           NotSupportedException or OverflowException)
+                                              NotSupportedException or OverflowException)
         {
             return false;
         }

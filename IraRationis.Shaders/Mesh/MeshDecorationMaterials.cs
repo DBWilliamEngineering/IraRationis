@@ -135,7 +135,7 @@ public static class MeshDecorationMaterials
         materials.Clear();
         packed.Fill(0xCC);
 
-        BinaryPrimitives.WriteUInt32LittleEndian(constants[MaterialCountOffset..], LayerCount);
+        BinaryPrimitives.WriteUInt32LittleEndian(constants[..], LayerCount);
         BinaryPrimitives.WriteUInt32LittleEndian(constants[MaterialEndOffset..], LayerCount);
 
         var first = materials[..MaterialBytes];
@@ -172,9 +172,10 @@ public static class MeshDecorationMaterials
         }
     }
 
-    private static void WriteFixtureLayer(Span<byte> layer, uint texture, uint sampler, uint paletteMiddle, float opacity)
+    private static void WriteFixtureLayer(Span<byte> layer, uint texture, uint sampler, uint paletteMiddle,
+        float opacity)
     {
-        BinaryPrimitives.WriteUInt32LittleEndian(layer[TextureIndexOffset..], texture);
+        BinaryPrimitives.WriteUInt32LittleEndian(layer[..], texture);
         BinaryPrimitives.WriteUInt32LittleEndian(layer[SamplerIndexOffset..], sampler);
         BinaryPrimitives.WriteUInt32LittleEndian(layer[(FirstPaletteOffset + sizeof(uint))..], paletteMiddle);
         BinaryPrimitives.WriteSingleLittleEndian(layer[OpacityOffset..], opacity);

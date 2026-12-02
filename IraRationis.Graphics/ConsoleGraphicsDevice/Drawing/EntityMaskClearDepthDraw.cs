@@ -21,7 +21,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const uint EntityMaskSingleChannelFormat = (uint)DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT;
     private const uint EntityMaskColorWrites = 0b111;
     private const uint EntityMaskDepthWriteState = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE;
-    private const uint EntityMaskShaderReadState = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    private const uint EntityMaskShaderReadState =
+        (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
     private static readonly Lazy<(nint Root, nint Pipeline)> EntityMaskHostPipeline = new(() =>
         TryCreateEntityMaskHostPipeline(out var root, out var pipeline) ? (root, pipeline) : default);
@@ -44,9 +45,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var count = Interlocked.Increment(ref _entityMaskPipelineBindings);
+
         if (count <= 8 || (count & (count - 1)) == 0)
         {
-            Console.Error.WriteLine($"[graphics] EntityMask pipeline BOUND: count={count}; list=0x{self:X}; pipeline=0x{pipeline:X}.");
+            Console.Error.WriteLine(
+                $"[graphics] EntityMask pipeline BOUND: count={count}; list=0x{self:X}; pipeline=0x{pipeline:X}.");
         }
     }
 
@@ -62,14 +65,16 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (metadata.Root != state.Graphics.Signature)
             {
-                return RejectEntityMaskDraw($"root mismatch: expected=0x{metadata.Root:X}; actual=0x{state.Graphics.Signature:X}");
+                return RejectEntityMaskDraw(
+                    $"root mismatch: expected=0x{metadata.Root:X}; actual=0x{state.Graphics.Signature:X}");
             }
         }
 
         if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || state.Topology != 4 ||
             vertices != TriangleIndexCount || instances != 1 || first != 0 || firstInstance != 0 ||
             state.Targets.Length != EntityMaskHostColorTargetCount || state.Depth is not { } depth ||
-            state.Viewports is not [var viewport] || state.Scissors is not [var scissor] || state.Stencil is > byte.MaxValue ||
+            state.Viewports is not [var viewport] || state.Scissors is not [var scissor]
+            || state.Stencil is > byte.MaxValue ||
             state.MemoryBoundaries.Count >= MaximumMemoryOperations ||
             state.HostViews.Count > MaximumCommandHostViews - (EntityMaskHostColorTargetCount + 2))
         {
@@ -98,7 +103,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         state.RetainObject(source.Resource);
 
-        if (MaterializeHostResource(source.Resource, out var sourceHost) < 0 || sourceHost == 0 || sourceHost == depthHost)
+        if (MaterializeHostResource(source.Resource, out var sourceHost) < 0 || sourceHost == 0
+                                                                             || sourceHost == depthHost)
         {
             return RejectEntityMaskDraw("depth source backing");
         }
@@ -106,7 +112,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         Span<ColorPassAttachment> attachments = stackalloc ColorPassAttachment[EntityMaskHostColorTargetCount];
 
         if (!TryResolveColorPassAttachments(self, state.Targets, EntityMaskColorFormats, depthDescription.Width,
-                depthDescription.Height, sourceHost, depthHost, attachments, allowMipViews: false))
+                depthDescription.Height, sourceHost, depthHost, attachments, false))
         {
             return RejectEntityMaskDraw("color target format, extent or alias");
         }
@@ -147,7 +153,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var commands = (ID3D12GraphicsCommandList*)list;
             var dsv = new D3D12_CPU_DESCRIPTOR_HANDLE { ptr = depthView };
 
-            TransitionHostResource(list, sourceHost, 0, EntityMaskShaderReadState, subresource: depthPlane ?? uint.MaxValue);
+            TransitionHostResource(list, sourceHost, 0, EntityMaskShaderReadState, depthPlane ?? uint.MaxValue);
             TransitionHostResource(list, depthHost, 0, EntityMaskDepthWriteState);
 
             commands->SetDescriptorHeaps(1, &resourceHeap);
@@ -161,15 +167,18 @@ public static unsafe partial class ConsoleGraphicsDevice
             FinishColorPassAttachments(list, state, attachments, EntityMaskColorWrites);
 
             TransitionHostResource(list, depthHost, EntityMaskDepthWriteState, 0);
-            TransitionHostResource(list, sourceHost, EntityMaskShaderReadState, 0, subresource: depthPlane ?? uint.MaxValue);
+            TransitionHostResource(list, sourceHost, EntityMaskShaderReadState, 0, depthPlane ?? uint.MaxValue);
             state.RecordAttachmentWrite(depthResource);
+
             if (IndexedUiSourceTraceEnabled)
             {
                 var count = Interlocked.Increment(ref _entityMaskDrawRecords);
+
                 if (count <= 8 || (count & (count - 1)) == 0)
                 {
                     Console.Error.WriteLine($"[graphics] EntityMask draw RECORDED: count={count}; list=0x{self:X}; " +
-                                            $"segment={state.MemoryBoundaries.Count}; source=0x{((ResourceObject*)source.Resource)->Address:X}; " +
+                                            $"segment={state.MemoryBoundaries.Count}; source=0x{((ResourceObject*)source.Resource)->Address:X}; "
+                                            +
                                             $"rt0=0x{((ResourceObject*)attachments[0].Resource)->Address:X}; " +
                                             $"rt1=0x{((ResourceObject*)attachments[1].Resource)->Address:X}; " +
                                             $"rt2=0x{((ResourceObject*)attachments[2].Resource)->Address:X}; " +
@@ -177,7 +186,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
             }
 
-            TraceGraphicsSuccess($"[graphics] Recorded EntityMask clear and depth-copy draw: extent={depthDescription.Width}x{depthDescription.Height}.");
+            TraceGraphicsSuccess(
+                $"[graphics] Recorded EntityMask clear and depth-copy draw: extent={depthDescription.Width}x{depthDescription.Height}.");
 
             return true;
         }
@@ -207,7 +217,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool IsFullEntityMaskDraw(ResourceDescription attachment, D3D12_VIEWPORT viewport, RECT scissor)
     {
         return IsEntityMaskAttachment(attachment) && viewport.TopLeftX == 0 && viewport.TopLeftY == 0 &&
-               viewport.Width == (float)attachment.Width && viewport.Height == attachment.Height &&
+               viewport.Width == attachment.Width && viewport.Height == attachment.Height &&
                float.IsFinite(viewport.MinDepth) && float.IsFinite(viewport.MaxDepth) &&
                viewport.MinDepth >= 0 && viewport.MaxDepth <= 1 && viewport.MinDepth <= viewport.MaxDepth &&
                scissor.left <= 0 && scissor.top <= 0 && scissor.right >= (long)attachment.Width &&
@@ -216,8 +226,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool IsEntityMaskAttachment(ResourceDescription description)
     {
-        return description is { Dimension: 3, Width: > 0 and <= 16_384, Height: > 0 and <= 16_384,
-            DepthOrArraySize: 1, MipLevels: 1, SampleCount: 1 };
+        return description is
+        {
+            Dimension: 3, Width: > 0 and <= 16_384, Height: > 0 and <= 16_384,
+            DepthOrArraySize: 1, MipLevels: 1, SampleCount: 1
+        };
     }
 
     private static bool RejectEntityMaskDraw(string reason)
@@ -227,7 +240,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         return false;
     }
 
-    private static void PrepareEntityMaskInput(nint queue, PlanarColorTextureBinding input, OrderedTextureUploads? ordered)
+    private static void PrepareEntityMaskInput(nint queue, PlanarColorTextureBinding input,
+        OrderedTextureUploads? ordered)
     {
         if (!IsTextureSourceCurrent(input.Source))
         {

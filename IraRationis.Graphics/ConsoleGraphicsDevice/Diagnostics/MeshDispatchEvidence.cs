@@ -42,14 +42,16 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         foreach (var (slot, values) in state.Graphics.Constants.OrderBy(static item => item.Key))
         {
-            report.WriteLine($"[graphics] Mesh root constants slot={slot}: {string.Join(",", values.Take(64).Select(static value => $"0x{value:X8}"))}");
+            report.WriteLine(
+                $"[graphics] Mesh root constants slot={slot}: {string.Join(",", values.Take(64).Select(static value => $"0x{value:X8}"))}");
         }
 
         if (state.Viewports is { } viewports)
         {
             foreach (var view in viewports.Take(16))
             {
-                report.WriteLine($"[graphics] Mesh viewport: {view.TopLeftX:R},{view.TopLeftY:R} {view.Width:R}x{view.Height:R} depth={view.MinDepth:R}..{view.MaxDepth:R}.");
+                report.WriteLine(
+                    $"[graphics] Mesh viewport: {view.TopLeftX:R},{view.TopLeftY:R} {view.Width:R}x{view.Height:R} depth={view.MinDepth:R}..{view.MaxDepth:R}.");
             }
         }
 
@@ -57,7 +59,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             foreach (var scissor in scissors.Take(16))
             {
-                report.WriteLine($"[graphics] Mesh scissor: {scissor.left},{scissor.top}..{scissor.right},{scissor.bottom}.");
+                report.WriteLine(
+                    $"[graphics] Mesh scissor: {scissor.left},{scissor.top}..{scissor.right},{scissor.bottom}.");
             }
         }
 
@@ -128,8 +131,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             return null;
         }
 
-        var length = (int)Math.Min(width, (ulong)MaximumMeshEvidenceBytes);
-        report.WriteLine($"[graphics] Mesh placed buffer {index}: width={width}; snapshotBytes={length}; truncated={(ulong)length != width}.");
+        var length = (int)Math.Min(width, MaximumMeshEvidenceBytes);
+        report.WriteLine(
+            $"[graphics] Mesh placed buffer {index}: width={width}; snapshotBytes={length}; truncated={(ulong)length != width}.");
         var snapshot = WriteMeshSnapshot(report, directory, $"mesh-table1-buffer{index}", address, length);
 
         return (ulong)length == width ? snapshot : null;
@@ -153,7 +157,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (name == "mesh-table1-buffer1")
         {
-            if (IraRationis.Shaders.Mesh.MeshletBuffer.TrySummarize(snapshot, out var geometry))
+            if (MeshletBuffer.TrySummarize(snapshot, out var geometry))
             {
                 report.WriteLine($"[graphics] IRX-MESH-R2: groups={geometry.Groups}; " +
                                  $"vertexReferences={geometry.VertexReferences}; primitives={geometry.Primitives}; " +

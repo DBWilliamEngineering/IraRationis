@@ -64,8 +64,8 @@ float2 ReadUv(ByteAddressBuffer stream, uint reference, uint format, uint stride
 [outputtopology("triangle")]
 [numthreads(128, 1, 1)]
 void main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex,
-    out vertices Vertex vertices[128], out indices uint3 triangles[128],
-    out primitives Primitive primitiveData[128])
+          out vertices Vertex vertices[128], out indices uint3 triangles[128],
+          out primitives Primitive primitiveData[128])
 {
     // The caller must dispatch exactly the validated count, and not use the
     // original native fallback to meshlet zero for out-of-range group IDs.

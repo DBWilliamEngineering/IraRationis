@@ -20,11 +20,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     internal const int MemoryWaitTimeoutMilliseconds = 30000;
     private const int MaximumMemoryOperations = 65536;
+    private const string ReuseStateOnlyMemorySegmentsVariable = "IRX_REUSE_STATE_ONLY_MEMORY_SEGMENTS";
     private static readonly bool EnableGuardedPublication =
         Environment.GetEnvironmentVariable("IRX_GUARDED_MEMORY_PUBLICATION") == "1";
     private static readonly bool SkipEmptyDrawSegments =
         Environment.GetEnvironmentVariable("IRX_SKIP_EMPTY_DRAW_SEGMENTS") == "1";
-    private const string ReuseStateOnlyMemorySegmentsVariable = "IRX_REUSE_STATE_ONLY_MEMORY_SEGMENTS";
     private static readonly bool ReuseStateOnlyMemorySegments =
         Environment.GetEnvironmentVariable(ReuseStateOnlyMemorySegmentsVariable) == "1";
     private static int _guardedPublicationUnavailable;
@@ -33,12 +33,12 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static long _skippedEmptyDrawSegments;
     private static long _reusedStateOnlyMemorySegments;
 
+    private static readonly bool ManagedPublicationEnabled =
+        Environment.GetEnvironmentVariable("IRX_MANAGED_PUBLICATION") == "1";
+
     [DllImport("irx-native", EntryPoint = "IrxTryPublishResidentScalar", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.ApplicationDirectory)]
     private static extern int TryPublishResidentScalar(nuint address, ulong value, uint bytes);
-
-    private static readonly bool ManagedPublicationEnabled =
-        Environment.GetEnvironmentVariable("IRX_MANAGED_PUBLICATION") == "1";
 
     private static bool TryGuardedPublication(ulong address, ulong value, int bytes)
     {
@@ -50,7 +50,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             var accepted = ManagedPublicationEnabled
-                ? IraRationis.Graphics.Commands.ResidentPublicationPolicy.TryPublish((nuint)address, value, (uint)bytes)
+                ? ResidentPublicationPolicy.TryPublish((nuint)address, value, (uint)bytes)
                 : TryPublishResidentScalar((nuint)address, value, (uint)bytes) != 0;
             var count = accepted
                 ? Interlocked.Increment(ref _guardedPublicationHits)
@@ -212,7 +212,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         nint next = 0;
 
         resultCode = ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint, nint, Guid*, nint*, int>)Slot(device,
-            HostCreateCommandListSlot))
+                HostCreateCommandListSlot))
             (device, 0, *(uint*)(self + 0x10), allocator, 0, &id, &next);
 
         if (resultCode < 0 || next == 0)
@@ -436,12 +436,14 @@ public static unsafe partial class ConsoleGraphicsDevice
                     if (attachmentWrites != null && nextAttachmentWrite < attachmentWrites.Count &&
                         attachmentWrites[nextAttachmentWrite].SegmentIndex == segmentIndex)
                     {
-                        Environment.FailFast("[graphics] Indexed UI producer probe cannot skip a segment with attachment writes.");
+                        Environment.FailFast(
+                            "[graphics] Indexed UI producer probe cannot skip a segment with attachment writes.");
                     }
 
                     if (segment == 0)
                     {
-                        Environment.FailFast("[graphics] Indexed UI producer probe expected an isolated native draw segment.");
+                        Environment.FailFast(
+                            "[graphics] Indexed UI producer probe expected an isolated native draw segment.");
                     }
 
                     segment = 0;
@@ -454,7 +456,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
 
                 var fenceStage = (segment != 0, ordered?.HasPendingUploads == true,
-                    ordered?.HasPendingLutDispatch == true, boundary.IsScalarMemoryBoundary)
+                        ordered?.HasPendingLutDispatch == true, boundary.IsScalarMemoryBoundary)
                     switch
                     {
                         (true, _, _, _) => GraphicsStage.SegmentFenceWait,
@@ -550,7 +552,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                     }
                     catch (Exception exception)
                     {
-                        Environment.FailFast($"[graphics] Mesh stencil preparation failed: {exception.Message}", exception);
+                        Environment.FailFast($"[graphics] Mesh stencil preparation failed: {exception.Message}",
+                            exception);
                     }
                 }
 

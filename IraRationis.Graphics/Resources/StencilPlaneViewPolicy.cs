@@ -16,6 +16,7 @@ internal static class StencilPlaneViewPolicy
     internal static bool TryResolve(in ResourceDescription storage, ReadOnlySpan<byte> descriptor, out uint subresource)
     {
         subresource = 0;
+
         if (storage.Format != HostTextureViewFormats.DepthStencilTypeless || storage.Dimension != 3 ||
             storage.Width is 0 or > 16384 || storage.Height is 0 or > 16384 || storage.DepthOrArraySize != 1 ||
             storage.MipLevels != 1 || storage.SampleCount != 1 || storage.SampleQuality != 0 ||
@@ -33,6 +34,7 @@ internal static class StencilPlaneViewPolicy
         }
 
         subresource = Plane; // Single mip and slice: D3D12CalcSubresource(0,0,1,1,1).
+
         return true;
     }
 
@@ -46,6 +48,7 @@ internal static class StencilPlaneViewPolicy
         };
         view.Anonymous.Texture2D.MipLevels = 1;
         view.Anonymous.Texture2D.PlaneSlice = Plane;
+
         return view;
     }
 

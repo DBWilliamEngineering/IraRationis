@@ -21,6 +21,7 @@ using IraRationis.Runtime.Tests.Instructions;
 using IraRationis.Runtime.Tests.Memory;
 using IraRationis.Runtime.Tests.RuntimeBridge;
 using IraRationis.Runtime.Tests.RuntimeServices;
+using IraRationis.Shaders.Mesh;
 using IraRationis.Shaders.Raster;
 
 namespace IraRationis.Runtime.Tests;
@@ -160,8 +161,9 @@ internal static class Program
         WaveMipReductionTests.Run();
         SparseColorOutputLayoutTests.Run();
         DecorationBlendContracts.Run();
-        IraRationis.Shaders.Mesh.MeshletBuffer.VerifyContract();
-        IraRationis.Shaders.Mesh.MeshStencilProjection.VerifyContract();
+        DecorationNormalContracts.Run();
+        MeshletBuffer.VerifyContract();
+        MeshStencilProjection.VerifyContract();
 
         Console.WriteLine("Planar color shader and resource contracts passed (CPU only).");
     }

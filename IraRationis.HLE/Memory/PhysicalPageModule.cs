@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Adapted from Zettrox/ztrx, crates/victory-hle/src/modules/xmem.rs.
 
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using IraRationis.HLE.Memory.Models;
@@ -274,7 +275,8 @@ public static unsafe partial class PhysicalPageModule
     private static bool UnmapRange(ulong start, ulong size)
     {
         // All view mutations and their OS mapping calls are serialized by ViewGate.
-        System.Diagnostics.Debug.Assert(Monitor.IsEntered(ViewGate));
+        Debug.Assert(Monitor.IsEntered(ViewGate));
+
         if (size == 0)
         {
             return true;
@@ -316,7 +318,7 @@ public static unsafe partial class PhysicalPageModule
 
     private static bool MapView(ulong address, ulong size, PhysicalPageSlice slice)
     {
-        System.Diagnostics.Debug.Assert(Monitor.IsEntered(ViewGate));
+        Debug.Assert(Monitor.IsEntered(ViewGate));
 
         // Split a larger placeholder to fit this run. A complete placeholder
         // may reject the split; MapViewOfFile3 is the authoritative check.
@@ -479,7 +481,9 @@ public static unsafe partial class PhysicalPageModule
 
                 if (!Pages.TryGetValue(pageNumber, out var slice))
                 {
-                    failure = pageNumber == 0 ? PhysicalPageWriteFailure.UnpublishedPage : PhysicalPageWriteFailure.UnknownPage;
+                    failure = pageNumber == 0
+                        ? PhysicalPageWriteFailure.UnpublishedPage
+                        : PhysicalPageWriteFailure.UnknownPage;
 
                     return false;
                 }

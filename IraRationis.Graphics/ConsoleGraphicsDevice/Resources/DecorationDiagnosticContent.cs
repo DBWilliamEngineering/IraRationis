@@ -7,13 +7,13 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
+    private const int MaximumDiagnosticDecorationResources = 8192;
     // Only explicit opt-in consumers can read these approximate results. Entries are
     // generation/host/subresource scoped and never promoted to the normal writer ledger.
     private static readonly bool AllowDecorationDiagnostics =
         Environment.GetEnvironmentVariable("IRX_DECORATION_DIAGNOSTICS") == "1";
     private static readonly Dictionary<(nint Resource, long Generation),
         Dictionary<uint, (nint Host, nint Queue)>> DecorationDiagnosticWriters = new();
-    private const int MaximumDiagnosticDecorationResources = 8192;
 
     private static void MarkCompletedDiagnosticMesh(nint queue, MeshStencilPreparation mesh)
     {
@@ -37,6 +37,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var backing = (ResourceObject*)resource;
         var key = (resource, backing->Generation);
+
         lock (TextureSubresourceWriterGate)
         {
             if (!DecorationDiagnosticWriters.TryGetValue(key, out var diagnostic))
@@ -51,6 +52,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             diagnostic[subresource] = (backing->HostResource, queue);
+
             if (SupportsColorSubresourceTracking(backing->Description))
             {
                 if (!ColorSubresourceWriters.TryGetValue(key, out var writers))
@@ -78,6 +80,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var backing = (ResourceObject*)resource;
+
         lock (TextureSubresourceWriterGate)
         {
             return DecorationDiagnosticWriters.TryGetValue((resource, backing->Generation), out var entries) &&
@@ -100,12 +103,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         out bool diagnostic)
     {
         diagnostic = false;
+
         if (queue == 0 || !IsResource(resource))
         {
             return false;
         }
 
         var backing = (ResourceObject*)resource;
+
         lock (TextureSubresourceWriterGate)
         {
             var key = (resource, backing->Generation);
@@ -122,6 +127,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 entries.TryGetValue(subresource, out var entry))
             {
                 diagnostic = true;
+
                 return AllowDecorationDiagnostics && entry.Queue == queue && entry.Host != 0 &&
                        backing->HostResource == entry.Host;
             }

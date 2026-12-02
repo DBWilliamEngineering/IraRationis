@@ -55,7 +55,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         out uint viewFormat, out nint guestResource, bool reportFailure = false)
     {
         return TryResolveClear(self, handle, kind, out host, out cpuHandle, out viewFormat, out guestResource,
-            out _, allowExpandedColorView: false, reportFailure);
+            out _, false, reportFailure);
     }
 
     private static bool TryResolveClear(nint self, ulong handle, uint kind, out nint host, out nuint cpuHandle,
@@ -151,7 +151,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         var expandedView = !standardView && allowExpandedColorView && !depth &&
                            HostTextureViewFormats.TryResolveRenderTargetClear(description, metadata.Description,
                                out viewFormat, out colorView) &&
-                           SupportsHostTextureAccess(viewFormat, D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_RENDER_TARGET);
+                           SupportsHostTextureAccess(viewFormat,
+                               D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_RENDER_TARGET);
 
         if (!standardView && !expandedView)
         {
@@ -160,9 +161,12 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var descriptor = metadata.Description is { Length: <= 24 } bytes ? Convert.ToHexString(bytes) : "none";
 
                 Console.Error.WriteLine($"[graphics] target view REFUSED: guestFormat={description.Format}; " +
-                                        $"hostFormat={HostTextureViewFormats.BackingFormat(description)}; viewFormat={viewFormat}; " +
-                                        $"dimension={description.Dimension}; slices={description.DepthOrArraySize}; mips={description.MipLevels}; " +
-                                        $"samples={description.SampleCount}; flags=0x{description.Flags:X}; descriptor={descriptor}; " +
+                                        $"hostFormat={HostTextureViewFormats.BackingFormat(description)}; viewFormat={viewFormat}; "
+                                        +
+                                        $"dimension={description.Dimension}; slices={description.DepthOrArraySize}; mips={description.MipLevels}; "
+                                        +
+                                        $"samples={description.SampleCount}; flags=0x{description.Flags:X}; descriptor={descriptor}; "
+                                        +
                                         $"descriptorBytes={metadata.Description?.Length ?? 0}.");
             }
 
@@ -275,7 +279,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         if (!TryResolveClear(self, handle, renderTargetDescriptorKind, out var resource, out var view, out var format,
-                out var guestResource, out var colorView, allowExpandedColorView: true, reportFailure: true))
+                out var guestResource, out var colorView, true, true))
         {
             IncompleteOperation(self, "ClearRenderTargetView", "a supported host RTV");
 
@@ -286,18 +290,21 @@ public static unsafe partial class ConsoleGraphicsDevice
         var coversResource = colorView.CoversAllSubresources(description);
         var list = Host(self);
 
-        TransitionClearColorView(list, resource, description, colorView, coversResource, commonState, renderTargetState);
+        TransitionClearColorView(list, resource, description, colorView, coversResource, commonState,
+            renderTargetState);
 
         RecordHostGpuCommand(self, "ClearRenderTargetView");
         // Guest slot 52 is Windows BeginQuery, not ClearRenderTargetView.
         ((ID3D12GraphicsCommandList*)list)->ClearRenderTargetView(
             new D3D12_CPU_DESCRIPTOR_HANDLE { ptr = view }, color, count, rects);
 
-        TransitionClearColorView(list, resource, description, colorView, coversResource, renderTargetState, commonState);
+        TransitionClearColorView(list, resource, description, colorView, coversResource, renderTargetState,
+            commonState);
 
         var fullClear = ClearRectanglesCoverTexture(count, rects,
             Math.Max(1UL, description.Width >> (int)colorView.Mip),
             Math.Max(1U, description.Height >> (int)colorView.Mip));
+
         if (coversResource && fullClear)
         {
             StateFor(self).RecordAttachmentWrite(guestResource);
@@ -334,7 +341,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var subresource = view.Mip + slice * description.MipLevels;
 
-            TransitionHostResource(list, resource, before, after, subresource: subresource);
+            TransitionHostResource(list, resource, before, after, subresource);
         }
     }
 
@@ -373,6 +380,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var description = ((ResourceObject*)guestResource)->Description;
         var completeCoverage = ClearRectanglesCoverTexture(count, rects, description.Width, description.Height);
         var state = StateFor(self);
+
         if (viewFormat is 20 or 45)
         {
             if (completeCoverage && flags == 3)
@@ -444,6 +452,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 Environment.FailFast($"[graphics] IRX-BLOCK submission refused: {exception.Message}", exception);
             }
+
             return;
         }
 
@@ -457,12 +466,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 Environment.FailFast($"[graphics] IRX-ATLAS submission refused: {exception.Message}", exception);
             }
+
             return;
         }
 
         if (copy.DepthDownsample is { } downsample)
         {
             ExecuteMaximumDepthDownsample(queue, downsample);
+
             return;
         }
 
@@ -826,7 +837,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         return TryRecordBlockMipCopy(self, destination, x, y, z, source, box) ||
                TryRecordGpuMipCopy(self, destination, x, y, z, source, box) ||
-               (LinearTextureTransferEnabled && TryRecordLinearTextureTransfer(self, destination, x, y, z, source, box));
+               (LinearTextureTransferEnabled
+                && TryRecordLinearTextureTransfer(self, destination, x, y, z, source, box));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -1044,7 +1056,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (!state.Owned.Contains(guest) || ((ResourceObject*)guest)->HostResource != 0)
             {
-                throw new InvalidOperationException("Binding must retain the guest target without allocating a host texture.");
+                throw new InvalidOperationException(
+                    "Binding must retain the guest target without allocating a host texture.");
             }
 
             if (!TryResolveClear(list, target, 20, out var firstHost, out var firstHandle, out _) || firstHost == 0)

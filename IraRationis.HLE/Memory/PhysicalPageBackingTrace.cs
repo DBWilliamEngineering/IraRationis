@@ -6,6 +6,7 @@
  */
 
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using IraRationis.HLE.Memory.Models;
@@ -32,7 +33,8 @@ public static unsafe partial class PhysicalPageModule
         return CaptureMappedBacking(address, size, MaximumBackingSnapshotViews).Runs;
     }
 
-    public static (ImmutableArray<MappedBackingRun> Runs, string Status) DescribeMappedBacking(ulong address, ulong size)
+    public static (ImmutableArray<MappedBackingRun> Runs, string Status) DescribeMappedBacking(ulong address,
+        ulong size)
     {
         return CaptureMappedBacking(address, size, MaximumFailureSnapshotViews);
     }
@@ -41,7 +43,7 @@ public static unsafe partial class PhysicalPageModule
     // A trace snapshot is intentionally best-effort; an execution snapshot has a bounded wait.
     public static ((ImmutableArray<MappedBackingRun> Runs, string Status) Source,
         (ImmutableArray<MappedBackingRun> Runs, string Status) Destination) DescribeMappedBackingPair(
-        ulong source, ulong sourceBytes, ulong destination, ulong destinationBytes)
+            ulong source, ulong sourceBytes, ulong destination, ulong destinationBytes)
     {
         if (!IsBackingRangeValid(source, sourceBytes) || !IsBackingRangeValid(destination, destinationBytes))
         {
@@ -50,16 +52,19 @@ public static unsafe partial class PhysicalPageModule
 
         var lastError = Marshal.GetLastSystemError();
         var entered = false;
+
         try
         {
             Monitor.TryEnter(ViewGate, TransferSnapshotWaitMilliseconds, ref entered);
+
             if (!entered)
             {
                 return ((default, "view-table-timeout"), (default, "view-table-timeout"));
             }
 
             return (ReadMappedBacking(source, sourceBytes, MaximumTransferSnapshotViews, MaximumTransferSnapshotRuns),
-                ReadMappedBacking(destination, destinationBytes, MaximumTransferSnapshotViews, MaximumTransferSnapshotRuns));
+                ReadMappedBacking(destination, destinationBytes, MaximumTransferSnapshotViews,
+                    MaximumTransferSnapshotRuns));
         }
         catch (OutOfMemoryException)
         {
@@ -78,8 +83,8 @@ public static unsafe partial class PhysicalPageModule
 
     private static bool IsBackingRangeValid(ulong address, ulong size)
     {
-        return address != 0 && address <= (ulong)nuint.MaxValue && size != 0 &&
-               size <= (ulong)nuint.MaxValue - address;
+        return address != 0 && address <= nuint.MaxValue && size != 0 &&
+               size <= nuint.MaxValue - address;
     }
 
     private static (ImmutableArray<MappedBackingRun> Runs, string Status) CaptureMappedBacking(ulong address,
@@ -117,7 +122,7 @@ public static unsafe partial class PhysicalPageModule
     private static (ImmutableArray<MappedBackingRun> Runs, string Status) ReadMappedBacking(ulong address,
         ulong size, int maximumViews, int maximumRuns = MaximumBackingSnapshotRuns)
     {
-        System.Diagnostics.Debug.Assert(Monitor.IsEntered(ViewGate));
+        Debug.Assert(Monitor.IsEntered(ViewGate));
         Span<MappedBackingRun> runs = stackalloc MappedBackingRun[maximumRuns];
         var runCount = 0;
         var end = address + size;
@@ -144,7 +149,7 @@ public static unsafe partial class PhysicalPageModule
                 return (default, "host-view-validation-failed");
             }
 
-            var sectionIds = _backingTraceSectionIds ??= new();
+            var sectionIds = _backingTraceSectionIds ??= new ConditionalWeakTable<SafeFileHandle, StrongBox<ulong>>();
             var sectionId = sectionIds.GetValue(view.Slice.Section,
                 static _ => new StrongBox<ulong>(++_nextBackingTraceSectionId)).Value;
             var sectionOffset = view.Slice.Index * PageSize + viewOffset;
@@ -157,7 +162,7 @@ public static unsafe partial class PhysicalPageModule
             address += length;
         }
 
-        return (ImmutableArray.Create<MappedBackingRun>(runs[..runCount]), "complete");
+        return (ImmutableArray.Create(runs[..runCount]), "complete");
     }
 
     private static bool AppendMappedBackingRun(Span<MappedBackingRun> runs, ref int count, ulong sectionId,
@@ -194,9 +199,9 @@ public static unsafe partial class PhysicalPageModule
             return false;
         }
 
-        var offset = address - (ulong)region.BaseAddress;
+        var offset = address - region.BaseAddress;
 
-        return offset < region.RegionSize && size <= (ulong)region.RegionSize - offset;
+        return offset < region.RegionSize && size <= region.RegionSize - offset;
     }
 
     [LibraryImport("kernel32.dll", EntryPoint = "VirtualQuery")]

@@ -13,8 +13,8 @@ internal sealed class OrderedTextureUploads(nint queue, bool batchIndependentUpl
     private readonly List<UtilityContext> _pending = [];
     private readonly List<nint>? _queuedDestinations =
         batchIndependentUploads ? [with(MaximumPending)] : null;
-    private int _submittedCount;
     private (UtilityContext Context, string CompletionMessage)? _pendingLutDispatch;
+    private int _submittedCount;
 
     internal bool HasPendingUploads
     {
@@ -61,6 +61,7 @@ internal sealed class OrderedTextureUploads(nint queue, bool batchIndependentUpl
 
         SubmitBeforeConsumer();
         _pending.Add(context);
+
         try
         {
             context.SubmitOrdered(queue);
@@ -166,6 +167,6 @@ internal sealed class OrderedTextureUploads(nint queue, bool batchIndependentUpl
 
         completion.Wait(queue);
 
-        CompleteAfterFence(reusedSegmentFence: false);
+        CompleteAfterFence(false);
     }
 }

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 using System.Security.Cryptography;
 using IraRationis.Graphics.Commands;
-using IraRationis.Graphics.Commands.Models;
-using IraRationis.Graphics.Resources;
-using IraRationis.Shaders.Compute;
 using IraRationis.Graphics.Descriptors.Models;
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Graphics.Textures.Models;
+using IraRationis.Shaders.Compute;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
@@ -109,7 +109,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 subresources: new GpuTextureSubresourceCopy(sourceMip, destinationMip), decorationInput: input,
                 decorationOutput: output, backingProof: backing))
         {
-            return RejectDecorationCopy("ordered mip transfer admission failed (list, extent, alias or boundary budget)");
+            return RejectDecorationCopy(
+                "ordered mip transfer admission failed (list, extent, alias or boundary budget)");
         }
 
         TraceGraphicsSuccess($"[graphics] IRX-GFX-COMPUTE-R19: RECORDED identity copy {width}x{height} " +
@@ -120,7 +121,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool IsIdentityCopySurface(in ResourceDescription description)
     {
-        return (description.Format is HostTextureViewFormats.Rgba8Unorm or HostTextureViewFormats.Rgba8Srgb) &&
+        return description.Format is HostTextureViewFormats.Rgba8Unorm or HostTextureViewFormats.Rgba8Srgb &&
                description.Dimension == 3 && description.DepthOrArraySize == 1 &&
                description.MipLevels is > 0 and <= 15 && description.SampleCount == 1 &&
                description.SampleQuality == 0 && description.Layout == 0 &&

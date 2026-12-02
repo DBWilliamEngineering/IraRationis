@@ -22,8 +22,8 @@ internal static class CachedPipelineDescriptorContracts
 
     internal static void Run()
     {
-        VerifyDescriptor(graphics: true, GraphicsDescriptorBytes);
-        VerifyDescriptor(graphics: false, ComputeDescriptorBytes);
+        VerifyDescriptor(true, GraphicsDescriptorBytes);
+        VerifyDescriptor(false, ComputeDescriptorBytes);
 
         Console.WriteLine("Cached pipeline descriptor size, shader range and bounds contracts passed.");
     }
@@ -34,15 +34,20 @@ internal static class CachedPipelineDescriptorContracts
         descriptor.Clear();
         BinaryPrimitives.WriteUInt64LittleEndian(descriptor, RootAddress);
         BinaryPrimitives.WriteUInt64LittleEndian(descriptor[FirstShaderAddressOffset..], ProgramAddress);
-        BinaryPrimitives.WriteUInt64LittleEndian(descriptor[(FirstShaderAddressOffset + sizeof(ulong))..], ProgramBytes);
+        BinaryPrimitives.WriteUInt64LittleEndian(descriptor[(FirstShaderAddressOffset + sizeof(ulong))..],
+            ProgramBytes);
 
-        Span<CachedPipelineRange> ranges = stackalloc CachedPipelineRange[CachedPipelineDescriptorReader.MaximumRangeCount];
+        Span<CachedPipelineRange> ranges =
+            stackalloc CachedPipelineRange[CachedPipelineDescriptorReader.MaximumRangeCount];
 
-        if (!CachedPipelineDescriptorReader.TryDecode(descriptor, graphics, ranges, out var root) || root != RootAddress ||
-            ranges[CachedPipelineDescriptorReader.ShaderRangeStart] != new CachedPipelineRange(ProgramAddress, ProgramBytes) ||
+        if (!CachedPipelineDescriptorReader.TryDecode(descriptor, graphics, ranges, out var root) || root != RootAddress
+            ||
+            ranges[CachedPipelineDescriptorReader.ShaderRangeStart]
+            != new CachedPipelineRange(ProgramAddress, ProgramBytes) ||
             ranges[CachedPipelineDescriptorReader.StateRangeIndex] != default)
         {
-            throw new InvalidOperationException("Cached pipeline descriptor did not resolve the expected root and program.");
+            throw new InvalidOperationException(
+                "Cached pipeline descriptor did not resolve the expected root and program.");
         }
 
         if (CachedPipelineDescriptorReader.TryDecode(descriptor[..^1], graphics, ranges, out _) ||

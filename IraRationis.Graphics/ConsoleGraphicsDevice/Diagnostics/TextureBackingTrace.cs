@@ -11,6 +11,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using IraRationis.Graphics.Diagnostics.Models;
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Textures.Models;
 using TerraFX.Interop.DirectX;
@@ -24,8 +25,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int MaximumBackingEventsPerSource = 24;
     private const int MaximumTextureBackingStackFrames = 24;
     private const uint TraceWritableTextureFlags = (uint)(D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
-        D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL |
-        D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+                                                          D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL |
+                                                          D3D12_RESOURCE_FLAGS
+                                                              .D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
 
     private static readonly TextureBackingEvent[]? TextureBackingHistory =
         Environment.GetEnvironmentVariable("IRX_TEXTURE_BACKING_TRACE") == "1"
@@ -37,10 +39,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static nuint _textureTraceImageBase;
     private static uint _textureTraceImageBytes;
     private static Func<ulong, ulong, ImmutableArray<MappedBackingRun>>? _captureTextureMappedBacking;
-    private static Func<ulong, ulong, (ImmutableArray<MappedBackingRun> Runs, string Status)>? _describeTextureMappedBacking;
+    private static Func<ulong, ulong, (ImmutableArray<MappedBackingRun> Runs, string Status)>?
+        _describeTextureMappedBacking;
     private static Func<ulong, ulong, ulong, ulong,
         ((ImmutableArray<MappedBackingRun> Runs, string Status) Source,
-         (ImmutableArray<MappedBackingRun> Runs, string Status) Destination)>? _describeTextureMappedBackingPair;
+        (ImmutableArray<MappedBackingRun> Runs, string Status) Destination)>? _describeTextureMappedBackingPair;
 
     [LibraryImport("ntdll.dll", EntryPoint = "RtlCaptureStackBackTrace")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -233,7 +236,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (!IsResource(source.Resource) || ((ResourceObject*)source.Resource)->Generation != source.Generation)
                 {
-                    _ = report.AppendLine($"[graphics] Texture backing input {slot} no longer has a live resource generation.");
+                    _ = report.AppendLine(
+                        $"[graphics] Texture backing input {slot} no longer has a live resource generation.");
 
                     continue;
                 }
@@ -245,7 +249,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                     ? footprint.Size
                     : 0;
                 var (mappedBacking, mappingStatus) = _describeTextureMappedBacking?.Invoke(resource->Address, size) ??
-                    (_captureTextureMappedBacking?.Invoke(resource->Address, size) ?? default, "unspecified");
+                                                     (_captureTextureMappedBacking?.Invoke(resource->Address, size) ?? default,
+                                                         "unspecified");
 
                 _ = report.AppendLine($"[graphics] Texture backing input: slot={slot}; descriptor={source.Token}; " +
                                       $"generation={resource->Generation}; address=0x{resource->Address:X}; " +
@@ -261,7 +266,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
         finally
         {
-            ArrayPool<TextureBackingEvent>.Shared.Return(snapshot, clearArray: true);
+            ArrayPool<TextureBackingEvent>.Shared.Return(snapshot, true);
         }
     }
 
@@ -317,14 +322,17 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var description = entry.Description;
                 var callSites = entry.GuestCallSites;
 
-                _ = report.AppendLine($"[graphics] Texture backing event: relation={relation}; order={firstRetained + match.Index + 1}; presents={entry.Presents}; " +
-                                      $"operation={entry.Operation}; generation={entry.Generation}; address=0x{entry.Address:X}; bytes={entry.Size}; " +
-                                      $"extent={description.Width}x{description.Height}x{description.DepthOrArraySize}; " +
-                                      $"format={description.Format}; flags=0x{description.Flags:X}; layout=0x{description.Layout:X}; " +
-                                      $"writerQueue=0x{entry.WriterQueue:X}; guestReturnRva=0x{callSites[0]:X}; " +
-                                      $"guestCallerRvas={FormatTextureBackingGuestReturns(callSites)}; " +
-                                      $"virtualOverlap={match.VirtualOverlap}; physicalMatch={match.PhysicalMatch}; " +
-                                      $"mappedBacking={FormatMappedBacking(entry.MappedBacking)}.");
+                _ = report.AppendLine(
+                    $"[graphics] Texture backing event: relation={relation}; order={firstRetained + match.Index + 1}; presents={entry.Presents}; "
+                    +
+                    $"operation={entry.Operation}; generation={entry.Generation}; address=0x{entry.Address:X}; bytes={entry.Size}; "
+                    +
+                    $"extent={description.Width}x{description.Height}x{description.DepthOrArraySize}; " +
+                    $"format={description.Format}; flags=0x{description.Flags:X}; layout=0x{description.Layout:X}; " +
+                    $"writerQueue=0x{entry.WriterQueue:X}; guestReturnRva=0x{callSites[0]:X}; " +
+                    $"guestCallerRvas={FormatTextureBackingGuestReturns(callSites)}; " +
+                    $"virtualOverlap={match.VirtualOverlap}; physicalMatch={match.PhysicalMatch}; " +
+                    $"mappedBacking={FormatMappedBacking(entry.MappedBacking)}.");
             }
 
             _ = report.AppendLine($"[graphics] Texture backing pass={pass}; matches={counts[pass]}; limit={maximum}.");
@@ -344,7 +352,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static TextureBackingMatch CompareMappedBacking(ImmutableArray<MappedBackingRun> current,
         ImmutableArray<MappedBackingRun> previous)
     {
-        return IraRationis.Graphics.Resources.PhysicalBackingRanges.Compare(current, previous);
+        return PhysicalBackingRanges.Compare(current, previous);
     }
 
     private static string FormatMappedBacking(ImmutableArray<MappedBackingRun> backing)

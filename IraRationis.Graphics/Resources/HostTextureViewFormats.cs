@@ -21,7 +21,6 @@ internal static class HostTextureViewFormats
         out uint viewFormat)
     {
         const int shaderViewBytes = 40;
-        const int formatOffset = 0;
         const int viewDimensionOffset = 4;
         const int componentMappingOffset = 8;
         const int mostDetailedMipOffset = 16;
@@ -46,7 +45,7 @@ internal static class HostTextureViewFormats
         }
 
         var bytes = descriptor.AsSpan();
-        viewFormat = BinaryPrimitives.ReadUInt32LittleEndian(bytes[formatOffset..]);
+        viewFormat = BinaryPrimitives.ReadUInt32LittleEndian(bytes[..]);
 
         return viewFormat == DepthPlaneViewFormat &&
                BinaryPrimitives.ReadUInt32LittleEndian(bytes[viewDimensionOffset..]) ==
@@ -63,8 +62,11 @@ internal static class HostTextureViewFormats
         // A linear RTV/UAV and an sRGB SRV may address the same RGBA8
         // storage. Choose the host storage family before materialization, not
         // when an individual shader happens to require a particular view.
-        if (guest is { Format: Rgba8Srgb, Dimension: 3, DepthOrArraySize: 1,
-                MipLevels: > 0 and <= 15, SampleCount: 1, SampleQuality: 0 }
+        if (guest is
+            {
+                Format: Rgba8Srgb, Dimension: 3, DepthOrArraySize: 1,
+                MipLevels: > 0 and <= 15, SampleCount: 1, SampleQuality: 0
+            }
             && (guest.Flags & 2U) == 0 && (guest.Flags & 5U) != 0)
         {
             return Rgba8Typeless;
@@ -198,10 +200,13 @@ internal static class HostTextureViewFormats
         if (guest.SampleCount > 1)
         {
             if (!MultisampleColorPolicy.IsSource(guest) || (descriptor != null &&
-                (descriptor.Length != descriptorBytes ||
-                 BinaryPrimitives.ReadUInt32LittleEndian(descriptor) != format ||
-                 BinaryPrimitives.ReadUInt32LittleEndian(descriptor.AsSpan(4)) !=
-                     (uint)D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2DMS)))
+                                                            (descriptor.Length != descriptorBytes ||
+                                                             BinaryPrimitives.ReadUInt32LittleEndian(descriptor)
+                                                             != format ||
+                                                             BinaryPrimitives.ReadUInt32LittleEndian(
+                                                                 descriptor.AsSpan(4)) !=
+                                                             (uint)D3D12_RTV_DIMENSION
+                                                                 .D3D12_RTV_DIMENSION_TEXTURE2DMS)))
             {
                 return false;
             }
@@ -220,8 +225,9 @@ internal static class HostTextureViewFormats
 
         if (descriptor == null)
         {
-            view = guest.DepthOrArraySize == 1 ? RenderTargetClearView.SingleTexture :
-                new RenderTargetClearView(textureArray, 0, 0, guest.DepthOrArraySize);
+            view = guest.DepthOrArraySize == 1
+                ? RenderTargetClearView.SingleTexture
+                : new RenderTargetClearView(textureArray, 0, 0, guest.DepthOrArraySize);
 
             return IsSampledColorFormat(format) && IsCompatible(guest, format);
         }

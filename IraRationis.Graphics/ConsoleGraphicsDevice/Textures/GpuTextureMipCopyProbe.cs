@@ -109,9 +109,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             using var consumer = AcquireUtilityContext(0, 0);
 
-            TransitionHostResource(consumer.List, output, 0, CopySource, subresource: destinationMip);
+            TransitionHostResource(consumer.List, output, 0, CopySource, destinationMip);
             RecordHostTextureTransfer(consumer.List, output, readback, rowPitch, footprint, false);
-            TransitionHostResource(consumer.List, output, CopySource, 0, subresource: destinationMip);
+            TransitionHostResource(consumer.List, output, CopySource, 0, destinationMip);
             consumer.SubmitAndWait(queue);
 
             ReadOnlySpan<byte> expected = [255, 0, 0, 255];

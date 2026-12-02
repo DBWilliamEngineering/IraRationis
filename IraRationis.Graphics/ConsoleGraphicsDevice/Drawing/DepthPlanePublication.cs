@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 using IraRationis.Graphics.Resources.Models;
 using TerraFX.Interop.Windows;
 
@@ -14,12 +15,14 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void ValidateDepthPlaneDestination(nint target, nint queue)
     {
         var resource = (ResourceObject*)target;
+
         lock (TextureSubresourceWriterGate)
         {
             var whole = Volatile.Read(ref resource->HostWriterQueue);
             var key = (target, resource->Generation);
             var depth = CompletedDepthPlanes.GetValueOrDefault(key);
             var stencil = CompletedStencilPlanes.GetValueOrDefault(key);
+
             if (queue == 0 || (whole != 0 && whole != queue) || (depth != 0 && depth != queue) ||
                 (stencil != 0 && stencil != queue))
             {
@@ -30,7 +33,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void PublishCompletedDepthPlane(nint target, nint queue)
     {
-        PublishDepthStencilPlanes(target, queue, 1, completeCoverage: true);
+        PublishDepthStencilPlanes(target, queue, 1, true);
     }
 
     private static void PublishDepthStencilPlanes(nint target, nint queue, uint planes, bool completeCoverage)
@@ -41,10 +44,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var resource = (ResourceObject*)target;
+
         lock (TextureSubresourceWriterGate)
         {
             var key = (target, resource->Generation);
             var whole = Volatile.Read(ref resource->HostWriterQueue);
+
             // Split previous whole-resource ownership into individual planes before replacing one.
             if (whole != 0)
             {
@@ -76,6 +81,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var previous = writers.GetValueOrDefault(key);
         var writer = ResolvePlaneWriter(previous, queue, completeCoverage);
+
         if (writer == 0)
         {
             _ = writers.Remove(key);
@@ -97,39 +103,47 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             return false;
         }
+
         if (count == 0)
         {
             return true;
         }
+
         if (rects == null)
         {
             return false;
         }
+
         for (var i = 0U; i < count; i++)
         {
             var rect = rects[i];
-            if (rect.left <= 0 && rect.top <= 0 && rect.right >= (long)width && rect.bottom >= (long)height)
+
+            if (rect.left <= 0 && rect.top <= 0 && rect.right >= (long)width && rect.bottom >= height)
             {
                 return true;
             }
         }
+
         return false;
     }
 
     private static void VerifyClearCoverage()
     {
         var rect = new RECT { left = 0, top = 0, right = 16, bottom = 16 };
+
         if (!ClearRectanglesCoverTexture(0, null, 16, 16) ||
             !ClearRectanglesCoverTexture(1, &rect, 16, 16) || ClearRectanglesCoverTexture(1, &rect, 32, 16))
         {
             throw new InvalidOperationException("Clear coverage publication contract failed.");
         }
+
         if (ResolvePlaneWriter(0, 1, false) != 0 || ResolvePlaneWriter(1, 1, false) != 1 ||
             ResolvePlaneWriter(2, 1, false) != 0 || ResolvePlaneWriter(0, 1, true) != 1)
         {
             throw new InvalidOperationException("Depth/stencil plane writer regression failed.");
         }
 
-        Console.WriteLine("[graphics-probe] Clear coverage and depth/stencil plane publication contracts passed (CPU only).");
+        Console.WriteLine(
+            "[graphics-probe] Clear coverage and depth/stencil plane publication contracts passed (CPU only).");
     }
 }

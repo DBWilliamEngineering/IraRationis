@@ -144,14 +144,17 @@ internal static unsafe class GuestPreviewWindow
                 if (statusOnly)
                 {
                     var active = GraphicsDevice.StatusSnapshot().Active > 0;
+
                     if (active != statusVisible)
                     {
                         _ = ShowWindow(window, active ? 4 : 0); // SW_SHOWNOACTIVATE / SW_HIDE
                         statusVisible = active;
                     }
+
                     if (!active)
                     {
                         Thread.Sleep(100);
+
                         continue;
                     }
                 }
@@ -172,6 +175,7 @@ internal static unsafe class GuestPreviewWindow
 
                 var frameId = frame?.Id ?? 0;
                 var now = Stopwatch.GetTimestamp();
+
                 // The window procedure also handles OS-initiated repaints and resizing.
                 // Refresh status even if no GPU frame has ever arrived.
                 if (captionChanged || frameId != previousFrame || lastRefresh == 0 ||

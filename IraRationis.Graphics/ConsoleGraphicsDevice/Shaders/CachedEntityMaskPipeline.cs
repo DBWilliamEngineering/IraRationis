@@ -23,14 +23,16 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int EntityMaskVertexCodeBytes = 320;
     private const int EntityMaskVertexBindingBytes = 496;
     private const int EntityMaskVertexCodeRange = CachedPipelineDescriptorReader.ShaderRangeStart +
-                                                   CachedPipelineDescriptorReader.ShaderRangeStride;
+                                                  CachedPipelineDescriptorReader.ShaderRangeStride;
     private const string EntityMaskRootHash = "52B3BC96266EBEF5AE3B21D8830C94CA91404D236A096FF7298A1B4A741CDD15";
     private const string EntityMaskStateHash = "CB158B2F01A838DD2F1AF038BA65BB0C0BED475361B0F05C7A4FA193E5625FCC";
     private const string EntityMaskOutputHash = "ED00823DAE42D25561866119D8EE6803FCC94E2C2ADE4E0D719B3BA6946D0B85";
     private const string EntityMaskPixelCodeHash = "A8AE4444926627E5C356C4BE15F4665A874F5EB2AA2E03742043DAF1A3BF968D";
-    private const string EntityMaskPixelBindingHash = "F102E2C989E079AAC075692F8C95DD7FF4E0ED38C8903147518C4F38BF3B17D3";
+    private const string EntityMaskPixelBindingHash =
+        "F102E2C989E079AAC075692F8C95DD7FF4E0ED38C8903147518C4F38BF3B17D3";
     private const string EntityMaskVertexCodeHash = "3C82D30147ADFB5A97C7C99E23C960E2C111DB48AF1E63BC7D515C86AAB46913";
-    private const string EntityMaskVertexBindingHash = "2D0878C96B9D2FE9F2E2B77AB88137D3D3D0EB8459B53716DD8C58160B127CF2";
+    private const string EntityMaskVertexBindingHash =
+        "2D0878C96B9D2FE9F2E2B77AB88137D3D3D0EB8459B53716DD8C58160B127CF2";
 
     private static EntityMaskShaderPair? _cachedEntityMaskShaders;
 
@@ -61,7 +63,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         const bool graphics = true;
         Span<byte> descriptor = stackalloc byte[CachedPipelineDescriptorReader.DescriptorBytes(graphics)];
-        Span<CachedPipelineRange> ranges = stackalloc CachedPipelineRange[CachedPipelineDescriptorReader.MaximumRangeCount];
+        Span<CachedPipelineRange> ranges =
+            stackalloc CachedPipelineRange[CachedPipelineDescriptorReader.MaximumRangeCount];
 
         if (!TryReadGuestMemory((ulong)address, descriptor) ||
             !CachedPipelineDescriptorReader.TryDecode(descriptor, graphics, ranges, out var root) ||
@@ -80,8 +83,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             ReadOnlySpan<ShaderBytecode> stages =
             [
-                new ShaderBytecode { Code = vertex, Size = (nuint)shaders.Vertex.Length },
-                new ShaderBytecode { Code = pixel, Size = (nuint)shaders.Pixel.Length }
+                new() { Code = vertex, Size = (nuint)shaders.Vertex.Length },
+                new() { Code = pixel, Size = (nuint)shaders.Pixel.Length }
             ];
             ReadOnlySpan<uint> kinds = [1, 2];
             result = StoreGraphicsPipeline((nint)root, stages, kinds, [], true, true, iid, output,
@@ -116,8 +119,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         var outputs = ranges[CachedPipelineDescriptorReader.OutputRangeIndex];
 
         if (state.ByteCount != EntityMaskStateBytes || outputs.ByteCount != EntityMaskOutputBytes ||
-            ranges[pixel].ByteCount != EntityMaskPixelCodeBytes || ranges[pixel + 1].ByteCount != EntityMaskPixelBindingBytes ||
-            ranges[vertex].ByteCount != EntityMaskVertexCodeBytes || ranges[vertex + 1].ByteCount != EntityMaskVertexBindingBytes)
+            ranges[pixel].ByteCount != EntityMaskPixelCodeBytes
+            || ranges[pixel + 1].ByteCount != EntityMaskPixelBindingBytes ||
+            ranges[vertex].ByteCount != EntityMaskVertexCodeBytes
+            || ranges[vertex + 1].ByteCount != EntityMaskVertexBindingBytes)
         {
             return false;
         }

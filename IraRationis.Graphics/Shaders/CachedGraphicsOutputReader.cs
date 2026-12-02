@@ -71,7 +71,8 @@ public static class CachedGraphicsOutputReader
         return true;
     }
 
-    private static bool TryReadVertexInputs(ReadOnlySpan<byte> table, [NotNullWhen(true)] out VertexInputElement[]? inputs)
+    private static bool TryReadVertexInputs(ReadOnlySpan<byte> table,
+        [NotNullWhen(true)] out VertexInputElement[]? inputs)
     {
         inputs = null;
         var count = ReadWord(table, 0);
@@ -109,7 +110,8 @@ public static class CachedGraphicsOutputReader
 
             var fields = remaining[(sizeof(uint) + name.Length)..];
             elements[index] = new VertexInputElement(Encoding.ASCII.GetString(name[..^1]), ReadWord(fields, 0),
-                ReadWord(fields, 4), ReadWord(fields, 8), ReadWord(fields, 12), ReadWord(fields, 16), ReadWord(fields, 20));
+                ReadWord(fields, 4), ReadWord(fields, 8), ReadWord(fields, 12), ReadWord(fields, 16),
+                ReadWord(fields, 20));
             remaining = fields[VertexFieldsBytes..];
         }
 

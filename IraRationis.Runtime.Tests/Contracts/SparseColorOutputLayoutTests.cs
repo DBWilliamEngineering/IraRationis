@@ -6,54 +6,56 @@
  */
 
 using System.Buffers.Binary;
+using System.Numerics;
 using IraRationis.Shaders.Raster;
 
 namespace IraRationis.Runtime.Tests.Contracts;
 
 internal static class SparseColorOutputLayoutTests
 {
+    private const int SignatureStart = 8;
+    private const int SignatureEntryBytes = 32;
+    private const int BlendRecordBytes = 336;
+    private const int FormatRecordBytes = 40;
+    private const int BlendTargetBytes = 40;
+    private const int FirstTargetMaskOffset = 0x30;
+    private const int FormatCountOffset = FormatRecordBytes - sizeof(uint);
+    private const int BoundDecorationTargets = 5;
+    private const uint BlendRecordKind = 8;
+    private const uint FormatRecordKind = 15;
+    private const uint PrimaryColorFormat = 29;
+    private const uint SecondaryColorFormat = 28;
+    private const byte AllChannels = 0xF;
+    private const byte PrimaryTargetMask = 1;
+
     internal static void Run()
     {
-        const int signatureStart = 8;
-        const int signatureEntryBytes = 32;
-        const int semanticNameOffset = signatureStart + 2 * signatureEntryBytes;
-        const int thirdTargetMaskOffset = 0x80;
-        const byte allChannels = 0xF;
+        VerifyDecorationVariants();
+
+        const int secondTargetMaskOffset = FirstTargetMaskOffset + BlendTargetBytes;
+        const int semanticNameOffset = SignatureStart + 2 * SignatureEntryBytes;
         const byte firstAndThirdSlots = 0b0000_0101;
-        var signature = new byte[semanticNameOffset + "SV_Target\0"u8.Length];
-        var blend = new byte[336];
-        var formats = new byte[40];
+        var (signature, blend, formats) = CreateDecorationLayout(firstAndThirdSlots);
 
-        Write(signature, 0, 2);
-        Write(signature, 4, signatureStart);
-        "SV_Target\0"u8.CopyTo(signature.AsSpan(semanticNameOffset));
-        WriteTarget(signature.AsSpan(signatureStart), semanticNameOffset, 0);
-        WriteTarget(signature.AsSpan(signatureStart + signatureEntryBytes), semanticNameOffset, 2);
-        Write(blend, 0, 8);
-        Write(blend, 8, 1);
-        blend[0x30] = allChannels;
-        blend[thirdTargetMaskOffset] = allChannels;
-        Write(formats, 0, 15);
-        Write(formats, 4, 29);
-        Write(formats, 12, 28);
-        Write(formats, 36, 5);
-
-        if (!SparseColorOutputLayout.TryRead(signature, blend, formats, out var layout) ||
-            layout != new SparseColorOutputLayout(5, firstAndThirdSlots, firstAndThirdSlots))
-        {
-            throw new InvalidOperationException("Sparse output layout changed the location of a written target.");
-        }
-
-        blend[0x58] = allChannels;
-        Write(formats, 8, 28);
+        blend[secondTargetMaskOffset] = AllChannels;
 
         if (SparseColorOutputLayout.TryRead(signature, blend, formats, out _))
         {
             throw new InvalidOperationException("Sparse output layout accepted a write to an undeclared target.");
         }
 
-        blend[0x58] = 0;
-        WriteTarget(signature.AsSpan(signatureStart + signatureEntryBytes), semanticNameOffset, 0);
+        blend[secondTargetMaskOffset] = 0;
+        blend[FirstTargetMaskOffset + 2 * BlendTargetBytes] = 0;
+
+        if (!SparseColorOutputLayout.TryRead(signature, blend, formats, out var maskedLayout) ||
+            maskedLayout != new SparseColorOutputLayout(BoundDecorationTargets, firstAndThirdSlots, PrimaryTargetMask))
+        {
+            throw new InvalidOperationException(
+                "Sparse output layout lost the distinction between shader and PSO masks.");
+        }
+
+        blend[FirstTargetMaskOffset + 2 * BlendTargetBytes] = AllChannels;
+        WriteTarget(signature.AsSpan(SignatureStart + SignatureEntryBytes), semanticNameOffset, 0);
 
         if (SparseColorOutputLayout.TryRead(signature, blend, formats, out _) ||
             SparseColorOutputLayout.TryRead(signature.AsSpan(0, semanticNameOffset), blend, formats, out _))
@@ -62,6 +64,62 @@ internal static class SparseColorOutputLayoutTests
         }
 
         Console.WriteLine("Sparse MRT shader signature and target write-mask contracts passed (CPU only).");
+    }
+
+    private static void VerifyDecorationVariants()
+    {
+        const int optionalTargets = BoundDecorationTargets - 1;
+        const int variants = 1 << optionalTargets;
+
+        for (var variant = 0; variant < variants; variant++)
+        {
+            var targets = (byte)((variant << 1) | PrimaryTargetMask);
+            var (signature, blend, formats) = CreateDecorationLayout(targets);
+
+            if (!SparseColorOutputLayout.TryRead(signature, blend, formats, out var layout) ||
+                layout != new SparseColorOutputLayout(BoundDecorationTargets, targets, targets))
+            {
+                throw new InvalidOperationException(
+                    $"Decoration output mask 0x{targets:X2} did not preserve its slots.");
+            }
+        }
+    }
+
+    private static (byte[] Signature, byte[] Blend, byte[] Formats) CreateDecorationLayout(byte targets)
+    {
+        const int independentBlendOffset = 2 * sizeof(uint);
+        var outputCount = BitOperations.PopCount(targets);
+        var nameOffset = SignatureStart + outputCount * SignatureEntryBytes;
+        var targetName = "SV_Target\0"u8;
+        var signature = new byte[nameOffset + targetName.Length];
+        var blend = new byte[BlendRecordBytes];
+        var formats = new byte[FormatRecordBytes];
+
+        Write(signature, 0, (uint)outputCount);
+        Write(signature, sizeof(uint), SignatureStart);
+        targetName.CopyTo(signature.AsSpan(nameOffset));
+        Write(blend, 0, BlendRecordKind);
+        Write(blend, independentBlendOffset, 1);
+        Write(formats, 0, FormatRecordKind);
+        Write(formats, FormatCountOffset, BoundDecorationTargets);
+
+        var entryOffset = SignatureStart;
+
+        for (var slot = 0; slot < BoundDecorationTargets; slot++)
+        {
+            Write(formats, (slot + 1) * sizeof(uint), slot == 0 ? PrimaryColorFormat : SecondaryColorFormat);
+
+            if ((targets & (1 << slot)) == 0)
+            {
+                continue;
+            }
+
+            WriteTarget(signature.AsSpan(entryOffset), (uint)nameOffset, (uint)slot);
+            blend[FirstTargetMaskOffset + slot * BlendTargetBytes] = AllChannels;
+            entryOffset += SignatureEntryBytes;
+        }
+
+        return (signature, blend, formats);
     }
 
     private static void WriteTarget(Span<byte> entry, uint name, uint target)

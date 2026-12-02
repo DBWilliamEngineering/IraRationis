@@ -123,7 +123,7 @@ internal static class HostTextureViewFormatTests
         texture.MipLevels = 2;
         texture.DepthOrArraySize = 3;
 
-        var descriptor = View(texture.Format, textureArrayDimension, mip: 1, plane: 1);
+        var descriptor = View(texture.Format, textureArrayDimension, 1, 1);
 
         BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(16), 2);
 

@@ -90,7 +90,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var footprints = stackalloc D3D12_PLACED_SUBRESOURCE_FOOTPRINT[MeshStencilProbePlaneCount];
             var bytes = GetMeshStencilProbeFootprints(depth, footprints);
             CheckHostResult(CreateHostResource(HostBufferDescription(bytes),
-                (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK, CopyDestination, &readback),
+                    (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK, CopyDestination, &readback),
                 "mesh stencil probe readback buffer");
             RequireHostObject(readback, "mesh stencil probe readback buffer");
 
@@ -112,7 +112,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var commands = (ID3D12GraphicsCommandList*)utility.List;
             var meshListId = MeshList6Id;
 
-            CheckHostResult((int)commands->QueryInterface(&meshListId, &meshCommands), "mesh stencil probe command list");
+            CheckHostResult(commands->QueryInterface(&meshListId, &meshCommands), "mesh stencil probe command list");
             RequireHostObject((nint)meshCommands, "mesh stencil probe command list");
 
             var resource = (ID3D12Resource*)utility.Upload;
@@ -131,7 +131,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             TransitionHostResource(utility.List, depth, common, depthWrite);
             commands->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_DEPTH |
-                D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_STENCIL, MeshStencilProbeDepth, MeshStencilProbeInitialStencil,
+                                                 D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_STENCIL, MeshStencilProbeDepth,
+                MeshStencilProbeInitialStencil,
                 0, null);
             commands->SetDescriptorHeaps(1, &shaderHeap);
             commands->SetPipelineState((ID3D12PipelineState*)pipeline.Pipeline);
@@ -153,7 +154,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             VerifyMeshStencilProbeReadback(readback, bytes, footprints);
 
-            Console.WriteLine("[graphics-probe] Mesh stencil dispatch coverage, write mask, and depth preservation passed GPU readback.");
+            Console.WriteLine(
+                "[graphics-probe] Mesh stencil dispatch coverage, write mask, and depth preservation passed GPU readback.");
         }
         finally
         {
@@ -190,7 +192,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 footprint.Footprint.RowPitch < rowBytes[plane] ||
                 footprint.Offset > bytes || requiredBytes > bytes - footprint.Offset)
             {
-                throw new InvalidOperationException("Mesh stencil probe footprint exceeds the expected readback range.");
+                throw new InvalidOperationException(
+                    "Mesh stencil probe footprint exceeds the expected readback range.");
             }
         }
 
@@ -204,7 +207,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         const int meshletCountWordOffset = 12;
         const int firstPrimitiveOffset = 28;
         const int firstVertexReferenceOffset = 32;
-        const uint primitiveCorners = 1U << 7 | 2U << 14;
+        const uint primitiveCorners = (1U << 7) | (2U << 14);
         const uint floatUvFormat = 2;
 
         upload.Clear();
@@ -268,7 +271,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             for (var row = 0; row < MeshStencilProbeExtent; row++)
             {
-                var depth = (float*)EntityMaskProbeReadbackRow((byte*)mapping, footprints[MeshStencilProbeDepthPlane], row);
+                var depth = (float*)EntityMaskProbeReadbackRow((byte*)mapping, footprints[MeshStencilProbeDepthPlane],
+                    row);
                 var stencil = EntityMaskProbeReadbackRow((byte*)mapping, footprints[MeshStencilProbeStencilPlane], row);
 
                 for (var column = 0; column < MeshStencilProbeExtent; column++)
@@ -287,7 +291,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                         stencil[column] != expectedStencil)
                     {
                         throw new InvalidOperationException($"Mesh stencil probe pixel ({column}, {row}) expected " +
-                                                            $"stencil 0x{expectedStencil:X2} and depth {MeshStencilProbeDepth:R}. " +
+                                                            $"stencil 0x{expectedStencil:X2} and depth {MeshStencilProbeDepth:R}. "
+                                                            +
                                                             $"Read stencil 0x{stencil[column]:X2} and depth {depth[column]:R}.");
                     }
                 }

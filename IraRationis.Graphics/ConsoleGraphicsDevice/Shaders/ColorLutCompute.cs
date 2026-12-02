@@ -475,6 +475,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var resource = (ResourceObject*)input.Resource;
         var description = resource->Description;
+
         if (input.Kind != 18 || viewFormat != ColorLutInputFormat || !IsColorLutCpuTextureShape(description) ||
             !ResourceFootprint(description, out var extent))
         {
@@ -492,6 +493,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         const uint committedMemory = 0x1000;
         const uint privateMemory = 0x20000;
         const uint pageGuard = 0x100;
+
         if (address == 0 || address > (ulong)nint.MaxValue || bytes == 0 || bytes > (ulong)nint.MaxValue - address)
         {
             return "invalid backing extent";
@@ -499,6 +501,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         DescriptorMemoryInformation memory = default;
         var infoBytes = (nuint)sizeof(DescriptorMemoryInformation);
+
         if (QueryDescriptorMemory((nint)address, &memory, infoBytes) != infoBytes)
         {
             return "backing memory type unavailable";
@@ -511,6 +514,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var regionStart = (ulong)memory.BaseAddress;
         var regionBytes = (ulong)memory.RegionSize;
+
         if (address < regionStart || address - regionStart >= regionBytes ||
             bytes > regionBytes - (address - regionStart) || (memory.Protect & pageGuard) != 0 ||
             (memory.Protect & 0xFF) is not (2 or 4 or 8 or 0x20 or 0x40 or 0x80))
@@ -529,11 +533,13 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryReadColorLutInputBacking(ResourceObject* resource, Span<byte> source)
     {
         string? rejection;
+
         lock (GpuWritableBackingGate)
         {
             rejection = IsColorLutCpuTextureShape(resource->Description) && (ulong)source.Length <= resource->HostCharge
                 ? GetColorLutBackingRejection(resource->Address, resource->HostCharge)
                 : "resource shape or extent is invalid for snapshot";
+
             if (rejection == null)
             {
                 return TryReadGuestMemory(resource->Address, source);
@@ -590,6 +596,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 ? GetColorLutCpuInputRejection(boundary.Input, inputFormat)
                 : "invalid input view";
             var allowUnorderedAccess = cpuInputRejection == null;
+
             if (!UploadTextureTexture(queue, boundary.Input.Resource, boundary.InputHost,
                     allowUnorderedAccess: allowUnorderedAccess))
             {

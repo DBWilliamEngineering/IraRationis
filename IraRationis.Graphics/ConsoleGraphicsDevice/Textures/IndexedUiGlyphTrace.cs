@@ -37,6 +37,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var source = upload.Textures[0].Source;
         var resource = (ResourceObject*)source.Resource;
         var description = resource->Description;
+
         if (description.Format != HostTextureViewFormats.A8Unorm || description.DepthOrArraySize != 1 ||
             description.MipLevels != 1 || (description.Flags & 7U) != 0 || GetResourceWriterQueue(source.Resource) != 0
             ||
@@ -51,6 +52,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var indexBytes = upload.Plan.IndexFormat == 57 ? sizeof(ushort) : sizeof(uint);
         var quadBytes = 6 * indexBytes;
+
         if (indices.IsEmpty || indices.Length % quadBytes != 0)
         {
             return;
@@ -58,11 +60,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var quadCount = indices.Length / quadBytes;
         var present = Interlocked.Read(ref _presentSuccesses);
+
         lock (IndexedUiSourceTraceGate)
         {
             var previous = GlyphCoverageReports.GetValueOrDefault(upload.Variant);
             var earlyShape = previous.Reports < EarlyGlyphCoverageReports &&
                              !GlyphCoverageShapes.Contains((upload.Variant, quadCount));
+
             if (previous.Reports >= MaximumGlyphCoverageReports ||
                 (!earlyShape && present - previous.Present < MinimumGlyphSamplePresentGap))
             {
@@ -74,9 +78,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var rented = ArrayPool<byte>.Shared.Rent((int)plan.Layout.Size);
+
         try
         {
             var atlas = rented.AsSpan(0, (int)plan.Layout.Size);
+
             if (!TryReadGuestMemory(resource->Address, atlas))
             {
                 Console.Error.WriteLine(
@@ -94,9 +100,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             var firstEmpty = "none";
             var rows = MemoryMarshal.Cast<byte, Vector4>(constants);
             var positionRow = upload.Variant == IndexedUiVariant.DualAlphaMask ? 4 : 2;
+
             for (var sample = 0; sample < sampleCount; sample++)
             {
                 var quad = sampleCount == 1 ? 0 : sample * (quadCount - 1) / (sampleCount - 1);
+
                 if (!TryGetGlyphBounds(upload.Plan, indices.Slice(quad * quadBytes, quadBytes), indexBytes,
                         vertices, vertexOffset, rows, positionRow, out var textureBounds, out var clipCenter,
                         out var hasOpacity))
@@ -125,6 +133,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var right = Math.Min((int)mip.Width, (int)MathF.Ceiling(textureBounds.Z * mip.Width) + 1);
                 var bottom = Math.Min((int)mip.Height, (int)MathF.Ceiling(textureBounds.W * mip.Height) + 1);
                 var width = right - left;
+
                 if (width is <= 0 or > MaximumGlyphExtent || bottom - top is <= 0 or > MaximumGlyphExtent)
                 {
                     invalidBounds++;
@@ -134,6 +143,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 var start = plane.Offset + mip.Offset + (ulong)top * mip.Pitch + (uint)left;
                 var end = start + (ulong)(bottom - top - 1) * mip.Pitch + (uint)width;
+
                 if (end > (ulong)atlas.Length)
                 {
                     invalidBounds++;
@@ -142,6 +152,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
 
                 examined++;
+
                 if (HasGlyphCoverage(atlas, start, mip.Pitch, width, bottom - top))
                 {
                     continue;
@@ -173,6 +184,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         for (var row = 0; row < height; row++)
         {
             var offset = (int)(start + (ulong)row * pitch);
+
             if (atlas.Slice(offset, width).IndexOfAnyExcept((byte)0) >= 0)
             {
                 return true;
@@ -196,17 +208,20 @@ public static unsafe partial class ConsoleGraphicsDevice
         var positionMaximum = new Vector2(float.NegativeInfinity);
         Span<uint> unique = stackalloc uint[4];
         var uniqueCount = 0;
+
         for (var indexOffset = 0; indexOffset < indices.Length; indexOffset += indexBytes)
         {
             var index = indexBytes == sizeof(ushort)
                 ? BinaryPrimitives.ReadUInt16LittleEndian(indices[indexOffset..])
                 : BinaryPrimitives.ReadUInt32LittleEndian(indices[indexOffset..]);
+
             if (unique[..uniqueCount].Contains(index))
             {
                 continue;
             }
 
             var offset = (index + plan.BaseVertex) * plan.VertexStride - vertexOffset;
+
             if (uniqueCount >= unique.Length || offset < 0 || offset > vertices.Length - 20)
             {
                 return false;
@@ -216,6 +231,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var vertex = vertices.Slice((int)offset, 20);
             var uv = MemoryMarshal.Read<Vector2>(vertex[4..]);
             var position = MemoryMarshal.Read<Vector2>(vertex[12..]);
+
             if (!float.IsFinite(uv.X) || !float.IsFinite(uv.Y) || uv.X is < 0 or > 1 || uv.Y is < 0 or > 1 ||
                 !float.IsFinite(position.X) || !float.IsFinite(position.Y))
             {

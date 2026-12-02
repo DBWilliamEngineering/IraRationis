@@ -602,6 +602,7 @@ public static class Rdna2RectangleCompiler
     private static void RecognizeCode(ReadOnlySpan<byte> code, ReadOnlySpan<uint> live, string stage)
     {
         var offset = 0;
+
         // VOP3 v_nop with optional literal operand, as in the existing fetch recognizer.
         while (offset <= code.Length - 8 && (Word(code, offset) & 0xffff0000U) == 0xd5800000U)
         {

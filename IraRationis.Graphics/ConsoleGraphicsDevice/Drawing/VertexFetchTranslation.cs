@@ -8,6 +8,7 @@ using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Drawing;
 using IraRationis.Graphics.Drawing.Models;
 using IraRationis.Graphics.Resources;
+using IraRationis.Graphics.RootSignatures;
 using IraRationis.Graphics.Shaders;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Shaders.Compute;
@@ -154,10 +155,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         // Cache hits never enter this method. Include offline warm compilation too.
         BeginShaderCompilation(profile);
         var succeeded = false;
+
         try
         {
             var result = CompileShaderUncachedCore(source, profile, report);
             succeeded = result != null;
+
             return result;
         }
         finally
@@ -680,7 +683,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         VerifyMaximumDepthCoverage();
         VerifyClearCoverage();
-        IraRationis.Graphics.RootSignatures.RootDescriptorResolver.Verify();
+        RootDescriptorResolver.Verify();
         VerifyOrdinaryEntityMaskState();
         HostShaderBytecodeCache.Verify();
         VerifyVertexFetchDepthBounds();

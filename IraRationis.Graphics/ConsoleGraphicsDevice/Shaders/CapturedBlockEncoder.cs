@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 using System.Security.Cryptography;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Commands.Models;
@@ -26,6 +27,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool RejectCapturedBlock(string reason)
     {
         Console.Error.WriteLine($"[graphics] IRX-BLOCK: refused: {reason}.");
+
         return false;
     }
 
@@ -34,12 +36,15 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         srvOffset = uavOffset = cbvOffset = 0;
         var programs = NativeProgramReader.Read(ShaderContainer.Parse(metadata.Shader.Bytes));
+
         if (programs.Count != 1 || !programs[0].Wave64 || programs[0].Threads is not [8, 8, 1] ||
             Convert.ToHexString(SHA256.HashData(programs[0].Code)) != CapturedBlockEncoderCompiler.NativeHash)
         {
             return false;
         }
+
         var bindings = NativeBindingMetadata.ReadArchiveResources(programs[0].UsedResources);
+
         return bindings.Length == 4 && NativeBindingMetadata.TryFindUnique(bindings, 0, 71, 3, out var srv) &&
                NativeBindingMetadata.TryFindUnique(bindings, 3, 7, 3, out var uav) &&
                NativeBindingMetadata.TryFindUnique(bindings, 2, 5, 3, out var cbv) &&
@@ -60,6 +65,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         width = height = outputWidth = outputHeight = 0;
         reason = "resource format, access or layout";
+
         if (source.DepthOrArraySize != 1 || destination.DepthOrArraySize != 1 ||
             source.Format != 29 || destination.Format != 3 || source.Layout != 0 || destination.Layout != 0x102 ||
             (destination.Flags & 4U) == 0 || !HostTextureViewFormats.IsCompatible(source, 29))
@@ -68,6 +74,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         reason = "invalid selected mip or texture geometry";
+
         if (!Texture2DGeometry.TryGetExtent(source, inputMip, out width, out height) ||
             !Texture2DGeometry.TryGetExtent(destination, outputMip, out outputWidth, out outputHeight))
         {
@@ -75,6 +82,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         reason = "dispatch coverage";
+
         if (!CapturedBlockEncoderCompiler.ValidateDispatchCoverage(width, height, outputWidth, outputHeight,
                 groupsX, groupsY))
         {
@@ -82,6 +90,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         reason = string.Empty;
+
         return true;
     }
 
@@ -90,8 +99,10 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         if (!EnableCapturedBlockEncoder)
         {
-            return RejectCapturedBlock("exact lowering available; IRX_EXPERIMENTAL_BLOCK_ENCODER=1 required until differential GPU validation");
+            return RejectCapturedBlock(
+                "exact lowering available; IRX_EXPERIMENTAL_BLOCK_ENCODER=1 required until differential GPU validation");
         }
+
         if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || flags != 0 || z != 1 ||
             x is 0 or > 512 || y != x || state.Compute.Signature != metadata.Root || !IsRootSignature(metadata.Root) ||
             state.Compute.Tables.Count != 1 || !state.Compute.Tables.TryGetValue(0, out var table) ||
@@ -100,39 +111,50 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             return RejectCapturedBlock("dispatch or root-table contract");
         }
+
         if (Convert.ToHexString(SHA256.HashData(metadata.Shader.Bytes)) != CapturedBlockEncoderCompiler.ContainerHash ||
-            Convert.ToHexString(SHA256.HashData(RootSignatureBlob(metadata.Root))) != CapturedBlockEncoderCompiler.RootHash ||
+            Convert.ToHexString(SHA256.HashData(RootSignatureBlob(metadata.Root)))
+            != CapturedBlockEncoderCompiler.RootHash ||
             !TryGetBlockBindingOffsets(metadata, out var srvOffset, out var uavOffset, out var cbvOffset))
         {
             return RejectCapturedBlock("container, root or native metadata identity");
         }
+
         if (!TryGetTextureSource(state, table + srvOffset, out var input) || input is not { Kind: 18 } ||
             input.Description is not { Length: 40 } srv || ReadDescriptorUInt32(srv, 0) != 29 ||
             ReadDescriptorUInt32(srv, 4) != 4 || ReadDescriptorUInt32(srv, 8) != 5768 ||
-            ReadDescriptorUInt32(srv, 20) != 1 || ReadDescriptorUInt32(srv, 24) != 0 || ReadDescriptorUInt32(srv, 28) != 0 ||
-            !TryReadMappingRecord(table + uavOffset, out DescriptorToken token) || token.Tag != DescriptorTag || token.Kind != 19 ||
-            !TryReadConstantDescriptor(table + cbvOffset, CapturedBlockEncoderCompiler.ConstantBytes, out var constants) ||
+            ReadDescriptorUInt32(srv, 20) != 1 || ReadDescriptorUInt32(srv, 24) != 0
+            || ReadDescriptorUInt32(srv, 28) != 0 ||
+            !TryReadMappingRecord(table + uavOffset, out DescriptorToken token) || token.Tag != DescriptorTag
+            || token.Kind != 19 ||
+            !TryReadConstantDescriptor(table + cbvOffset, CapturedBlockEncoderCompiler.ConstantBytes, out var constants)
+            ||
             constants.Size != CapturedBlockEncoderCompiler.ConstantBytes)
         {
             return RejectCapturedBlock("t71 single-mip SRGB SRV, u7 UINT UAV or b5 16-byte CBV unavailable");
         }
+
         DescriptorMetadata? record;
+
         lock (DescriptorGate)
         {
             _ = DescriptorRecords.TryGetValue(token.Id, out record);
         }
+
         if (record is not { Kind: 19, Description: { Length: 40 } uav } || record.Counter != 0 ||
             !IsResource(record.Resource) || input.Resource == record.Resource || ReadDescriptorUInt32(uav, 0) != 3 ||
             ReadDescriptorUInt32(uav, 4) != 4 || ReadDescriptorUInt32(uav, 12) != 0)
         {
             return RejectCapturedBlock("typed R32G32B32A32_UINT texture UAV required");
         }
+
         var source = (ResourceObject*)input.Resource;
         var destination = (ResourceObject*)record.Resource;
         var from = source->Description;
         var to = destination->Description;
         var inputMip = ReadDescriptorUInt32(srv, 16);
         var outputMip = ReadDescriptorUInt32(uav, 8);
+
         if (source->Generation != input.Generation || destination->Generation != record.ResourceGeneration)
         {
             return RejectCapturedBlock("stale resource generation");
@@ -142,18 +164,21 @@ public static unsafe partial class ConsoleGraphicsDevice
                 out var width, out var height, out var outputWidth, out var outputHeight, out var reason))
         {
             return RejectCapturedBlock($"{reason}: inputMip={inputMip}; outputMip={outputMip}; " +
-                $"input={from.Width}x{from.Height}/{from.MipLevels}; output={to.Width}x{to.Height}/{to.MipLevels}; " +
-                $"flags=0x{from.Flags:X}/0x{to.Flags:X}; layouts=0x{from.Layout:X}/0x{to.Layout:X}; groups={x}x{y}x{z}");
+                                       $"input={from.Width}x{from.Height}/{from.MipLevels}; output={to.Width}x{to.Height}/{to.MipLevels}; "
+                                       +
+                                       $"flags=0x{from.Flags:X}/0x{to.Flags:X}; layouts=0x{from.Layout:X}/0x{to.Layout:X}; groups={x}x{y}x{z}");
         }
 
         if (source->Address == 0 || destination->Address == 0)
         {
-            return RejectCapturedBlock($"missing backing address: input=0x{source->Address:X}; output=0x{destination->Address:X}");
+            return RejectCapturedBlock(
+                $"missing backing address: input=0x{source->Address:X}; output=0x{destination->Address:X}");
         }
 
         if (!ResourceFootprint(from, out var fromFootprint) || !ResourceFootprint(to, out var toFootprint) ||
             fromFootprint.Size == 0 || toFootprint.Size == 0 ||
-            fromFootprint.Size > ulong.MaxValue - source->Address || toFootprint.Size > ulong.MaxValue - destination->Address)
+            fromFootprint.Size > ulong.MaxValue - source->Address
+            || toFootprint.Size > ulong.MaxValue - destination->Address)
         {
             return RejectCapturedBlock($"invalid resource backing extent: inputMip={inputMip}; outputMip={outputMip}");
         }
@@ -162,12 +187,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             destination->Address < source->Address + fromFootprint.Size)
         {
             return RejectCapturedBlock($"virtual backing overlap: input=0x{source->Address:X}+{fromFootprint.Size}; " +
-                $"output=0x{destination->Address:X}+{toFootprint.Size}");
+                                       $"output=0x{destination->Address:X}+{toFootprint.Size}");
         }
+
         if (!TryProveTextureTransferBacking(source, destination, out var proof, out reason))
         {
             return RejectCapturedBlock($"physical backing: {reason}");
         }
+
         var output = new TextureSource(table + uavOffset, token.Id, token.Kind, record.Resource,
             record.ResourceGeneration, record.Description);
         state.RetainObject(input.Resource);
@@ -176,7 +203,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             x, y, source->Address, destination->Address, proof);
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, BlockEncoder: boundary));
         TraceGraphicsSuccess($"[graphics] IRX-BLOCK: RECORDED {width}x{height} -> {outputWidth}x{outputHeight}; " +
-            $"inputMip={inputMip}; outputMip={outputMip}; groups={x}x{y}; backing={reason}.");
+                             $"inputMip={inputMip}; outputMip={outputMip}; groups={x}x{y}; backing={reason}.");
+
         return true;
     }
 
@@ -186,15 +214,19 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             throw new InvalidOperationException("stale block encoder descriptor or generation");
         }
+
         var source = (ResourceObject*)boundary.Input.Resource;
         var destination = (ResourceObject*)boundary.Output.Resource;
+
         if (source->Address != boundary.InputAddress || destination->Address != boundary.OutputAddress ||
             (boundary.BackingProof is { } proof && !IsTextureTransferBackingCurrent(source, destination, proof)))
         {
             throw new InvalidOperationException("block encoder backing changed before submission");
         }
+
         var from = source->Description;
         var to = destination->Description;
+
         if (!TryGetCapturedBlockGeometry(from, boundary.InputMip, to, boundary.OutputMip,
                 boundary.GroupsX, boundary.GroupsY, out var width, out var height, out var outputWidth,
                 out var outputHeight, out var reason))
@@ -205,40 +237,49 @@ public static unsafe partial class ConsoleGraphicsDevice
         Span<byte> bytes = stackalloc byte[256];
         bytes.Clear();
         var guest = bytes[..CapturedBlockEncoderCompiler.ConstantBytes];
-        if (!TryReadConstantDescriptor(boundary.ConstantHandle, guest.Length, out var cbv) || cbv.Size != guest.Length ||
+
+        if (!TryReadConstantDescriptor(boundary.ConstantHandle, guest.Length, out var cbv) || cbv.Size != guest.Length
+            ||
             !TryReadGuestMemory(cbv.Address, guest) ||
             !TryReadConstantDescriptor(boundary.ConstantHandle, guest.Length, out var current) ||
             !MatchesConstantDescriptor(cbv, current) ||
-            !CapturedBlockEncoderCompiler.ValidateParameters(guest, checked((uint)width), height))
+            !CapturedBlockEncoderCompiler.ValidateParameters(guest, checked(width), height))
         {
             throw new InvalidOperationException($"block encoder CBV refused; extent={width}x{height}; " +
-                $"groups={boundary.GroupsX}x{boundary.GroupsY}; bytes={Convert.ToHexString(guest)}");
+                                                $"groups={boundary.GroupsX}x{boundary.GroupsY}; bytes={Convert.ToHexString(guest)}");
         }
-        if (!TryReadDecorationProducer(boundary.Input.Resource, boundary.InputMip, queue, out _) || source->HostResource == 0 ||
+
+        if (!TryReadDecorationProducer(boundary.Input.Resource, boundary.InputMip, queue, out _)
+            || source->HostResource == 0 ||
             !CheckDecorationDestination(boundary.Output.Resource, boundary.OutputMip, queue, out _))
         {
             throw new InvalidOperationException("block encoder source/destination writer coherence refused");
         }
+
         CheckHostResult(MaterializeHostResource(boundary.Output.Resource, out var host), "block encoder UINT backing");
         RequireHostObject(host, "block encoder UINT backing");
+
         if (host == source->HostResource)
         {
             throw new InvalidOperationException("block encoder host alias requires separate resources");
         }
+
         using var utility = AcquireUtilityContext(256, 2);
         MapPlanarColorUpload(utility.Upload, bytes);
         RecordCapturedBlockDispatch(utility.List, utility.Heap, utility.Upload, source->HostResource, host,
             boundary.InputMip, boundary.OutputMip, boundary.GroupsX, boundary.GroupsY);
         utility.SubmitAndWait(queue);
-        CheckHostResult((int)_host->GetDeviceRemovedReason(), "IRX block encoder device status");
+        CheckHostResult(_host->GetDeviceRemovedReason(), "IRX block encoder device status");
         MarkDecorationDiagnosticWrite(queue, boundary.Output.Resource, boundary.OutputMip);
         Interlocked.Increment(ref _dispatches);
         var count = Interlocked.Increment(ref _capturedBlocksCompleted);
+
         if (count <= 8 || (count & (count - 1)) == 0)
         {
             Console.Error.WriteLine($"[graphics] IRX-BLOCK: GPU COMPLETED count={count}; " +
-                $"{width}x{height} -> {outputWidth}x{outputHeight}; outputMip={boundary.OutputMip}; " +
-                $"diagnostic=True; CBV={Convert.ToHexString(guest)}.");
+                                    $"{width}x{height} -> {outputWidth}x{outputHeight}; outputMip={boundary.OutputMip}; "
+                                    +
+                                    $"diagnostic=True; CBV={Convert.ToHexString(guest)}.");
         }
     }
 
@@ -267,8 +308,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         _host->CreateUnorderedAccessView((ID3D12Resource*)output, null, &uav, cpu);
         const uint shaderRead = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         const uint unordered = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-        TransitionHostResource(list, input, 0, shaderRead, subresource: inputMip);
-        TransitionHostResource(list, output, 0, unordered, subresource: outputMip);
+        TransitionHostResource(list, input, 0, shaderRead, inputMip);
+        TransitionHostResource(list, output, 0, unordered, outputMip);
         var commands = (ID3D12GraphicsCommandList*)list;
         commands->SetDescriptorHeaps(1, &heap);
         commands->SetComputeRootSignature((ID3D12RootSignature*)pipeline.Root);
@@ -276,13 +317,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         commands->SetComputeRootConstantBufferView(0, ((ID3D12Resource*)upload)->GetGPUVirtualAddress());
         commands->SetComputeRootDescriptorTable(1, heap->GetGPUDescriptorHandleForHeapStart());
         commands->Dispatch(groupsX, groupsY, 1);
-        TransitionHostResource(list, output, unordered, 0, subresource: outputMip);
-        TransitionHostResource(list, input, shaderRead, 0, subresource: inputMip);
+        TransitionHostResource(list, output, unordered, 0, outputMip);
+        TransitionHostResource(list, input, shaderRead, 0, inputMip);
     }
 
     private static (nint Root, nint Pipeline) CreateCapturedBlockPipeline()
     {
         var feature = new D3D12_FEATURE_DATA_FORMAT_SUPPORT { Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_UINT };
+
         if ((int)_host->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_FORMAT_SUPPORT, &feature,
                 (uint)sizeof(D3D12_FEATURE_DATA_FORMAT_SUPPORT)) < 0 ||
             (feature.Support2 & D3D12_FORMAT_SUPPORT2.D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE) == 0 ||
@@ -290,16 +332,21 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             throw new NotSupportedException("block encoder requires SRGB gather and UINT typed stores");
         }
+
         var code = CompileHostShader(CapturedBlockEncoderCompiler.HostSource, "cs_5_1", Console.Error)
                    ?? throw new InvalidOperationException("block encoder shader compilation failed");
         var parameters = stackalloc D3D12_ROOT_PARAMETER1[2];
         var ranges = stackalloc D3D12_DESCRIPTOR_RANGE1[2];
-        ranges[0] = new D3D12_DESCRIPTOR_RANGE1 { RangeType = 0, NumDescriptors = 1, OffsetInDescriptorsFromTableStart = 0 };
-        ranges[1] = new D3D12_DESCRIPTOR_RANGE1 { RangeType = (D3D12_DESCRIPTOR_RANGE_TYPE)1, NumDescriptors = 1, OffsetInDescriptorsFromTableStart = 1 };
-        parameters[0] = new D3D12_ROOT_PARAMETER1 { ParameterType = (D3D12_ROOT_PARAMETER_TYPE)2, ShaderVisibility = 0 };
+        ranges[0] = new D3D12_DESCRIPTOR_RANGE1
+            { RangeType = 0, NumDescriptors = 1, OffsetInDescriptorsFromTableStart = 0 };
+        ranges[1] = new D3D12_DESCRIPTOR_RANGE1
+            { RangeType = (D3D12_DESCRIPTOR_RANGE_TYPE)1, NumDescriptors = 1, OffsetInDescriptorsFromTableStart = 1 };
+        parameters[0] = new D3D12_ROOT_PARAMETER1
+            { ParameterType = (D3D12_ROOT_PARAMETER_TYPE)2, ShaderVisibility = 0 };
         parameters[0].Anonymous.Descriptor = new D3D12_ROOT_DESCRIPTOR1 { ShaderRegister = 0 };
         parameters[1] = new D3D12_ROOT_PARAMETER1 { ParameterType = 0, ShaderVisibility = 0 };
-        parameters[1].Anonymous.DescriptorTable = new D3D12_ROOT_DESCRIPTOR_TABLE1 { NumDescriptorRanges = 2, pDescriptorRanges = ranges };
+        parameters[1].Anonymous.DescriptorTable = new D3D12_ROOT_DESCRIPTOR_TABLE1
+            { NumDescriptorRanges = 2, pDescriptorRanges = ranges };
         var sampler = new D3D12_STATIC_SAMPLER_DESC
         {
             Filter = (D3D12_FILTER)0x14,
@@ -315,6 +362,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         nint blob = 0, errors = 0;
         void* root = null;
         void* pipeline = null;
+
         try
         {
             CheckHostResult(SerializeRootNative(&signature, &blob, &errors), "block encoder root serialization");
@@ -322,11 +370,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             var rootBytes = ReadShaderBlob(blob, 1024 * 1024);
             var rootId = RootSignatureId;
             var pipelineId = PipelineId;
+
             fixed (byte* data = rootBytes)
             {
-                CheckHostResult((int)_host->CreateRootSignature(0, data, (nuint)rootBytes.Length, &rootId, &root), "block encoder root");
+                CheckHostResult(_host->CreateRootSignature(0, data, (nuint)rootBytes.Length, &rootId, &root),
+                    "block encoder root");
                 RequireHostObject((nint)root, "block encoder root");
             }
+
             fixed (byte* data = code)
             {
                 var description = new D3D12_COMPUTE_PIPELINE_STATE_DESC
@@ -334,12 +385,15 @@ public static unsafe partial class ConsoleGraphicsDevice
                     pRootSignature = (ID3D12RootSignature*)root,
                     CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = data, BytecodeLength = (nuint)code.Length }
                 };
-                CheckHostResult((int)_host->CreateComputePipelineState(&description, &pipelineId, &pipeline), "block encoder PSO");
+                CheckHostResult(_host->CreateComputePipelineState(&description, &pipelineId, &pipeline),
+                    "block encoder PSO");
                 RequireHostObject((nint)pipeline, "block encoder PSO");
             }
+
             var result = ((nint)root, (nint)pipeline);
             root = pipeline = null;
             Console.Error.WriteLine("[graphics] IRX-BLOCK: host PSO created (experimental exact-program lowering).");
+
             return result;
         }
         finally

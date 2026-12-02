@@ -132,7 +132,8 @@ public sealed class ShaderArchiveIndex
         if (_matches.TryGetValue(identity, out var prior))
         {
             if (prior is not null && (prior.Stage != match.Stage || prior.ProgramIndex != match.ProgramIndex ||
-                                      prior.ContainerSha256 != match.ContainerSha256 || prior.ProgramSha256 != match.ProgramSha256))
+                                      prior.ContainerSha256 != match.ContainerSha256
+                                      || prior.ProgramSha256 != match.ProgramSha256))
             {
                 _matches[identity] = null;
                 _retainedBytes -= prior.Container.Length;

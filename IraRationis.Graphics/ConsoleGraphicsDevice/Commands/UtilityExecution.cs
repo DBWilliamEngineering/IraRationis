@@ -37,6 +37,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     internal static void ReportOrderedTextureUploads(int count)
     {
         var total = Interlocked.Add(ref _orderedTextureUploads, count);
+
         if (total <= 8 || (total & (total - 1)) == 0 || total % 256 < count)
         {
             Console.Error.WriteLine($"[graphics] IRX-R76-ORDERED-UPLOAD: completed={total}; lastBatch={count}.");
@@ -144,10 +145,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (UtilityPoolGate)
         {
-            if (UtilityPoolingEnabled && context.Device == (nint)_host && context.UploadBytes <= MaximumIdleUtilityBytes)
+            if (UtilityPoolingEnabled && context.Device == (nint)_host
+                                      && context.UploadBytes <= MaximumIdleUtilityBytes)
             {
                 if (!HasRoomForUtilityContext(context.UploadBytes) && IdleUtilityContexts.Count != 0 &&
-                    context.UploadBytes <= MaximumIdleUtilityBytes - _idleUtilityBytes + IdleUtilityContexts[0].UploadBytes)
+                    context.UploadBytes <= MaximumIdleUtilityBytes - _idleUtilityBytes
+                    + IdleUtilityContexts[0].UploadBytes)
                 {
                     oldest = IdleUtilityContexts[0];
                     IdleUtilityContexts.RemoveAt(0);

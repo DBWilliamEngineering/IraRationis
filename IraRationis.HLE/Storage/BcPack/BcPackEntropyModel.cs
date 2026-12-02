@@ -25,6 +25,7 @@ internal static class BcPackEntropyModel
         var cumulative = CumulativeFrequencies[(width - 1) * ModelCount + model];
         var slot = (int)(state & (ProbabilityTotal - 1));
         var lower = 0;
+
         if (model == 0)
         {
             // Uniform models have equal buckets except for the reserved final slot 0.
@@ -34,9 +35,11 @@ internal static class BcPackEntropyModel
         else
         {
             var upper = cumulative.Length - 1;
+
             while (upper - lower > 1)
             {
                 var middle = (lower + upper) / 2;
+
                 if (cumulative[middle] <= slot)
                 {
                     lower = middle;
@@ -59,7 +62,8 @@ internal static class BcPackEntropyModel
     {
         var models = new int[MaximumWidth * ModelCount][];
         // Parameters from the published BCPack bitstream specification, checked against Silicon-rANS.
-        ReadOnlySpan<double> decay = [
+        ReadOnlySpan<double> decay =
+        [
             0, 0.7399434, 1.4962494, 2.30715745, 3.22101565, 4.3073742, 5.6759508, 7.50811,
             10.1124375, 14.03737, 20.35237, 31.4462, 53.67977, 109.2579, 328.076, 3000
         ];

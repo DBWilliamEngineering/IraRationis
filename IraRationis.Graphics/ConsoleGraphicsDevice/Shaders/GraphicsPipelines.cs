@@ -88,7 +88,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             return InvalidArgument;
         }
 
-        Span<ShaderBytecode> stages = [description->Vertex, description->Pixel, description->Domain, description->Hull, description->Geometry
+        Span<ShaderBytecode> stages =
+        [
+            description->Vertex, description->Pixel, description->Domain, description->Hull, description->Geometry
         ];
 
         ReadOnlySpan<uint> kinds = [1, 2, 3, 4, 5];
@@ -328,7 +330,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
 
                 admittedEntityMask = entityMaskClearDepth ||
-                    IsOrdinaryEntityMaskPipeline(root, retained, records, stream, complete, inputLayout);
+                                     IsOrdinaryEntityMaskPipeline(root, retained, records, stream, complete,
+                                         inputLayout);
                 GraphicsPipelines.Add((nint)pipeline,
                     new GraphicsPipelineMetadata(root, retained, records, stream, complete, incompleteReason,
                         inputLayout, admittedEntityMask));
@@ -349,7 +352,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 foreach (var reference in retained)
                 {
-                    InventoryPipelineShader($"graphics-{reference.Stage}", reference.Hash, reference.Container.Bytes, root);
+                    InventoryPipelineShader($"graphics-{reference.Stage}", reference.Hash, reference.Container.Bytes,
+                        root);
                 }
             }
 

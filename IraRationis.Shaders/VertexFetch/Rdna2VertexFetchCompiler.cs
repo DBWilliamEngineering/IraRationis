@@ -206,6 +206,7 @@ public static class Rdna2VertexFetchCompiler
         reader.Expect("load packed vertex-fetch header", [0xf4200100]);
 
         var operand = reader.Read();
+
         // Immediate byte offset, no scalar offset register. The two possible
         // headers are read from the same raw root view; allow differing offsets.
         if ((operand & 0xffe00000U) != 0xfa000000U || (operand & 3U) != 0)
@@ -394,6 +395,7 @@ public static class Rdna2VertexFetchCompiler
         }
 
         const int firstInterpolation = sizeof(uint);
+
         foreach (var operandByte in new[] { firstInterpolation, firstInterpolation + 2 })
         {
             var modified = (byte[])pixelCode.Clone();

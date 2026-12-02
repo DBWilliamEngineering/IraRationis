@@ -175,9 +175,9 @@ jobs:
                   if-no-files-found: error
                   retention-days: 14
 
-    draft-release:
+    release:
         needs: native-aot
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         runs-on: windows-latest
         timeout-minutes: 10
         permissions:
@@ -185,12 +185,43 @@ jobs:
         steps:
             - uses: actions/checkout@v6
               with:
-                  persist-credentials: false
+                  fetch-depth: 0
+            - name: Select release
+              id: revision
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  $ErrorActionPreference = 'Stop'
+                  $tag = $env:GITHUB_REF_NAME
+                  if ($env:GITHUB_REF -eq 'refs/heads/main') {
+                      $subject = git show -s --format=%s $env:GITHUB_SHA
+                      if ($LASTEXITCODE -ne 0) { throw 'Commit inspection failed.' }
+                      if ($subject -notmatch '^(R[1-9][0-9]*(\.[0-9]+)*):\s') { return }
+                      $tag = $Matches[1]
+                      $existing = git tag --list $tag
+                      if ($LASTEXITCODE -ne 0) { throw 'Tag lookup failed.' }
+                      if ($existing) {
+                          $target = git rev-parse "$tag^{commit}"
+                          if ($LASTEXITCODE -ne 0 -or $target -ne $env:GITHUB_SHA) {
+                              throw "Tag $tag belongs to another commit."
+                          }
+                      } else {
+                          git -c user.name=github-actions[bot] -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' tag -a $tag $env:GITHUB_SHA -m $subject
+                          if ($LASTEXITCODE -ne 0) { throw 'Tag creation failed.' }
+                          git push origin "refs/tags/$tag"
+                          if ($LASTEXITCODE -ne 0) { throw 'Tag push failed.' }
+                      }
+                      gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
+                      if ($LASTEXITCODE -eq 0) { return }
+                  }
+                  "tag=$tag" >> $env:GITHUB_OUTPUT
             - uses: actions/download-artifact@v4
+              if: steps.revision.outputs.tag != ''
               with:
                   name: irx-win-x64
                   path: artifacts/release
             - name: Package matching source and checksums
+              if: steps.revision.outputs.tag != ''
               run: |
                   $ErrorActionPreference = 'Stop'
                   # Archive the exact tagged source, not the runner's generated outputs.
@@ -202,67 +233,12 @@ jobs:
                       $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
                       "$hash  $($_.Name)"
                   } | Set-Content artifacts/release/SHA256SUMS.txt -Encoding ascii
-            - name: Create draft prerelease for maintainer review
+            - name: Create GitHub prerelease
+              if: steps.revision.outputs.tag != ''
               env:
                   GH_TOKEN: ${{ github.token }}
-                  RELEASE_TAG: ${{ github.ref_name }}
+                  RELEASE_TAG: ${{ steps.revision.outputs.tag }}
               run: |
-                  gh release create $env:RELEASE_TAG artifacts/release/irx-win-x64.zip artifacts/release/irx-source.zip artifacts/release/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --verify-tag --draft --prerelease --generate-notes --title "Ira Rationis $env:RELEASE_TAG"
-                  if ($LASTEXITCODE -ne 0) { throw 'Draft release creation failed; inspect any existing draft before retrying.' }
-                  
-    auto-tag:
-        name: Tag validated IraRationis revision
-        needs: native-aot
-
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-
-        runs-on: ubuntu-latest
-        timeout-minutes: 5
-
-        permissions:
-            contents: write
-
-        steps:
-            - uses: actions/checkout@v6
-              with:
-                  fetch-depth: 0
-
-            - name: Detect and tag release
-              shell: bash
-              run: |
-                  set -euo pipefail
-
-                  subject=$(git show -s --format=%s "$GITHUB_SHA")
-                  pattern='^(R[1-9][0-9]*(\.[0-9]+)*):[[:space:]]'
-
-                  if [[ ! "$subject" =~ $pattern ]]; then
-                      echo "Not a release commit. Skipping."
-
-                      exit 0
-                  fi
-
-                  tag="${BASH_REMATCH[1]}"
-
-                  if git show-ref --verify --quiet "refs/tags/$tag"; then
-                      existing=$(git rev-parse "refs/tags/$tag^{commit}")
-
-                      if [[ "$existing" == "$GITHUB_SHA" ]]; then
-                          echo "$tag already exists for this commit."
-
-                          exit 0
-                      fi
-
-                      echo "::error::Tag $tag belongs to another commit."
-
-                      exit 1
-                  fi
-
-                  git config user.name "github-actions[bot]"
-                  git config user.email \
-                      "41898282+github-actions[bot]@users.noreply.github.com"
-
-                  git tag -a "$tag" "$GITHUB_SHA" -m "$subject"
-
-                  git push origin "refs/tags/$tag"
-
-                  echo "Successfully created release tag $tag."
+                  [string[]]$releaseMode = if ($env:GITHUB_REF -eq 'refs/heads/main') { @() } else { @('--draft') }
+                  gh release create $env:RELEASE_TAG artifacts/release/irx-win-x64.zip artifacts/release/irx-source.zip artifacts/release/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --verify-tag @releaseMode --prerelease --generate-notes --title "Ira Rationis $env:RELEASE_TAG"
+                  if ($LASTEXITCODE -ne 0) { throw 'Release creation failed; inspect any existing draft before retrying.' }

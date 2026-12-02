@@ -1,9 +1,9 @@
 /*
-* @file        MemoryProbe.cs
-* @description Measures the CPU and GPU costs of standalone D3D12 memory modes.
-* @author      Damon William
-* @date        2026-11-27
-*/
+ * @file        MemoryProbe.cs
+ * @description Measures the CPU and GPU costs of standalone D3D12 memory modes.
+ * @author      Damon William
+ * @date        2026-11-27
+ */
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Diagnostics;
@@ -84,6 +84,7 @@ internal static unsafe class MemoryProbe
 
         string name;
         ulong dedicatedMemoryBytes;
+
         try
         {
             D3D12MemoryProbeSession.ReadAdapter(adapter, out name, out dedicatedMemoryBytes);
@@ -109,6 +110,7 @@ internal static unsafe class MemoryProbe
         var failed = false;
 
         var modes = Enum.GetValues<MemoryResidency>();
+
         foreach (var size in sizes)
         {
             foreach (var mode in modes)
@@ -135,7 +137,8 @@ internal static unsafe class MemoryProbe
                            || (mode == MemoryResidency.GpuUpload &&
                                exception.HResult == D3D12MemoryProbeSession.Unsupported);
 
-            writer.WriteLine($"# {mode} {mib} MiB: {(optional ? "SKIPPED" : "FAILED")} HRESULT 0x{exception.HResult:X8}");
+            writer.WriteLine(
+                $"# {mode} {mib} MiB: {(optional ? "SKIPPED" : "FAILED")} HRESULT 0x{exception.HResult:X8}");
 
             return optional;
         }

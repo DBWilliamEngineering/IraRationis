@@ -9,12 +9,22 @@ using TerraFX.Interop.DirectX;
 
 namespace IraRationis.Graphics.Resources.Models;
 
-internal readonly record struct RenderTargetClearView(D3D12_RTV_DIMENSION Dimension, uint Mip, uint FirstSlice, uint SliceCount)
+internal readonly record struct RenderTargetClearView(
+    D3D12_RTV_DIMENSION Dimension,
+    uint Mip,
+    uint FirstSlice,
+    uint SliceCount)
 {
-    internal static RenderTargetClearView SingleTexture { get; } =
+    internal static RenderTargetClearView SingleTexture
+    {
+        get;
+    } =
         new(D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2D, 0, 0, 1);
 
-    internal static RenderTargetClearView MultisampleTexture { get; } =
+    internal static RenderTargetClearView MultisampleTexture
+    {
+        get;
+    } =
         new(D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2DMS, 0, 0, 1);
 
     internal bool CoversAllSubresources(in ResourceDescription texture)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Format research: ReTerryDavis/ReVIctory@925ac0a, bcpack.rs (independent C# reconstruction).
+
 using System.Buffers.Binary;
 
 namespace IraRationis.HLE.Storage.BcPack;
@@ -22,6 +23,7 @@ internal static class BcPackExactDecoder
         failure = "invalid-length";
         failedBlock = -1;
         var stride = BlockBytes(mode);
+
         if (!Supports(mode) || compressed.IsEmpty || destination.IsEmpty || destination.Length % stride != 0)
         {
             return false;
@@ -30,11 +32,11 @@ internal static class BcPackExactDecoder
         var format = (int)(mode / 2);
         ReadOnlySpan<byte> widths = format switch
         {
-            1 => [8,8,5,6,5,5,6,5,8,8,8,8],
-            3 => [4,4,8,6,6,6,6,5,6,5,8,8],
-            4 => [8,8,8,8,6,6,6,6,6,6,6,6],
-            5 => [4,4,8,8,6,6,6,6,6,6,6,6],
-            7 => [4,4,8,8,8,8,8,7,7,5,6,8,8,8,8,5],
+            1 => [8, 8, 5, 6, 5, 5, 6, 5, 8, 8, 8, 8],
+            3 => [4, 4, 8, 6, 6, 6, 6, 5, 6, 5, 8, 8],
+            4 => [8, 8, 8, 8, 6, 6, 6, 6, 6, 6, 6, 6],
+            5 => [4, 4, 8, 8, 6, 6, 6, 6, 6, 6, 6, 6],
+            7 => [4, 4, 8, 8, 8, 8, 8, 7, 7, 5, 6, 8, 8, 8, 8, 5],
             _ => throw new InvalidOperationException("Unsupported BCPack mode.")
         };
         var paired = stride == 16;
@@ -46,10 +48,12 @@ internal static class BcPackExactDecoder
         var reader = new BcPackEntropyReader(compressed, lanes, widths, destination.Length / 8, tables);
         var plainHistory = format == 7 ? Array.Empty<byte>() : new byte[256 * 40];
         var bc7History = format == 7 ? new ushort[256 * 59] : Array.Empty<ushort>();
+
         for (var block = 0; block < blocks; block++)
         {
             failedBlock = block;
             failure = "entropy-unit";
+
             if (!reader.TryReadUnit(even[..widths.Length]) ||
                 (paired && !reader.TryReadUnit(odd[..widths.Length])))
             {
@@ -59,6 +63,7 @@ internal static class BcPackExactDecoder
             for (var lane = 0; lane < widths.Length; lane++)
             {
                 record[lane * (paired ? 2 : 1)] = even[lane];
+
                 if (paired)
                 {
                     record[lane * 2 + 1] = odd[lane];
@@ -67,6 +72,7 @@ internal static class BcPackExactDecoder
 
             failure = "block-reconstruction";
             var output = destination.Slice(block * stride, stride);
+
             if (format == 7)
             {
                 if (!BcPackBc7Reconstruction.TryBlock(record, block, bc7History, output, tables))
@@ -82,6 +88,7 @@ internal static class BcPackExactDecoder
 
         failure = "entropy-finish";
         failedBlock = blocks;
+
         if (!reader.TryFinish())
         {
             return false;
@@ -89,6 +96,7 @@ internal static class BcPackExactDecoder
 
         failure = "none";
         failedBlock = -1;
+
         return true;
     }
 
@@ -100,11 +108,13 @@ internal static class BcPackExactDecoder
     internal static int Interleave(int even, int odd)
     {
         var result = 0;
+
         for (var bit = 0; bit < 4; bit++)
         {
             result |= ((even >> bit) & 1) << (2 * bit);
             result |= ((odd >> bit) & 1) << (2 * bit + 1);
         }
+
         return result;
     }
 
@@ -112,6 +122,7 @@ internal static class BcPackExactDecoder
     {
         var delta = paired ? Interleave(record[0], record[1]) : record[0];
         var indices = paired ? Interleave(record[2], record[3]) : record[1];
+
         return ((indices + ZigZag(delta)) & 255, indices);
     }
 
@@ -125,15 +136,19 @@ internal static class BcPackExactDecoder
         Span<byte> ixBase = stackalloc byte[32];
         epBase.Clear();
         ixBase.Clear();
+
         if (epDistance != 0)
         {
-            var reference = epDistance <= block ? history.Slice(((block - epDistance) & 255) * 40, 8)
+            var reference = epDistance <= block
+                ? history.Slice(((block - epDistance) & 255) * 40, 8)
                 : tables.PlainDictionary(format, epDistance - block - 1)[..epCount];
             reference[..epCount].CopyTo(epBase);
         }
+
         if (ixDistance != 0)
         {
-            var reference = ixDistance <= block ? history.Slice(((block - ixDistance) & 255) * 40 + 8, ixCount)
+            var reference = ixDistance <= block
+                ? history.Slice(((block - ixDistance) & 255) * 40 + 8, ixCount)
                 : tables.PlainDictionary(format, ixDistance - block - 1).Slice(epCount, ixCount);
             reference.CopyTo(ixBase);
         }
@@ -142,6 +157,7 @@ internal static class BcPackExactDecoder
         Span<byte> indices = stackalloc byte[32];
         residual.Clear();
         indices.Clear();
+
         if (format == 1)
         {
             record.Slice(2, 6).CopyTo(residual);
@@ -149,9 +165,14 @@ internal static class BcPackExactDecoder
         }
         else if (format == 3)
         {
-            residual[0] = record[14]; residual[1] = record[16]; residual[2] = record[18];
-            residual[3] = record[15]; residual[4] = record[17]; residual[5] = record[19];
-            residual[6] = record[4]; residual[7] = record[5];
+            residual[0] = record[14];
+            residual[1] = record[16];
+            residual[2] = record[18];
+            residual[3] = record[15];
+            residual[4] = record[17];
+            residual[5] = record[19];
+            residual[6] = record[4];
+            residual[7] = record[5];
             Pairs(tables, format, record.Slice(6, 8), indices);
             Quads(tables, format, record.Slice(20, 4), indices[16..]);
         }
@@ -168,9 +189,10 @@ internal static class BcPackExactDecoder
 
         for (var i = 0; i < epCount; i++)
         {
-            var mask = (format is 1 or 3) && i < 6 ? (i % 3 == 1 ? 63 : 31) : 255;
+            var mask = format is 1 or 3 && i < 6 ? i % 3 == 1 ? 63 : 31 : 255;
             epBase[i] = (byte)((epBase[i] + ZigZag(residual[i])) & mask);
         }
+
         for (var i = 0; i < ixCount; i++)
         {
             var mask = format == 1 || (format == 3 && i >= 16) ? 3 : 7;
@@ -181,14 +203,28 @@ internal static class BcPackExactDecoder
         var target = history.Slice((block & 255) * 40, 40);
         epBase.CopyTo(target);
         indices.CopyTo(target[8..]);
+
         switch (format)
         {
             case 1: PackColor(epBase, indices, output); break;
-            case 3: PackAlpha(epBase[6], epBase[7], indices, output); PackColor(epBase, indices[16..], output[8..]); break;
+
+            case 3:
+                PackAlpha(epBase[6], epBase[7], indices, output);
+                PackColor(epBase, indices[16..], output[8..]);
+
+                break;
+
             case 4: PackAlpha(epBase[0], epBase[1], indices, output); break;
-            case 5: PackAlpha(epBase[0], epBase[1], indices, output); PackAlpha(epBase[2], epBase[3], indices[16..], output[8..]); break;
+
+            case 5:
+                PackAlpha(epBase[0], epBase[1], indices, output);
+                PackAlpha(epBase[2], epBase[3], indices[16..], output[8..]);
+
+                break;
+
             default: return false;
         }
+
         return true;
     }
 
@@ -197,7 +233,7 @@ internal static class BcPackExactDecoder
         for (var quad = 0; quad < 4; quad++)
         {
             var rank = tables.Rank(format, false, symbols[quad]);
-            var start = (quad / 2) * 8 + (quad % 2) * 2;
+            var start = quad / 2 * 8 + quad % 2 * 2;
             indices[start] = (byte)(rank & 3);
             indices[start + 1] = (byte)((rank >> 2) & 3);
             indices[start + 4] = (byte)((rank >> 4) & 3);
@@ -219,10 +255,12 @@ internal static class BcPackExactDecoder
     {
         ReadOnlySpan<byte> codes = [0, 2, 3, 1];
         uint packed = 0;
+
         for (var pixel = 0; pixel < 16; pixel++)
         {
             packed |= (uint)codes[indices[pixel]] << (2 * pixel);
         }
+
         BinaryPrimitives.WriteUInt16LittleEndian(output, (ushort)((e[0] << 11) | (e[1] << 5) | e[2]));
         BinaryPrimitives.WriteUInt16LittleEndian(output[2..], (ushort)((e[3] << 11) | (e[4] << 5) | e[5]));
         BinaryPrimitives.WriteUInt32LittleEndian(output[4..], packed);
@@ -232,10 +270,12 @@ internal static class BcPackExactDecoder
     {
         ReadOnlySpan<byte> codes = [0, 2, 3, 4, 5, 6, 7, 1];
         ulong packed = (uint)(e0 ^ 128) | ((uint)(e1 ^ 128) << 8);
+
         for (var pixel = 0; pixel < 16; pixel++)
         {
             packed |= (ulong)codes[indices[pixel]] << (16 + 3 * pixel);
         }
+
         BinaryPrimitives.WriteUInt64LittleEndian(output, packed);
     }
 
@@ -249,29 +289,39 @@ internal static class BcPackExactDecoder
         record.Clear();
         // Independent references: index distance 1 and zero endpoint delta -> dictionary entry 0.
         record[1] = 1;
+
         if (!TryPlain(1, record, 0, history, output, tables) || output[1] != 0x18 || output[4] != 2)
         {
             throw new InvalidOperationException("BC1 dictionary/index reference mismatch.");
         }
+
         // Same record now references previous block. Add one selector-line residual.
         record[8] = 1;
+
         if (!TryPlain(1, record, 1, history, output, tables) || output[4] != 3)
         {
             throw new InvalidOperationException("BC1 selector predictor mismatch.");
         }
+
         record.Clear();
-        record[2] = 2; record[3] = 1; record[4] = 1;
+        record[2] = 2;
+        record[3] = 1;
+        record[4] = 1;
+
         if (!TryPlain(4, record, 0, history, output, tables) || output[0] != 129 || output[1] != 127 || output[2] != 2)
         {
             throw new InvalidOperationException("BC4 residual/selector packing mismatch.");
         }
+
         record.Clear();
         var bc7 = new ushort[256 * 59];
+
         if (!BcPackBc7Reconstruction.TryBlock(record, 0, bc7, output, tables) || output[0] != 0x40 ||
             output[1..].ContainsAnyExcept((byte)0))
         {
             throw new InvalidOperationException("BC7 mode-six zero block mismatch.");
         }
+
         Console.WriteLine("[dstorage-probe] Exact BCPack predictor and BC7 packing CPU contracts passed.");
     }
 }

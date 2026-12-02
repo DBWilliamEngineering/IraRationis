@@ -47,7 +47,8 @@ internal static class DecorationBlendContracts
             BinaryPrimitives.ReadUInt32LittleEndian(upload.AsSpan(sizeof(uint))) != atlasExtent ||
             !upload.AsSpan(16, materials.Length).SequenceEqual(materials))
         {
-            throw new InvalidOperationException("Decoration blend changed the verified layer order, flags or base inputs.");
+            throw new InvalidOperationException(
+                "Decoration blend changed the verified layer order, flags or base inputs.");
         }
 
         Write(materials, 0x50, secondaryPackedColor | unexpectedBlendMode);
@@ -56,7 +57,8 @@ internal static class DecorationBlendContracts
         if (DecorationBlendCompiler.TryPack(constants, materials, upload, out _, out _, out _, out _) ||
             upload.AsSpan().IndexOfAnyExcept(byte.MaxValue) >= 0)
         {
-            throw new InvalidOperationException("Decoration blend admitted an unsupported mode or partially wrote its upload.");
+            throw new InvalidOperationException(
+                "Decoration blend admitted an unsupported mode or partially wrote its upload.");
         }
 
         Write(materials, 0x50, secondaryPackedColor);
@@ -64,7 +66,8 @@ internal static class DecorationBlendContracts
 
         if (DecorationBlendCompiler.TryPack(constants, materials, upload, out _, out _, out _, out _))
         {
-            throw new InvalidOperationException("Decoration blend admitted a range that needs the primary base texture.");
+            throw new InvalidOperationException(
+                "Decoration blend admitted a range that needs the primary base texture.");
         }
 
         Console.WriteLine("Decoration blend captured-variant material and refusal contracts passed (CPU only).");

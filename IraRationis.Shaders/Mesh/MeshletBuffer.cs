@@ -12,11 +12,18 @@ using System.Buffers.Binary;
 
 namespace IraRationis.Shaders.Mesh;
 
-public readonly record struct MeshletRange(int VertexCount, int PrimitiveCount,
-    int VertexReferenceOffset, int PrimitiveOffset);
+public readonly record struct MeshletRange(
+    int VertexCount,
+    int PrimitiveCount,
+    int VertexReferenceOffset,
+    int PrimitiveOffset);
 
-public readonly record struct MeshletStatistics(int Groups, int VertexReferences,
-    int Primitives, int CulledPrimitives, uint MaximumVertexReference);
+public readonly record struct MeshletStatistics(
+    int Groups,
+    int VertexReferences,
+    int Primitives,
+    int CulledPrimitives,
+    uint MaximumVertexReference);
 
 public static class MeshletBuffer
 {

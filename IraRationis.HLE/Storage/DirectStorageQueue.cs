@@ -9,8 +9,8 @@ namespace IraRationis.HLE.Storage;
 
 internal sealed class DirectStorageQueue : IDisposable
 {
-    private readonly int _capacity;
     private readonly bool _autoSubmit;
+    private readonly int _capacity;
     private readonly object _gate = new();
     private readonly List<StorageCommand> _pending = [];
     private readonly long _storageQueueId = Interlocked.Increment(ref DirectStorageModule._nextStorageQueueId);

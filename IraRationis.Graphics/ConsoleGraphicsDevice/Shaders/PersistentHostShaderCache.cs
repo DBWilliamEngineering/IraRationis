@@ -16,6 +16,9 @@ public static partial class ConsoleGraphicsDevice
     private const long MaximumPersistentShaderBytes = 128L << 20;
     private const int MaximumPersistentShaderEntries = 256;
     private const int PersistentShaderHeaderBytes = 76;
+
+    private static readonly Lazy<byte[]?> HostShaderCompilerIdentity = new(ReadCompilerIdentity);
+
     private static bool PersistentShaderCacheEnabled
     {
         get
@@ -24,8 +27,6 @@ public static partial class ConsoleGraphicsDevice
         }
     }
 
-    private static readonly Lazy<byte[]?> HostShaderCompilerIdentity = new(ReadCompilerIdentity);
-
     private static byte[]? CompilePersistentShader(string source, string profile, TextWriter report,
         bool requirePersistence = false)
     {
@@ -33,6 +34,7 @@ public static partial class ConsoleGraphicsDevice
         {
             CaptureHostShaderRequest(source, profile, report);
         }
+
         if (!PersistentShaderCacheEnabled || !OperatingSystem.IsWindows() || source.Length > 1024 * 1024 ||
             HostShaderCompilerIdentity.Value is not { } compiler)
         {

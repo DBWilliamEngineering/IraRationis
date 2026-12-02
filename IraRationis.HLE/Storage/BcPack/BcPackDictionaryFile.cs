@@ -13,7 +13,7 @@ using System.Text.Json;
 
 namespace IraRationis.HLE.Storage.BcPack;
 
-internal static unsafe class BcPackDictionaryFile
+internal static class BcPackDictionaryFile
 {
     private const int MaximumFileBytes = 32 * 1024;
 
@@ -65,9 +65,10 @@ internal static unsafe class BcPackDictionaryFile
 
             return dictionary;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException
-                                         or JsonException or InvalidOperationException or KeyNotFoundException
-                                         or ArgumentException or NotSupportedException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                              or InvalidDataException
+                                              or JsonException or InvalidOperationException or KeyNotFoundException
+                                              or ArgumentException or NotSupportedException)
         {
             Console.Error.WriteLine($"[dstorage] Local BC1 dictionary unavailable. {exception.Message}");
 

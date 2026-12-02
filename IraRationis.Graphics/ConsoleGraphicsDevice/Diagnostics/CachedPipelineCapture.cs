@@ -19,7 +19,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int CachedPipelineSampleBudget = 2 * 1024 * 1024;
     private const int CachedProgramIdentityBytes = 24;
     private const int GraphicsPixelCodeRange = CachedPipelineDescriptorReader.ShaderRangeStart;
-    private const int GraphicsVertexCodeRange = GraphicsPixelCodeRange + CachedPipelineDescriptorReader.ShaderRangeStride;
+    private const int GraphicsVertexCodeRange =
+        GraphicsPixelCodeRange + CachedPipelineDescriptorReader.ShaderRangeStride;
 
     private static readonly byte[] EntityMaskClearCopyDepthPixelIdentity =
         Convert.FromHexString("64A180D5D2BBFE03A3ECD8846DC980D5B999FE03E354A3FE");
@@ -36,8 +37,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         var findEntityMask = graphics && Volatile.Read(ref _entityMaskClearCopyDepthCaptured) == 0;
 
         if (string.IsNullOrWhiteSpace(CachedPipelineCapturePath) || address == 0 ||
-            (!sampled && !findEntityMask && (!graphics || Volatile.Read(ref _producerCaptureCount) >= MaximumProducerCaptures ||
-                Interlocked.Read(ref _producerCandidateCount) >= MaximumProducerCandidates)))
+            (!sampled && !findEntityMask
+                      && (!graphics || Volatile.Read(ref _producerCaptureCount) >= MaximumProducerCaptures ||
+                          Interlocked.Read(ref _producerCandidateCount) >= MaximumProducerCandidates)))
         {
             return;
         }
@@ -55,26 +57,31 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 if (sampled)
                 {
-                    Console.Error.WriteLine($"[graphics] Cached pipeline descriptor unreadable; graphics={graphics}; call={call}.");
+                    Console.Error.WriteLine(
+                        $"[graphics] Cached pipeline descriptor unreadable; graphics={graphics}; call={call}.");
                 }
 
                 return;
             }
 
-            Span<CachedPipelineRange> ranges = stackalloc CachedPipelineRange[CachedPipelineDescriptorReader.MaximumRangeCount];
+            Span<CachedPipelineRange> ranges =
+                stackalloc CachedPipelineRange[CachedPipelineDescriptorReader.MaximumRangeCount];
             var valid = CachedPipelineDescriptorReader.TryDecode(descriptor, graphics, ranges, out var root);
             entityMaskMatch = findEntityMask && valid && MatchesCachedEntityMaskPipeline(ranges) &&
                               Interlocked.CompareExchange(ref _entityMaskClearCopyDepthCaptured, 1, 0) == 0;
 
             var producerIdentity = graphics && valid && !entityMaskMatch
-                ? ReserveProducerCandidate(ranges, root) : null;
+                ? ReserveProducerCandidate(ranges, root)
+                : null;
+
             if (!sampled && !entityMaskMatch && producerIdentity == null)
             {
                 return;
             }
 
             var kind = graphics ? "graphics" : "compute";
-            var directory = Path.Combine(CachedPipelineCapturePath, $"{kind}-{call.ToString(CultureInfo.InvariantCulture)}");
+            var directory = Path.Combine(CachedPipelineCapturePath,
+                $"{kind}-{call.ToString(CultureInfo.InvariantCulture)}");
             Directory.CreateDirectory(directory);
             File.WriteAllBytes(Path.Combine(directory, "descriptor.bin"), descriptor);
 
@@ -95,7 +102,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (producerIdentity != null)
             {
-                report.WriteLine($"producerCandidateSha256={producerIdentity}; candidates={Interlocked.Read(ref _producerCandidateCount)}.");
+                report.WriteLine(
+                    $"producerCandidateSha256={producerIdentity}; candidates={Interlocked.Read(ref _producerCandidateCount)}.");
             }
 
             report.WriteLine($"root=0x{root:X}.");
@@ -106,7 +114,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             for (var index = 0; index < rangeCount; index++)
             {
-                WriteCachedPipelineRange(directory, report, ranges[index], CachedPipelineRangeLabel(index), ref remaining);
+                WriteCachedPipelineRange(directory, report, ranges[index], CachedPipelineRangeLabel(index),
+                    ref remaining);
             }
 
             if (entityMaskMatch)
@@ -116,7 +125,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException
-                                          or NotSupportedException or OutOfMemoryException)
+                                              or NotSupportedException or OutOfMemoryException)
         {
             if (entityMaskMatch)
             {
@@ -139,8 +148,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         var vertex = ranges[GraphicsVertexCodeRange];
 
         return pixel.ByteCount >= identity.Length && vertex.ByteCount >= identity.Length &&
-               TryReadGuestMemory(pixel.Address, identity) && identity.SequenceEqual(EntityMaskClearCopyDepthPixelIdentity) &&
-               TryReadGuestMemory(vertex.Address, identity) && identity.SequenceEqual(EntityMaskFullscreenVertexIdentity);
+               TryReadGuestMemory(pixel.Address, identity)
+               && identity.SequenceEqual(EntityMaskClearCopyDepthPixelIdentity) &&
+               TryReadGuestMemory(vertex.Address, identity)
+               && identity.SequenceEqual(EntityMaskFullscreenVertexIdentity);
     }
 
     private static void WriteCachedRootSignature(string directory, TextWriter report, ulong address, ref int remaining)
@@ -169,8 +180,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             return;
         }
 
-        var bytesToRead = range.ByteCount <= remaining ? range.ByteCount : Math.Min(range.ByteCount,
-            Math.Min(remaining, CachedProgramIdentityBytes));
+        var bytesToRead = range.ByteCount <= remaining
+            ? range.ByteCount
+            : Math.Min(range.ByteCount,
+                Math.Min(remaining, CachedProgramIdentityBytes));
 
         if (bytesToRead == 0)
         {
@@ -192,8 +205,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         var complete = bytesToRead == range.ByteCount;
         var prefix = Convert.ToHexString(payload.AsSpan(0, Math.Min(payload.Length, CachedProgramIdentityBytes)));
 
-        report.WriteLine($"range={label}; address=0x{range.Address:X}; bytes={range.ByteCount}; captured={bytesToRead}; " +
-                         $"complete={complete}; prefix={prefix}; capturedSha256={Convert.ToHexString(SHA256.HashData(payload))}.");
+        report.WriteLine(
+            $"range={label}; address=0x{range.Address:X}; bytes={range.ByteCount}; captured={bytesToRead}; " +
+            $"complete={complete}; prefix={prefix}; capturedSha256={Convert.ToHexString(SHA256.HashData(payload))}.");
         File.WriteAllBytes(Path.Combine(directory, label + ".bin"), payload);
     }
 

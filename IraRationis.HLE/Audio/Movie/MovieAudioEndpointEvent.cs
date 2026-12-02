@@ -12,9 +12,20 @@ internal sealed class MovieAudioEndpointEvent(nint handle, nint mixerState, long
     private long _lastSignal;
     private long _signals;
 
-    internal nint Handle { get; } = handle;
-    internal nint MixerState { get; } = mixerState;
-    internal long Generation { get; } = generation;
+    internal nint Handle
+    {
+        get;
+    } = handle;
+
+    internal nint MixerState
+    {
+        get;
+    } = mixerState;
+
+    internal long Generation
+    {
+        get;
+    } = generation;
 
     internal long LastSignal
     {
@@ -36,7 +47,8 @@ internal sealed class MovieAudioEndpointEvent(nint handle, nint mixerState, long
     {
         Interlocked.Increment(ref _signals);
 
-        for (var previous = Volatile.Read(ref _lastSignal); timestamp > previous;
+        for (var previous = Volatile.Read(ref _lastSignal);
+             timestamp > previous;
              previous = Volatile.Read(ref _lastSignal))
         {
             if (Interlocked.CompareExchange(ref _lastSignal, timestamp, previous) == previous)

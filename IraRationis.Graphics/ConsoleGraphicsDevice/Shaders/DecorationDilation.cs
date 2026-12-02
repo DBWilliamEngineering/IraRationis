@@ -18,15 +18,18 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private const string DecorationDilationContainerHash =
         "51F7DB041DDDC66A4428A09207D44F93D16C8A13D8FBA1A96FBD104916E075FE";
-    private static readonly Lazy<(nint Root, nint Pipeline)> DecorationDilationPipeline = new(CreateDecorationDilationPipeline);
+    private static readonly Lazy<(nint Root, nint Pipeline)> DecorationDilationPipeline =
+        new(CreateDecorationDilationPipeline);
 
     private static bool RejectDecorationDilation(string reason)
     {
         Console.Error.WriteLine($"[graphics] IRX-GFX-COMPUTE-R22: REFUSED dilation: {reason}.");
+
         return false;
     }
 
-    private static bool TryRecordDecorationDilation(nint self, RecordedCommandState state, ComputePipelineState metadata,
+    private static bool TryRecordDecorationDilation(nint self, RecordedCommandState state,
+        ComputePipelineState metadata,
         uint x, uint y, uint z, uint flags)
     {
         if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || flags != 0 ||
@@ -41,6 +44,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var root = RootSignatureBlob(metadata.Root);
+
         if (root.Length != 7600 || Convert.ToHexString(SHA256.HashData(root)) != DecorationCopyRootHash)
         {
             return RejectDecorationDilation("root signature identity");
@@ -48,14 +52,17 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!TryGetTextureSource(state, table, out var stencil) || stencil is not { Kind: 18 } ||
             stencil.Description is not { Length: 40 } stencilView ||
-            !TryReadMappingRecord(table + 32, out DescriptorToken token) || token.Tag != DescriptorTag || token.Kind != 19 ||
-            !TryReadConstantDescriptor(table + 64, StencilMaskedDilationCompiler.GuestConstantBytes, out var constants) ||
+            !TryReadMappingRecord(table + 32, out DescriptorToken token) || token.Tag != DescriptorTag
+            || token.Kind != 19 ||
+            !TryReadConstantDescriptor(table + 64, StencilMaskedDilationCompiler.GuestConstantBytes, out var constants)
+            ||
             constants.Size != StencilMaskedDilationCompiler.GuestConstantBytes)
         {
             return RejectDecorationDilation("stencil SRV, color UAV or exact CBV binding");
         }
 
         DescriptorMetadata? record;
+
         lock (DescriptorGate)
         {
             _ = DescriptorRecords.TryGetValue(token.Id, out record);
@@ -70,6 +77,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var depth = (ResourceObject*)stencil.Resource;
         var color = (ResourceObject*)record.Resource;
         var mip = ReadDescriptorUInt32(uav, 8);
+
         if (color->Generation != record.ResourceGeneration || depth->Generation != stencil.Generation ||
             !StencilPlaneViewPolicy.TryResolve(depth->Description, stencilView, out _) ||
             !IsIdentityCopySurface(color->Description) || (color->Description.Flags & 4U) == 0 ||
@@ -82,14 +90,17 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var width = Math.Max(1UL, color->Description.Width >> (int)mip);
         var height = Math.Max(1U, color->Description.Height >> (int)mip);
+
         if (width != depth->Description.Width || height != depth->Description.Height || width != height ||
             (ulong)x * StencilMaskedDilationCompiler.ThreadsPerAxis != width ||
             (ulong)y * StencilMaskedDilationCompiler.ThreadsPerAxis != height ||
             depth->Address == 0 || color->Address == 0 ||
             !ResourceFootprint(depth->Description, out var depthFootprint) ||
             !ResourceFootprint(color->Description, out var colorFootprint) ||
-            depthFootprint.Size > ulong.MaxValue - depth->Address || colorFootprint.Size > ulong.MaxValue - color->Address ||
-            (depth->Address < color->Address + colorFootprint.Size && color->Address < depth->Address + depthFootprint.Size))
+            depthFootprint.Size > ulong.MaxValue - depth->Address
+            || colorFootprint.Size > ulong.MaxValue - color->Address ||
+            (depth->Address < color->Address + colorFootprint.Size
+             && color->Address < depth->Address + depthFootprint.Size))
         {
             return RejectDecorationDilation("selected extent or virtual backing overlap");
         }
@@ -105,7 +116,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         state.RetainObject(output.Resource);
         var boundary = new DecorationDilationBoundary(stencil, output, table + 64, x, y, z, mip, backing);
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, Dilation: boundary));
-        Console.Error.WriteLine($"[graphics] IRX-GFX-COMPUTE-R22: RECORDED dilation {width}x{height}; mip={mip}; backing={reason}.");
+        Console.Error.WriteLine(
+            $"[graphics] IRX-GFX-COMPUTE-R22: RECORDED dilation {width}x{height}; mip={mip}; backing={reason}.");
+
         return true;
     }
 
@@ -118,6 +131,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var depth = (ResourceObject*)boundary.Stencil.Resource;
         var color = (ResourceObject*)boundary.Color.Resource;
+
         if (boundary.BackingProof is { } proof && !IsTextureTransferBackingCurrent(depth, color, proof))
         {
             Environment.FailFast("[graphics] R22 dilation physical mapping changed before submission.");
@@ -133,6 +147,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         guest.Clear();
         var width = checked((uint)Math.Max(1UL, color->Description.Width >> (int)boundary.Mip));
         var height = Math.Max(1U, color->Description.Height >> (int)boundary.Mip);
+
         if (!TryReadGuestMemory(constants.Address, guest) ||
             !TryReadConstantDescriptor(boundary.ConstantHandle, guest.Length, out var current) ||
             !MatchesConstantDescriptor(constants, current) ||
@@ -140,21 +155,27 @@ public static unsafe partial class ConsoleGraphicsDevice
                 boundary.GroupsX, boundary.GroupsY, boundary.GroupsZ, out var extent, out var bit))
         {
             Environment.FailFast($"[graphics] R22 dilation parameter contract failed: extent={width}x{height}; " +
-                $"bound={BinaryPrimitives.ReadUInt32LittleEndian(guest[0x10..])}; bit={BinaryPrimitives.ReadUInt32LittleEndian(guest[0x74..])}.");
+                                 $"bound={BinaryPrimitives.ReadUInt32LittleEndian(guest[0x10..])}; bit={BinaryPrimitives.ReadUInt32LittleEndian(guest[0x74..])}.");
+
             return;
         }
 
         var stencilReady = TryReadDecorationProducer(boundary.Stencil.Resource, StencilPlaneViewPolicy.Plane, queue,
             out var stencilDiagnostic);
-        var colorReady = TryReadDecorationProducer(boundary.Color.Resource, boundary.Mip, queue, out var colorDiagnostic);
+        var colorReady =
+            TryReadDecorationProducer(boundary.Color.Resource, boundary.Mip, queue, out var colorDiagnostic);
+
         if (!stencilReady || !colorReady || depth->HostResource == 0 || color->HostResource == 0 ||
             depth->HostResource == color->HostResource)
         {
             Environment.FailFast($"[graphics] R22 dilation producer coherence refused: stencilReady={stencilReady}; " +
-                $"colorReady={colorReady}; stencilDiagnostic={stencilDiagnostic}; colorDiagnostic={colorDiagnostic}; " +
-                $"queue=0x{queue:X}; stencilWriter=0x{GetResourceWriterQueue(boundary.Stencil.Resource):X}; " +
-                $"colorWriter=0x{GetColorSubresourceWriter(boundary.Color.Resource, boundary.Mip):X}. " +
-                "IRX_DECORATION_DIAGNOSTICS=1 permits only completed same-queue diagnostic mesh/copy producers.");
+                                 $"colorReady={colorReady}; stencilDiagnostic={stencilDiagnostic}; colorDiagnostic={colorDiagnostic}; "
+                                 +
+                                 $"queue=0x{queue:X}; stencilWriter=0x{GetResourceWriterQueue(boundary.Stencil.Resource):X}; "
+                                 +
+                                 $"colorWriter=0x{GetColorSubresourceWriter(boundary.Color.Resource, boundary.Mip):X}. "
+                                 +
+                                 "IRX_DECORATION_DIAGNOSTICS=1 permits only completed same-queue diagnostic mesh/copy producers.");
         }
 
         var diagnostic = stencilDiagnostic || colorDiagnostic;
@@ -181,8 +202,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         };
         uav.Anonymous.Texture2D.MipSlice = boundary.Mip;
         _host->CreateUnorderedAccessView((ID3D12Resource*)color->HostResource, null, &uav, cpu);
-        TransitionHostResource(utility.List, depth->HostResource, common, shaderRead, subresource: StencilPlaneViewPolicy.Plane);
-        TransitionHostResource(utility.List, color->HostResource, common, unordered, subresource: boundary.Mip);
+        TransitionHostResource(utility.List, depth->HostResource, common, shaderRead, StencilPlaneViewPolicy.Plane);
+        TransitionHostResource(utility.List, color->HostResource, common, unordered, boundary.Mip);
         var commands = (ID3D12GraphicsCommandList*)utility.List;
         commands->SetDescriptorHeaps(1, &heap);
         commands->SetComputeRootSignature((ID3D12RootSignature*)pipeline.Root);
@@ -192,8 +213,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         commands->SetComputeRootConstantBufferView(1, address);
         commands->SetComputeRootDescriptorTable(2, heap->GetGPUDescriptorHandleForHeapStart());
         commands->Dispatch(boundary.GroupsX, boundary.GroupsY, boundary.GroupsZ);
-        TransitionHostResource(utility.List, color->HostResource, unordered, common, subresource: boundary.Mip);
-        TransitionHostResource(utility.List, depth->HostResource, shaderRead, common, subresource: StencilPlaneViewPolicy.Plane);
+        TransitionHostResource(utility.List, color->HostResource, unordered, common, boundary.Mip);
+        TransitionHostResource(utility.List, depth->HostResource, shaderRead, common, StencilPlaneViewPolicy.Plane);
         utility.SubmitAndWait(queue);
 
         if (diagnostic)
@@ -203,7 +224,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         else if (SupportsColorSubresourceTracking(color->Description))
         {
             MarkSubmittedColorSubresources(queue, new AttachmentWrite(0, boundary.Color.Resource, boundary.Mip,
-                SubresourceCount: 1));
+                1));
         }
         else
         {
@@ -212,7 +233,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         Interlocked.Increment(ref _dispatches);
         Console.Error.WriteLine($"[graphics] IRX-GFX-COMPUTE-R22: GPU COMPLETED dilation {extent}x{extent}; " +
-            $"bit={bit}; mip={boundary.Mip}; diagnostic={diagnostic}.");
+                                $"bit={bit}; mip={boundary.Mip}; diagnostic={diagnostic}.");
     }
 
     private static (nint Root, nint Pipeline) CreateDecorationDilationPipeline()
@@ -220,25 +241,31 @@ public static unsafe partial class ConsoleGraphicsDevice
         var feature = new D3D12_FEATURE_DATA_FORMAT_SUPPORT { Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM };
         var required = D3D12_FORMAT_SUPPORT2.D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD |
                        D3D12_FORMAT_SUPPORT2.D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE;
+
         if ((int)_host->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_FORMAT_SUPPORT, &feature,
                 (uint)sizeof(D3D12_FEATURE_DATA_FORMAT_SUPPORT)) < 0 || (feature.Support2 & required) != required ||
-            !SupportsHostTextureAccess(StencilPlaneViewPolicy.Format, D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_LOAD))
+            !SupportsHostTextureAccess(StencilPlaneViewPolicy.Format,
+                D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_LOAD))
         {
             throw new NotSupportedException("R22 dilation requires stencil loads and RGBA8 typed UAV load/store.");
         }
 
         var code = CompileHostShader(StencilMaskedDilationCompiler.HostSource, "cs_5_1", Console.Error)
                    ?? throw new InvalidOperationException("R22 dilation shader compilation failed.");
-        var rootBytes = SerializeColorLutRoot() ?? throw new InvalidOperationException("R22 dilation root serialization failed.");
+        var rootBytes = SerializeColorLutRoot()
+                        ?? throw new InvalidOperationException("R22 dilation root serialization failed.");
         void* root = null;
         void* pipeline = null;
+
         try
         {
             var rootId = RootSignatureId;
             var pipelineId = PipelineId;
+
             fixed (byte* bytes = rootBytes)
             {
-                CheckHostResult((int)_host->CreateRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &root), "R22 dilation root");
+                CheckHostResult(_host->CreateRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &root),
+                    "R22 dilation root");
                 RequireHostObject((nint)root, "R22 dilation root");
             }
 
@@ -249,12 +276,14 @@ public static unsafe partial class ConsoleGraphicsDevice
                     pRootSignature = (ID3D12RootSignature*)root,
                     CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = bytes, BytecodeLength = (nuint)code.Length }
                 };
-                CheckHostResult((int)_host->CreateComputePipelineState(&description, &pipelineId, &pipeline), "R22 dilation PSO");
+                CheckHostResult(_host->CreateComputePipelineState(&description, &pipelineId, &pipeline),
+                    "R22 dilation PSO");
                 RequireHostObject((nint)pipeline, "R22 dilation PSO");
             }
 
             var result = ((nint)root, (nint)pipeline);
             root = pipeline = null;
+
             return result;
         }
         finally

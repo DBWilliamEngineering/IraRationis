@@ -286,6 +286,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 break;
             }
+
             case "queue-new" when index >= 16:
                 index -= 2;
 

@@ -23,13 +23,40 @@ public sealed class CachedGraphicsOutputLayout
         VertexInputs = vertexInputs;
     }
 
-    public ReadOnlyMemory<byte> RenderTargetFormats { get; }
-    public byte DepthFormat { get; }
-    public byte Topology { get; }
-    public byte TopologyModifiers { get; }
-    public uint SampleMask { get; }
-    public byte SampleCount { get; }
-    internal IReadOnlyList<VertexInputElement> VertexInputs { get; }
+    public ReadOnlyMemory<byte> RenderTargetFormats
+    {
+        get;
+    }
+
+    public byte DepthFormat
+    {
+        get;
+    }
+
+    public byte Topology
+    {
+        get;
+    }
+
+    public byte TopologyModifiers
+    {
+        get;
+    }
+
+    public uint SampleMask
+    {
+        get;
+    }
+
+    public byte SampleCount
+    {
+        get;
+    }
+
+    internal IReadOnlyList<VertexInputElement> VertexInputs
+    {
+        get;
+    }
 
     public int VertexInputCount
     {

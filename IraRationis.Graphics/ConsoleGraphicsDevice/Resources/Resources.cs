@@ -374,7 +374,6 @@ public static unsafe partial class ConsoleGraphicsDevice
             $"[graphics] CreateCommittedResource3: unsupported session=0x{(nuint)session:X}, castableCount={castableCount}.");
 
         return ReportCommittedResult("CreateCommittedResource3", NotImplemented, 0);
-
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

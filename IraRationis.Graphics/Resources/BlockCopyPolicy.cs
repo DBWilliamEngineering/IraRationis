@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Independent storage-element rules; desktop D3D12 copy/footprint contracts.
+
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Textures.Models;
 
@@ -54,7 +55,8 @@ internal static class BlockCopyPolicy
         plan = default;
 
         if (!Texture2DGeometry.TryGetExtent(source, sourceSubresource, out var sourceWidth, out var sourceHeight) ||
-            !Texture2DGeometry.TryGetExtent(destination, destinationSubresource, out var destinationWidth, out var destinationHeight))
+            !Texture2DGeometry.TryGetExtent(destination, destinationSubresource, out var destinationWidth,
+                out var destinationHeight))
         {
             return false;
         }
@@ -98,7 +100,8 @@ internal static class BlockCopyPolicy
         // This also handles edge mips (1-3 texels) and does not depend on vendor reinterpret-copy quirks.
         var bridge = sourceCompressed != destinationCompressed;
         var rowBytes = checked(sourceColumns * sourceBytes);
-        if ((ulong)rowBytes * sourceRows > (64UL << 20))
+
+        if ((ulong)rowBytes * sourceRows > 64UL << 20)
         {
             return false;
         }

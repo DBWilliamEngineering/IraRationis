@@ -49,6 +49,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var completedDrawSlices = 0;
         var checkDrawSlices = recycleRectangleUploads && state.RectangleUploadBuffers is { Count: > 0 };
+
         foreach (var boundary in state.MemoryBoundaries)
         {
             if (checkDrawSlices &&
@@ -68,6 +69,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             ? state.RectangleUploadBuffers
             : null;
         var uploadPool = rectangleUploads is null ? null : RectangleUploadPool;
+
         foreach (var hostReference in state.HostViews)
         {
             if (uploadPool is null || rectangleUploads is null

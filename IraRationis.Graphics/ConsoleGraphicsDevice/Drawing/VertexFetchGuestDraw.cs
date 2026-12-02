@@ -178,9 +178,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             var tracksRecyclableSlice = RectangleUploadPool is not null;
             nint drawUpload;
             ulong gpuAddress;
+
             if (tracksRecyclableSlice)
             {
-                if (!TryReserveDrawUpload(state, VertexFetchUploadCapacity, allowSharedPage: false, out var slice))
+                if (!TryReserveDrawUpload(state, VertexFetchUploadCapacity, false, out var slice))
                 {
                     return false;
                 }
@@ -446,10 +447,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("R13 deferred draw boundary recording failed.");
         }
 
-        var recyclableUpload = new VertexFetchVertexUpload(pair, upload.Address, upload.First, upload.Count, upload.Host)
-        {
-            TracksRecyclableSlice = true
-        };
+        var recyclableUpload =
+            new VertexFetchVertexUpload(pair, upload.Address, upload.First, upload.Count, upload.Host)
+            {
+                TracksRecyclableSlice = true
+            };
         var retirement = new VertexFetchDrawBoundary(recyclableUpload, true);
 
         if (WasCompletedVertexFetchSlice(retirement))

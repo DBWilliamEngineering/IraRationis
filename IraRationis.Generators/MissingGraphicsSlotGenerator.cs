@@ -24,6 +24,7 @@ public sealed class MissingGraphicsSlotGenerator : IIncrementalGenerator
             source.AppendLine("{");
             source.AppendLine("    private static readonly nint[] MissingAddresses =");
             source.AppendLine("    [");
+
             for (var index = 0; index < SlotCount; index++)
             {
                 source.AppendLine($"        (nint)(delegate* unmanaged[Stdcall]<nint, nint, void>)&Missing{index},");
@@ -34,6 +35,7 @@ public sealed class MissingGraphicsSlotGenerator : IIncrementalGenerator
             source.AppendLine("    {");
             source.AppendLine("        return MissingAddresses[index];");
             source.AppendLine("    }");
+
             for (var index = 0; index < SlotCount; index++)
             {
                 source.AppendLine("    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]");

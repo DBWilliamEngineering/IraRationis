@@ -327,9 +327,11 @@ public static unsafe partial class XApuModule
         var observation = Interlocked.Increment(ref _decodeAttempts);
         var started = Stopwatch.GetTimestamp();
         DecodeCore(connection, voice, command, ref result);
+
         if (result.Error != 0)
         {
             var failures = Interlocked.Increment(ref _decodeFailures);
+
             if (failures <= 4 || (failures & (failures - 1)) == 0)
             {
                 Console.Error.WriteLine(

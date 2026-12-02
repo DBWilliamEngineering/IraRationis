@@ -49,7 +49,8 @@ internal sealed class MovieAudioEndpointTrace
     {
         var observed = Volatile.Read(ref _bufferEvent);
 
-        return observed is not null && observed.Handle == handle && observed.MixerState == Volatile.Read(ref _mixerState)
+        return observed is not null && observed.Handle == handle
+                                    && observed.MixerState == Volatile.Read(ref _mixerState)
             ? observed
             : null;
     }
@@ -76,6 +77,7 @@ internal sealed class MovieAudioEndpointTrace
         if (previous != 0)
         {
             var gap = now - previous;
+
             for (var maximum = Volatile.Read(ref _maxSignalGapTicks);
                  gap > maximum;
                  maximum = Volatile.Read(ref _maxSignalGapTicks))
@@ -93,12 +95,14 @@ internal sealed class MovieAudioEndpointTrace
     internal string? TakeReport(long now)
     {
         var state = Volatile.Read(ref _mixerState);
+
         if (state == 0)
         {
             return null;
         }
 
         Span<byte> active = stackalloc byte[1];
+
         if (!TryReadAt(state, SpatialActiveOffset, active) || active[0] > 1)
         {
             ClearObservation(state);
@@ -127,6 +131,7 @@ internal sealed class MovieAudioEndpointTrace
         }
 
         var bufferEvent = ReadPointer(stream, FirstEventOffset - ActivatedStreamCountOffset);
+
         if (bufferEvent == 0)
         {
             ClearObservation(state);
@@ -186,6 +191,7 @@ internal sealed class MovieAudioEndpointTrace
         {
             var capacity = ReadUInt32(ring, MixRingCapacityOffset);
             var queued = ReadUInt32(lane, LaneQueuedBytesOffset);
+
             if (capacity is > 0 and <= 64 * 1024 && queued <= capacity)
             {
                 return string.Create(CultureInfo.InvariantCulture,

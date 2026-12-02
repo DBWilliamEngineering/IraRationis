@@ -28,7 +28,6 @@ public static class MeshPrimitivePacking
         triangle = default;
 
         return false;
-
     }
 
     public static void VerifyContract()

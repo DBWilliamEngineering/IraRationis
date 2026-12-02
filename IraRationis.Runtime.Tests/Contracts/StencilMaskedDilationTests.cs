@@ -18,9 +18,11 @@ internal static class StencilMaskedDilationTests
         var red = new Vector4(1, 0, 0, 1);
         var blue = new Vector4(0, 0, 1, 1);
         var white = Vector4.One;
+
         for (var bit = 0U; bit < 8; bit++)
         {
             var mask = (byte)(1U << (int)bit);
+
             for (var radius = 1; radius <= 7; radius++)
             {
                 Array.Clear(stencil);
@@ -30,6 +32,7 @@ internal static class StencilMaskedDilationTests
                 Require(Evaluate(8, 8, bit, out var actual) && actual == (red + blue) / 2,
                     "average first occupied radius");
                 Require(!Evaluate(8 + radius, 8, bit, out _), "marked source is preserved");
+
                 if (radius < 7)
                 {
                     Set(8 - radius - 1, 8, mask, white);
@@ -51,11 +54,12 @@ internal static class StencilMaskedDilationTests
         BinaryPrimitives.WriteUInt32LittleEndian(constants[0x10..], extent);
         BinaryPrimitives.WriteUInt32LittleEndian(constants[0x74..], 7);
         Require(StencilMaskedDilationCompiler.TryReadParameters(constants, extent, extent, 2, 2, 1,
-                    out var bound, out var selectedBit) && bound == extent && selectedBit == 7,
+                out var bound, out var selectedBit) && bound == extent && selectedBit == 7,
             "captured constant ABI normalized");
         Require(!StencilMaskedDilationCompiler.TryReadParameters(constants, extent, extent, 1, 2, 1, out _, out _) &&
                 !StencilMaskedDilationCompiler.TryReadParameters(constants, extent, extent, 2, 2, 2, out _, out _) &&
-                !StencilMaskedDilationCompiler.TryReadParameters(constants[..143], extent, extent, 2, 2, 1, out _, out _),
+                !StencilMaskedDilationCompiler.TryReadParameters(constants[..143], extent, extent, 2, 2, 1, out _,
+                    out _),
             "incomplete dispatch and truncated constants rejected");
         BinaryPrimitives.WriteUInt32LittleEndian(constants[0x74..], 8);
         Require(!StencilMaskedDilationCompiler.TryReadParameters(constants, extent, extent, 2, 2, 1, out _, out _),
@@ -66,11 +70,13 @@ internal static class StencilMaskedDilationTests
             Dimension = 3, Width = extent, Height = extent, DepthOrArraySize = 1, MipLevels = 1,
             Format = 19, SampleCount = 1, Flags = 0x1800002
         };
-        var descriptor = Convert.FromHexString("16000000040000008816000000000000000000000100000001000000000000000000000000000000");
+        var descriptor =
+            Convert.FromHexString("16000000040000008816000000000000000000000100000001000000000000000000000000000000");
         Require(StencilPlaneViewPolicy.TryResolve(resource, descriptor, out var subresource) && subresource == 1,
             "captured stencil plane resolves to subresource one");
         descriptor[24] = 0;
-        Require(!StencilPlaneViewPolicy.TryResolve(resource, descriptor, out _), "depth plane not mistaken for stencil");
+        Require(!StencilPlaneViewPolicy.TryResolve(resource, descriptor, out _),
+            "depth plane not mistaken for stencil");
         descriptor[24] = 1;
         resource.Flags |= 8;
         Require(!StencilPlaneViewPolicy.TryResolve(resource, descriptor, out _), "denied shader resource rejected");

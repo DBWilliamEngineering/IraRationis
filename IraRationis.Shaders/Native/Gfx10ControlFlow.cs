@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // ISA encoding reference: ReTerryDavis/ReVIctory 925ac0a3, gfx10/mod.rs and opcodes.rs.
 // Independent C# structural decoder. Do not interpret successfully decoded bytes as executable host code.
+
 using System.Buffers.Binary;
 
 namespace IraRationis.Shaders.Native;
@@ -25,6 +26,7 @@ public static class Gfx10ControlFlow
         var protectedEntries = new HashSet<int>();
         var targets = new Stack<int>();
         targets.Push(0);
+
         while (targets.TryPop(out var pc))
         {
             while (true)
@@ -35,51 +37,64 @@ public static class Gfx10ControlFlow
                 }
 
                 var state = occupancy[pc / 4];
+
                 if (state == 1)
                 {
                     break;
                 }
+
                 if (state != 0)
                 {
                     throw new InvalidDataException($"GFX10: branch into instruction at 0x{pc:X}");
                 }
+
                 if (instructions.Count == MaxInstructions)
                 {
                     throw new NotSupportedException("GFX10: instruction budget exceeded");
                 }
 
                 var instruction = Read(code, pc);
+
                 if (instruction.Flow == Gfx10Flow.Indirect)
                 {
                     if (!TryResolvePcRelativeJump(instruction, byEnd, code.Length, protectedEntries, out var target))
                     {
                         throw Unsupported(instruction.Encoding, instruction.Opcode, pc, "indirect control flow");
                     }
+
                     instruction = instruction with { Flow = Gfx10Flow.Jump, Target = target };
                 }
+
                 for (var i = 0; i < instruction.Bytes / 4; i++)
                 {
                     if (occupancy[pc / 4 + i] != 0)
                     {
                         throw new InvalidDataException($"GFX10: overlapping instructions at 0x{pc:X}");
                     }
+
                     occupancy[pc / 4 + i] = i == 0 ? (byte)1 : (byte)2;
                 }
+
                 instructions.Add(instruction);
                 byEnd.Add(instruction.Next, instruction);
+
                 if (instruction.Flow == Gfx10Flow.End)
                 {
                     break;
                 }
+
                 if (instruction.Flow == Gfx10Flow.Jump)
                 {
                     pc = instruction.Target;
+
                     continue;
                 }
+
                 if (instruction.Flow == Gfx10Flow.Conditional)
                 {
                     targets.Push(instruction.Target);
                 }
+
                 pc = instruction.Next;
             }
         }
@@ -88,12 +103,16 @@ public static class Gfx10ControlFlow
         // when that edge is discovered after the indirect jump itself.
         foreach (var instruction in instructions)
         {
-            if ((instruction.Flow is Gfx10Flow.Jump or Gfx10Flow.Conditional) && protectedEntries.Contains(instruction.Target))
+            if (instruction.Flow is Gfx10Flow.Jump or Gfx10Flow.Conditional
+                && protectedEntries.Contains(instruction.Target))
             {
-                throw new NotSupportedException($"GFX10: alternate entry into PC construction at 0x{instruction.Target:X}");
+                throw new NotSupportedException(
+                    $"GFX10: alternate entry into PC construction at 0x{instruction.Target:X}");
             }
         }
+
         instructions.Sort(static (a, b) => a.Offset.CompareTo(b.Offset));
+
         return instructions.ToArray();
     }
 
@@ -103,27 +122,33 @@ public static class Gfx10ControlFlow
         {
             return 0;
         }
+
         var leaders = new HashSet<int> { instructions[0].Offset };
+
         foreach (var instruction in instructions)
         {
             if (instruction.Flow is Gfx10Flow.Jump or Gfx10Flow.Conditional)
             {
                 leaders.Add(instruction.Target);
             }
+
             if (instruction.Flow == Gfx10Flow.Conditional)
             {
                 leaders.Add(instruction.Next);
             }
         }
+
         // Disjoint reachable code after a terminating edge begins a new block.
         for (var i = 1; i < instructions.Length; i++)
         {
             var prior = instructions[i - 1];
+
             if (prior.Next != instructions[i].Offset || prior.Flow != Gfx10Flow.Next)
             {
                 leaders.Add(instructions[i].Offset);
             }
         }
+
         return leaders.Count;
     }
 
@@ -135,11 +160,13 @@ public static class Gfx10ControlFlow
         var dwords = 1;
         uint second = 0;
         var flow = Gfx10Flow.Next;
+
         if ((w & 0x80000000U) == 0)
         {
             var src = w & 511;
             dwords += src is 0xff or 0xf9 or 0xfa or 0xe9 or 0xea ? 1 : 0;
             var top = w >> 25;
+
             if (top == 0x3f)
             {
                 encoding = Gfx10Encoding.Vop1;
@@ -154,20 +181,23 @@ public static class Gfx10ControlFlow
             {
                 encoding = Gfx10Encoding.Vop2;
                 op = (int)top;
+
                 if (op is 0x20 or 0x21 or 0x2c or 0x2d or 0x37 or 0x38)
                 {
                     dwords = 2;
                 }
             }
         }
-        else if ((w >> 30) == 2)
+        else if (w >> 30 == 2)
         {
             var tag = w >> 23;
+
             if (tag == 0x17d)
             {
                 encoding = Gfx10Encoding.Sop1;
                 op = (int)((w >> 8) & 255);
                 dwords += (w & 255) == 255 ? 1 : 0;
+
                 if (op is 0x20 or 0x21 or 0x22)
                 {
                     flow = Gfx10Flow.Indirect;
@@ -191,16 +221,18 @@ public static class Gfx10ControlFlow
                     0 or 3 or >= 0xa and <= 0x16 or >= 0x20 and <= 0x25 or 0x28 => Gfx10Flow.Next,
                     _ => throw Unsupported(encoding, op, offset, "unclassified control opcode")
                 };
+
                 if (op is 0x11 or 0x12)
                 {
                     throw Unsupported(encoding, op, offset, "trap or halt control");
                 }
             }
-            else if ((w >> 28) == 0xb)
+            else if (w >> 28 == 0xb)
             {
                 encoding = Gfx10Encoding.Sopk;
                 op = (int)((w >> 23) & 31);
                 dwords += op == 0x15 ? 1 : 0;
+
                 if (op is 0x16 or 0x1b or 0x1c)
                 {
                     throw Unsupported(encoding, op, offset, "call or subvector control flow");
@@ -217,27 +249,35 @@ public static class Gfx10ControlFlow
         {
             var group = w >> 26;
             dwords = 2;
+
             switch (group)
             {
                 case 0x32:
                     encoding = Gfx10Encoding.Vintrp;
                     op = (int)((w >> 16) & 3);
                     dwords = 1;
+
                     break;
+
                 case 0x33:
                 case 0x35:
                     encoding = group == 0x33 ? Gfx10Encoding.Vop3p : Gfx10Encoding.Vop3;
                     op = (int)((w >> 16) & (group == 0x33 ? 127U : 1023U));
                     second = ReadWord(code, offset + 4);
+
                     if ((second & 511) == 255 || ((second >> 9) & 511) == 255 || ((second >> 18) & 511) == 255)
                     {
                         dwords++;
                     }
+
                     break;
+
                 case 0x36:
                     encoding = Gfx10Encoding.Ds;
                     op = (int)((w >> 18) & 255);
+
                     break;
+
                 case 0x37:
                     encoding = ((w >> 14) & 3) switch
                     {
@@ -245,44 +285,61 @@ public static class Gfx10ControlFlow
                         _ => throw new InvalidDataException($"GFX10: reserved FLAT segment at 0x{offset:X}")
                     };
                     op = (int)((w >> 18) & 127);
+
                     break;
+
                 case 0x38:
                     encoding = Gfx10Encoding.Mubuf;
-                    op = (int)(((w >> 18) & 127) | ((w >> 25) & 1) << 7);
+                    op = (int)(((w >> 18) & 127) | (((w >> 25) & 1) << 7));
+
                     break;
+
                 case 0x3a:
                     encoding = Gfx10Encoding.Mtbuf;
                     second = ReadWord(code, offset + 4);
-                    op = (int)(((w >> 16) & 7) | ((second >> 21) & 1) << 3);
+                    op = (int)(((w >> 16) & 7) | (((second >> 21) & 1) << 3));
+
                     break;
+
                 case 0x3c:
                     encoding = Gfx10Encoding.Mimg;
-                    op = (int)(((w >> 18) & 127) | (w & 1) << 7);
+                    op = (int)(((w >> 18) & 127) | ((w & 1) << 7));
                     dwords += (int)((w >> 1) & 3);
+
                     break;
+
                 case 0x3d:
                     encoding = Gfx10Encoding.Smem;
                     op = (int)((w >> 18) & 255);
+
                     break;
+
                 case 0x3e:
                     encoding = Gfx10Encoding.Exp;
+
                     break;
+
                 default:
                     throw new NotSupportedException($"GFX10: encoding 0x{group:X} at 0x{offset:X}");
             }
         }
 
         var bytes = dwords * 4;
+
         if (bytes > code.Length - offset)
         {
             throw new InvalidDataException($"GFX10: truncated instruction at 0x{offset:X}");
         }
+
         if (dwords > 1)
         {
             second = ReadWord(code, offset + 4);
         }
+
         var target = flow is Gfx10Flow.Conditional or Gfx10Flow.Jump
-            ? checked(offset + bytes + unchecked((short)w) * 4) : -1;
+            ? checked(offset + bytes + unchecked((short)w) * 4)
+            : -1;
+
         return new Gfx10Instruction(offset, bytes, encoding, op, w, second, flow, target);
     }
 
@@ -294,6 +351,7 @@ public static class Gfx10ControlFlow
     {
         target = -1;
         var pair = jump.Word0 & 255U;
+
         if (jump.Encoding != Gfx10Encoding.Sop1 || jump.Opcode != 0x20 || jump.Bytes != 4 ||
             pair > 100 || (pair & 1U) != 0 ||
             !byEnd.TryGetValue(jump.Offset, out var high) || !byEnd.TryGetValue(high.Offset, out var low) ||
@@ -307,21 +365,27 @@ public static class Gfx10ControlFlow
         {
             return false;
         }
+
         var delta = unchecked((int)low.Word1);
         var expectedHigh = delta < 0 ? 193U : 128U;
+
         if (((high.Word0 >> 8) & 255U) != expectedHigh)
         {
             return false;
         }
+
         var destination = (long)getpc.Next + delta;
+
         if (destination < 0 || destination >= codeBytes || (destination & 3) != 0)
         {
             return false;
         }
+
         protectedEntries.Add(low.Offset);
         protectedEntries.Add(high.Offset);
         protectedEntries.Add(jump.Offset);
         target = (int)destination;
+
         return true;
     }
 
@@ -331,6 +395,7 @@ public static class Gfx10ControlFlow
         {
             throw new InvalidDataException($"GFX10: missing DWORD at 0x{offset:X}");
         }
+
         return BinaryPrimitives.ReadUInt32LittleEndian(code[offset..]);
     }
 

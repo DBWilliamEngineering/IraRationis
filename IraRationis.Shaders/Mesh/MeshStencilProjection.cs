@@ -13,12 +13,20 @@ using System.Numerics;
 
 namespace IraRationis.Shaders.Mesh;
 
-public readonly record struct MeshStencilProjection(uint UvSelector, Vector3 RowX, Vector3 RowY,
-    Vector2 Bias, float UvScale)
+public readonly record struct MeshStencilProjection(
+    uint UvSelector,
+    Vector3 RowX,
+    Vector3 RowY,
+    Vector2 Bias,
+    float UvScale)
 {
     private const int MaterialRecordBytes = 304;
     private const int MaterialFlagsOffset = 80;
     public const int ConstantBytes = 144;
+
+    // Logical buffer lengths are validated separately from host allocation size.
+    // Raw SRVs require a four-byte aligned/padded backing; the caller owns it.
+    public const int HostConstantBytes = 64;
 
     // The observed contract selects the same UV for both exported coordinates.
     // Refuse material branches that require additional texture/attribute semantics.
@@ -42,7 +50,8 @@ public readonly record struct MeshStencilProjection(uint UvSelector, Vector3 Row
 
         for (var index = 0U; index < count; index++)
         {
-            var flags = BinaryPrimitives.ReadUInt32LittleEndian(materials[(int)(index * MaterialRecordBytes + MaterialFlagsOffset)..]);
+            var flags = BinaryPrimitives.ReadUInt32LittleEndian(
+                materials[(int)(index * MaterialRecordBytes + MaterialFlagsOffset)..]);
 
             if ((flags & 0x42U) != 0)
             {
@@ -122,10 +131,6 @@ public readonly record struct MeshStencilProjection(uint UvSelector, Vector3 Row
                MeshVertexStreams.TryDecodeUv(stream[(int)offset..], descriptor.Format, scale, out uv);
     }
 
-    // Logical buffer lengths are validated separately from host allocation size.
-    // Raw SRVs require a four-byte aligned/padded backing; the caller owns it.
-    public const int HostConstantBytes = 64;
-
     public bool TryWriteHostConstants(MeshVertexStream descriptor, int groups, Span<byte> destination)
     {
         if (destination.Length < HostConstantBytes || groups is < 1 or > 65535 ||
@@ -169,7 +174,9 @@ public readonly record struct MeshStencilProjection(uint UvSelector, Vector3 Row
 
             for (var lane = 0; lane < range.VertexCount; lane++)
             {
-                var reference = BinaryPrimitives.ReadUInt16LittleEndian(meshlets[(range.VertexReferenceOffset + lane * sizeof(ushort))..]);
+                var reference =
+                    BinaryPrimitives.ReadUInt16LittleEndian(
+                        meshlets[(range.VertexReferenceOffset + lane * sizeof(ushort))..]);
 
                 if (!TryProject(stream, descriptor, reference, out _))
                 {

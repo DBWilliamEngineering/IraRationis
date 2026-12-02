@@ -9,5 +9,11 @@ using IraRationis.Shaders.Native.Models;
 
 namespace IraRationis.Game.Archives.Models;
 
-public sealed record ShaderArchiveMatch(int ArchiveOffset, string? Name, NativeShaderStage Stage, int ProgramIndex,
-    string ContainerSha256, string ProgramSha256, ReadOnlyMemory<byte> Container);
+public sealed record ShaderArchiveMatch(
+    int ArchiveOffset,
+    string? Name,
+    NativeShaderStage Stage,
+    int ProgramIndex,
+    string ContainerSha256,
+    string ProgramSha256,
+    ReadOnlyMemory<byte> Container);

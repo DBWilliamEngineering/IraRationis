@@ -49,7 +49,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             if (!TryResolveClear(list, handles[slot], ColorPassDescriptorKind, out var host, out var descriptor,
-                    out var format, out var resource, out var view, allowMipViews, reportFailure: true) ||
+                    out var format, out var resource, out var view, allowMipViews, true) ||
                 format != (uint)formats[slot] || host == excludedSource || host == excludedDepth ||
                 !TryGetColorPassSubresource(((ResourceObject*)resource)->Description, view, width, height,
                     out var subresource))
@@ -65,8 +65,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
             }
 
+            var backing = (ResourceObject*)resource;
             attachments[slot] = new ColorPassAttachment(resource, host, descriptor, subresource,
-                view.CoversAllSubresources(((ResourceObject*)resource)->Description));
+                view.CoversAllSubresources(backing->Description), backing->Generation);
         }
 
         return true;
@@ -169,7 +170,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (attachment.Host != 0)
             {
                 TransitionHostResource(list, attachment.Host, ColorPassCommonState, ColorPassTargetState,
-                    subresource: attachment.Subresource);
+                    attachment.Subresource);
             }
 
             descriptors[slot] = new D3D12_CPU_DESCRIPTOR_HANDLE { ptr = attachment.Descriptor };
@@ -193,7 +194,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             TransitionHostResource(list, attachment.Host, ColorPassTargetState, ColorPassCommonState,
-                subresource: attachment.Subresource);
+                attachment.Subresource);
 
             if ((writableSlots & (1U << slot)) == 0)
             {

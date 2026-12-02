@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Format research: VIctory-xmem f7f03601, native.rs; independently checked against IRX captures.
+
 using System.Buffers.Binary;
 using IraRationis.Shaders.Native.Models;
 
@@ -23,11 +24,13 @@ public static class NativeBindingMetadata
         var kind = tag & 255U;
         var root = (tag >> 8) & 255U;
         var width = (byte)(location & 255U);
-        if ((tag >> 16) != 0 || (location >> 24) != 0 || kind > 3 || root is not (0 or 1 or 3 or 4) ||
+
+        if (tag >> 16 != 0 || location >> 24 != 0 || kind > 3 || root is not (0 or 1 or 3 or 4) ||
             width is not (4 or 8))
         {
             throw new InvalidDataException("Unrecognized native binding record.");
         }
+
         return new NativeResourceBinding(kind, root, Word(words, 4), Word(words, 8), Word(words, 12),
             width, (byte)((location >> 8) & 255U), (byte)((location >> 16) & 255U));
     }
@@ -38,11 +41,14 @@ public static class NativeBindingMetadata
         {
             throw new InvalidDataException("Invalid native resource table extent.");
         }
+
         var result = new NativeResourceBinding[table.Length / ResourceBytes];
+
         for (var index = 0; index < result.Length; index++)
         {
             result[index] = ReadResource(table.Slice(index * ResourceBytes, ResourceBytes));
         }
+
         return result;
     }
 
@@ -55,43 +61,57 @@ public static class NativeBindingMetadata
         {
             throw new InvalidDataException("Missing cached stage metadata or code.");
         }
+
         var version = Word(metadata, 0);
         var header = version switch { 2U => 16, 0x403U => 24, _ => 0 };
         var bias = header - 4;
-        if (header == 0 || metadata.Length < header || (ulong)Word(metadata, 4) + (uint)bias != (ulong)metadata.Length ||
+
+        if (header == 0 || metadata.Length < header || (ulong)Word(metadata, 4) + (uint)bias != (ulong)metadata.Length
+            ||
             (metadata.Length - header) % CachedRecordBytes != 0 ||
             (metadata.Length - header) / CachedRecordBytes > MaximumResources ||
             Word(metadata, 8) == 0 || (ulong)Word(metadata, 8) * 4 > (ulong)codeBytes || metadata[header - 4] != 0x40)
         {
             throw new InvalidDataException("Unrecognized cached shader metadata header.");
         }
+
         var result = new List<NativeResourceBinding>();
         var hashSeen = false;
+
         for (var offset = header; offset < metadata.Length; offset += CachedRecordBytes)
         {
             var record = metadata.Slice(offset, CachedRecordBytes);
+
             if (hashSeen)
             {
                 throw new InvalidDataException("Data after cached shader identity record.");
             }
+
             switch (Word(record, 0))
             {
                 case 0x41:
                     result.Add(ReadResource(record.Slice(4, ResourceBytes)));
+
                     break;
+
                 case 0x42:
                     break;
+
                 case 0x43:
                     hashSeen = true;
+
                     break;
+
                 default:
                     throw new InvalidDataException("Unrecognized cached shader record tag.");
             }
         }
+
         if (!hashSeen || result.Count != metadata[header - 2])
         {
             throw new InvalidDataException("Cached resource count or identity record mismatch.");
         }
+
         return result.ToArray();
     }
 
@@ -100,20 +120,25 @@ public static class NativeBindingMetadata
     {
         result = default;
         var found = false;
+
         foreach (var candidate in bindings)
         {
             if (candidate.Kind != kind || candidate.Register != register || candidate.RootKind != rootKind)
             {
                 continue;
             }
+
             if (found)
             {
                 result = default;
+
                 return false;
             }
+
             result = candidate;
             found = true;
         }
+
         return found;
     }
 }

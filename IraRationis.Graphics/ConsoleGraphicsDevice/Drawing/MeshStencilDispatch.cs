@@ -10,14 +10,12 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Descriptors.Models;
 using IraRationis.Graphics.Drawing.Models;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Shaders.Models;
-using IraRationis.Shaders.Mesh;
 using IraRationis.Shaders.Containers;
+using IraRationis.Shaders.Mesh;
 using IraRationis.Shaders.Native;
 using TerraFX.Interop.DirectX;
 
@@ -26,42 +24,52 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int MeshInputLimit = 1024 * 1024;
+    private const int MeshPsoCapacity = 1024;
     private static readonly Guid MeshList6Id = new("c3827890-e548-4cfa-96cf-5689a9370f80");
     private static readonly bool EnableMeshStencilProbe =
         Environment.GetEnvironmentVariable("IRX_PROBE_MESH_STENCIL") == "1";
     private static readonly bool EnableMeshColorProbe =
         Environment.GetEnvironmentVariable("IRX_PROBE_MESH_COLOR") == "1";
-    private static readonly Lazy<(nint Root, nint Pipeline)> MeshStencilPipeline = new(() => CreateMeshStencilPipeline(false));
-    private static readonly Lazy<(nint Root, nint Pipeline)> MeshColorProbePipeline = new(() => CreateMeshStencilPipeline(true));
-    private const int MeshPsoCapacity = 1024;
+    private static readonly Lazy<(nint Root, nint Pipeline)> MeshStencilPipeline =
+        new(() => CreateMeshStencilPipeline(false));
+    private static readonly Lazy<(nint Root, nint Pipeline)> MeshColorProbePipeline =
+        new(() => CreateMeshStencilPipeline(true));
     private static MeshNativeBindingPlan? _meshNativeBindings;
 
     private static MeshNativeBindingPlan? GetMeshNativeBindings(GraphicsPipelineMetadata metadata)
     {
         var existing = Volatile.Read(ref _meshNativeBindings);
+
         if (existing != null)
         {
             return existing;
         }
+
         // Caller has already verified both full shader container hashes.
         var stage = metadata.Shaders.Single(static shader => shader.Stage == 24);
+
         try
         {
             var programs = NativeProgramReader.Read(ShaderContainer.Parse(stage.Container.Bytes));
+
             if (programs.Count != 1 ||
                 !MeshNativeBindingPlan.TryCreate(NativeBindingMetadata.ReadArchiveResources(programs[0].UsedResources),
                     out var plan) || plan == null)
             {
                 return null;
             }
+
             _ = Interlocked.CompareExchange(ref _meshNativeBindings, plan, null);
-            Console.Error.WriteLine($"[graphics] IRX-MESH binding metadata: table={plan.TableSlot}; material={plan.MaterialOffset}; " +
+            Console.Error.WriteLine(
+                $"[graphics] IRX-MESH binding metadata: table={plan.TableSlot}; material={plan.MaterialOffset}; " +
                 $"geometry={plan.GeometryOffset}; texture={plan.TextureOffset}; constants={plan.ConstantOffset}; rootSRV={plan.RootSrvSlot}.");
+
             return Volatile.Read(ref _meshNativeBindings);
         }
         catch (InvalidDataException exception)
         {
             RejectMeshStencil(exception.Message);
+
             return null;
         }
     }
@@ -70,6 +78,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var state = StateFor(self);
         GraphicsPipelineMetadata? metadata;
+
         lock (PipelineGate)
         {
             _ = GraphicsPipelines.TryGetValue(state.Pipeline, out metadata);
@@ -100,7 +109,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (state.MemoryBoundaries.Count >= MaximumMemoryOperations - 1 ||
             state.HostViews.Count > MaximumCommandHostViews - (colorPass ? 7 : 4))
         {
-            return RejectMeshStencil($"command budget: boundaries={state.MemoryBoundaries.Count}; hostViews={state.HostViews.Count}");
+            return RejectMeshStencil(
+                $"command budget: boundaries={state.MemoryBoundaries.Count}; hostViews={state.HostViews.Count}");
         }
 
         if (colorPass)
@@ -122,6 +132,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var nativeBindings = GetMeshNativeBindings(metadata);
+
         if (nativeBindings == null || !state.Graphics.Tables.TryGetValue(nativeBindings.TableSlot, out var table) ||
             !state.Graphics.Views.TryGetValue(nativeBindings.RootSrvSlot, out var rootView) || rootView.Kind != 1 ||
             !TryPlanMeshStencilUpload(table, nativeBindings, rootView.Address, (int)x, out var layout))
@@ -136,16 +147,21 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (colorPass)
         {
-            ReadOnlySpan<DXGI_FORMAT> formats = [(DXGI_FORMAT)29, (DXGI_FORMAT)28, (DXGI_FORMAT)28,
-                (DXGI_FORMAT)28, (DXGI_FORMAT)28];
+            ReadOnlySpan<DXGI_FORMAT> formats =
+            [
+                (DXGI_FORMAT)29, (DXGI_FORMAT)28, (DXGI_FORMAT)28,
+                (DXGI_FORMAT)28, (DXGI_FORMAT)28
+            ];
+
             if (viewport.TopLeftX != 0 || viewport.TopLeftY != 0 || viewport.MinDepth != 0 ||
                 viewport.MaxDepth != 1 || !float.IsFinite(viewport.Width) || !float.IsFinite(viewport.Height) ||
                 viewport.Width is < 1 or > 16384 || viewport.Height is < 1 or > 16384 ||
-                viewport.Width != MathF.Truncate(viewport.Width) || viewport.Height != MathF.Truncate(viewport.Height) ||
+                viewport.Width != MathF.Truncate(viewport.Width) || viewport.Height != MathF.Truncate(viewport.Height)
+                ||
                 scissor.left != 0 || scissor.top != 0 || scissor.right != (int)viewport.Width ||
                 scissor.bottom != (int)viewport.Height ||
                 !TryResolveColorPassAttachments(self, state.Targets, formats, (uint)viewport.Width,
-                    (uint)viewport.Height, 0, 0, colorAttachments, allowMipViews: true))
+                    (uint)viewport.Height, 0, 0, colorAttachments, true))
             {
                 return RejectMeshStencil("decoration color target format, alias or selected mip extent differs");
             }
@@ -155,7 +171,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
         else if (state.Depth is not { } depth ||
                  !TryResolveClear(self, depth, 21, out targetHost, out targetView, out var targetFormat,
-                    out targetResource, true) || targetFormat != 20 ||
+                     out targetResource, true) || targetFormat != 20 ||
                  !IsFullEntityMaskDraw(((ResourceObject*)targetResource)->Description, viewport, scissor))
         {
             return RejectMeshStencil("depth-stencil attachment or viewport");
@@ -163,16 +179,19 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var generation = ((ResourceObject*)targetResource)->Generation;
         var pipeline = colorPass ? MeshColorProbePipeline.Value : MeshStencilPipeline.Value;
+
         if (pipeline.Root == 0 || pipeline.Pipeline == 0)
         {
             return RejectMeshStencil("host mesh PSO unavailable");
         }
 
         var capacity = layout.Capacity;
+
         if ((ulong)capacity > UploadBudget || state.UploadBytes > UploadBudget - (ulong)capacity)
         {
             return RejectMeshStencil("command upload budget");
         }
+
         nint upload = 0, heap = 0;
         void* list6 = null;
 
@@ -190,6 +209,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var gpu = nativeHeap->GetGPUDescriptorHandleForHeapStart();
             var address = resource->GetGPUVirtualAddress();
             var increment = _host->GetDescriptorHandleIncrementSize(0);
+
             if (cpu.ptr == 0 || gpu.ptr == 0 || address == 0 || (address & 255) != 0 || increment == 0)
             {
                 return RejectMeshStencil("invalid host descriptor or GPU address");
@@ -217,6 +237,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var commands = (ID3D12GraphicsCommandList*)list;
             var iid = MeshList6Id;
             var hr = (int)commands->QueryInterface(&iid, &list6);
+
             if (hr < 0 || list6 == null)
             {
                 Environment.FailFast($"[graphics] Mesh stencil list6 query failed: 0x{hr:X8}.");
@@ -242,7 +263,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 commands->OMSetRenderTargets(0, null, false, &dsv);
             }
 
-            RecordHostGpuCommand(self, colorPass ? "Mesh color diagnostic DispatchMesh" : "Mesh stencil diagnostic DispatchMesh");
+            RecordHostGpuCommand(self,
+                colorPass ? "Mesh color diagnostic DispatchMesh" : "Mesh stencil diagnostic DispatchMesh");
             ((ID3D12GraphicsCommandList6*)list6)->DispatchMesh(x, y, z);
 
             if (colorPass)
@@ -250,7 +272,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 // Diagnostic producer is tracked separately at its completion fence.
                 FinishColorPassAttachments(list, state, colorAttachments, 0);
                 Console.Error.WriteLine($"[graphics] IRX-MESH-R7 color diagnostic recorded: groups={x}; " +
-                    $"extent={viewport.Width}x{viewport.Height}; mip={colorAttachments[0].Subresource}; material sampling omitted.");
+                                        $"extent={viewport.Width}x{viewport.Height}; mip={colorAttachments[0].Subresource}; material sampling omitted.");
             }
             else
             {
@@ -260,10 +282,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             // Do not publish a resource-wide writer for incomplete diagnostic translations.
             SealMemoryBoundary(self, state, null, null, meshComplete: true);
+
             if (!colorPass)
             {
-                Console.Error.WriteLine($"[graphics] Mesh stencil DispatchMesh recorded (groups={x}, stencil-only diagnostic).");
+                Console.Error.WriteLine(
+                    $"[graphics] Mesh stencil DispatchMesh recorded (groups={x}, stencil-only diagnostic).");
             }
+
             return true;
         }
         finally
@@ -288,7 +313,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         // Selected color subresources are checked below; do not assume mip zero.
         if ((writer != 0 && writer != queue) ||
             HasConflictingDiagnosticWriter(preparation.TargetResource,
-                preparation.ColorTargets is { Length: > 0 } targetsForWriter ? targetsForWriter[0].Subresource : 1U, queue))
+                preparation.ColorTargets is { Length: > 0 } targetsForWriter ? targetsForWriter[0].Subresource : 1U,
+                queue))
         {
             Environment.FailFast("[graphics] Mesh target has an unresolved cross-queue writer.");
         }
@@ -304,6 +330,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 var resourceWriter = GetResourceWriterQueue(target.Resource);
                 var subresourceWriter = GetColorSubresourceWriter(target.Resource, target.Subresource);
+
                 if ((resourceWriter != 0 && resourceWriter != queue) ||
                     (subresourceWriter != 0 && subresourceWriter != queue))
                 {
@@ -328,7 +355,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (!TryFillMeshStencilUpload(preparation, bindings, snapshot, materials))
             {
-                Environment.FailFast("[graphics] Mesh stencil submission data no longer satisfies the verified layout.");
+                Environment.FailFast(
+                    "[graphics] Mesh stencil submission data no longer satisfies the verified layout.");
             }
 
             MapPlanarColorUpload(preparation.Upload, snapshot);
@@ -338,7 +366,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             ArrayPool<byte>.Shared.Return(rented);
         }
 
-        TraceGraphicsSuccess($"[graphics] Mesh stencil upload prepared (groups={preparation.Groups}, bytes={layout.Capacity}).");
+        TraceGraphicsSuccess(
+            $"[graphics] Mesh stencil upload prepared (groups={preparation.Groups}, bytes={layout.Capacity}).");
     }
 
     private static bool TryPlanMeshStencilUpload(ulong table, MeshNativeBindingPlan nativeBindings, ulong root,
@@ -429,6 +458,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         bindings = default;
         var lastOffset = Math.Max(Math.Max(nativeBindings.MaterialOffset, nativeBindings.GeometryOffset),
             Math.Max(nativeBindings.TextureOffset, nativeBindings.ConstantOffset));
+
         if (table == 0 || table > ulong.MaxValue - lastOffset - 32 ||
             !TryDescribeMeshPlacedBuffer(table + nativeBindings.MaterialOffset, false, out var materials) ||
             !TryDescribeMeshPlacedBuffer(table + nativeBindings.GeometryOffset, true, out var geometry) ||
@@ -446,23 +476,29 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryDescribeMeshPlacedBuffer(ulong handle, bool raw, out MeshGuestBuffer buffer)
     {
         buffer = default;
+
         if (!TryReadMappingRecord(handle, out DescriptorToken token) || token.Tag != DescriptorTag || token.Kind != 70)
         {
             return false;
         }
+
         DescriptorMetadata? metadata;
+
         lock (DescriptorGate)
         {
             _ = DescriptorRecords.TryGetValue(token.Id, out metadata);
         }
+
         if (metadata == null || metadata.Kind != 70 || metadata.Extra is not { Length: 56 } extra ||
             metadata.Description is not { Length: 64 } view || sizeof(ResourceDescription) != 56)
         {
             return false;
         }
+
         var desc = MemoryMarshal.Read<ResourceDescription>(extra);
         var address = BinaryPrimitives.ReadUInt64LittleEndian(view.AsSpan(40));
         var stride = raw ? 4UL : 304UL;
+
         if (desc.Dimension != 1 || desc.Width is 0 or > MeshInputLimit || address == 0 ||
             ReadMeshWord(view, 0) != (raw ? 39U : 0U) || ReadMeshWord(view, 4) != 1 ||
             BinaryPrimitives.ReadUInt64LittleEndian(view.AsSpan(16)) != 0 ||
@@ -471,6 +507,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             return false;
         }
+
         buffer = new MeshGuestBuffer(address, (int)desc.Width);
 
         return true;
@@ -484,6 +521,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool RejectMeshStencil(string reason)
     {
         Console.Error.WriteLine($"[graphics] IRX-MESH-R5 refused: {reason}.");
+
         return false;
     }
 
@@ -502,6 +540,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var first = ReadMeshWord(materials, 0x64);
         var second = ReadMeshWord(materials, 304 + 0x64);
         var weight = BinaryPrimitives.ReadSingleLittleEndian(materials[SecondMaterialOpacityOffset..]);
+
         if (!float.IsFinite(weight) || weight < 0.0f || weight > 1.0f)
         {
             return false;
@@ -518,6 +557,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         BinaryPrimitives.WriteSingleLittleEndian(color[12..], 1.0f);
+
         return true;
     }
 
@@ -533,6 +573,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (record.Kind == 21)
             {
                 var bytes = record.Bytes;
+
                 if (bytes.Length != 64 || ReadMeshWord(bytes, 0) != 21 || ReadMeshWord(bytes, 4) != 0 ||
                     ReadMeshWord(bytes, 8) != 0 || ReadMeshWord(bytes, 12) != 8 || ReadMeshWord(bytes, 16) != 0 ||
                     bytes[20] != 255 || bytes[21] != 0 || ReadMeshWord(bytes, 56) != 0)
@@ -567,7 +608,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (!PipelineStateIdentity.Matches(record.Kind, record.Bytes, expected))
             {
                 return RejectMeshStencil($"color PSO kind={record.Kind}; expected={expected}; " +
-                    $"canonical={PipelineStateIdentity.CanonicalHash(record.Kind, record.Bytes)}");
+                                         $"canonical={PipelineStateIdentity.CanonicalHash(record.Kind, record.Bytes)}");
             }
         }
 
@@ -580,6 +621,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             return false;
         }
+
         foreach (var record in metadata.State)
         {
             var expected = record.Kind switch
@@ -593,15 +635,18 @@ public static unsafe partial class ConsoleGraphicsDevice
                 17 => "22840BC055753E10B21378EB09502903DAD67937C6A17364D32966E82AF65671",
                 _ => null
             };
+
             if (record.Kind == 21)
             {
                 var b = record.Bytes;
+
                 if (b.Length != 64 || ReadMeshWord(b, 0) != 21 || ReadMeshWord(b, 4) != 0 ||
                     ReadMeshWord(b, 8) != 0 || ReadMeshWord(b, 12) != 8 || ReadMeshWord(b, 16) != 1 ||
                     b[20] != 255 || b[21] != 2 || ReadMeshWord(b, 56) != 0)
                 {
                     return false;
                 }
+
                 for (var face = 24; face <= 40; face += 16)
                 {
                     if (ReadMeshWord(b, face) != 1 || ReadMeshWord(b, face + 4) != 1 ||
@@ -614,13 +659,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             else if (!PipelineStateIdentity.Matches(record.Kind, record.Bytes, expected))
             {
                 return RejectMeshStencil($"stencil PSO kind={record.Kind}; expected={expected}; " +
-                    $"canonical={PipelineStateIdentity.CanonicalHash(record.Kind, record.Bytes)}");
+                                         $"canonical={PipelineStateIdentity.CanonicalHash(record.Kind, record.Bytes)}");
             }
         }
+
         return metadata.State.Select(static r => r.Kind).Distinct().Count() == 8;
     }
 
-    private static void WriteMeshRawSrv(ID3D12Resource* resource, D3D12_CPU_DESCRIPTOR_HANDLE cpu, int offset, int bytes)
+    private static void WriteMeshRawSrv(ID3D12Resource* resource, D3D12_CPU_DESCRIPTOR_HANDLE cpu, int offset,
+        int bytes)
     {
         const uint shaderComponentMapping = 5768;
         var view = new D3D12_SHADER_RESOURCE_VIEW_DESC
@@ -643,58 +690,75 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static (nint Root, nint Pipeline) CreateMeshStencilPipeline(bool colorPass)
     {
         var path = Environment.GetEnvironmentVariable("IRX_MESH_STENCIL_DXIL");
+
         if (_host == null || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
             RejectMeshStencil("IRX_MESH_STENCIL_DXIL must identify the locally compiled R4 shader");
+
             return default;
         }
+
         var options = new D3D12_FEATURE_DATA_D3D12_OPTIONS7();
-        var capability = (int)_host->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_D3D12_OPTIONS7, &options, (uint)sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS7));
+        var capability = (int)_host->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_D3D12_OPTIONS7, &options,
+            (uint)sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS7));
+
         if (capability < 0 || (uint)options.MeshShaderTier == 0)
         {
             RejectMeshStencil($"mesh shader tier unsupported: 0x{capability:X8}");
+
             return default;
         }
+
         Console.Error.WriteLine($"[graphics] IRX-MESH-R5 mesh shader tier={(uint)options.MeshShaderTier}.");
         byte[] shader;
+
         try
         {
             var info = new FileInfo(path);
+
             if (info.Length is < 32 or > MeshInputLimit)
             {
                 return default;
             }
+
             shader = File.ReadAllBytes(path);
         }
         catch (IOException exception)
         {
             RejectMeshStencil(exception.Message);
+
             return default;
         }
         catch (UnauthorizedAccessException exception)
         {
             RejectMeshStencil(exception.Message);
+
             return default;
         }
+
         if (shader.Length is < 32 or > MeshInputLimit || !shader.AsSpan(0, 4).SequenceEqual("DXBC"u8))
         {
             return default;
         }
 
         byte[]? pixelShader = null;
+
         if (colorPass)
         {
             var pixelPath = Environment.GetEnvironmentVariable("IRX_MESH_COLOR_DXIL");
+
             try
             {
                 if (string.IsNullOrWhiteSpace(pixelPath) || !File.Exists(pixelPath) ||
                     new FileInfo(pixelPath).Length is < 32 or > MeshInputLimit)
                 {
                     RejectMeshStencil("IRX_MESH_COLOR_DXIL must identify the compiled diagnostic pixel shader");
+
                     return default;
                 }
 
                 pixelShader = File.ReadAllBytes(pixelPath);
+
                 if (pixelShader.Length is < 32 or > MeshInputLimit || !pixelShader.AsSpan(0, 4).SequenceEqual("DXBC"u8))
                 {
                     return default;
@@ -703,11 +767,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 RejectMeshStencil(exception.Message);
+
                 return default;
             }
         }
 
-        var range = new D3D12_DESCRIPTOR_RANGE1 { RangeType = 0, NumDescriptors = 2, Flags = (D3D12_DESCRIPTOR_RANGE_FLAGS)2 };
+        var range = new D3D12_DESCRIPTOR_RANGE1
+            { RangeType = 0, NumDescriptors = 2, Flags = (D3D12_DESCRIPTOR_RANGE_FLAGS)2 };
         var parameters = stackalloc D3D12_ROOT_PARAMETER1[2];
         parameters[0] = new D3D12_ROOT_PARAMETER1 { ParameterType = 0 };
         parameters[0].Anonymous.DescriptorTable = new D3D12_ROOT_DESCRIPTOR_TABLE1
@@ -715,37 +781,48 @@ public static unsafe partial class ConsoleGraphicsDevice
             NumDescriptorRanges = 1, pDescriptorRanges = &range
         };
         parameters[1] = new D3D12_ROOT_PARAMETER1 { ParameterType = (D3D12_ROOT_PARAMETER_TYPE)2 };
-        parameters[1].Anonymous.Descriptor = new D3D12_ROOT_DESCRIPTOR1 { ShaderRegister = 0, Flags = (D3D12_ROOT_DESCRIPTOR_FLAGS)2 };
+        parameters[1].Anonymous.Descriptor = new D3D12_ROOT_DESCRIPTOR1
+            { ShaderRegister = 0, Flags = (D3D12_ROOT_DESCRIPTOR_FLAGS)2 };
         var signature = new D3D12_VERSIONED_ROOT_SIGNATURE_DESC { Version = (D3D_ROOT_SIGNATURE_VERSION)2 };
         signature.Anonymous.Desc_1_1 = new D3D12_ROOT_SIGNATURE_DESC1 { NumParameters = 2, pParameters = parameters };
         nint blob = 0, errors = 0;
         void* root = null;
         void* device2 = null;
         void* pipeline = null;
+
         try
         {
             var hr = SerializeRootNative(&signature, &blob, &errors);
+
             if (hr < 0 || blob == 0)
             {
                 RejectMeshStencil($"root serialization 0x{hr:X8}");
+
                 return default;
             }
+
             var rootBytes = ReadShaderBlob(blob, MaximumRootSignatureBytes);
             var rootId = RootSignatureId;
+
             fixed (byte* p = rootBytes)
             {
                 hr = _host->CreateRootSignature(0, p, (nuint)rootBytes.Length, &rootId, &root);
             }
+
             if (hr < 0 || root == null)
             {
                 RejectMeshStencil($"root creation 0x{hr:X8}");
+
                 return default;
             }
+
             var device2Id = new Guid("30baa41e-b15b-475c-a0bb-1af5c5b64328");
-            hr = (int)_host->QueryInterface(&device2Id, &device2);
+            hr = _host->QueryInterface(&device2Id, &device2);
+
             if (hr < 0 || device2 == null)
             {
                 RejectMeshStencil($"ID3D12Device2 0x{hr:X8}");
+
                 return default;
             }
 
@@ -770,9 +847,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             };
             var formats = default(D3D12_RT_FORMAT_ARRAY);
             var blend = new D3D12_BLEND_DESC { IndependentBlendEnable = true };
+
             if (colorPass)
             {
                 formats.NumRenderTargets = 5;
+
                 for (var slot = 0; slot < 8; slot++)
                 {
                     if (slot < 5)
@@ -800,6 +879,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     pShaderBytecode = code, BytecodeLength = (nuint)shader.Length
                 }, 8);
+
                 if (colorPass)
                 {
                     AppendMeshPso(stream, ref length, 2, new D3D12_SHADER_BYTECODE
@@ -808,6 +888,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     }, 8);
                     AppendMeshPso(stream, ref length, 8, blend);
                 }
+
                 AppendMeshPso(stream, ref length, 9, uint.MaxValue);
                 AppendMeshPso(stream, ref length, 10, raster);
                 AppendMeshPso(stream, ref length, 14, 3U);
@@ -822,13 +903,17 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var id = PipelineId;
                 hr = ((ID3D12Device2*)device2)->CreatePipelineState(&desc, &id, &pipeline);
             }
+
             Console.Error.WriteLine($"[graphics] IRX-MESH-R5 host PSO: HRESULT=0x{hr:X8}; created={pipeline != null}.");
+
             if (hr < 0 || pipeline == null)
             {
                 return default;
             }
+
             var result = ((nint)root, (nint)pipeline);
             root = pipeline = null;
+
             return result;
         }
         finally
@@ -845,10 +930,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         where T : unmanaged
     {
         var bytes = (offset + sizeof(T) + 7) & ~7;
+
         if (length > MeshPsoCapacity - bytes)
         {
             Environment.FailFast("[graphics] Mesh pipeline stream budget exceeded.");
         }
+
         Unsafe.WriteUnaligned(stream + length, kind);
         Unsafe.WriteUnaligned(stream + length + offset, payload);
         length += bytes;

@@ -11,7 +11,11 @@ using System.Numerics;
 
 namespace IraRationis.Shaders.Mesh;
 
-public readonly record struct MeshVertexStream(uint HeaderOffset, uint Format, uint Stride, uint BaseOffset,
+public readonly record struct MeshVertexStream(
+    uint HeaderOffset,
+    uint Format,
+    uint Stride,
+    uint BaseOffset,
     int ElementBytes)
 {
     public bool TryGetExtent(uint maximumReference, out ulong end)
@@ -23,7 +27,7 @@ public readonly record struct MeshVertexStream(uint HeaderOffset, uint Format, u
             return false;
         }
 
-        end = (ulong)BaseOffset + (ulong)Stride * maximumReference + (uint)ElementBytes;
+        end = BaseOffset + (ulong)Stride * maximumReference + (uint)ElementBytes;
 
         return true;
     }

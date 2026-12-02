@@ -121,6 +121,7 @@ internal static class TextureFootprintCalculator
             >= 73 and <= 78 or >= 82 and <= 84 or >= 94 and <= 99 => (16U, 4U, false),
             _ => (0U, 0U, false)
         };
+
         // Unsupported formats are not assigned guessed footprints. Linear MSAA
         // is not supported by this port (upstream linear sizing omits samples).
         if (bytes == 0 || (blockLog == 0 && samples != 1))

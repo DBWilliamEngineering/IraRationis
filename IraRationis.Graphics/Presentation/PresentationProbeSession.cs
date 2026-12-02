@@ -1,17 +1,17 @@
 /*
-* @file        PresentationProbeSession.cs
-* @description Runs the standalone D3D12 synthetic presentation benchmark.
-* @author      Damon William
-* @date        2026-11-27
-*
-* See the repository license and attribution notices.
-*/
+ * @file        PresentationProbeSession.cs
+ * @description Runs the standalone D3D12 synthetic presentation benchmark.
+ * @author      Damon William
+ * @date        2026-11-27
+ *
+ * See the repository license and attribution notices.
+ */
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
-using Win32 = global::TerraFX.Interop.Windows.Windows;
+using Win32 = TerraFX.Interop.Windows.Windows;
 using static TerraFX.Interop.DirectX.D3D_FEATURE_LEVEL;
 using static TerraFX.Interop.DirectX.D3D12_COMMAND_LIST_TYPE;
 using static TerraFX.Interop.DirectX.D3D12_FENCE_FLAGS;
@@ -36,20 +36,13 @@ internal sealed unsafe class PresentationProbeSession(TextWriter writer, bool gp
     private const uint WaitSignaled = 0;
     private readonly PresentationProbeFrame[] _frames = [new(), new()];
     private readonly PresentationProbeWindow _window = new();
-    private ComPtr<IDXGIFactory6> _factory;
+    private ComPtr<ID3D12GraphicsCommandList> _commands;
+    private HANDLE _completion;
     private ComPtr<ID3D12Device> _device;
+    private ComPtr<IDXGIFactory6> _factory;
+    private ComPtr<ID3D12Fence> _fence;
     private ComPtr<ID3D12CommandQueue> _queue;
     private ComPtr<IDXGISwapChain3> _swapChain;
-    private ComPtr<ID3D12GraphicsCommandList> _commands;
-    private ComPtr<ID3D12Fence> _fence;
-    private HANDLE _completion;
-
-    internal int Run(uint seconds, uint framesPerSecond)
-    {
-        var result = Initialize();
-
-        return result < 0 ? result : PresentFrames(seconds, framesPerSecond);
-    }
 
     public void Dispose()
     {
@@ -74,9 +67,17 @@ internal sealed unsafe class PresentationProbeSession(TextWriter writer, bool gp
         _factory.Dispose();
     }
 
+    internal int Run(uint seconds, uint framesPerSecond)
+    {
+        var result = Initialize();
+
+        return result < 0 ? result : PresentFrames(seconds, framesPerSecond);
+    }
+
     private int Initialize()
     {
         int result;
+
         fixed (IDXGIFactory6** factory = _factory)
         {
             result = DirectX.CreateDXGIFactory2(0, Win32.__uuidof<IDXGIFactory6>(), (void**)factory);

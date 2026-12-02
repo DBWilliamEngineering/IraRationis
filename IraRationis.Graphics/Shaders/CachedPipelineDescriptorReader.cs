@@ -56,7 +56,7 @@ internal static class CachedPipelineDescriptorReader
             var address = BinaryPrimitives.ReadUInt64LittleEndian(descriptor[offset..]);
             var bytes = BinaryPrimitives.ReadUInt64LittleEndian(descriptor[(offset + sizeof(ulong))..]);
 
-            if ((address == 0) != (bytes == 0) || bytes > MaximumRangeBytes || address > (ulong)nint.MaxValue ||
+            if (address == 0 != (bytes == 0) || bytes > MaximumRangeBytes || address > (ulong)nint.MaxValue ||
                 bytes > (ulong)nint.MaxValue - address)
             {
                 return false;

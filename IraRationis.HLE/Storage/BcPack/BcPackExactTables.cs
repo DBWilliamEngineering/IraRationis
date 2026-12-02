@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Table schema reference: ReTerryDavis/ReVIctory@925ac0a, bcpack.rs.
 // No external binary tables are distributed with IRX; pin and verify local data.
+
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 
@@ -24,26 +25,11 @@ internal sealed class BcPackExactTables
     private const int SymbolMask = (1 << MaximumSymbolBits) - 1;
     private const int FirstSkewedTestModel = 1;
     private const int SecondSkewedTestModel = 2;
+    private static readonly Lazy<BcPackExactTables?> Local = new(Load);
+    private readonly ushort[] _bc7History;
     private readonly byte[] _data;
     private readonly int[][] _models;
     private readonly ushort[][] _symbolRanges;
-    private readonly ushort[] _bc7History;
-    private static readonly Lazy<BcPackExactTables?> Local = new(Load);
-    internal static bool Configured
-    {
-        get
-        {
-            return !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(EnvironmentName));
-        }
-    }
-
-    internal static BcPackExactTables? Instance
-    {
-        get
-        {
-            return Local.Value;
-        }
-    }
 
     private BcPackExactTables(byte[] data)
     {
@@ -55,6 +41,7 @@ internal sealed class BcPackExactTables
         _data = data;
         _models = new int[MaximumSymbolBits * ModelCount][];
         _symbolRanges = new ushort[_models.Length][];
+
         for (var model = 0; model < _models.Length; model++)
         {
             var width = model / ModelCount + 1;
@@ -62,16 +49,19 @@ internal sealed class BcPackExactTables
             var cumulative = new int[count + 1];
             var position = 0;
             var symbol = 0;
+
             for (var bucket = 0; bucket <= width; bucket++)
             {
                 var frequency = BinaryPrimitives.ReadUInt16LittleEndian(
                     data.AsSpan((model * FrequencyBuckets + bucket) * sizeof(ushort)));
+
                 if (frequency == 0)
                 {
                     throw new InvalidDataException("Invalid BCPack probability bucket.");
                 }
 
                 var members = 1 << Math.Max(0, bucket - 1);
+
                 for (var n = 0; n < members; n++)
                 {
                     cumulative[symbol++] = position;
@@ -92,10 +82,12 @@ internal sealed class BcPackExactTables
 
         _bc7History = new ushort[255 * 59];
         var bc7Start = DictionaryStart + 255 * (22 + 40 + 18 + 36 + 58);
+
         for (var entry = 0; entry < 255; entry++)
         {
             var source = data.AsSpan(bc7Start + entry * 116, 116);
             var target = _bc7History.AsSpan(entry * 59, 59);
+
             for (var word = 0; word < 25; word++)
             {
                 target[word] = BinaryPrimitives.ReadUInt16LittleEndian(source[(word * 2)..]);
@@ -103,10 +95,27 @@ internal sealed class BcPackExactTables
 
             target[25] = source[50];
             target[26] = source[51];
+
             for (var pixel = 0; pixel < 31; pixel++)
             {
                 target[27 + pixel] = BinaryPrimitives.ReadUInt16LittleEndian(source[(54 + pixel * 2)..]);
             }
+        }
+    }
+
+    internal static bool Configured
+    {
+        get
+        {
+            return !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(EnvironmentName));
+        }
+    }
+
+    internal static BcPackExactTables? Instance
+    {
+        get
+        {
+            return Local.Value;
         }
     }
 
@@ -122,6 +131,7 @@ internal sealed class BcPackExactTables
         while (lower < upper)
         {
             var middle = (lower + upper + 1) / 2;
+
             if (cumulative[middle] <= slot)
             {
                 lower = middle;
@@ -170,7 +180,7 @@ internal sealed class BcPackExactTables
 
     internal byte Rank(int format, bool alpha, byte symbol)
     {
-        return _data[(format switch
+        return _data[format switch
         {
             1 => 2304,
             3 when alpha => 2560,
@@ -178,7 +188,7 @@ internal sealed class BcPackExactTables
             4 => 2880,
             5 => 2944,
             _ => throw new ArgumentOutOfRangeException(nameof(format))
-        }) + symbol];
+        } + symbol];
     }
 
     internal ReadOnlySpan<byte> PlainDictionary(int format, int entry)
@@ -191,6 +201,7 @@ internal sealed class BcPackExactTables
             5 => (DictionaryStart + 255 * (22 + 40 + 18), 36),
             _ => throw new ArgumentOutOfRangeException(nameof(format))
         };
+
         return _data.AsSpan(start + entry * length, length);
     }
 
@@ -207,6 +218,7 @@ internal sealed class BcPackExactTables
     private static BcPackExactTables? Load()
     {
         var path = Environment.GetEnvironmentVariable(EnvironmentName);
+
         if (string.IsNullOrWhiteSpace(path))
         {
             return null;
@@ -215,6 +227,7 @@ internal sealed class BcPackExactTables
         try
         {
             using var file = File.OpenRead(path);
+
             if (file.Length != ByteCount)
             {
                 throw new InvalidDataException("Unexpected table file length.");
@@ -223,11 +236,12 @@ internal sealed class BcPackExactTables
             var bytes = new byte[ByteCount];
             file.ReadExactly(bytes);
             // Git blob hash, not an ordinary file SHA-1: validate against the pinned tree entry.
-            #pragma warning disable CA5350, CA5351 // Git object identity, not a cryptographic security boundary.
+#pragma warning disable CA5350, CA5351 // Git object identity, not a cryptographic security boundary.
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
-            #pragma warning restore CA5350, CA5351
+#pragma warning restore CA5350, CA5351
             hash.AppendData("blob 77982\0"u8);
             hash.AppendData(bytes);
+
             if (Convert.ToHexString(hash.GetHashAndReset()) != ExpectedGitBlob)
             {
                 throw new InvalidDataException("Table data does not match the pinned reference blob.");
@@ -235,12 +249,14 @@ internal sealed class BcPackExactTables
 
             var tables = new BcPackExactTables(bytes);
             Console.WriteLine("[dstorage] Exact BCPack format tables verified; BC1/3/4/5/7 enabled.");
+
             return tables;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or
-                                  InvalidDataException or CryptographicException)
+                                      InvalidDataException or CryptographicException)
         {
             Console.Error.WriteLine($"[dstorage] Exact BCPack table admission failed: {e.Message}");
+
             return null;
         }
     }
@@ -249,6 +265,7 @@ internal sealed class BcPackExactTables
     internal static BcPackExactTables CreateTestTables()
     {
         var data = new byte[ByteCount];
+
         for (var model = 0; model < MaximumSymbolBits * ModelCount; model++)
         {
             var width = model / ModelCount + 1;
@@ -270,6 +287,7 @@ internal sealed class BcPackExactTables
                     data.AsSpan((model * FrequencyBuckets + bucket) * sizeof(ushort)), (ushort)frequency);
             }
         }
+
         // rank 0 -> zero residual; rank 1 -> adjacent pixel pair (1,0) or first quadrant pixel.
         data[2305] = 1;
         data[2881] = 1;
@@ -280,6 +298,7 @@ internal sealed class BcPackExactTables
         BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(3008), 0x46);
         data[DictionaryStart] = 3; // BC1 dictionary entry zero: first endpoint red = 3.
         data[DictionaryStart + 6] = 1; // first color index is one along the endpoint line.
+
         return new BcPackExactTables(data);
     }
 

@@ -87,7 +87,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         state.RetainObject((nint)destination);
 
         var transfer = new GpuTextureTransfer((nint)source, source->Generation, (nint)destination,
-            destination->Generation, resolveFormat, subresources, decorationInput, decorationOutput, backingProof, blockCopy);
+            destination->Generation, resolveFormat, subresources, decorationInput, decorationOutput, backingProof,
+            blockCopy);
 
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, GpuTexture: transfer));
 
@@ -97,7 +98,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool IsGpuCopyColorSurface(in ResourceDescription description)
     {
         const uint colorWrite = (uint)(D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
-                                      D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+                                       D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         const uint depthWrite = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
         return description.Dimension == (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE2D &&
@@ -110,9 +111,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         const uint allSubresources = uint.MaxValue;
         var resolve = transfer.ResolveFormat != (uint)DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
-        var operation = resolve ? "GPU multisample resolve" : transfer.Subresources.HasValue
-            ? "GPU texture mip copy"
-            : "GPU texture copy";
+        var operation = resolve
+            ? "GPU multisample resolve"
+            : transfer.Subresources.HasValue
+                ? "GPU texture mip copy"
+                : "GPU texture copy";
 
         if (queue == 0 || !IsResource(transfer.Source) || !IsResource(transfer.Destination) ||
             ((ResourceObject*)transfer.Source)->Generation != transfer.SourceGeneration ||
@@ -148,10 +151,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         var diagnosticTransfer = false;
         var validSource = sourceWriter == queue;
         var validDestination = destinationWriter == 0 || destinationWriter == queue;
+
         if ((transfer.DecorationInput != null || transfer.BlockCopy.HasValue) &&
             transfer.Subresources is { } decorationMips)
         {
-            validSource = TryReadDecorationProducer(transfer.Source, decorationMips.Source, queue, out var sourceDiagnostic);
+            validSource =
+                TryReadDecorationProducer(transfer.Source, decorationMips.Source, queue, out var sourceDiagnostic);
             validDestination = CheckDecorationDestination(transfer.Destination, decorationMips.Destination, queue,
                 out var destinationDiagnostic);
             diagnosticTransfer = sourceDiagnostic || destinationDiagnostic;
@@ -160,19 +165,21 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (source == 0 || !validSource || !validDestination)
         {
             Environment.FailFast($"[graphics] {operation} coherence refused at submission: " +
-                $"sourceGeneration={transfer.SourceGeneration}; sourceHost=0x{source:X}; " +
-                $"sourceMip={transfer.Subresources?.Source.ToString() ?? "all"}; sourceWriter=0x{sourceWriter:X}; " +
-                $"destinationGeneration={transfer.DestinationGeneration}; " +
-                $"destinationMip={transfer.Subresources?.Destination.ToString() ?? "all"}; " +
-                $"destinationWriter=0x{destinationWriter:X}; queue=0x{queue:X}. " +
-                "A host allocation or diagnostic mesh dispatch does not prove valid source contents.");
+                                 $"sourceGeneration={transfer.SourceGeneration}; sourceHost=0x{source:X}; " +
+                                 $"sourceMip={transfer.Subresources?.Source.ToString() ?? "all"}; sourceWriter=0x{sourceWriter:X}; "
+                                 +
+                                 $"destinationGeneration={transfer.DestinationGeneration}; " +
+                                 $"destinationMip={transfer.Subresources?.Destination.ToString() ?? "all"}; " +
+                                 $"destinationWriter=0x{destinationWriter:X}; queue=0x{queue:X}. " +
+                                 "A host allocation or diagnostic mesh dispatch does not prove valid source contents.");
         }
 
         var result = MaterializeHostResource(transfer.Destination, out var destination);
 
         if (result < 0 || destination == 0 || destination == source)
         {
-            Environment.FailFast($"[graphics] {operation} could not materialize a distinct destination, HRESULT=0x{result:X8}.");
+            Environment.FailFast(
+                $"[graphics] {operation} could not materialize a distinct destination, HRESULT=0x{result:X8}.");
         }
 
         var sourceSubresource = transfer.Subresources?.Source ?? allSubresources;
@@ -182,6 +189,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var from = (ResourceObject*)transfer.Source;
             var to = (ResourceObject*)transfer.Destination;
+
             if (!BlockCopyPolicy.TryPlan(from->Description, sourceSubresource, to->Description,
                     destinationSubresource, out var current) || current != block ||
                 !ResourceFootprint(to->Description, out var footprint))
@@ -191,7 +199,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             // COPY_DEST is a GPU writer even for a resource without RTV/UAV flags. Prevent
             // a later CPU upload from being mistaken for authoritative guest backing.
-            ReserveGpuWritableBacking(to, footprint.Size, force: true);
+            ReserveGpuWritableBacking(to, footprint.Size, true);
             ExecuteBlockMipCopy(queue, source, destination, block);
         }
         else
@@ -200,10 +208,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             using var utility = AcquireUtilityContext(0, 0);
             var list = utility.List;
             var sourceState = resolve ? (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RESOLVE_SOURCE : CopySource;
-            var destinationState = resolve ? (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RESOLVE_DEST : CopyDestination;
+            var destinationState =
+                resolve ? (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RESOLVE_DEST : CopyDestination;
 
-            TransitionHostResource(list, source, common, sourceState, subresource: sourceSubresource);
-            TransitionHostResource(list, destination, common, destinationState, subresource: destinationSubresource);
+            TransitionHostResource(list, source, common, sourceState, sourceSubresource);
+            TransitionHostResource(list, destination, common, destinationState, destinationSubresource);
 
             var native = (ID3D12GraphicsCommandList*)list;
 
@@ -221,8 +230,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 native->CopyResource((ID3D12Resource*)destination, (ID3D12Resource*)source);
             }
 
-            TransitionHostResource(list, destination, destinationState, common, subresource: destinationSubresource);
-            TransitionHostResource(list, source, sourceState, common, subresource: sourceSubresource);
+            TransitionHostResource(list, destination, destinationState, common, destinationSubresource);
+            TransitionHostResource(list, source, sourceState, common, sourceSubresource);
 
             utility.SubmitAndWait(queue);
         }
@@ -232,10 +241,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             MarkDecorationDiagnosticWrite(queue, transfer.Destination, destinationSubresource);
         }
         else if (transfer.Subresources.HasValue &&
-            SupportsColorSubresourceTracking(((ResourceObject*)transfer.Destination)->Description))
+                 SupportsColorSubresourceTracking(((ResourceObject*)transfer.Destination)->Description))
         {
             MarkSubmittedColorSubresources(queue, new AttachmentWrite(0, transfer.Destination,
-                destinationSubresource, SubresourceCount: 1));
+                destinationSubresource, 1));
         }
         else
         {
@@ -252,9 +261,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (transfer.BlockCopy is { } completed)
         {
-            TraceGraphicsSuccess($"[graphics] IRX-BC-COPY GPU COMPLETED: format={completed.SourceFormat}->{completed.DestinationFormat}; " +
-                                 $"subresources={sourceSubresource}->{destinationSubresource}; bytes={(ulong)completed.Rows * completed.RowBytes}; " +
-                                 $"diagnostic={diagnosticTransfer}.");
+            TraceGraphicsSuccess(
+                $"[graphics] IRX-BC-COPY GPU COMPLETED: format={completed.SourceFormat}->{completed.DestinationFormat}; "
+                +
+                $"subresources={sourceSubresource}->{destinationSubresource}; bytes={(ulong)completed.Rows * completed.RowBytes}; "
+                +
+                $"diagnostic={diagnosticTransfer}.");
         }
 
         TraceGraphicsSuccess($"[graphics] Ordered {operation} completed.");

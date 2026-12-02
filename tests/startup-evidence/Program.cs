@@ -98,6 +98,7 @@ internal static class Program
             "Sampling summary");
 
         var perKind = new GraphicsLogSampling(false, true, false);
+
         for (var index = 1; index <= 4; index++)
         {
             Require(perKind.ShouldEmitCommandList(0, out var kindCount) && kindCount == index,
@@ -112,6 +113,7 @@ internal static class Program
 
         var verbose = new GraphicsLogSampling(true, true, true);
         Require(!verbose.Enabled, "Verbose logging disables success sampling");
+
         for (var index = 0; index < 9; index++)
         {
             Require(verbose.ShouldEmitResourceView() && verbose.ShouldEmitCommandList(0, out var kindCount) &&

@@ -20,7 +20,7 @@
   </p>
   <p>Native console compatibility research<br />
   Windows x64 · C# · Native AOT · Direct3D 12<br />
-  Updated November 29, 2026 · Near real-time intro playback<br />
+  Updated December 2, 2026 · Reaches runtime material atlas generation<br />
   Next milestone · Interactive main menu</p>
   <p><a href="#current-status">Status</a> · <a href="#architecture">Architecture</a> · <a href="#build-and-validate">Build &amp; validate</a> · <a href="#documentation">Documentation</a> · <a href="#distribution-and-releases">Releases</a> · <a href="#licensing-and-attribution">Licensing</a></p>
 </div>
@@ -32,6 +32,10 @@ Ira Rationis (IRX) is an experimental native x86-64 Xbox Series X|S compatibilit
 IRX has progressed through local account selection, the animated title introduction, the Continue (A) prompt, and the initial configuration screens through brightness. The next milestone is an interactive main menu with continuous intro audio. The longer-term objective is smooth 3840×2160 gameplay at 60 FPS, with correct rendering and continuous audio.
 
 ## Current status
+
+The latest December 2 run reached a 12-layer material draw that writes slots 0, 2, and 4. This checkout adds projective texture coordinates and reuses matching texture and sampler bindings across layers. The captured material table and host shader passed isolated checks. GPU execution in the title is pending.
+
+The December 2 diagnostic run completed the mesh submissions, three chained wave mip reductions, and the subsequent block encode and copy work. It reached a new fullscreen material draw that writes color and normals to mip 3. This checkout adds that shader translation and generalizes attachment preparation across the five-slot material family. The new GPU readback and title results are pending.
 
 ### Abaddon preview and the main-menu milestone
 
@@ -107,6 +111,8 @@ Historical measurements and their limits remain in the [Architecture Atlas](docs
 ## Engineering direction
 
 - Implement runtime behavior and diagnostics in C# wherever possible. Keep native code for fault handling and other verified platform requirements. Remove each replaced C++ source and its build wiring once its managed entry point is in place.
+- Keep all shipped C# compatible with trimming and the Windows x64 Release Native AOT target. Validate the publish and the relevant runtime contracts alongside the managed build.
+- Use brace-delimited statement bodies for executable members and explicit accessors. Use `var` for locals wherever inference preserves the intended static type and behavior. Keep explicit types when the language or the required conversion depends on them, such as a stack allocation that must produce a `Span<T>`.
 - Make ownership, ordering, lifetime, and failures explicit. Use bounded workers for independent preparation and preserve guest-visible submission order.
 - Use component folders and namespaces, one top-level type per file, and no authored nested types. Keep models with their owning component; create shared abstractions when actual consumers justify them.
 - Keep related declarations and work grouped. Add one blank line between declarations and a guard or loop, around a control-flow block when it separates work, and before a return or yield that follows other work. Keep `else`, `catch`, and `finally` with their associated block.
@@ -247,11 +253,13 @@ Documentation is organized by topic. Revision-specific handoffs belong in [Git h
 
 ## Distribution and releases
 
+Push a reviewed `v*` tag to run Windows x64 Native AOT validation and create a GitHub draft prerelease when validation passes. The draft includes automatically generated release notes, the binary ZIP, the tagged source and documentation ZIP, and SHA-256 checksums. Review and publish the draft from GitHub Releases.
+
 The [Windows x64 workflow](.github/workflows/build.yml) defines builds, explicit contract execution, Native AOT publication, native smoke fixtures, and headless media checks. Optional Media Foundation validation requires manual dispatch and available codecs. A local build does not establish CI status; inspect the run for the exact commit.
 
 Successful runs publish a Windows ZIP and unpacked distribution. Keep `irx.exe`, `irx-native.dll`, and the other dependencies together. The package includes the authored Vindex fixture, documentation, and network-export script; it does not bundle FFmpeg or commercial title files. Distribution archives omit PDBs, so retain local publish output for profiling.
 
-Successful main-branch commits with an `R<number>:` subject can receive an automatic revision tag. Separately, `v*` tag pushes gate a draft prerelease. An automatic revision tag is not a published release or proof of game compatibility. See [Release Procedure](docs/RELEASING.md).
+After validation passes, a main-branch commit with an `R<number>:` subject creates an annotated tag and publishes a prerelease with generated changelog notes. Manually pushed `v*` tags still create drafts. See [Release Procedure](docs/RELEASING.md).
 
 | Version | Codename | State |
 | --- | --- | --- |

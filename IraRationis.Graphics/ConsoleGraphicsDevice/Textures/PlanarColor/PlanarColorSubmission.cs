@@ -203,6 +203,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var binding = textures[textureIndex];
             var readiness = GetSampledTextureReadiness(binding, queue);
+
             if (readiness is SampledTextureReadiness.Invalid or SampledTextureReadiness.ForeignQueue)
             {
                 ReportTextureBackingFailure(queue, textures);
@@ -220,6 +221,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             var resource = (ResourceObject*)binding.Source.Resource;
+
             // Only a wholly CPU-owned texture is eligible for upload. A missing or partial GPU
             // producer cannot be repaired by reading potentially stale console pages.
             if (readiness == SampledTextureReadiness.Missing && !binding.DepthPlaneSubresource.HasValue &&
@@ -232,8 +234,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             ReportTextureBackingFailure(queue, textures);
             Environment.FailFast($"[graphics] sampled texture {textureIndex} refused: {readiness}; " +
-                $"descriptor={binding.Source.Token}; generation={binding.Source.Generation}; " +
-                $"flags=0x{resource->Description.Flags:X}; GPU producer or validated CPU layout required.");
+                                 $"descriptor={binding.Source.Token}; generation={binding.Source.Generation}; " +
+                                 $"flags=0x{resource->Description.Flags:X}; GPU producer or validated CPU layout required.");
         }
     }
 }

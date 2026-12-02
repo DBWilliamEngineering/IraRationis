@@ -13,7 +13,8 @@ public static partial class ConsoleGraphicsDevice
     private const int RuntimeMetricsPeriodMilliseconds = 2_000;
     private const int MinimumRuntimeMetricsIntervalSeconds = 1;
     private static readonly long FiftyMillisecondGapTicks = Stopwatch.Frequency * 50 / TimeSpan.MillisecondsPerSecond;
-    private static readonly long HundredMillisecondGapTicks = Stopwatch.Frequency * 100 / TimeSpan.MillisecondsPerSecond;
+    private static readonly long HundredMillisecondGapTicks =
+        Stopwatch.Frequency * 100 / TimeSpan.MillisecondsPerSecond;
     internal static readonly bool EnableVerboseGraphics =
         Environment.GetEnvironmentVariable("IRX_VERBOSE_GRAPHICS") == "1";
     private static readonly ConcurrentDictionary<(string File, int Line), GraphicsTraceCounter> GraphicsTraceCounts =

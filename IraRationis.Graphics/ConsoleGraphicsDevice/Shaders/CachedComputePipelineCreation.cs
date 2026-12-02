@@ -73,7 +73,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         const bool graphics = false;
         Span<byte> descriptor = stackalloc byte[CachedPipelineDescriptorReader.DescriptorBytes(graphics)];
-        Span<CachedPipelineRange> ranges = stackalloc CachedPipelineRange[CachedPipelineDescriptorReader.RangeCount(graphics)];
+        Span<CachedPipelineRange> ranges =
+            stackalloc CachedPipelineRange[CachedPipelineDescriptorReader.RangeCount(graphics)];
 
         if (!TryReadGuestMemory((ulong)address, descriptor) ||
             !CachedPipelineDescriptorReader.TryDecode(descriptor, graphics, ranges, out var root) ||
@@ -104,7 +105,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* shader = container)
             {
-                var description = new ComputeDescription { Root = rootHandle, Code = shader, Size = (nuint)container.Length };
+                var description = new ComputeDescription
+                    { Root = rootHandle, Code = shader, Size = (nuint)container.Length };
                 result = CreateComputePipelineCore(&description, 0, iid, output);
             }
 
@@ -131,14 +133,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         return rootBlob.Length == CachedLutRootBytes && CachedLutRootLayout.MatchesContainer(rootBlob.ToArray());
     }
 
-    private static bool MatchesCachedComputePayloads(ReadOnlySpan<CachedPipelineRange> ranges, CachedComputeRecipe recipe)
+    private static bool MatchesCachedComputePayloads(ReadOnlySpan<CachedPipelineRange> ranges,
+        CachedComputeRecipe recipe)
     {
         Span<byte> snapshot = stackalloc byte[MaximumCachedLutPayloadBytes];
 
         return MatchesCachedRange(ranges[CachedPipelineDescriptorReader.ShaderRangeStart], recipe.CodeHash, snapshot) &&
                MatchesCachedRange(ranges[CachedPipelineDescriptorReader.StateRangeIndex], recipe.StateHash, snapshot) &&
-               MatchesCachedRange(ranges[CachedPipelineDescriptorReader.OutputRangeIndex], recipe.OutputHash, snapshot) &&
-               MatchesCachedRange(ranges[CachedPipelineDescriptorReader.ShaderRangeStart + 1], recipe.BindingHash, snapshot);
+               MatchesCachedRange(ranges[CachedPipelineDescriptorReader.OutputRangeIndex], recipe.OutputHash, snapshot)
+               &&
+               MatchesCachedRange(ranges[CachedPipelineDescriptorReader.ShaderRangeStart + 1], recipe.BindingHash,
+                   snapshot);
     }
 
     private static bool MatchesCachedRange(CachedPipelineRange range, string hash, Span<byte> storage)

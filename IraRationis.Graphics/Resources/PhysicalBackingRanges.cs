@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 using System.Collections.Immutable;
 using IraRationis.Graphics.Diagnostics.Models;
 using Run = (ulong SectionId, ulong ByteOffset, ulong ByteLength);
@@ -27,11 +28,14 @@ internal static class PhysicalBackingRanges
 
         var i = 0;
         var j = 0;
+
         while (i < left.Length && j < right.Length)
         {
             var a = left[i];
             var b = right[j];
-            if (a.SectionId < b.SectionId || (a.SectionId == b.SectionId && a.ByteOffset + a.ByteLength <= b.ByteOffset))
+
+            if (a.SectionId < b.SectionId
+                || (a.SectionId == b.SectionId && a.ByteOffset + a.ByteLength <= b.ByteOffset))
             {
                 i++;
             }
@@ -52,6 +56,7 @@ internal static class PhysicalBackingRanges
     {
         sorted = [];
         total = 0;
+
         if (runs.IsDefaultOrEmpty)
         {
             return false;
@@ -70,11 +75,14 @@ internal static class PhysicalBackingRanges
 
         sorted = runs.ToArray();
         Array.Sort(sorted, static (a, b) => a.SectionId == b.SectionId
-            ? a.ByteOffset.CompareTo(b.ByteOffset) : a.SectionId.CompareTo(b.SectionId));
+            ? a.ByteOffset.CompareTo(b.ByteOffset)
+            : a.SectionId.CompareTo(b.SectionId));
+
         for (var i = 1; i < sorted.Length; i++)
         {
             var previous = sorted[i - 1];
             var next = sorted[i];
+
             if (previous.SectionId == next.SectionId && previous.ByteOffset + previous.ByteLength > next.ByteOffset)
             {
                 return false;
@@ -90,10 +98,12 @@ internal static class PhysicalBackingRanges
         var i = 0;
         var j = 0;
         ulong x = 0, y = 0;
+
         while (i < first.Length && j < second.Length)
         {
             var a = first[i];
             var b = second[j];
+
             if (a.SectionId != b.SectionId || a.ByteOffset + x != b.ByteOffset + y)
             {
                 return false;
@@ -102,6 +112,7 @@ internal static class PhysicalBackingRanges
             var advance = Math.Min(a.ByteLength - x, b.ByteLength - y);
             x += advance;
             y += advance;
+
             if (x == a.ByteLength)
             {
                 i++;

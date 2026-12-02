@@ -113,6 +113,7 @@ internal static class RunCommand
             var original = dependencies.GetOriginalPath(image);
 
             RuntimeState.SetImagePath(image.BaseAddress, original);
+
             if (traceMovieAudio && string.Equals(Path.GetFileName(original), MovieAudioImportTrace.LibraryName,
                     StringComparison.OrdinalIgnoreCase))
             {
@@ -169,7 +170,7 @@ internal static class RunCommand
 
         CachedComputeArchivePreparation.Prepare(titleDirectory, Console.Error);
         EntityMaskArchivePreparation.Prepare(titleDirectory, Console.Error);
-        ConsoleGraphicsDevice.SetTextureBackingTraceImage((nuint)main.BaseAddress, main.Info.SizeOfImage,
+        ConsoleGraphicsDevice.SetTextureBackingTraceImage(main.BaseAddress, main.Info.SizeOfImage,
             PhysicalPageModule.CaptureMappedBacking, PhysicalPageModule.DescribeMappedBacking,
             PhysicalPageModule.DescribeMappedBackingPair);
 

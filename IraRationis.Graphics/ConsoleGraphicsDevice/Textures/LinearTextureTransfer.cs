@@ -179,6 +179,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var plane = layout.Planes[0];
 
         var mipCount = (uint)plane.Mips.Length;
+
         if (plane.Mode != 0 || plane.Bytes != pixelBytes || mipCount == 0 ||
             plane.Slices != description.DepthOrArraySize || layout.Size > (ulong)nint.MaxValue - resource->Address)
         {
@@ -186,6 +187,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var arraySlice = location.SubresourceIndex / mipCount;
+
         if (arraySlice >= plane.Slices)
         {
             return false;
@@ -195,6 +197,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var pitch = (ulong)mip.Pitch * pixelBytes;
         var mipBytes = pitch * mip.Rows;
         var offset = plane.Offset + arraySlice * plane.SliceSize + mip.Offset;
+
         if (mip.Offset > plane.SliceSize || mipBytes > plane.SliceSize - mip.Offset ||
             offset > layout.Size || mipBytes > layout.Size - offset)
         {

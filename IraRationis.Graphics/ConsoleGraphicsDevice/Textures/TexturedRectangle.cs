@@ -79,9 +79,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             var key = ((nint)backing, backing->Generation);
             _ = CompletedDepthPlanes.Remove(key);
             _ = CompletedStencilPlanes.Remove(key);
+
             if (TextureBackingHistory is null || !ShouldTraceTextureBacking(backing))
             {
                 Volatile.Write(ref backing->HostWriterQueue, queue);
+
                 return;
             }
 
@@ -115,6 +117,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var address = resource->Address;
+
         lock (GpuWritableBackingGate)
         {
             try
@@ -974,6 +977,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             description.Height,
             description.DepthOrArraySize, description.MipLevels, description.Format, description.SampleCount,
             description.SampleQuality, description.Layout, description.Flags);
+
         lock (TexturePlanGate)
         {
             if (TexturePlans.TryGetValue(key, out var existing))
@@ -1057,10 +1061,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var columns = new ulong[plane.Mips.Length][];
         var patterns = plane.Patterns();
+
         for (var index = 0; index < columns.Length; index++)
         {
             var mip = plane.Mips[index];
             var values = plane.Mode == 0 ? Array.Empty<ulong>() : new ulong[mip.Width];
+
             for (var x = 0U; x < values.Length; x++)
             {
                 var tx = x + mip.TailX;
@@ -1093,11 +1099,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             var sliceOffset = (ulong)(index / plane.Mips.Length) * plane.SliceSize;
 
             var activeRowBytes = (ulong)mip.Width * plane.Bytes;
+
             if (plane.Mode == 0 && activeRowBytes == (ulong)mip.Pitch * plane.Bytes
                                 && activeRowBytes == plan.Pitches[index])
             {
                 var from = plane.Offset + sliceOffset + mip.Offset;
                 var bytes = activeRowBytes * mip.Height;
+
                 if (from > (ulong)source.Length || bytes > (ulong)source.Length - from ||
                     plan.Offsets[index] > (ulong)destination.Length
                     || bytes > (ulong)destination.Length - plan.Offsets[index])
@@ -1161,15 +1169,18 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var blocks = MemoryMarshal.Cast<byte, T>(destination);
         var lastSourceOffset = source.Length - Unsafe.SizeOf<T>();
+
         if (lastSourceOffset < 0 || columnOffsets.Length != blocks.Length)
         {
             return false;
         }
 
         ref var sourceStart = ref MemoryMarshal.GetReference(source);
+
         for (var column = 0; column < blocks.Length; column++)
         {
             var sourceOffset = rowBase + (columnOffsets[column] | rowPattern);
+
             if (sourceOffset > (ulong)lastSourceOffset)
             {
                 return false;
@@ -1194,6 +1205,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var resource = (ResourceObject*)guest;
         var description = resource->Description;
         var gpuWriteFlags = allowUnorderedAccess ? 3U : 7U;
+
         if ((description.Flags & gpuWriteFlags) != 0 || resource->Address == 0
                                                      || !HostTextureViewFormats.TryGetColorCopyFormat(
                                                          description.Format, out var copyFormat) ||
@@ -1214,9 +1226,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             lock (GpuWritableBackingGate)
             {
-                if (_gpuWritableBackingHistoryIncomplete || HasGpuWritableBackingOverlap(resource->Address, footprint.Size))
+                if (_gpuWritableBackingHistoryIncomplete
+                    || HasGpuWritableBackingOverlap(resource->Address, footprint.Size))
                 {
-                    Console.Error.WriteLine("[graphics] compressed CPU upload refused: GPU-writable backing history overlaps.");
+                    Console.Error.WriteLine(
+                        "[graphics] compressed CPU upload refused: GPU-writable backing history overlaps.");
+
                     return false;
                 }
             }
@@ -1389,6 +1404,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         description.DepthOrArraySize = 2;
+
         if (!TryPlanTextureTexture(description, out var cachedLayout) || cachedLayout == null ||
             !TryPlanTextureTexture(description, out var reusedLayout) || !ReferenceEquals(cachedLayout, reusedLayout))
         {
@@ -1397,6 +1413,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var changedLayout = description;
         changedLayout.Width += 1;
+
         if (!TryPlanTextureTexture(changedLayout, out var isolatedLayout)
             || ReferenceEquals(cachedLayout, isolatedLayout))
         {
@@ -1415,6 +1432,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         BinaryPrimitives.WriteUInt32LittleEndian(arraySource.AsSpan((int)arrayPlane.Offset), 0x10203040U);
         BinaryPrimitives.WriteUInt32LittleEndian(arraySource.AsSpan((int)(arrayPlane.Offset + arrayPlane.SliceSize)),
             0x50607080U);
+
         if (!DetileTextureTexture(arrayPlan, arraySource, arrayDestination) ||
             ReadDescriptorUInt32(arrayDestination, (int)arrayPlan.Offsets[0]) != 0x10203040U ||
             ReadDescriptorUInt32(arrayDestination, (int)arrayPlan.Offsets[1]) != 0x50607080U)
@@ -1427,6 +1445,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         description.Width = 64;
         description.DepthOrArraySize = 1;
+
         if (!TryPlanTextureTexture(description, out var tight) || tight == null)
         {
             throw new InvalidOperationException("R76 tight linear texture plan failed.");
@@ -1437,6 +1456,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var tightPlane = tight.Layout.Planes[0];
         var tightMip = tightPlane.Mips[0];
         var tightOffset = (int)(tightPlane.Offset + tightMip.Offset);
+
         for (var i = 0; i < tightTarget.Length; i++)
         {
             tightSource[tightOffset + i] = (byte)(i * 17);
@@ -1452,6 +1472,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         description.Height = 79;
         description.MipLevels = 4;
         description.DepthOrArraySize = 2;
+
         foreach (var layout in new uint[] { 0x101, 0x105, 0x10A })
         {
             description.Layout = layout;
@@ -1492,6 +1513,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         new Random(76).NextBytes(source);
         var plane = plan.Layout.Planes[0];
         var patterns = plane.Patterns();
+
         if (!DetileTextureTexture(plan, source, destination))
         {
             throw new InvalidOperationException("Tiled staging failed for an authored plan.");
@@ -1501,6 +1523,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var mip = plane.Mips[subresource % plane.Mips.Length];
             var slice = (ulong)(subresource / plane.Mips.Length) * plane.SliceSize;
+
             for (var coordinateY = 0U; coordinateY < mip.Height; coordinateY++)
             {
                 for (var coordinateX = 0U; coordinateX < mip.Width; coordinateX++)

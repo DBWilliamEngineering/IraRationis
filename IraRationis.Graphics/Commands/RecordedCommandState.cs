@@ -27,8 +27,8 @@ internal sealed class RecordedCommandState
     public RecordedBufferView? Index;
     public RecordedUploadPage? LargeRectangleUploadPage;
     public string? LastHostCommand;
-    public nint Pipeline;
     public Dictionary<DXGI_FORMAT, nuint>? NullColorTargetViews;
+    public nint Pipeline;
     public Dictionary<nint, RectangleUploadBuffer>? RectangleUploadBuffers;
     public RecordedUploadPage? RectangleUploadPage;
     public int RectangleUploadSliceCount;
@@ -39,7 +39,12 @@ internal sealed class RecordedCommandState
     public uint? Topology;
     public ulong UploadBytes;
     public D3D12_VIEWPORT[]? Viewports;
-    internal List<AttachmentWrite>? AttachmentWrites { get; private set; }
+
+    internal List<AttachmentWrite>? AttachmentWrites
+    {
+        get;
+        private set;
+    }
 
     internal void RecordAttachmentWrite(nint resource)
     {

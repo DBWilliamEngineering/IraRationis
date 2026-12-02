@@ -468,6 +468,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 using var consumer = AcquireUtilityContext(0, 0);
                 var consumerList = consumer.List;
                 TransitionHostResource(consumerList, texture, 0, CopySource);
+
                 foreach (var footprint in footprints)
                 {
                     RecordHostTextureTransfer(consumerList, texture, readback, bytes, footprint, false);
@@ -480,6 +481,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             else
             {
                 TransitionHostResource(list, texture, CopyDestination, CopySource);
+
                 foreach (var footprint in footprints)
                 {
                     RecordHostTextureTransfer(list, texture, readback, bytes, footprint, false);

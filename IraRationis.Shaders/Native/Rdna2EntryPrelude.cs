@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 using System.Buffers.Binary;
 
 namespace IraRationis.Shaders.Native;
@@ -9,6 +10,7 @@ public static class Rdna2EntryPrelude
     public static bool TrySkip(ReadOnlySpan<byte> code, out int offset)
     {
         offset = 0;
+
         if (code.IsEmpty || (code.Length & 3) != 0)
         {
             return false;
@@ -25,6 +27,7 @@ public static class Rdna2EntryPrelude
             var literal = (operands & 511U) == 255 || ((operands >> 9) & 511U) == 255 ||
                           ((operands >> 18) & 511U) == 255;
             var bytes = literal ? 12 : 8;
+
             if (offset > code.Length - bytes)
             {
                 return false;

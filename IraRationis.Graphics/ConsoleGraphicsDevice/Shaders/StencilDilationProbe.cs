@@ -29,23 +29,29 @@ public static unsafe partial class ConsoleGraphicsDevice
         var feature = new D3D12_FEATURE_DATA_FORMAT_SUPPORT { Format = (DXGI_FORMAT)colorFormat };
         var required = D3D12_FORMAT_SUPPORT2.D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD |
                        D3D12_FORMAT_SUPPORT2.D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE;
+
         if ((int)_host->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_FORMAT_SUPPORT, &feature,
                 (uint)sizeof(D3D12_FEATURE_DATA_FORMAT_SUPPORT)) < 0 || (feature.Support2 & required) != required)
         {
             Console.WriteLine("[graphics-probe] R21 RGBA8 typed UAV load/store unavailable; dilation probe skipped.");
+
             return;
         }
 
-        var stencilFeature = new D3D12_FEATURE_DATA_FORMAT_SUPPORT { Format = (DXGI_FORMAT)StencilPlaneViewPolicy.Format };
+        var stencilFeature = new D3D12_FEATURE_DATA_FORMAT_SUPPORT
+            { Format = (DXGI_FORMAT)StencilPlaneViewPolicy.Format };
+
         if ((int)_host->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_FORMAT_SUPPORT, &stencilFeature,
                 (uint)sizeof(D3D12_FEATURE_DATA_FORMAT_SUPPORT)) < 0 ||
             (stencilFeature.Support1 & D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_LOAD) == 0)
         {
             Console.WriteLine("[graphics-probe] R21 stencil shader load unavailable; dilation probe skipped.");
+
             return;
         }
 
         nint depth = 0, color = 0, readback = 0, dsvHeap = 0, rtvHeap = 0, root = 0, pipeline = 0;
+
         try
         {
             var code = CompileHostShader(StencilMaskedDilationCompiler.HostSource, "cs_5_1", Console.Out)
@@ -55,14 +61,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             var rootId = RootSignatureId;
             var pipelineId = PipelineId;
             void* native = null;
+
             fixed (byte* bytes = rootBytes)
             {
                 var hr = (int)_host->CreateRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &native);
                 root = (nint)native;
                 CheckHostResult(hr, "R21 dilation root");
             }
+
             RequireHostObject(root, "R21 dilation root");
             native = null;
+
             fixed (byte* shader = code)
             {
                 var description = new D3D12_COMPUTE_PIPELINE_STATE_DESC
@@ -74,6 +83,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 pipeline = (nint)native;
                 CheckHostResult(hr, "R21 dilation PSO");
             }
+
             RequireHostObject(pipeline, "R21 dilation PSO");
 
             var depthDescription = new ResourceDescription
@@ -143,7 +153,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             commands->ClearRenderTargetView(rtv, blue, 1, &second);
             commands->ClearRenderTargetView(rtv, red, 1, &excluded);
             TransitionHostResource(utility.List, depth, depthWrite, common);
-            TransitionHostResource(utility.List, depth, common, shaderRead, subresource: StencilPlaneViewPolicy.Plane);
+            TransitionHostResource(utility.List, depth, common, shaderRead, StencilPlaneViewPolicy.Plane);
             TransitionHostResource(utility.List, color, renderTarget, unordered);
             commands->SetDescriptorHeaps(1, &heap);
             commands->SetComputeRootSignature((ID3D12RootSignature*)root);
@@ -154,7 +164,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             commands->SetComputeRootDescriptorTable(2, heap->GetGPUDescriptorHandleForHeapStart());
             commands->Dispatch(extent / 8, extent / 8, 1);
             TransitionHostResource(utility.List, color, unordered, CopySource);
-            TransitionHostResource(utility.List, depth, shaderRead, common, subresource: StencilPlaneViewPolicy.Plane);
+            TransitionHostResource(utility.List, depth, shaderRead, common, StencilPlaneViewPolicy.Plane);
             RecordHostTextureTransfer(utility.List, color, readback, byteCount,
                 new HostTextureTransferFootprint(0, colorFormat, extent, extent, rowPitch, 0), false);
             TransitionHostResource(utility.List, color, CopySource, common);
@@ -167,28 +177,37 @@ public static unsafe partial class ConsoleGraphicsDevice
             stencil[4 * extent + 5] = stencil[5 * extent + 4] = stencil[extent] = 2;
             colors[4 * extent + 5] = colors[extent] = new Vector4(1, 0, 0, 1);
             colors[5 * extent + 4] = new Vector4(0, 0, 1, 1);
+
             if (pixels.Length != extent * extent * 4)
             {
                 throw new InvalidOperationException("R21 dilation readback size differs.");
             }
+
             for (var y = 0; y < extent; y++)
             {
                 for (var x = 0; x < extent; x++)
                 {
                     var i = y * extent + x;
                     var expected = StencilMaskedDilationCompiler.TryEvaluatePixel(stencil, colors, extent, x, y, 1,
-                        out var value) ? value : colors[i];
+                        out var value)
+                        ? value
+                        : colors[i];
+
                     for (var component = 0; component < 4; component++)
                     {
                         var target = (int)MathF.Round(expected[component] * 255);
+
                         if (Math.Abs(pixels[4 * i + component] - target) > 1)
                         {
-                            throw new InvalidOperationException($"R21 dilation GPU pixel ({x},{y}) channel {component} differs.");
+                            throw new InvalidOperationException(
+                                $"R21 dilation GPU pixel ({x},{y}) channel {component} differs.");
                         }
                     }
                 }
             }
-            Console.WriteLine("[graphics-probe] R21 stencil-plane SRV, RGBA8 typed UAV and dilation all-pixel GPU readback passed.");
+
+            Console.WriteLine(
+                "[graphics-probe] R21 stencil-plane SRV, RGBA8 typed UAV and dilation all-pixel GPU readback passed.");
         }
         finally
         {

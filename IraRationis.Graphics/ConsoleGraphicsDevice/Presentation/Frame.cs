@@ -49,6 +49,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static int ScheduleFrameEvent(nint self, uint kind, uint offset, nint list, uint flags)
     {
         using var timing = BeginTiming(GraphicsStage.FrameSchedule);
+
         // Like upstream, all event kinds are scheduled at the tick; offsets are not yet modeled.
         if ((offset != 0 || list != 0 || flags != 0) && Interlocked.Exchange(ref _reportedEventOffsets, 1) == 0)
         {
@@ -181,6 +182,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static int FrameStatistics(nint self, ulong token, uint kinds, uint* count, nint output)
     {
         using var timing = BeginTiming(GraphicsStage.FrameStats);
+
         // Upstream exposes no statistics yet; do not manufacture present timestamps.
         if (count != null)
         {

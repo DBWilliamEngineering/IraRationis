@@ -84,7 +84,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (!TryPrepareIndexedUiHostState(state, variant, out var hostState, out var colorFormat) ||
             colorFormat != (uint)formats.RTFormats[0])
         {
-            throw new InvalidOperationException($"{indexedUiProbeProgram.Name} target formats or depth state rejected.");
+            throw new InvalidOperationException(
+                $"{indexedUiProbeProgram.Name} target formats or depth state rejected.");
         }
 
         if (alphaOnly && TryPrepareIndexedUiHostState(state, IndexedUiVariant.BatchedMask, out _, out _))
@@ -98,6 +99,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             var iid = RootSignatureId;
+
             fixed (byte* bytes = rootBytes)
             {
                 CheckHostResult(_host->CreateRootSignature(0, bytes, (nuint)rootBytes.Length, &iid, &root),
@@ -107,14 +109,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             RequireHostObject((nint)root, $"{indexedUiProbeProgram.Name} root");
 
             pipeline =
-                CreatePlanarColorPipeline(root, vertex, pixel, hostState, indexedUiProbeProgram.Elements, Console.Out, colorFormat);
+                CreatePlanarColorPipeline(root, vertex, pixel, hostState, indexedUiProbeProgram.Elements, Console.Out,
+                    colorFormat);
 
             RequireHostObject(pipeline, $"{indexedUiProbeProgram.Name} pipeline");
             RunIndexedUiGpuDraw(Host(queue), (nint)root, pipeline, variant, colorFormat);
 
             if (variant == IndexedUiVariant.BatchedDualTexture)
             {
-                RunIndexedUiGpuDraw(Host(queue), (nint)root, pipeline, variant, colorFormat, depthCoverage: true);
+                RunIndexedUiGpuDraw(Host(queue), (nint)root, pipeline, variant, colorFormat, true);
                 RunIndexedUiGpuDraw(Host(queue), (nint)root, pipeline, variant, colorFormat,
                     coveredOpacity: IndexedUiCoverageParameters.IdentityOpacity);
             }
@@ -145,10 +148,12 @@ public static unsafe partial class ConsoleGraphicsDevice
                 ]),
             IndexedUiVariant.BatchedMask or IndexedUiVariant.BatchedDualTexture => (
                 variant == IndexedUiVariant.BatchedMask ? "batched indexed UI" : "batched dual-texture indexed UI",
-                variant == IndexedUiVariant.BatchedMask ? IndexedUiCompiler.BatchedMaskVertexSource :
-                    IndexedUiCompiler.BatchedDualTextureVertexSource,
-                variant == IndexedUiVariant.BatchedMask ? IndexedUiCompiler.BatchedMaskPixelSource :
-                    IndexedUiCompiler.BatchedDualTexturePixelSource, [
+                variant == IndexedUiVariant.BatchedMask
+                    ? IndexedUiCompiler.BatchedMaskVertexSource
+                    : IndexedUiCompiler.BatchedDualTextureVertexSource,
+                variant == IndexedUiVariant.BatchedMask
+                    ? IndexedUiCompiler.BatchedMaskPixelSource
+                    : IndexedUiCompiler.BatchedDualTexturePixelSource, [
                     new VertexInputElement("COLOR", 0, 28, 0, 0, 0, 0),
                     new VertexInputElement("COLOR", 1, 28, 0, 4, 0, 0),
                     new VertexInputElement("POSITION", 0, 16, 0, 8, 0, 0)
@@ -222,8 +227,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (!depthCoverage)
             {
-                ReadOnlySpan<float> coverage = [IndexedUiProbeCoverageAboveThreshold, IndexedUiProbeCoverageThreshold,
-                    IndexedUiProbeCoverageAboveThreshold, IndexedUiProbeCoverageBelowThreshold];
+                ReadOnlySpan<float> coverage =
+                [
+                    IndexedUiProbeCoverageAboveThreshold, IndexedUiProbeCoverageThreshold,
+                    IndexedUiProbeCoverageAboveThreshold, IndexedUiProbeCoverageBelowThreshold
+                ];
                 MemoryMarshal.AsBytes(coverage).CopyTo(upload.AsSpan(secondaryTextureOffset));
             }
         }
@@ -322,6 +330,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     var descriptorBytes = new ReadOnlySpan<byte>(&secondaryView,
                         sizeof(D3D12_SHADER_RESOURCE_VIEW_DESC)).ToArray();
+
                     if (!HostTextureViewFormats.TryGetDepthPlaneShaderView(secondaryDescription, descriptorBytes,
                             out var viewFormat) || viewFormat != secondaryTextureFormat)
                     {
@@ -455,7 +464,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             TransitionHostResource(utility.List, texture, 0, CopyDestination);
             RecordHostTextureTransfer(utility.List, texture, utility.Upload, (ulong)upload.Length,
-                new HostTextureTransferFootprint(0, textureFormat, (uint)textureWidth, 1, rowPitch, textureOffset), true);
+                new HostTextureTransferFootprint(0, textureFormat, (uint)textureWidth, 1, rowPitch, textureOffset),
+                true);
 
             TransitionHostResource(utility.List, texture, CopyDestination, 0x80);
             TransitionHostResource(utility.List, output, 0, 4);
@@ -472,7 +482,6 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 utility.Heap,
                 samplerHeap
-
             };
 
             var viewport =
@@ -497,6 +506,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             commands->SetGraphicsRootConstantBufferView(0, gpu);
             commands->SetGraphicsRootConstantBufferView(1, gpu + pixelConstantOffset);
             commands->SetGraphicsRootDescriptorTable(2, textureHeap->GetGPUDescriptorHandleForHeapStart());
+
             if (usesSampler)
             {
                 commands->SetGraphicsRootDescriptorTable(3, samplerDescriptors->GetGPUDescriptorHandleForHeapStart());
@@ -563,8 +573,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 Console.WriteLine(identityOpacity
                     ? "[graphics-probe] Batched dual-texture indexed UI identity opacity passed GPU readback."
                     : depthCoverage
-                    ? "[graphics-probe] Batched dual-texture indexed UI depth-plane GPU readback passed (packed selection, depth threshold, two batches)."
-                    : "[graphics-probe] Batched dual-texture indexed UI GPU readback passed (packed selection, coverage threshold, two batches).");
+                        ? "[graphics-probe] Batched dual-texture indexed UI depth-plane GPU readback passed (packed selection, depth threshold, two batches)."
+                        : "[graphics-probe] Batched dual-texture indexed UI GPU readback passed (packed selection, coverage threshold, two batches).");
             }
             else
             {
@@ -610,12 +620,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         var atThreshold = new RECT { left = thresholdTexel, right = thresholdTexel + 1, bottom = 1 };
         var belowThreshold = new RECT { left = belowThresholdTexel, right = belowThresholdTexel + 1, bottom = 1 };
 
-        TransitionHostResource(list, resource, 0, depthWrite, subresource: HostTextureViewFormats.DepthPlaneSubresource);
+        TransitionHostResource(list, resource, 0, depthWrite, HostTextureViewFormats.DepthPlaneSubresource);
         commands->ClearDepthStencilView(dsv, clearDepth, IndexedUiProbeCoverageAboveThreshold, 0, 0, null);
         commands->ClearDepthStencilView(dsv, clearDepth, IndexedUiProbeCoverageThreshold, 0, 1, &atThreshold);
         commands->ClearDepthStencilView(dsv, clearDepth, IndexedUiProbeCoverageBelowThreshold, 0, 1, &belowThreshold);
         TransitionHostResource(list, resource, depthWrite, pixelShaderResource,
-            subresource: HostTextureViewFormats.DepthPlaneSubresource);
+            HostTextureViewFormats.DepthPlaneSubresource);
     }
 
     private static D3D12_SHADER_RESOURCE_VIEW_DESC CreateIndexedUiProbeTextureView(uint format)
@@ -641,11 +651,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         const int alphaChannel = 3;
         const int nonmatchingSelectionTexel = 2;
 
-        ReadOnlySpan<float> pixel = [IndexedUiProbeCoverageThreshold, coveredOpacity,
-            selectionLowByte | (selectionHighByte << selectionByteShift), 0, width, height, textureWidth, 1];
+        ReadOnlySpan<float> pixel =
+        [
+            IndexedUiProbeCoverageThreshold, coveredOpacity,
+            selectionLowByte | (selectionHighByte << selectionByteShift), 0, width, height, textureWidth, 1
+        ];
         MemoryMarshal.AsBytes(pixel).CopyTo(upload[pixelOffset..]);
 
         var selection = upload.Slice(selectionOffset, textureWidth * sizeof(uint));
+
         for (var texel = 0; texel < textureWidth; texel++)
         {
             var selectionTexel = selection.Slice(texel * sizeof(uint), sizeof(uint));

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 using System.Buffers.Binary;
 
 namespace IraRationis.HLE.Storage.BcPack;
@@ -21,9 +22,11 @@ internal static class BcPackRgtcDecoder
         Span<BcPackEntropyLane> lanes = stackalloc BcPackEntropyLane[12];
         Span<byte> even = stackalloc byte[12];
         Span<byte> odd = stackalloc byte[12];
-        ReadOnlySpan<byte> widths = channels == 1 ? [8, 8, 8, 8, 6, 6, 6, 6, 6, 6, 6, 6]
+        ReadOnlySpan<byte> widths = channels == 1
+            ? [8, 8, 8, 8, 6, 6, 6, 6, 6, 6, 6, 6]
             : [4, 4, 8, 8, 6, 6, 6, 6, 6, 6, 6, 6];
         var reader = new BcPackEntropyReader(source, lanes, widths, destination.Length / 8);
+
         for (var offset = 0; offset < destination.Length; offset += stride)
         {
             if (!reader.TryReadUnit(even) || (channels == 2 && !reader.TryReadUnit(odd)) ||
@@ -45,6 +48,7 @@ internal static class BcPackRgtcDecoder
         }
 
         var stride = channels * 8;
+
         if (offset < 0 || offset % stride != 0 || offset > output.Length - stride ||
             (channels == 2 && (even[0] > 15 || odd[0] > 15)))
         {
@@ -52,9 +56,11 @@ internal static class BcPackRgtcDecoder
         }
 
         var code = (int)even[0];
+
         if (channels == 2)
         {
             code = 0;
+
             for (var bit = 0; bit < 4; bit++)
             {
                 code |= ((even[0] >> bit) & 1) << (bit * 2);
@@ -79,6 +85,7 @@ internal static class BcPackRgtcDecoder
             {
                 var previous = output.Slice((block - distance) * stride, stride);
                 endpoints = BinaryPrimitives.ReadUInt16LittleEndian(previous);
+
                 if (channels == 2)
                 {
                     endpoints |= (uint)BinaryPrimitives.ReadUInt16LittleEndian(previous[8..]) << 16;
@@ -93,10 +100,15 @@ internal static class BcPackRgtcDecoder
             var e1Code = channels == 1 ? even[3] : odd[2 + channel];
             var e1 = (byte)(((int)(endpoints >> (shift + 8)) & 255) + Residual(e1Code));
             ulong indices = 0;
+
             for (var pair = 0; pair < 8; pair++)
             {
-                var symbol = channels == 1 ? even[4 + pair] : (pair % 2 == 0
-                    ? even[4 + channel * 4 + pair / 2] : odd[4 + channel * 4 + pair / 2]);
+                var symbol = channels == 1
+                    ? even[4 + pair]
+                    : pair % 2 == 0
+                        ? even[4 + channel * 4 + pair / 2]
+                        : odd[4 + channel * 4 + pair / 2];
+
                 if (symbol >= 64)
                 {
                     return false;
@@ -106,7 +118,7 @@ internal static class BcPackRgtcDecoder
             }
 
             BinaryPrimitives.WriteUInt64LittleEndian(output.Slice(offset + channel * 8, 8),
-                (ulong)e0 | ((ulong)e1 << 8) | (indices << 16));
+                e0 | ((ulong)e1 << 8) | (indices << 16));
         }
 
         return true;

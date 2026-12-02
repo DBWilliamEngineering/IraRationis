@@ -12,4 +12,5 @@ internal readonly record struct ColorPassAttachment(
     nint Host,
     nuint Descriptor,
     uint Subresource,
-    bool CoversResource);
+    bool CoversResource,
+    long ResourceGeneration = 0);

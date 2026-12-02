@@ -403,7 +403,8 @@ public static unsafe class DirectStorageModule
         if (EnableStorageTrace || count <= InitialFailuresToLog || (count & (count - 1)) == 0)
         {
             Console.Error.WriteLine(
-                $"[dstorage] Request failed: 0x{result:X8}, options=0x{request.Options:X}, source={request.SourceSize}, " +
+                $"[dstorage] Request failed: 0x{result:X8}, options=0x{request.Options:X}, source={request.SourceSize}, "
+                +
                 $"destination={request.DestinationSize}, reason={failure}, pageFailure={pageFailure}, reasonCount={count}.");
         }
 
@@ -426,6 +427,7 @@ public static unsafe class DirectStorageModule
                 : bcPackMode != BcPackBc1 && !BcPackRgtcTables.HasTables(bcPackMode)))
         {
             CaptureUnsupportedBcPack(request, file);
+
             return RejectRequest(request, NotImplemented, StorageRequestFailure.UnsupportedBcPackMode);
         }
 
@@ -443,9 +445,11 @@ public static unsafe class DirectStorageModule
         var sourceSize = (int)request.SourceSize;
         var destinationSize = (int)request.DestinationSize;
 
-        if ((!compressed && !DirectStoragePayload.IsRawLengthValid(sourceSize, destinationSize, StrictStorageLengths)) ||
+        if ((!compressed && !DirectStoragePayload.IsRawLengthValid(sourceSize, destinationSize, StrictStorageLengths))
+            ||
             (bcPack && (destinationSize == 0 || destinationSize % blockBytes != 0)) ||
-            (bcPack && inflate && (request.IntermediateSize == 0 || request.IntermediateSize > request.DestinationSize)))
+            (bcPack && inflate
+                    && (request.IntermediateSize == 0 || request.IntermediateSize > request.DestinationSize)))
         {
             return RejectRequest(request, InvalidArgument, StorageRequestFailure.InvalidLength);
         }
@@ -465,7 +469,7 @@ public static unsafe class DirectStorageModule
 
         // All compressed outputs are staged, including virtual zlib destinations. Reserve the
         // source, output and intermediate together so workers cannot deadlock acquiring a second lease.
-        var staging = (long)sourceSize + (compressed ? destinationSize : 0L) +
+        var staging = sourceSize + (compressed ? destinationSize : 0L) +
                       (bcPack && inflate ? request.IntermediateSize : 0L);
         byte[]? sourceBuffer = null;
         byte[]? outputBuffer = null;
@@ -542,7 +546,8 @@ public static unsafe class DirectStorageModule
         }
     }
 
-    private static int DecodePayload(in StorageRequest request, ArraySegment<byte> source, Span<byte> output, bool inflate,
+    private static int DecodePayload(in StorageRequest request, ArraySegment<byte> source, Span<byte> output,
+        bool inflate,
         bool bcPack, out int bytesWritten)
     {
         bytesWritten = 0;
@@ -566,7 +571,7 @@ public static unsafe class DirectStorageModule
         {
             var payload = intermediate.AsSpan(0, intermediateSize);
 
-            return DirectStoragePayload.TryInflate(source, payload, strict: true, out _)
+            return DirectStoragePayload.TryInflate(source, payload, true, out _)
                 ? DecodeBcPack(request, payload, output, out bytesWritten)
                 : RejectRequest(request, InvalidData, StorageRequestFailure.InvalidZlibPayload);
         }
@@ -590,17 +595,19 @@ public static unsafe class DirectStorageModule
         var length = (int)request.SourceSize;
         AcquireStaging(length);
         byte[]? buffer = null;
+
         try
         {
             buffer = ArrayPool<byte>.Shared.Rent(length);
             var payload = buffer.AsSpan(0, length);
+
             if (Read(request, file, payload) >= 0)
             {
                 BcPackFailureCapture.Record(request, "unsupported", "raw-source", payload);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                           ArgumentException or InvalidOperationException or OutOfMemoryException)
+                                              ArgumentException or InvalidOperationException or OutOfMemoryException)
         {
             Console.Error.WriteLine($"[dstorage] R24 capture read refused: {exception.GetType().Name}.");
         }
@@ -610,6 +617,7 @@ public static unsafe class DirectStorageModule
             {
                 ArrayPool<byte>.Shared.Return(buffer);
             }
+
             ReleaseStaging(length);
         }
     }
@@ -620,6 +628,7 @@ public static unsafe class DirectStorageModule
         bytesWritten = 0;
 
         var mode = request.Options & BcPackModeMask;
+
         if (BcPackExactTables.Configured)
         {
             if (BcPackExactTables.Instance is not { } exactTables || !BcPackExactDecoder.Supports(mode))
@@ -627,17 +636,22 @@ public static unsafe class DirectStorageModule
                 return RejectRequest(request, NotImplemented, StorageRequestFailure.UnsupportedBcPackMode);
             }
 
-            if (!BcPackExactDecoder.TryDecode(mode, payload, output, exactTables, out var exactFailure, out var exactBlock))
+            if (!BcPackExactDecoder.TryDecode(mode, payload, output, exactTables, out var exactFailure,
+                    out var exactBlock))
             {
-                BcPackFailureCapture.Record(request, "exact-bcpack-rejected", $"{exactFailure}:block={exactBlock}", payload);
+                BcPackFailureCapture.Record(request, "exact-bcpack-rejected", $"{exactFailure}:block={exactBlock}",
+                    payload);
+
                 return RejectRequest(request, InvalidData, StorageRequestFailure.BcPackDecodeRejected);
             }
         }
         else if (mode == BcPackBc1)
         {
-            if (!BcPackBc1Decoder.TryDecode(payload, output, BcPackDictionaryFile.Dictionary, out var failure, out var block))
+            if (!BcPackBc1Decoder.TryDecode(payload, output, BcPackDictionaryFile.Dictionary, out var failure,
+                    out var block))
             {
                 BcPackFailureCapture.Record(request, "bc1-rejected", $"{failure}:block={block}", payload);
+
                 return RejectRequest(request, InvalidData, StorageRequestFailure.BcPackDecodeRejected);
             }
         }
@@ -645,6 +659,7 @@ public static unsafe class DirectStorageModule
                  !BcPackRgtcDecoder.TryDecode(mode, payload, output, tables))
         {
             BcPackFailureCapture.Record(request, "rgtc-rejected", "stream-or-table", payload);
+
             return RejectRequest(request, InvalidData, StorageRequestFailure.BcPackDecodeRejected);
         }
 

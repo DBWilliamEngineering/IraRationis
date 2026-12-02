@@ -1,13 +1,13 @@
 /*
-* @file        BcPackEntropyLane.cs
-* @description Tracks the record and symbol state of one BCPack entropy lane.
-* @author      Damon William
-* @date        2026-11-27
-*
-* @details     Each lane can hold one decoded symbol and one byte awaiting renormalization.
-*
-* See the repository license and attribution notices.
-*/
+ * @file        BcPackEntropyLane.cs
+ * @description Tracks the record and symbol state of one BCPack entropy lane.
+ * @author      Damon William
+ * @date        2026-11-27
+ *
+ * @details     Each lane can hold one decoded symbol and one byte awaiting renormalization.
+ *
+ * See the repository license and attribution notices.
+ */
 
 namespace IraRationis.HLE.Storage.BcPack;
 
@@ -32,8 +32,17 @@ internal struct BcPackEntropyLane(int baseWidth)
     private bool _initialStateReady;
     private byte _symbol;
 
-    internal bool IsComplete { get; private set; }
-    internal bool HasSymbol { get; private set; }
+    internal bool IsComplete
+    {
+        get;
+        private set;
+    }
+
+    internal bool HasSymbol
+    {
+        get;
+        private set;
+    }
 
     internal readonly bool NeedsByte
     {

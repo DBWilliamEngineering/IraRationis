@@ -1,11 +1,12 @@
 /*
  * @file DecorationBlendProbe.cs
- * @description Checks authored two-layer blend pixels with the production DecorationBlend pipeline.
+ * @description Checks authored color and normal pixels with the production decoration pipelines.
  * @author Damon William
  * @date 2026-12-02
  */
 
 using System.Buffers.Binary;
+using System.Numerics;
 using IraRationis.Graphics.Drawing.Models;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Shaders.Raster;
@@ -24,15 +25,25 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const DXGI_FORMAT BlendProbeLinearFormat = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
     private const DXGI_FORMAT BlendProbeSrgbFormat = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 
-    private static void VerifyDecorationBlendGpu(nint queue)
+    private static void VerifyDecorationMaterialGpu(nint queue)
     {
-        var pipeline = DecorationBlendPipeline.Value;
+        VerifyDecorationMaterialGpu(queue, DecorationMaterialPass.SparseBlend);
+        VerifyDecorationMaterialGpu(queue, DecorationMaterialPass.ColorAndNormal);
+        VerifyDecorationMaterialGpu(queue, DecorationMaterialPass.ColorAndNormal, true);
+        RequireHostObject(DecorationPackedPipeline.Value.Pipeline, "decoration packed channels probe pipeline");
+    }
+
+    private static void VerifyDecorationMaterialGpu(nint queue, DecorationMaterialPass pass,
+        bool texturedNormal = false)
+    {
+        var pipeline = GetDecorationMaterialPipeline(pass);
+        var normal = pass == DecorationMaterialPass.ColorAndNormal;
+        var secondarySlot = BitOperations.Log2(GetDecorationWritableSlots(pass));
 
         RequireHostObject(pipeline.Root, "decoration blend probe root");
         RequireHostObject(pipeline.Pipeline, "decoration blend probe pipeline");
 
         nint white = 0;
-        nint blue = 0;
         nint primary = 0;
         nint secondary = 0;
         nint targets = 0;
@@ -42,11 +53,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             white = CreateDecorationBlendProbeTexture(1, 1, BlendProbeLinearFormat);
-            blue = CreateDecorationBlendProbeTexture(1, 1, BlendProbeLinearFormat);
-            primary = CreateDecorationBlendProbeTexture(BlendProbeTargetExtent, BlendProbeMipCount, BlendProbeSrgbFormat);
-            secondary = CreateDecorationBlendProbeTexture(BlendProbeTargetExtent, BlendProbeMipCount, BlendProbeLinearFormat);
+            primary = CreateDecorationBlendProbeTexture(BlendProbeTargetExtent, BlendProbeMipCount,
+                BlendProbeSrgbFormat);
+            secondary = CreateDecorationBlendProbeTexture(BlendProbeTargetExtent, BlendProbeMipCount,
+                BlendProbeLinearFormat);
 
-            const uint targetViewCount = 7;
+            const uint targetViewCount = 6;
             const D3D12_DESCRIPTOR_HEAP_TYPE targetHeapType = D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
 
             targets = CreateEntityMaskProbeHeap(targetHeapType, targetViewCount);
@@ -61,14 +73,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             WriteDecorationBlendProbeTarget(white, BlendProbeLinearFormat, 0, views[0]);
-            WriteDecorationBlendProbeTarget(blue, BlendProbeLinearFormat, 0, views[1]);
-            WriteDecorationBlendProbeTarget(primary, BlendProbeSrgbFormat, 0, views[2]);
-            WriteDecorationBlendProbeTarget(primary, BlendProbeSrgbFormat, BlendProbeTargetMip, views[3]);
-            WriteDecorationBlendProbeTarget(0, BlendProbeLinearFormat, 0, views[4]);
-            WriteDecorationBlendProbeTarget(secondary, BlendProbeLinearFormat, 0, views[5]);
-            WriteDecorationBlendProbeTarget(secondary, BlendProbeLinearFormat, BlendProbeTargetMip, views[6]);
+            WriteDecorationBlendProbeTarget(primary, BlendProbeSrgbFormat, 0, views[1]);
+            WriteDecorationBlendProbeTarget(primary, BlendProbeSrgbFormat, BlendProbeTargetMip, views[2]);
+            WriteDecorationBlendProbeTarget(0, BlendProbeLinearFormat, 0, views[3]);
+            WriteDecorationBlendProbeTarget(secondary, BlendProbeLinearFormat, 0, views[4]);
+            WriteDecorationBlendProbeTarget(secondary, BlendProbeLinearFormat, BlendProbeTargetMip, views[5]);
 
-            using var utility = AcquireUtilityContext(DecorationBlendCompiler.UploadBytes, DecorationBlendCompiler.DescriptorCount);
+            using var utility = AcquireUtilityContext(DecorationBlendCompiler.UploadBytes,
+                DecorationBlendCompiler.DescriptorCount);
 
             if (!CreateIndexedUiHeap((uint)D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
                     DecorationBlendCompiler.DescriptorCount, out samplers))
@@ -76,29 +88,33 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidOperationException("Decoration blend probe sampler heap creation failed.");
             }
 
-            MapPlanarColorUpload(utility.Upload, PackDecorationBlendProbeMaterials());
-            WriteDecorationBlendProbeInputs(utility.Heap, samplers, white, blue);
+            MapPlanarColorUpload(utility.Upload,
+                normal ? PackDecorationNormalProbeMaterial(texturedNormal) : PackDecorationBlendProbeMaterials());
+            WriteDecorationBlendProbeInputs(utility.Heap, samplers, white, normal, texturedNormal);
 
             var whiteColor = stackalloc float[] { 1, 1, 1, 1 };
-            var blueColor = stackalloc float[] { 0, 0, 1, 1 };
             var sentinel = stackalloc float[] { 0, 0, 0, 1 };
 
             ClearDecorationBlendProbeTarget(utility.List, white, views[0], 0, whiteColor, AtlasShaderRead);
-            ClearDecorationBlendProbeTarget(utility.List, blue, views[1], 0, blueColor, AtlasShaderRead);
-            ClearDecorationBlendProbeTarget(utility.List, primary, views[2], 0, sentinel, ColorPassCommonState);
-            ClearDecorationBlendProbeTarget(utility.List, secondary, views[5], 0, sentinel, ColorPassCommonState);
+            ClearDecorationBlendProbeTarget(utility.List, primary, views[1], 0, sentinel, ColorPassCommonState);
+            ClearDecorationBlendProbeTarget(utility.List, secondary, views[4], 0, sentinel, ColorPassCommonState);
 
-            ReadOnlySpan<ColorPassAttachment> attachments =
-            [
-                new(0, primary, views[3].ptr, BlendProbeTargetMip, false),
-                new(0, 0, views[4].ptr, 0, false),
-                new(0, secondary, views[6].ptr, BlendProbeTargetMip, false)
-            ];
+            Span<ColorPassAttachment> attachments = stackalloc ColorPassAttachment[secondarySlot + 1];
+            attachments[0] = new ColorPassAttachment(0, primary, views[2].ptr, BlendProbeTargetMip, false);
+
+            for (var slot = 1; slot < secondarySlot; slot++)
+            {
+                attachments[slot] = new ColorPassAttachment(0, 0, views[3].ptr, 0, false);
+            }
+
+            attachments[secondarySlot] =
+                new ColorPassAttachment(0, secondary, views[5].ptr, BlendProbeTargetMip, false);
             var viewport = new D3D12_VIEWPORT
                 { Width = BlendProbeDrawExtent, Height = BlendProbeDrawExtent, MaxDepth = 1 };
             var scissor = new RECT { right = BlendProbeDrawExtent, bottom = BlendProbeDrawExtent };
 
-            RecordDecorationMaterialDraw(utility, (ID3D12DescriptorHeap*)samplers, attachments, viewport, scissor, blend: true);
+            RecordDecorationMaterialDraw(utility, (ID3D12DescriptorHeap*)samplers, attachments, viewport, scissor,
+                pass);
 
             var footprints = stackalloc D3D12_PLACED_SUBRESOURCE_FOOTPRINT[2 * BlendProbeMipCount];
             var bytes = PlanDecorationBlendProbeReadback(primary, 0, footprints);
@@ -119,13 +135,15 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var commands = (ID3D12GraphicsCommandList*)utility.List;
 
                 CopyEntityMaskProbePlane(commands, primary, (uint)mip, readback, footprints[mip]);
-                CopyEntityMaskProbePlane(commands, secondary, (uint)mip, readback, footprints[BlendProbeMipCount + mip]);
+                CopyEntityMaskProbePlane(commands, secondary, (uint)mip, readback,
+                    footprints[BlendProbeMipCount + mip]);
             }
 
             utility.SubmitAndWait(queue);
-            VerifyDecorationBlendProbeReadback(readback, bytes, footprints);
+            VerifyDecorationBlendProbeReadback(readback, bytes, footprints, normal, texturedNormal, secondarySlot);
 
-            Console.WriteLine("[graphics-probe] Decoration blend two-layer primary and secondary mip pixels passed GPU readback.");
+            Console.WriteLine($"[graphics-probe] {GetDecorationPassName(pass)} mip pixels passed GPU readback " +
+                              $"(texturedNormal={texturedNormal}).");
         }
         finally
         {
@@ -134,9 +152,51 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReleaseHostObject(targets);
             ReleaseHostObject(secondary);
             ReleaseHostObject(primary);
-            ReleaseHostObject(blue);
             ReleaseHostObject(white);
         }
+    }
+
+    private static byte[] PackDecorationNormalProbeMaterial(bool texturedNormal)
+    {
+        const uint layerCount = 1;
+        const int mipExtentOffset = 0x10;
+        const int materialEndOffset = 0x7C;
+        const int primaryColorOffset = 0x04;
+        const int packedNormalOffset = 0x14;
+        const int materialFlagsOffset = 0x50;
+        const int opacityOffset = 0xAC;
+        const int saturationOffset = 0xBC;
+        const int normalScaleXOffset = 0x110;
+        const uint constantPrimaryColor = 0x00100000;
+        const uint useNormalTexture = 0x00200000;
+        const uint bypassProjection = 0x40000000;
+        const uint opaqueRed = 0xFF0000FF;
+        const uint flatNormal = 0x00FF0000;
+        var constants = new byte[DecorationAtlasCompiler.ConstantBytes];
+        var material = new byte[DecorationAtlasCompiler.MaterialBytes];
+        var upload = new byte[DecorationAtlasCompiler.UploadBytes];
+        var flags = constantPrimaryColor | bypassProjection | (texturedNormal ? useNormalTexture : 0U);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(constants, layerCount);
+        BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(mipExtentOffset), BlendProbeDrawExtent);
+        BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(materialEndOffset), layerCount);
+        BinaryPrimitives.WriteUInt32LittleEndian(material.AsSpan(primaryColorOffset), opaqueRed);
+        BinaryPrimitives.WriteUInt32LittleEndian(material.AsSpan(packedNormalOffset), flatNormal);
+        BinaryPrimitives.WriteUInt32LittleEndian(material.AsSpan(materialFlagsOffset), flags);
+        BinaryPrimitives.WriteSingleLittleEndian(material.AsSpan(opacityOffset), 1.0f);
+        BinaryPrimitives.WriteSingleLittleEndian(material.AsSpan(saturationOffset), 1.0f);
+        BinaryPrimitives.WriteSingleLittleEndian(material.AsSpan(normalScaleXOffset), texturedNormal ? 1.0f : 0.0f);
+
+        if (!DecorationNormalCompiler.TryPack(constants, material, upload, out var begin, out var end, out _, out _,
+                out var readsColor, out var readsNormal, out var reason) ||
+            begin != 0 || end != layerCount || readsColor || readsNormal ||
+            DecorationNormalCompiler.NeedsPrimaryTexture(material) ||
+            DecorationNormalCompiler.NeedsNormalTexture(material) != texturedNormal)
+        {
+            throw new InvalidOperationException($"Decoration color/normal probe fixture rejected: {reason}.");
+        }
+
+        return upload;
     }
 
     private static byte[] PackDecorationBlendProbeMaterials()
@@ -152,12 +212,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         BinaryPrimitives.WriteUInt32LittleEndian(constants, layerCount);
         BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(0x10), BlendProbeDrawExtent);
-        BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(0x40), DecorationBlendCompiler.SecondaryBaseDescriptor);
+        BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(0x40),
+            DecorationBlendCompiler.SecondaryBaseDescriptor);
         BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(0x7C), layerCount);
 
         for (var index = 0; index < layerCount; index++)
         {
-            var layer = materials.AsSpan(index * DecorationBlendCompiler.MaterialBytes, DecorationBlendCompiler.MaterialBytes);
+            var layer = materials.AsSpan(index * DecorationBlendCompiler.MaterialBytes,
+                DecorationBlendCompiler.MaterialBytes);
             var primaryColor = index == 0 ? red : green;
 
             BinaryPrimitives.WriteUInt32LittleEndian(layer[0x24..], index == 0 ? yellow : red);
@@ -212,7 +274,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         _host->CreateRenderTargetView((ID3D12Resource*)resource, &view, descriptor);
     }
 
-    private static void ClearDecorationBlendProbeTarget(nint list, nint resource, D3D12_CPU_DESCRIPTOR_HANDLE descriptor,
+    private static void ClearDecorationBlendProbeTarget(nint list, nint resource,
+        D3D12_CPU_DESCRIPTOR_HANDLE descriptor,
         uint mip, float* color, uint after)
     {
         TransitionHostResource(list, resource, ColorPassCommonState, ColorPassTargetState, mip);
@@ -220,12 +283,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         TransitionHostResource(list, resource, ColorPassTargetState, after, mip);
     }
 
-    private static void WriteDecorationBlendProbeInputs(nint views, nint samplers, nint white, nint blue)
+    private static void WriteDecorationBlendProbeInputs(nint views, nint samplers, nint white,
+        bool normal, bool texturedNormal)
     {
         var texture = ((ID3D12DescriptorHeap*)views)->GetCPUDescriptorHandleForHeapStart();
         var filter = ((ID3D12DescriptorHeap*)samplers)->GetCPUDescriptorHandleForHeapStart();
-        var viewStride = _host->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        var filterStride = _host->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+        var viewStride =
+            _host->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        var filterStride =
+            _host->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
         var description = new D3D12_SHADER_RESOURCE_VIEW_DESC
         {
             Format = BlendProbeLinearFormat,
@@ -240,8 +306,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var resource = slot switch
             {
-                DecorationBlendCompiler.SecondaryBaseDescriptor => blue,
-                DecorationBlendCompiler.LayerDescriptorStart or DecorationBlendCompiler.LayerDescriptorStart + 1 => white,
+                DecorationNormalCompiler.LayerDescriptorStart + 1 when texturedNormal => white,
+                DecorationBlendCompiler.LayerDescriptorStart or DecorationBlendCompiler.LayerDescriptorStart + 1
+                    when !normal => white,
                 _ => 0
             };
 
@@ -280,7 +347,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void VerifyDecorationBlendProbeReadback(nint readback, ulong bytes,
-        D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprints)
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprints, bool normal, bool texturedNormal, int secondarySlot)
     {
         var resource = (ID3D12Resource*)readback;
         var range = new D3D12_RANGE { End = checked((nuint)bytes) };
@@ -295,16 +362,26 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidOperationException("Decoration blend probe readback map returned null.");
             }
 
+            ReadOnlySpan<byte> primary = normal ? [255, 0, 0, 255] : [188, 188, 0, 255];
+            ReadOnlySpan<byte> secondary = normal ? [128, 128, 255, 255] : [255, 128, 0, 255];
+
+            if (texturedNormal)
+            {
+                secondary = [255, 128, 255, 255];
+            }
+
             for (var target = 0; target < 2; target++)
             {
+                var slot = target == 0 ? 0 : secondarySlot;
+                var drawnPixel = target == 0 ? primary : secondary;
+
                 for (var mip = 0; mip < BlendProbeMipCount; mip++)
                 {
-                    ReadOnlySpan<byte> expected = mip == 0 ? [0, 0, 0, 255] :
-                        target == 0 ? [188, 188, 0, 255] : [128, 0, 128, 255];
+                    var expected = mip == 0 ? [0, 0, 0, 255] : drawnPixel;
                     var extent = BlendProbeTargetExtent >> mip;
                     var footprint = footprints[target * BlendProbeMipCount + mip];
 
-                    VerifyDecorationBlendProbePixels((byte*)mapped, footprint, extent, expected, target, mip);
+                    VerifyDecorationBlendProbePixels((byte*)mapped, footprint, extent, expected, slot, mip);
                 }
             }
         }
@@ -330,7 +407,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 if (Math.Abs(pixels[offset] - expected[offset % BlendProbeChannels]) > channelTolerance)
                 {
                     throw new InvalidOperationException(
-                        $"Decoration blend probe pixel differs: target={target * 2}, mip={mip}, row={row}, byte={offset}.");
+                        $"Decoration blend probe pixel differs: target={target}, mip={mip}, row={row}, byte={offset}.");
                 }
             }
         }

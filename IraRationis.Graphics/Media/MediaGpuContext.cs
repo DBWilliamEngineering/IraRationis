@@ -89,6 +89,7 @@ public sealed unsafe class MediaGpuContext : IDisposable
         }
 
         _disposed = true;
+
         // Presenters hold separate COM references and drain their own GPU fences.
         // Only the cache's references are released here.
         foreach (var entry in _pipelines.Values)

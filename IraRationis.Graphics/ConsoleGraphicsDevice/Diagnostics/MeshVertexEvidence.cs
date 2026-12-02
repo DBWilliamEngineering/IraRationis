@@ -10,7 +10,7 @@ using IraRationis.Shaders.Mesh;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
-public static unsafe partial class ConsoleGraphicsDevice
+public static partial class ConsoleGraphicsDevice
 {
     private const int MaximumMeshVertexCaptureBytes = 8 * 1024 * 1024;
 

@@ -1,15 +1,15 @@
 /*
-* @file        PresentationProbeWindow.cs
-* @description Owns the synthetic presentation probe window on the calling thread.
-* @author      Damon William
-* @date        2026-11-27
-*
-* See the repository license and attribution notices.
-*/
+ * @file        PresentationProbeWindow.cs
+ * @description Owns the synthetic presentation probe window on the calling thread.
+ * @author      Damon William
+ * @date        2026-11-27
+ *
+ * See the repository license and attribution notices.
+ */
 
 using System.Runtime.InteropServices;
 using TerraFX.Interop.Windows;
-using Win32 = global::TerraFX.Interop.Windows.Windows;
+using Win32 = TerraFX.Interop.Windows.Windows;
 
 namespace IraRationis.Graphics.Presentation;
 
@@ -19,10 +19,14 @@ internal sealed unsafe class PresentationProbeWindow : IDisposable
     private const string Title = "Ira Rationis | First Light | Synthetic frame probe";
     private const int SystemArrowCursorId = 32512;
     private const int DefaultWindowCoordinate = int.MinValue;
-    private bool _ownsClass;
     private HINSTANCE _instance;
+    private bool _ownsClass;
 
-    internal HWND Handle { get; private set; }
+    internal HWND Handle
+    {
+        get;
+        private set;
+    }
 
     internal bool IsOpen
     {
@@ -32,9 +36,29 @@ internal sealed unsafe class PresentationProbeWindow : IDisposable
         }
     }
 
+    public void Dispose()
+    {
+        if (IsOpen)
+        {
+            _ = Win32.DestroyWindow(Handle);
+        }
+
+        Handle = default;
+
+        if (_ownsClass)
+        {
+            fixed (char* className = ClassName)
+            {
+                _ = Win32.UnregisterClassW(className, _instance);
+            }
+
+            _ownsClass = false;
+        }
+    }
+
     internal int Create(int width, int height)
     {
-        _instance = (HINSTANCE)Win32.GetModuleHandleW(null);
+        _instance = Win32.GetModuleHandleW(null);
 
         fixed (char* className = ClassName, title = Title)
         {
@@ -85,26 +109,6 @@ internal sealed unsafe class PresentationProbeWindow : IDisposable
         {
             _ = Win32.TranslateMessage(&message);
             _ = Win32.DispatchMessageW(&message);
-        }
-    }
-
-    public void Dispose()
-    {
-        if (IsOpen)
-        {
-            _ = Win32.DestroyWindow(Handle);
-        }
-
-        Handle = default;
-
-        if (_ownsClass)
-        {
-            fixed (char* className = ClassName)
-            {
-                _ = Win32.UnregisterClassW(className, _instance);
-            }
-
-            _ownsClass = false;
         }
     }
 

@@ -136,7 +136,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                     if (!float.IsFinite(actual) || absoluteError > maximumAllowedTexelAbsoluteError)
                     {
                         throw new InvalidOperationException(
-                            $"Curve LUT probe ({segments} segments) texel {index} expected {expected:R} and read {actual:R}. " +
+                            $"Curve LUT probe ({segments} segments) texel {index} expected {expected:R} and read {actual:R}. "
+                            +
                             $"Absolute error {absoluteError:R} has a limit of {maximumAllowedTexelAbsoluteError:R}.");
                     }
 

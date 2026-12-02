@@ -7,4 +7,7 @@
 
 namespace IraRationis.Graphics.Drawing.Models;
 
-internal readonly record struct MeshStencilBindings(MeshGuestBuffer Materials, MeshGuestBuffer Geometry, ulong ConstantsAddress);
+internal readonly record struct MeshStencilBindings(
+    MeshGuestBuffer Materials,
+    MeshGuestBuffer Geometry,
+    ulong ConstantsAddress);

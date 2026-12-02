@@ -43,9 +43,9 @@ internal sealed class IndexedUiUpload(
     public readonly int VertexConstantBytes = vertexConstantBytes;
     public readonly ConstantDescriptor VertexConstants = vertexConstants;
     public readonly int VertexOffset = vertexOffset;
+    public IndexedUiCoverageParameters Coverage;
 
     public int Phase;
-    public IndexedUiCoverageParameters Coverage;
     public IndexedUiCoverageParameters? UnoccludedOriginalCoverage;
 
     public bool Dither

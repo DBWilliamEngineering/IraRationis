@@ -39,7 +39,7 @@ public readonly record struct SparseColorOutputLayout(int BoundSlots, byte Shade
 
         var boundSlots = Read(formats, FormatRecordBytes - sizeof(uint));
 
-        if (boundSlots is 0 or > MaximumTargets || (outputs >> (int)boundSlots) != 0)
+        if (boundSlots is 0 or > MaximumTargets || outputs >> (int)boundSlots != 0)
         {
             return false;
         }

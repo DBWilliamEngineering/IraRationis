@@ -74,7 +74,8 @@ internal static class CachedPipelineStateContracts
             layout.SampleMask != uint.MaxValue || layout.SampleCount != 1 ||
             layout.VertexInputs is not [{ Name: "POSITION", Format: Rg32Float }])
         {
-            throw new InvalidOperationException("Cached graphics metadata did not preserve the authored pipeline layout.");
+            throw new InvalidOperationException(
+                "Cached graphics metadata did not preserve the authored pipeline layout.");
         }
 
         metadata[TargetFormatsOffset + 1] = Rgba8Unorm;
@@ -118,7 +119,8 @@ internal static class CachedPipelineStateContracts
         if (!CachedComputeDispatchLayout.TryRead(metadata, out var dispatch) ||
             dispatch is not { ThreadsX: 32, ThreadsY: 1, ThreadsZ: 1, Wave32: true })
         {
-            throw new InvalidOperationException("Cached compute metadata did not preserve the authored dispatch shape.");
+            throw new InvalidOperationException(
+                "Cached compute metadata did not preserve the authored dispatch shape.");
         }
 
         BinaryPrimitives.WriteUInt16LittleEndian(group[(2 * sizeof(ushort))..], ushort.MaxValue);
@@ -149,7 +151,8 @@ internal static class CachedPipelineStateContracts
 
         if (!CachedLutRootLayout.MatchesSignature(root) || CachedLutRootLayout.MatchesSignature(root[..^1]))
         {
-            throw new InvalidOperationException("Cached LUT root tables did not preserve their validated range bounds.");
+            throw new InvalidOperationException(
+                "Cached LUT root tables did not preserve their validated range bounds.");
         }
     }
 }

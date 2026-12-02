@@ -11,6 +11,7 @@ using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Shaders.Containers;
+using IraRationis.Shaders.Mesh;
 using IraRationis.Shaders.Native;
 using IraRationis.Shaders.Scalar;
 
@@ -87,7 +88,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
             }
 
-            WriteDrawEvidence(report, state, directory, draw, includeVertexFetchProbe: draw.HasValue);
+            WriteDrawEvidence(report, state, directory, draw, draw.HasValue);
 
             if (!draw.HasValue)
             {
@@ -404,12 +405,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (root != null)
                 {
-                    WriteResourceLayout(report, root, program, includeDescriptorBytes: directory != null);
+                    WriteResourceLayout(report, root, program, directory != null);
                 }
 
-                if (directory != null && (shader.Stage is 24 or 2) && program.Code.Length <= 1024 * 1024)
+                if (directory != null && shader.Stage is 24 or 2 && program.Code.Length <= 1024 * 1024)
                 {
-                    File.WriteAllBytes(Path.Combine(directory, $"native-{shader.Hash}-{program.Stage}.bin"), program.Code);
+                    File.WriteAllBytes(Path.Combine(directory, $"native-{shader.Hash}-{program.Stage}.bin"),
+                        program.Code);
                 }
 
                 if (directory != null && program.StageMetadata.Length <= 16384)
@@ -541,7 +543,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void VerifyDrawEvidence()
     {
-        IraRationis.Shaders.Mesh.MeshPrimitivePacking.VerifyContract();
+        MeshPrimitivePacking.VerifyContract();
 
         using var report = new StringWriter(CultureInfo.InvariantCulture);
 

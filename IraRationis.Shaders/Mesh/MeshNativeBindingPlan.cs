@@ -1,16 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 using IraRationis.Shaders.Native;
 using IraRationis.Shaders.Native.Models;
 
 namespace IraRationis.Shaders.Mesh;
 
 /// <summary>Binding plan for the existing verified decoration shader pair only.</summary>
-public sealed record MeshNativeBindingPlan(uint TableSlot, ulong MaterialOffset, ulong GeometryOffset,
-    ulong TextureOffset, ulong ConstantOffset, uint RootSrvSlot)
+public sealed record MeshNativeBindingPlan(
+    uint TableSlot,
+    ulong MaterialOffset,
+    ulong GeometryOffset,
+    ulong TextureOffset,
+    ulong ConstantOffset,
+    uint RootSrvSlot)
 {
     public static bool TryCreate(ReadOnlySpan<NativeResourceBinding> resources, out MeshNativeBindingPlan? plan)
     {
         plan = null;
+
         if (!NativeBindingMetadata.TryFindUnique(resources, 0, 149, 3, out var material) ||
             !NativeBindingMetadata.TryFindUnique(resources, 0, 81, 3, out var geometry) ||
             !NativeBindingMetadata.TryFindUnique(resources, 0, 154, 3, out var texture) ||
@@ -29,15 +36,19 @@ public sealed record MeshNativeBindingPlan(uint TableSlot, ulong MaterialOffset,
         {
             return false;
         }
+
         // IRX's currently supported guest view heap uses a 32-byte stride even for CBVs.
         // Different table offsets are allowed only when they name separate aligned slots.
         ulong[] offsets = [materialOffset, geometryOffset, textureOffset, constantOffset];
+
         if (offsets.Any(static offset => (offset & 31UL) != 0) || offsets.Distinct().Count() != offsets.Length)
         {
             return false;
         }
+
         plan = new MeshNativeBindingPlan(material.Slot, materialOffset, geometryOffset,
             textureOffset, constantOffset, root.Slot);
+
         return true;
     }
 }

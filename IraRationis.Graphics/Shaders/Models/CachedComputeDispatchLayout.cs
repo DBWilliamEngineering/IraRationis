@@ -9,7 +9,11 @@ using System.Buffers.Binary;
 
 namespace IraRationis.Graphics.Shaders.Models;
 
-public readonly record struct CachedComputeDispatchLayout(ushort ThreadsX, ushort ThreadsY, ushort ThreadsZ, ushort Flags)
+public readonly record struct CachedComputeDispatchLayout(
+    ushort ThreadsX,
+    ushort ThreadsY,
+    ushort ThreadsZ,
+    ushort Flags)
 {
     private const int StateBytes = 28;
     private const uint StateVersion = 0x4005CF00;
