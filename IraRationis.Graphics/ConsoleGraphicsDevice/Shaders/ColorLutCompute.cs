@@ -345,7 +345,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             return TryRecordDecorationDilation(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
         }
 
-        if (metadata.Hash is CapturedBlockEncoderCompiler.ContainerHash or Bc7BlockEncoderCompiler.ContainerHash)
+        if (metadata.Hash is CapturedBlockEncoderCompiler.ContainerHash or Bc7BlockEncoderCompiler.ContainerHash ||
+            NativeBlockProgramCompiler.IsSupportedContainer(metadata.Hash))
         {
             return TryRecordCapturedBlockEncoder(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
         }

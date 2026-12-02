@@ -63,9 +63,16 @@ internal static class ShaderCorpusEvidence
         try
         {
             var records = NativeBindingMetadata.ReadArchiveResources(program.UsedResources);
-            bindingLayout = NativeTextureBlockLayout.TryRead(program, out _)
-                ? "image-to-block"
-                : records.Length == 0 ? "none" : "decoded";
+            if (NativeTextureBlockLayout.TryReadCandidate(program, records, out var blockLayout, out var outputRegister))
+            {
+                bindingLayout = blockLayout.IsLegacyLayout
+                    ? "image-to-block"
+                    : $"image-to-block-candidate:u{outputRegister}@{blockLayout.OutputOffset}:b5@{blockLayout.ConstantsOffset}";
+            }
+            else
+            {
+                bindingLayout = records.Length == 0 ? "none" : "decoded";
+            }
 
             foreach (var record in records)
             {

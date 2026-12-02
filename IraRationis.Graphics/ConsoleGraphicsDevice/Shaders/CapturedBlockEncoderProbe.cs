@@ -19,6 +19,38 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private static void VerifyCapturedBlockEncoderGpu(nint queue)
     {
+        var nativeFixture = Environment.GetEnvironmentVariable("IRX_NATIVE_BLOCK_PROBE_SHADER");
+
+        if (!string.IsNullOrWhiteSpace(nativeFixture))
+        {
+            var nativeFile = new FileInfo(nativeFixture);
+
+            if (!nativeFile.Exists || nativeFile.Length is 0 or > (8L << 20))
+            {
+                throw new InvalidDataException("Native block probe requires a local captured shader container.");
+            }
+
+            var nativeShader = File.ReadAllBytes(nativeFile.FullName);
+            var nativeHash = Convert.ToHexString(SHA256.HashData(nativeShader));
+
+            if (!NativeBlockProgramCompiler.IsSupportedContainer(nativeHash) ||
+                !TryGetNativeBlockLayout(nativeHash, nativeShader, out _))
+            {
+                throw new InvalidDataException("Native block probe shader identity or lowering refused.");
+            }
+
+            VerifyCapturedBlockEncoderExtentGpu(queue, 256, 3, 0, false, nativeHash);
+            VerifyCapturedBlockEncoderExtentGpu(queue, 32, 1, 1, false, nativeHash);
+            VerifyCapturedBlockEncoderExtentGpu(queue, 24, 1, 0, false, nativeHash);
+            VerifyCapturedBlockEncoderExtentGpu(queue, 4, 1, 0, false, nativeHash);
+
+            if (nativeHash != NativeBlockProgramCompiler.OpaqueBc1Container)
+            {
+                VerifyCapturedBlockEncoderExtentGpu(queue, 2, 1, 0, false, nativeHash);
+                VerifyCapturedBlockEncoderExtentGpu(queue, 1, 1, 0, false, nativeHash);
+            }
+        }
+
         var bc7Fixture = Environment.GetEnvironmentVariable("IRX_BC7_PROBE_SHADER");
 
         if (!string.IsNullOrWhiteSpace(bc7Fixture))
@@ -148,8 +180,12 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void VerifyCapturedBlockEncoderExtentGpu(nint queue, uint width, uint inputMip, uint outputMip,
-        bool encodeBc7 = false)
+        bool encodeBc7 = false, string? nativeHash = null)
     {
+        var inputFormat = nativeHash == null ? 29U : 28U;
+        var outputFormat = nativeHash != null && NativeBlockProgramCompiler.IsNarrow(nativeHash) ? 17U : 3U;
+        var blockWords = outputFormat == 17 ? 2 : 4;
+        var blockBytes = blockWords * sizeof(uint);
         var blocks = (width + 3U) / 4U;
         var groups = (blocks + 7U) / 8U;
         nint source = 0, output = 0, rtvs = 0, readback = 0;
@@ -157,11 +193,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             var from = RasterTexture(checked((int)(width << (int)inputMip)), checked((int)(width << (int)inputMip)), 1);
-            from.Format = 29;
+            from.Format = inputFormat;
             from.MipLevels = checked((ushort)(inputMip + 1));
             var to = RasterTexture(checked((int)(blocks << (int)outputMip)), checked((int)(blocks << (int)outputMip)),
                 4);
-            to.Format = 3;
+            to.Format = outputFormat;
             to.MipLevels = checked((ushort)(outputMip + 1));
             CheckHostResult(CreateHostResource(from, 1, 0, &source), "block probe SRGB input");
             CheckHostResult(CreateHostResource(to, 1, 0, &output), "block probe UINT output");
@@ -171,7 +207,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var rtv = ((ID3D12DescriptorHeap*)rtvs)->GetCPUDescriptorHandleForHeapStart();
             var view = new D3D12_RENDER_TARGET_VIEW_DESC
             {
-                Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+                Format = (DXGI_FORMAT)inputFormat,
                 ViewDimension = D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2D
             };
             view.Anonymous.Texture2D.MipSlice = inputMip;
@@ -182,7 +218,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             uint rows = 0;
             _host->GetCopyableFootprints(&desc, outputMip, 1, 0, &footprint, &rows, &rowBytes, &total);
 
-            if (rows != blocks || rowBytes != (ulong)blocks * 16 || footprint.Footprint.RowPitch < rowBytes ||
+            if (rows != blocks || rowBytes != (ulong)blocks * (uint)blockBytes || footprint.Footprint.RowPitch < rowBytes ||
                 footprint.Offset > total || (ulong)(blocks - 1) * footprint.Footprint.RowPitch + rowBytes
                 > total - footprint.Offset)
             {
@@ -231,7 +267,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 TransitionHostResource(utility.List, source, ColorPassTargetState, 0, inputMip);
                 RecordCapturedBlockDispatch(utility.List, utility.Heap, utility.Upload, source, output, inputMip,
-                    outputMip, groups, groups, encodeBc7);
+                    outputMip, groups, groups, encodeBc7, nativeHash, inputFormat, outputFormat);
                 TransitionHostResource(utility.List, output, 0, CopySource, outputMip);
                 CopyEntityMaskProbePlane(commands, output, outputMip, readback, footprint);
                 TransitionHostResource(utility.List, output, CopySource, 0, outputMip);
@@ -257,9 +293,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                         for (var x = 0U; x < blocks; x++)
                         {
-                            var words = new ReadOnlySpan<uint>((uint*)row + 4 * x, 4);
+                            var words = new ReadOnlySpan<uint>((uint*)row + blockWords * (long)x, blockWords);
 
-                            if (encodeBc7)
+                            if (nativeHash != null)
+                            {
+                                VerifyNativeBlockTexels(words, mode, outputFormat == 17);
+                            }
+                            else if (encodeBc7)
                             {
                                 VerifyBc7Mode6Texels(words, mode, width == 4);
                             }
@@ -280,7 +320,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
             }
 
-            Console.WriteLine($"[graphics-probe] IRX-BLOCK {(encodeBc7 ? "BC7 Mode 6 texels" : "BC3 packed blocks")} passed GPU readback; "
+            Console.WriteLine($"[graphics-probe] IRX-BLOCK {BlockEncoderName(encodeBc7, nativeHash)} passed GPU readback; "
                               +
                               $"{width}x{width} -> {blocks}x{blocks}; inputMip={inputMip}; outputMip={outputMip}; groups={groups}x{groups}; 2 modes.");
         }
@@ -290,6 +330,62 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReleaseHostObject(rtvs);
             ReleaseHostObject(output);
             ReleaseHostObject(source);
+        }
+    }
+
+    // Decode the actual compressed texels, not just the dispatch/fence result.
+    // The authored solid-color fixtures are deliberately exact at the endpoints.
+    private static void VerifyNativeBlockTexels(ReadOnlySpan<uint> words, int mode, bool narrow)
+    {
+        if (narrow)
+        {
+            var endpoint0 = words[0] & 0xffffU;
+            var endpoint1 = words[0] >> 16;
+            var expected = mode == 0 ? 0x07e0U : 0xf800U;
+
+            for (var texel = 0; texel < 16; texel++)
+            {
+                var selector = (words[1] >> (2 * texel)) & 3U;
+
+                // Solid endpoint colors must reproduce exactly. A selector that blends
+                // identical endpoints is valid; transparent index 3 is not.
+                if (selector == 0 && endpoint0 == expected || selector == 1 && endpoint1 == expected ||
+                    selector >= 2 && endpoint0 == expected && endpoint1 == expected && selector != 3)
+                {
+                    continue;
+                }
+
+                throw new InvalidOperationException($"BC1 solid probe mismatch at {texel}: {words[0]:X8} {words[1]:X8}.");
+            }
+
+            return;
+        }
+
+        // Two independent BC4 UNORM blocks: selector 0/1 select endpoints,
+        // 2..7 follow the standard 8-entry / 6-entry interpolation rule.
+        for (var channel = 0; channel < 2; channel++)
+        {
+            var block = (ulong)words[channel * 2] | (ulong)words[channel * 2 + 1] << 32;
+            var a = (int)(block & 255U);
+            var b = (int)((block >> 8) & 255U);
+            var expected = channel == (mode == 0 ? 1 : 0) ? 255 : 0;
+
+            for (var texel = 0; texel < 16; texel++)
+            {
+                var index = (int)((block >> (16 + 3 * texel)) & 7U);
+                var decoded = index switch
+                {
+                    0 => a, 1 => b,
+                    _ when a > b => ((8 - index) * a + (index - 1) * b) / 7,
+                    6 => 0, 7 => 255,
+                    _ => ((6 - index) * a + (index - 1) * b) / 5
+                };
+
+                if (Math.Abs(decoded - expected) > 1)
+                {
+                    throw new InvalidOperationException($"Two-channel block probe mismatch: channel={channel}; texel={texel}; decoded={decoded}.");
+                }
+            }
         }
     }
 

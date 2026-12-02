@@ -2,6 +2,7 @@
 
 using System.Buffers.Binary;
 using IraRationis.Shaders.Mesh;
+using IraRationis.Shaders.Native.Models;
 
 namespace IraRationis.Shaders.Native;
 
@@ -9,6 +10,8 @@ internal static class NativeBindingContracts
 {
     internal static void Verify()
     {
+        VerifyTextureBlockBindings();
+
         uint[] words =
         [
             0x300, 0, 149, 304, 0x10904, 0x300, 8, 81, 1, 0x10904,
@@ -68,5 +71,81 @@ internal static class NativeBindingContracts
         }
 
         throw new InvalidOperationException("Malformed cached binding count accepted.");
+    }
+
+    private static void VerifyTextureBlockBindings()
+    {
+        // Authored metadata fixtures: no title code or captured resource data.
+        NativeResourceBinding[] bindings =
+        [
+            new(0, 3, 0, 71, 4, 8, 4, 0),
+            new(1, 4, 0, 0, 0, 4, 0, 0),
+            new(3, 3, 8, 7, 4, 8, 4, 0),
+            new(2, 3, 16, 5, 0, 4, 4, 0)
+        ];
+
+        if (!NativeTextureBlockLayout.TryReadBindings(bindings, out var legacy, out var register) ||
+            legacy != new NativeTextureBlockLayout(0, 32, 64) || !legacy.IsLegacyLayout || register != 7)
+        {
+            throw new InvalidOperationException("Original image-to-block metadata contract failed.");
+        }
+
+        bindings[3] = bindings[3] with { TableDword = 24 };
+
+        if (!NativeTextureBlockLayout.TryReadBindings(bindings, out var extended, out register) ||
+            extended != new NativeTextureBlockLayout(0, 32, 96) || extended.IsLegacyLayout || register != 7)
+        {
+            throw new InvalidOperationException("Extended image-to-block metadata contract failed.");
+        }
+
+        bindings[2] = bindings[2] with { Register = 6, TableDword = 16 };
+
+        if (!NativeTextureBlockLayout.TryReadBindings(bindings, out var narrow, out register) ||
+            narrow != new NativeTextureBlockLayout(0, 64, 96) || narrow.IsLegacyLayout || register != 6)
+        {
+            throw new InvalidOperationException("Alternate UAV image-to-block metadata contract failed.");
+        }
+
+        Array.Reverse(bindings);
+
+        if (!NativeTextureBlockLayout.TryReadBindings(bindings, out var reordered, out register) ||
+            reordered != narrow || register != 6)
+        {
+            throw new InvalidOperationException("Image-to-block metadata depends on record order.");
+        }
+
+        Array.Reverse(bindings);
+        var output = bindings[2];
+        var constants = bindings[3];
+        bindings[2] = output with { TableDword = 8 };
+        ExpectTextureBlockRefused(bindings);
+        bindings[2] = output with { DescriptorDwords = 4 };
+        ExpectTextureBlockRefused(bindings);
+        bindings[2] = output with { ShapeOrStride = 1 };
+        ExpectTextureBlockRefused(bindings);
+        bindings[2] = output with { Slot = 1 };
+        ExpectTextureBlockRefused(bindings);
+        bindings[2] = output with { UserData = 5 };
+        ExpectTextureBlockRefused(bindings);
+        bindings[2] = output;
+        bindings[3] = constants with { TableDword = 16 };
+        ExpectTextureBlockRefused(bindings);
+        bindings[3] = output;
+        ExpectTextureBlockRefused(bindings);
+        bindings[3] = constants;
+        bindings[1] = bindings[1] with { DescriptorDwords = 8 };
+        ExpectTextureBlockRefused(bindings);
+        ExpectTextureBlockRefused(bindings.AsSpan(0, 3));
+
+        Console.WriteLine("Native image-to-block metadata candidates and strict legacy layout contracts passed (CPU only).");
+    }
+
+    private static void ExpectTextureBlockRefused(ReadOnlySpan<NativeResourceBinding> bindings)
+    {
+        if (NativeTextureBlockLayout.TryReadBindings(bindings, out var layout, out var register) ||
+            layout != default || register != 0)
+        {
+            throw new InvalidOperationException("Invalid image-to-block metadata accepted or leaked a binding plan.");
+        }
     }
 }

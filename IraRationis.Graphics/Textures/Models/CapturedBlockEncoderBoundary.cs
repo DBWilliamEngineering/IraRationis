@@ -20,4 +20,7 @@ internal sealed record CapturedBlockEncoderBoundary(
     ulong InputAddress,
     ulong OutputAddress,
     TextureTransferBackingProof? BackingProof,
-    bool EncodeBc7);
+    bool EncodeBc7,
+    string? NativeEncoderHash = null,
+    uint InputFormat = 29,
+    uint OutputFormat = 3);
