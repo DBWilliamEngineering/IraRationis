@@ -56,18 +56,24 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (!readSource)
             {
                 var failure = "CPU fallback authority unavailable";
+
                 if (allowUnorderedAccess || !VerifyCpuTextureFallbackAuthority(resource) ||
                     !TryGatherTexturePages(plan, selection, resource->Address, source, Environment.SystemPageSize,
                         TryReadGuestMemory, out failure))
                 {
-                    Console.Error.WriteLine($"[graphics] Texture upload refused: {failure}; generation={resource->Generation}; " +
+                    Console.Error.WriteLine(
+                        $"[graphics] Texture upload refused: {failure}; generation={resource->Generation}; " +
                         $"address=0x{resource->Address:X}; format={resource->Description.Format}; " +
                         $"layout=0x{resource->Description.Layout:X}; view={selection}; allocationBytes={plan.Layout.Size}.");
+
                     return false;
                 }
+
                 if (!VerifyCpuTextureFallbackAuthority(resource))
                 {
-                    Console.Error.WriteLine("[graphics] Texture CPU authority changed during the active-page snapshot.");
+                    Console.Error.WriteLine(
+                        "[graphics] Texture CPU authority changed during the active-page snapshot.");
+
                     return false;
                 }
             }

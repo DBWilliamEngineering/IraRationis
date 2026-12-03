@@ -559,7 +559,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* bytes = blob)
             {
-                var resultCode = (int)CreateWorkbenchRootSignature(0, bytes, (nuint)blob.Length, &iid, &root);
+                var resultCode = CreateWorkbenchRootSignature(0, bytes, (nuint)blob.Length, &iid, &root);
 
                 if (resultCode < 0 || root == null)
                 {
@@ -1101,6 +1101,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 continue;
             }
+
             var mip = plane.Mips[index % plane.Mips.Length];
             var sliceOffset = (ulong)(index / plane.Mips.Length) * plane.SliceSize;
 
@@ -1249,12 +1250,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 return false;
             }
+
             if (selected.IsWhole(plan))
             {
                 selection = null;
             }
         }
-        var versioned = selection is null && VersionedTextureUploadsEnabled && plan.Bytes <= MaximumBucketedTextureUploadBytes;
+
+        var versioned = selection is null && VersionedTextureUploadsEnabled
+                                          && plan.Bytes <= MaximumBucketedTextureUploadBytes;
         var utility = AcquireTextureUploadContext(plan.Bytes, versioned);
         var transferred = false;
 
@@ -1276,6 +1280,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     continue;
                 }
+
                 var mip = index % description.MipLevels;
                 var footprint = new HostTextureTransferFootprint((uint)index, copyFormat,
                     (uint)Math.Max(1UL, description.Width >> mip), Math.Max(1U, description.Height >> mip),

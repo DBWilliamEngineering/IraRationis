@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 using System.Buffers.Binary;
 using System.Security;
 using System.Security.Cryptography;
@@ -17,6 +18,7 @@ internal static class ShaderWorkbenchArtifact
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+
             if (stream.Length <= HeaderBytes || stream.Length > HeaderBytes + (long)limit)
             {
                 return null;
@@ -25,6 +27,7 @@ internal static class ShaderWorkbenchArtifact
             Span<byte> header = stackalloc byte[HeaderBytes];
             stream.ReadExactly(header);
             var length = BinaryPrimitives.ReadInt32LittleEndian(header[72..]);
+
             if (!header[..8].SequenceEqual(magic) || !header.Slice(8, 32).SequenceEqual(key) ||
                 length <= 0 || length > limit || stream.Length != HeaderBytes + (long)length)
             {
@@ -33,6 +36,7 @@ internal static class ShaderWorkbenchArtifact
 
             var payload = new byte[length];
             stream.ReadExactly(payload);
+
             return SHA256.HashData(payload).AsSpan().SequenceEqual(header.Slice(40, 32)) ? payload : null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SecurityException)
@@ -50,6 +54,7 @@ internal static class ShaderWorkbenchArtifact
         }
 
         string? temporary = null;
+
         try
         {
             Directory.CreateDirectory(directory);
@@ -58,6 +63,7 @@ internal static class ShaderWorkbenchArtifact
             var extension = Path.GetExtension(path);
             var files = new List<FileInfo>();
             long bytes = 0;
+
             foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*" + extension))
             {
                 if (file.Name.Length != 64 + extension.Length || (file.Attributes & FileAttributes.ReparsePoint) != 0 ||
@@ -72,6 +78,7 @@ internal static class ShaderWorkbenchArtifact
 
             files.Sort(static (left, right) => left.LastWriteTimeUtc.CompareTo(right.LastWriteTimeUtc));
             var count = files.Count;
+
             foreach (var file in files)
             {
                 if (count < EntryLimit && bytes <= byteLimit - HeaderBytes - payload.Length)
@@ -96,6 +103,7 @@ internal static class ShaderWorkbenchArtifact
             key.CopyTo(header[8..]);
             SHA256.HashData(payload, header.Slice(40, 32));
             BinaryPrimitives.WriteInt32LittleEndian(header[72..], payload.Length);
+
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 stream.Write(header);
@@ -117,7 +125,8 @@ internal static class ShaderWorkbenchArtifact
                 {
                     File.Delete(temporary);
                 }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SecurityException)
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                                      or SecurityException)
                 {
                     // Best effort cleanup only.
                 }
@@ -128,6 +137,7 @@ internal static class ShaderWorkbenchArtifact
     internal static void VerifyContracts()
     {
         var directory = Directory.CreateTempSubdirectory("irx-cache-contract-");
+
         try
         {
             var key = SHA256.HashData("fixture"u8);
@@ -135,6 +145,7 @@ internal static class ShaderWorkbenchArtifact
             var path = Path.Combine(directory.FullName, Convert.ToHexString(key) + ".irxsrc");
             byte[] payload = [1, 2, 3, 4];
             Write(directory.FullName, path, key, "IRXSRC01"u8, payload, 1024);
+
             if (Read(path, key, "IRXSRC01"u8, 1024) is not { } first || !first.AsSpan().SequenceEqual(payload) ||
                 Read(path, other, "IRXSRC01"u8, 1024) is not null || Read(path, key, "IRXPSO01"u8, 1024) is not null)
             {
@@ -144,24 +155,28 @@ internal static class ShaderWorkbenchArtifact
             var corrupt = File.ReadAllBytes(path);
             corrupt[^1] ^= 1;
             File.WriteAllBytes(path, corrupt);
+
             if (Read(path, key, "IRXSRC01"u8, 1024) is not null)
             {
                 throw new InvalidOperationException("Artifact cache accepted corrupt data.");
             }
 
             Write(directory.FullName, path, key, "IRXSRC01"u8, payload, 1024);
+
             if (Read(path, key, "IRXSRC01"u8, 1024) is not { } repaired || !repaired.AsSpan().SequenceEqual(payload))
             {
                 throw new InvalidOperationException("Artifact cache replacement failed.");
             }
 
             File.WriteAllBytes(path, [1, 2, 3]);
+
             if (Read(path, key, "IRXSRC01"u8, 1024) is not null)
             {
                 throw new InvalidOperationException("Artifact cache accepted truncated data.");
             }
 
-            Console.WriteLine("[shader-cache-test] artifact roundtrip, version/key isolation, corruption, repair, truncation passed.");
+            Console.WriteLine(
+                "[shader-cache-test] artifact roundtrip, version/key isolation, corruption, repair, truncation passed.");
         }
         finally
         {

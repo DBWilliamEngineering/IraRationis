@@ -26,7 +26,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var nativeFile = new FileInfo(nativeFixture);
 
-            if (!nativeFile.Exists || nativeFile.Length is 0 or > (8L << 20))
+            if (!nativeFile.Exists || nativeFile.Length is 0 or > 8L << 20)
             {
                 throw new InvalidDataException("Native block probe requires a local captured shader container.");
             }
@@ -58,7 +58,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var file = new FileInfo(bc7Fixture);
 
-            if (!file.Exists || file.Length is 0 or > (8L << 20))
+            if (!file.Exists || file.Length is 0 or > 8L << 20)
             {
                 throw new InvalidDataException("BC7 probe requires a local captured shader container.");
             }
@@ -216,7 +216,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 out var width, out var height, out var blocksX, out var blocksY, out var reason, format) ||
             width != 256 || height != 256 || blocksX != 64 || blocksY != 64 ||
             TryGetCapturedBlockGeometry(source, mip, destination, 0, 8, 8,
-                out _, out _, out _, out _, out _, HostTextureViewFormats.Rgba8Srgb))
+                out _, out _, out _, out _, out _))
         {
             throw new InvalidOperationException($"Captured linear BC3 geometry or format isolation failed: {reason}");
         }
@@ -290,9 +290,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             uint rows = 0;
             _host->GetCopyableFootprints(&desc, outputMip, 1, 0, &footprint, &rows, &rowBytes, &total);
 
-            if (rows != blocks || rowBytes != (ulong)blocks * (uint)blockBytes || footprint.Footprint.RowPitch < rowBytes ||
-                footprint.Offset > total || (ulong)(blocks - 1) * footprint.Footprint.RowPitch + rowBytes
-                > total - footprint.Offset)
+            if (rows != blocks || rowBytes != (ulong)blocks * (uint)blockBytes
+                               || footprint.Footprint.RowPitch < rowBytes ||
+                               footprint.Offset > total || (ulong)(blocks - 1) * footprint.Footprint.RowPitch + rowBytes
+                               > total - footprint.Offset)
             {
                 throw new InvalidOperationException("block probe footprint mismatch");
             }
@@ -365,7 +366,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                         for (var x = 0U; x < blocks; x++)
                         {
-                            var words = new ReadOnlySpan<uint>((uint*)row + blockWords * (long)x, blockWords);
+                            var words = new ReadOnlySpan<uint>((uint*)row + blockWords * x, blockWords);
 
                             if (nativeHash != null)
                             {
@@ -375,7 +376,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                             {
                                 VerifyBc7Mode6Texels(words, mode, width == 4);
                             }
-                            else if (words[0] != 0x0000ffff || words[1] != 0 || words[2] != expectedColor || words[3] != 0)
+                            else if (words[0] != 0x0000ffff || words[1] != 0 || words[2] != expectedColor
+                                     || words[3] != 0)
                             {
                                 throw new InvalidOperationException(
                                     $"block probe packed output mismatch: width={width}; inputMip={inputMip}; outputMip={outputMip}; "
@@ -392,9 +394,10 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
             }
 
-            Console.WriteLine($"[graphics-probe] IRX-BLOCK {BlockEncoderName(encodeBc7, nativeHash)} passed GPU readback; "
-                              +
-                              $"{width}x{width} -> {blocks}x{blocks}; inputMip={inputMip}; outputMip={outputMip}; inputFormat={inputFormat}; groups={groups}x{groups}; 2 modes.");
+            Console.WriteLine(
+                $"[graphics-probe] IRX-BLOCK {BlockEncoderName(encodeBc7, nativeHash)} passed GPU readback; "
+                +
+                $"{width}x{width} -> {blocks}x{blocks}; inputMip={inputMip}; outputMip={outputMip}; inputFormat={inputFormat}; groups={groups}x{groups}; 2 modes.");
         }
         finally
         {
@@ -421,13 +424,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 // Solid endpoint colors must reproduce exactly. A selector that blends
                 // identical endpoints is valid; transparent index 3 is not.
-                if (selector == 0 && endpoint0 == expected || selector == 1 && endpoint1 == expected ||
-                    selector >= 2 && endpoint0 == expected && endpoint1 == expected && selector != 3)
+                if ((selector == 0 && endpoint0 == expected) || (selector == 1 && endpoint1 == expected) ||
+                    (selector >= 2 && endpoint0 == expected && endpoint1 == expected && selector != 3))
                 {
                     continue;
                 }
 
-                throw new InvalidOperationException($"BC1 solid probe mismatch at {texel}: {words[0]:X8} {words[1]:X8}.");
+                throw new InvalidOperationException(
+                    $"BC1 solid probe mismatch at {texel}: {words[0]:X8} {words[1]:X8}.");
             }
 
             return;
@@ -437,7 +441,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         // 2..7 follow the standard 8-entry / 6-entry interpolation rule.
         for (var channel = 0; channel < 2; channel++)
         {
-            var block = (ulong)words[channel * 2] | (ulong)words[channel * 2 + 1] << 32;
+            var block = words[channel * 2] | ((ulong)words[channel * 2 + 1] << 32);
             var a = (int)(block & 255U);
             var b = (int)((block >> 8) & 255U);
             var expected = channel == (mode == 0 ? 1 : 0) ? 255 : 0;
@@ -455,7 +459,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (Math.Abs(decoded - expected) > 1)
                 {
-                    throw new InvalidOperationException($"Two-channel block probe mismatch: channel={channel}; texel={texel}; decoded={decoded}.");
+                    throw new InvalidOperationException(
+                        $"Two-channel block probe mismatch: channel={channel}; texel={texel}; decoded={decoded}.");
                 }
             }
         }
@@ -471,7 +476,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         const int MaximumColorError = 2;
         const int MaximumRampError = 17;
         ReadOnlySpan<int> weights = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
-        var packed = (UInt128)words[0] | ((UInt128)words[1] << 32) | ((UInt128)words[2] << 64) |
+        var packed = words[0] | ((UInt128)words[1] << 32) | ((UInt128)words[2] << 64) |
                      ((UInt128)words[3] << 96);
 
         if (ExtractBc7Bits(packed, 0, ModeBits) != 1 << 6)
@@ -507,8 +512,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (Math.Abs(decoded - expected) > tolerance)
                 {
-                    throw new InvalidOperationException($"BC7 gradient error at texel {texel}, component {component}. " +
-                                                        $"Decoded {decoded}, expected {expected}, tolerance {tolerance}, " +
+                    throw new InvalidOperationException($"BC7 gradient error at texel {texel}, component {component}. "
+                                                        +
+                                                        $"Decoded {decoded}, expected {expected}, tolerance {tolerance}, "
+                                                        +
                                                         $"mode {mode}, block {packed:X32}.");
                 }
             }

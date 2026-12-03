@@ -341,7 +341,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!TryReadMeshStencilBindings(preparation.Table, preparation.NativeBindings, out var bindings))
         {
-            Environment.FailFast("[graphics] Mesh submission refused: material, geometry or constant descriptor unavailable.");
+            Environment.FailFast(
+                "[graphics] Mesh submission refused: material, geometry or constant descriptor unavailable.");
         }
 
         if (!preparation.Layout.CanFitGeometry(bindings.Geometry.Length))
@@ -363,7 +364,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 Environment.FailFast($"[graphics] Mesh submission refused: {reason}; " +
                                      $"color={preparation.ColorTargets != null}; groups={preparation.Groups}; " +
                                      $"table=0x{preparation.Table:X}; root=0x{preparation.RootAddress:X}; " +
-                                     $"geometryBytes={bindings.Geometry.Length}; materialBytes={bindings.Materials.Length}; " +
+                                     $"geometryBytes={bindings.Geometry.Length}; materialBytes={bindings.Materials.Length}; "
+                                     +
                                      $"recordedGeometry={layout.GeometryLength}; recordedUv={layout.UvLength}; " +
                                      $"geometryCapacity={layout.GeometryBytes}; uvCapacity={layout.UvBytes}.");
             }
@@ -407,7 +409,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (!TryReadGuestMemory(bindings.Geometry.Address, meshlets) ||
                 !MeshletBuffer.TryGetMaximumVertexReference(meshlets, groups, out var maximumReference) ||
-                !MeshStencilUploadLayout.TryGetUvLength(stream, maximumReference, root, MeshInputLimit, out var uvLength))
+                !MeshStencilUploadLayout.TryGetUvLength(stream, maximumReference, root, MeshInputLimit,
+                    out var uvLength))
             {
                 return false;
             }
@@ -435,24 +438,28 @@ public static unsafe partial class ConsoleGraphicsDevice
             !layout.CanFitGeometry(bindings.Geometry.Length))
         {
             reason = "invalid retained upload capacity";
+
             return false;
         }
 
         if (!TryReadGuestMemory(bindings.ConstantsAddress, constants))
         {
             reason = "constant buffer unreadable";
+
             return false;
         }
 
         if (!TryReadGuestMemory(root, header))
         {
             reason = "vertex header unreadable";
+
             return false;
         }
 
         if (!TryReadGuestMemory(bindings.Materials.Address, materials))
         {
             reason = "material buffer unreadable";
+
             return false;
         }
 
@@ -464,6 +471,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (!MeshVertexStreams.TryReadUvStream(header, (int)projection.UvSelector + 2, out var stream))
         {
             reason = $"invalid projected UV stream, selector={projection.UvSelector}";
+
             return false;
         }
 
@@ -474,12 +482,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (!TryReadGuestMemory(bindings.Geometry.Address, geometry))
         {
             reason = "meshlet buffer unreadable";
+
             return false;
         }
 
         if (!MeshletBuffer.TryGetMaximumVertexReference(geometry, (int)preparation.Groups, out var maximumReference))
         {
             reason = "meshlet group count or reference range invalid";
+
             return false;
         }
 
@@ -489,6 +499,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             reason = $"live UV extent exceeds retained capacity or guest limit: selector={projection.UvSelector}; " +
                      $"format={stream.Format}; stride={stream.Stride}; base={stream.BaseOffset}; " +
                      $"maximumReference={maximumReference}; required={uvLength}; capacity={layout.UvBytes}";
+
             return false;
         }
 
@@ -497,18 +508,21 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (!TryReadGuestMemory(root + stream.BaseOffset, uv))
         {
             reason = $"projected UV range unreadable: base={stream.BaseOffset}; bytes={uvLength}";
+
             return false;
         }
 
         if (!projection.TryValidateVertices(geometry, uv, stream, (int)preparation.Groups))
         {
             reason = "meshlet vertex projection invalid or non-finite";
+
             return false;
         }
 
         if (!projection.TryWriteHostConstants(stream, (int)preparation.Groups, snapshot))
         {
             reason = "host projection constants invalid";
+
             return false;
         }
 
@@ -533,6 +547,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             !header.SequenceEqual(recheckHeader))
         {
             reason = "binding or vertex header/constant metadata changed during snapshot";
+
             return false;
         }
 
@@ -629,6 +644,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             snapshot.Length < MeshStencilProjection.HostConstantBytes + 16)
         {
             reason = $"diagnostic palette material range invalid: count={materialCount}; bytes={materials.Length}";
+
             return false;
         }
 
@@ -646,6 +662,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (!float.IsFinite(weight) || weight < 0.0f || weight > 1.0f)
             {
                 reason = $"diagnostic second material opacity outside verified range: {weight:R}";
+
                 return false;
             }
         }

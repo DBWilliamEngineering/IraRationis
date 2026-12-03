@@ -31,7 +31,8 @@ internal static class PipelineCorpusEvidence
         }
 
         var directory = Path.TrimEndingDirectorySeparator(input);
-        var directInventory = string.Equals(Path.GetFileName(directory), InventoryFolder, StringComparison.OrdinalIgnoreCase);
+        var directInventory =
+            string.Equals(Path.GetFileName(directory), InventoryFolder, StringComparison.OrdinalIgnoreCase);
         var inventory = directInventory ? directory : Path.Combine(directory, InventoryFolder);
         var manifest = Path.Combine(inventory, InventoryManifest);
 
@@ -42,7 +43,7 @@ internal static class PipelineCorpusEvidence
 
         var launch = directInventory
             ? Path.GetDirectoryName(directory)
-            ?? directory
+              ?? directory
             : directory;
 
         WriteRootGroups(manifest, output);
@@ -148,7 +149,8 @@ internal static class PipelineCorpusEvidence
 
                 foreach (var line in ReadBoundedLines(path, MaximumManifestBytes))
                 {
-                    if (line.StartsWith("RTV[", StringComparison.Ordinal) || line.StartsWith("DSV", StringComparison.Ordinal))
+                    if (line.StartsWith("RTV[", StringComparison.Ordinal)
+                        || line.StartsWith("DSV", StringComparison.Ordinal))
                     {
                         WriteEvent(Path.GetFileName(capture), "attachment", line);
                     }
@@ -192,7 +194,8 @@ internal static class PipelineCorpusEvidence
             return "storage-failure";
         }
 
-        if ((line.StartsWith("[loader]", StringComparison.Ordinal) || line.StartsWith("[runtime]", StringComparison.Ordinal))
+        if ((line.StartsWith("[loader]", StringComparison.Ordinal)
+             || line.StartsWith("[runtime]", StringComparison.Ordinal))
             && line.Contains("missing", StringComparison.OrdinalIgnoreCase))
         {
             return "runtime-dependency";
@@ -225,6 +228,7 @@ internal static class PipelineCorpusEvidence
     private static string HashFile(string path)
     {
         var file = new FileInfo(path);
+
         if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0)
         {
             return "unavailable";

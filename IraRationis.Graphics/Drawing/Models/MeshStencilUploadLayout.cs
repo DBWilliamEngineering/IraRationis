@@ -5,6 +5,8 @@
  * @date 2026-11-29
  */
 
+using IraRationis.Shaders.Mesh;
+
 namespace IraRationis.Graphics.Drawing.Models;
 
 internal readonly record struct MeshStencilUploadLayout(int GeometryLength, int UvLength)
@@ -55,7 +57,7 @@ internal readonly record struct MeshStencilUploadLayout(int GeometryLength, int 
         return bytes > 0 && bytes <= UvBytes;
     }
 
-    internal static bool TryGetUvLength(IraRationis.Shaders.Mesh.MeshVertexStream stream, uint maximumReference,
+    internal static bool TryGetUvLength(MeshVertexStream stream, uint maximumReference,
         ulong root, int inputLimit, out int bytes)
     {
         bytes = 0;
@@ -69,6 +71,7 @@ internal readonly record struct MeshStencilUploadLayout(int GeometryLength, int 
         }
 
         bytes = (int)(extent - stream.BaseOffset);
+
         return true;
     }
 

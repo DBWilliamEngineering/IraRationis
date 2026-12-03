@@ -177,6 +177,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     var footprint = footprints[mip];
                     var extent = 4 >> mip;
+
                     if (footprint.Footprint.Width != extent || footprint.Footprint.Height != extent ||
                         footprint.Footprint.RowPitch < extent * 4 || footprint.Offset > bytes ||
                         (ulong)(extent - 1) * footprint.Footprint.RowPitch + (ulong)extent * 4

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // XDAT/XBCH/FSSM format adapted from DexNom/VIctory victory-shader/src/native.rs.
 
-using IraRationis.Shaders.Diagnostics;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using IraRationis.Shaders.Containers;
+using IraRationis.Shaders.Diagnostics;
 using IraRationis.Shaders.Native.Models;
 
 namespace IraRationis.Shaders.Native;
@@ -28,6 +28,7 @@ public static class NativeProgramReader
         using var operation = ShaderWork.Begin("native-extraction", "", "", part.Length);
         var result = ReadPartCore(part);
         operation?.Complete();
+
         return result;
     }
 

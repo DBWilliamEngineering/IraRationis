@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using IraRationis.Shaders.Diagnostics;
 using System.Buffers.Binary;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
 using IraRationis.Shaders.Containers;
+using IraRationis.Shaders.Diagnostics;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
@@ -64,6 +64,7 @@ public static partial class ConsoleGraphicsDevice
         directory = Path.Combine(directory, digest[..2]);
         var path = Path.Combine(directory, digest + ".irxbc");
         byte[]? cached;
+
         using (var lookup = ShaderWork.Begin("DXBC-cache-lookup", digest, profile))
         {
             cached = ReadBytecode(path, key) ?? ReadBytecode(legacyPath, key);
@@ -71,7 +72,8 @@ public static partial class ConsoleGraphicsDevice
         }
 
         using (var decision = ShaderWork.Begin(cached is not null ? "DXBC-cache-hit" :
-                   File.Exists(path) || File.Exists(legacyPath) ? "DXBC-cache-invalid" : "DXBC-cache-miss", digest, profile))
+                   File.Exists(path) || File.Exists(legacyPath) ? "DXBC-cache-invalid" : "DXBC-cache-miss", digest,
+                   profile))
         {
             decision?.Complete();
         }

@@ -8,6 +8,7 @@
  */
 
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Commands.Models;
@@ -26,6 +27,10 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
+    private const int BlockEncoderViewBytes = 40;
+    private const uint BlockEncoderDefaultMapping = 5768;
+    private const uint BlockEncoderSrvKind = 18;
+    private const uint BlockEncoderUavKind = 19;
     // This exact program is experimental until console-vs-host comparison is available.
     // Never promote its result to the authoritative writer ledger.
     private static readonly bool EnableCapturedBlockEncoder =
@@ -58,7 +63,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         return false;
     }
 
-    private static (NativeTextureBlockLayout Layout, string Source) TranslateNativeBlock(string hash, byte[] shaderBytes)
+    private static (NativeTextureBlockLayout Layout, string Source) TranslateNativeBlock(string hash,
+        byte[] shaderBytes)
     {
         if (!NativeBlockProgramCompiler.IsSupportedContainer(hash) ||
             Convert.ToHexString(SHA256.HashData(shaderBytes)) != hash)
@@ -85,15 +91,16 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (!NativeBlockTranslations.TryGetValue(hash, out var translation))
             {
                 translation = NativeBlockTranslations.GetOrAdd(hash,
-                    _ => new Lazy<(NativeTextureBlockLayout Layout, string Source)>(
-                        () => TranslateNativeBlock(hash, shaderBytes)));
+                    _ => new Lazy<(NativeTextureBlockLayout Layout, string Source)>(() =>
+                        TranslateNativeBlock(hash, shaderBytes)));
             }
 
             layout = translation.Value.Layout;
 
             return true;
         }
-        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or EndOfStreamException)
+        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException
+                                              or EndOfStreamException)
         {
             return RejectCapturedBlock($"native translation {hash}: {exception.Message}");
         }
@@ -113,7 +120,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         return pipeline.Value;
     }
 
-    private static bool TryGetBlockBindingOffsets(byte[] shaderBytes, bool encodeBc7, out NativeTextureBlockLayout layout)
+    private static bool TryGetBlockBindingOffsets(byte[] shaderBytes, bool encodeBc7,
+        out NativeTextureBlockLayout layout)
     {
         layout = default;
         var programs = NativeProgramReader.Read(ShaderContainer.Parse(shaderBytes));
@@ -182,11 +190,6 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private const int BlockEncoderViewBytes = 40;
-    private const uint BlockEncoderDefaultMapping = 5768;
-    private const uint BlockEncoderSrvKind = 18;
-    private const uint BlockEncoderUavKind = 19;
-
     private static bool TryReadCapturedBlockInputView(byte[]? descriptor, bool encodeBc7,
         out uint format, out uint mip)
     {
@@ -228,13 +231,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || flags != 0 || z != 1 ||
             x is 0 or > 512 || y != x || state.Compute.Signature != metadata.Root || !IsRootSignature(metadata.Root) ||
             state.Compute.Tables.Count != 1 || !state.Compute.Tables.TryGetValue(0, out var table) ||
-            table == 0 || table > (ulong)nint.MaxValue - (nativeHash == null ? 96UL : 112UL) || state.Compute.Constants.Count != 0 ||
+            table == 0 || table > (ulong)nint.MaxValue - (nativeHash == null ? 96UL : 112UL)
+            || state.Compute.Constants.Count != 0 ||
             state.Compute.Views.Count != 0 || state.MemoryBoundaries.Count >= MaximumMemoryOperations)
         {
             return RejectCapturedBlock("dispatch or root-table contract");
         }
 
-        var containerHash = encodeBc7 ? Bc7BlockEncoderCompiler.ContainerHash : CapturedBlockEncoderCompiler.ContainerHash;
+        var containerHash =
+            encodeBc7 ? Bc7BlockEncoderCompiler.ContainerHash : CapturedBlockEncoderCompiler.ContainerHash;
 
         NativeTextureBlockLayout layout = default;
 
@@ -256,19 +261,22 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!TryReadCapturedBlockInputView(input.Description, encodeBc7, out var inputFormat, out var inputMip))
         {
-            return RejectCapturedBlock($"t71 view refused; shader={metadata.Hash}; format={inputFormat}; mip={inputMip}");
+            return RejectCapturedBlock(
+                $"t71 view refused; shader={metadata.Hash}; format={inputFormat}; mip={inputMip}");
         }
 
         if (!TryReadMappingRecord(table + layout.OutputOffset, out DescriptorToken token) ||
             token.Tag != DescriptorTag || token.Kind != BlockEncoderUavKind)
         {
-            return RejectCapturedBlock($"block UAV token unavailable; shader={metadata.Hash}; offset={layout.OutputOffset}");
+            return RejectCapturedBlock(
+                $"block UAV token unavailable; shader={metadata.Hash}; offset={layout.OutputOffset}");
         }
 
         if (!TryReadConstantDescriptor(table + layout.ConstantsOffset, CapturedBlockEncoderCompiler.ConstantBytes,
                 out var constants) || constants.Size != CapturedBlockEncoderCompiler.ConstantBytes)
         {
-            return RejectCapturedBlock($"b5 constant buffer refused; shader={metadata.Hash}; offset={layout.ConstantsOffset}");
+            return RejectCapturedBlock(
+                $"b5 constant buffer refused; shader={metadata.Hash}; offset={layout.ConstantsOffset}");
         }
 
         DescriptorMetadata? record;
@@ -279,7 +287,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         if (record is not { Kind: 19, Description: { Length: 40 } uav } || record.Counter != 0 ||
-            !IsResource(record.Resource) || input.Resource == record.Resource || ReadDescriptorUInt32(uav, 0) != outputFormat ||
+            !IsResource(record.Resource) || input.Resource == record.Resource
+            || ReadDescriptorUInt32(uav, 0) != outputFormat ||
             ReadDescriptorUInt32(uav, 4) != 4 || ReadDescriptorUInt32(uav, 12) != 0)
         {
             return RejectCapturedBlock($"typed block texture UAV required; format={outputFormat}");
@@ -345,7 +354,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 _ = GetNativeBlockPipeline(nativeHash, inputFormat);
             }
             catch (Exception exception) when (exception is NotSupportedException or InvalidOperationException or
-                                              System.Runtime.InteropServices.COMException)
+                                                  COMException)
             {
                 return RejectCapturedBlock($"native block PSO {nativeHash}: {exception.Message}");
             }
@@ -357,12 +366,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         state.RetainObject(input.Resource);
         state.RetainObject(output.Resource);
 
-        var boundary = new CapturedBlockEncoderBoundary(input, output, table + layout.ConstantsOffset, inputMip, outputMip,
+        var boundary = new CapturedBlockEncoderBoundary(input, output, table + layout.ConstantsOffset, inputMip,
+            outputMip,
             x, y, source->Address, destination->Address, proof, encodeBc7, nativeHash, inputFormat, outputFormat);
 
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, BlockEncoder: boundary));
-        TraceGraphicsSuccess($"[graphics] IRX-BLOCK: RECORDED {BlockEncoderName(encodeBc7, nativeHash)} {width}x{height} -> {outputWidth}x{outputHeight}; " +
-                             $"inputMip={inputMip}; outputMip={outputMip}; inputFormat={inputFormat}; groups={x}x{y}; backing={reason}.");
+        TraceGraphicsSuccess(
+            $"[graphics] IRX-BLOCK: RECORDED {BlockEncoderName(encodeBc7, nativeHash)} {width}x{height} -> {outputWidth}x{outputHeight}; "
+            +
+            $"inputMip={inputMip}; outputMip={outputMip}; inputFormat={inputFormat}; groups={x}x{y}; backing={reason}.");
 
         return true;
     }
@@ -476,7 +488,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var pipeline = nativeHash != null ? GetNativeBlockPipeline(nativeHash, inputFormat) :
             encodeBc7 ? Bc7BlockPipeline.Value :
-            inputFormat == HostTextureViewFormats.Rgba8Unorm ? LinearBc3BlockPipeline.Value : CapturedBlockPipeline.Value;
+            inputFormat == HostTextureViewFormats.Rgba8Unorm ? LinearBc3BlockPipeline.Value :
+            CapturedBlockPipeline.Value;
         var heap = (ID3D12DescriptorHeap*)heapValue;
         var cpu = heap->GetCPUDescriptorHandleForHeapStart();
         var srv = new D3D12_SHADER_RESOURCE_VIEW_DESC
@@ -530,7 +543,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             (feature.Support2 & D3D12_FORMAT_SUPPORT2.D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE) == 0 ||
             !SupportsHostTextureAccess(inputFormat, D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_GATHER))
         {
-            throw new NotSupportedException($"block encoder requires normalized gather format={inputFormat} and UINT typed stores format={outputFormat}");
+            throw new NotSupportedException(
+                $"block encoder requires normalized gather format={inputFormat} and UINT typed stores format={outputFormat}");
         }
 
         var code = CompileHostShader(shaderSource, "cs_5_1", Console.Error)

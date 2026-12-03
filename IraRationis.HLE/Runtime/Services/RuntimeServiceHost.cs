@@ -68,7 +68,7 @@ public sealed unsafe partial class RuntimeServiceHost
         if (abi.Candidate9681Enabled)
         {
             writer.WriteLine("[runtime-services] WARNING: testing 9681 with unverified private ABI; " +
-                $"fingerprint={abi.Fingerprint}; verified=False. Native interface compatibility is not established.");
+                             $"fingerprint={abi.Fingerprint}; verified=False. Native interface compatibility is not established.");
         }
 
         var session = new RuntimeServiceHost(abi, writer);

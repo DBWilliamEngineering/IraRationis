@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using IraRationis.Shaders.Diagnostics;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using IraRationis.Graphics.Presentation.Models;
+using IraRationis.Shaders.Diagnostics;
 using GraphicsDevice = IraRationis.Graphics.ConsoleGraphicsDevice.ConsoleGraphicsDevice;
 
 namespace IraRationis.Graphics.Presentation;
@@ -211,7 +211,8 @@ internal static unsafe class GuestPreviewWindow
 
     private static string BuildCaption(GuestPreviewFrame? frame)
     {
-        if (!GraphicsDevice.EnableStartupStatus || (!GraphicsDevice.EnableStatusOnlyWindow && Volatile.Read(ref _visibleContentSeen) != 0))
+        if (!GraphicsDevice.EnableStartupStatus
+            || (!GraphicsDevice.EnableStatusOnlyWindow && Volatile.Read(ref _visibleContentSeen) != 0))
         {
             return PreviewTitle;
         }
@@ -243,6 +244,7 @@ internal static unsafe class GuestPreviewWindow
                 // WM_ERASEBKGND: our paint handler owns the background.
                 case 0x14:
                     return 1;
+
                 // WM_PAINT
                 case 0x0F:
                 {
@@ -376,6 +378,7 @@ internal static unsafe class GuestPreviewWindow
             {
                 WriteStatusLine(deviceContext, 16, top, "IRARATIONIS | SHADER & PIPELINE WORKBENCH");
                 var lines = ShaderWork.SnapshotLines(12);
+
                 for (var index = 0; index < lines.Length; index++)
                 {
                     WriteStatusLine(deviceContext, 16, top + 30 + index * 24, lines[index]);

@@ -101,8 +101,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (Volatile.Read(ref _bc7BlockProgram) != null)
         {
-            VerifyBlockMipCopyExtentGpu(queue, allocator, 32, 3, encode: true, encodeBc7: true);
-            VerifyBlockMipCopyExtentGpu(queue, allocator, 32, 5, encode: true, encodeBc7: true);
+            VerifyBlockMipCopyExtentGpu(queue, allocator, 32, 3, true, true);
+            VerifyBlockMipCopyExtentGpu(queue, allocator, 32, 5, true, true);
         }
     }
 
@@ -264,7 +264,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                         for (var blockIndex = 0; blockIndex < (int)blocks; blockIndex++)
                         {
                             var words = new ReadOnlySpan<uint>((uint*)address + blockIndex * 4, 4);
-                            VerifyBc7Mode6Texels(words, mode: 0, alphaRamp: false);
+                            VerifyBc7Mode6Texels(words, 0, false);
                         }
                     }
                     else if (!new ReadOnlySpan<byte>(address, rowBytes).SequenceEqual(
@@ -281,7 +281,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             Console.WriteLine(
-                $"[graphics-probe] IRX-BC-COPY CopyTextureRegionX packed UINT -> {(encodeBc7 ? "BC7" : "BC3")} mip GPU readback passed; " +
+                $"[graphics-probe] IRX-BC-COPY CopyTextureRegionX packed UINT -> {(encodeBc7 ? "BC7" : "BC3")} mip GPU readback passed; "
+                +
                 $"{blocks}x{blocks} -> {width}x{width}; mip={targetMip}; encoder={encode}.");
         }
         finally

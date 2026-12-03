@@ -52,7 +52,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidOperationException("Decoration family probe sampler heap creation failed.");
             }
 
-            MapPlanarColorUpload(utility.Upload, PackDecorationFamilyProbeMaterial(saturationMultiplier, primaryColor, trailingMask));
+            MapPlanarColorUpload(utility.Upload,
+                PackDecorationFamilyProbeMaterial(saturationMultiplier, primaryColor, trailingMask));
             WriteDecorationFamilyProbeInputs(utility.Heap, samplers);
 
             var descriptor = ((ID3D12DescriptorHeap*)views)->GetCPUDescriptorHandleForHeapStart();
@@ -74,7 +75,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 bytes = PlanDecorationBlendProbeReadback(texture, bytes, footprints + slot * BlendProbeMipCount);
             }
 
-            var viewport = new D3D12_VIEWPORT { Width = BlendProbeDrawExtent, Height = BlendProbeDrawExtent, MaxDepth = 1 };
+            var viewport = new D3D12_VIEWPORT
+                { Width = BlendProbeDrawExtent, Height = BlendProbeDrawExtent, MaxDepth = 1 };
             var scissor = new RECT { right = BlendProbeDrawExtent, bottom = BlendProbeDrawExtent };
             RecordDecorationMaterialDraw(utility, (ID3D12DescriptorHeap*)samplers, attachments, viewport, scissor,
                 DecorationMaterialPass.MaterialFamily, FamilyProbeMask);
@@ -97,8 +99,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             utility.SubmitAndWait(queue);
             VerifyDecorationFamilyProbeReadback(readback, bytes, footprints, expectedGreenBlue, trailingMask);
-            Console.WriteLine($"[graphics-probe] Decoration material family color, normal, and channel mip readback passed; " +
-                              $"saturation={saturationMultiplier}; trailingMask={trailingMask}.");
+            Console.WriteLine(
+                $"[graphics-probe] Decoration material family color, normal, and channel mip readback passed; " +
+                $"saturation={saturationMultiplier}; trailingMask={trailingMask}.");
         }
         finally
         {
@@ -113,7 +116,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private static byte[] PackDecorationFamilyProbeMaterial(float saturationMultiplier, uint primaryColor, bool trailingMask)
+    private static byte[] PackDecorationFamilyProbeMaterial(float saturationMultiplier, uint primaryColor,
+        bool trailingMask)
     {
         const int rangeEnd = 0x7C;
         const int flags = 0x50;
@@ -147,7 +151,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             // Null SRVs are deliberately installed by this probe; their alpha is zero.
             // An opaque, non-inverted mask must therefore suppress primary coverage.
             var mask = material.AsSpan(DecorationAtlasCompiler.MaterialBytes);
-            BinaryPrimitives.WriteUInt32LittleEndian(mask[flags..], DecorationAtlasCompiler.FollowingMask | bypassProjection);
+            BinaryPrimitives.WriteUInt32LittleEndian(mask[flags..],
+                DecorationAtlasCompiler.FollowingMask | bypassProjection);
             BinaryPrimitives.WriteSingleLittleEndian(mask[opacity..], 1.0f);
         }
 
@@ -164,8 +169,10 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var texture = ((ID3D12DescriptorHeap*)views)->GetCPUDescriptorHandleForHeapStart();
         var filter = ((ID3D12DescriptorHeap*)samplers)->GetCPUDescriptorHandleForHeapStart();
-        var viewStride = _host->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        var filterStride = _host->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+        var viewStride =
+            _host->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        var filterStride =
+            _host->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
         var description = new D3D12_SHADER_RESOURCE_VIEW_DESC
         {
             Format = BlendProbeLinearFormat,
@@ -211,7 +218,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 VerifyDecorationBlendProbePixels((byte*)mapped, footprints[slot * BlendProbeMipCount],
                     BlendProbeTargetExtent, [0, 0, 0, 255], slot, 0);
-                VerifyDecorationBlendProbePixels((byte*)mapped, footprints[slot * BlendProbeMipCount + BlendProbeTargetMip],
+                VerifyDecorationBlendProbePixels((byte*)mapped,
+                    footprints[slot * BlendProbeMipCount + BlendProbeTargetMip],
                     BlendProbeDrawExtent, expected, slot, BlendProbeTargetMip);
             }
         }

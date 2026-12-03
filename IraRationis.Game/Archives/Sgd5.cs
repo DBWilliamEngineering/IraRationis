@@ -85,6 +85,7 @@ public static class Sgd5
         }
 
         var bytes = file.Span;
+
         if (!TryReadRecordSizes(bytes[(offset - RecordSizePrefixBytes)..], out var size, out var unpacked) ||
             size > file.Length - offset)
         {

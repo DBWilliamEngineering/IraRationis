@@ -42,10 +42,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!retained.CanFitGeometry(36) || !retained.CanFitGeometry(48) || retained.CanFitGeometry(49) ||
             retained.CanFitGeometry(0) || !retained.CanFitUv(16) || retained.CanFitUv(25) ||
-            !MeshStencilUploadLayout.TryGetUvLength(stream, 1, root, MeshInputLimit, out var shorter) || shorter != 16 ||
+            !MeshStencilUploadLayout.TryGetUvLength(stream, 1, root, MeshInputLimit, out var shorter) || shorter != 16
+            ||
             !MeshStencilUploadLayout.TryGetUvLength(stream, 2, root, MeshInputLimit, out var exact) || exact != 24 ||
             !MeshStencilUploadLayout.TryGetUvLength(stream, 3, root, MeshInputLimit, out var larger) ||
-            retained.CanFitUv(larger) || MeshStencilUploadLayout.TryGetUvLength(stream, 2, ulong.MaxValue, MeshInputLimit, out _) ||
+            retained.CanFitUv(larger)
+            || MeshStencilUploadLayout.TryGetUvLength(stream, 2, ulong.MaxValue, MeshInputLimit, out _) ||
             MeshStencilUploadLayout.TryGetUvLength(stream, 2, root, 140, out _) ||
             MeshStencilUploadLayout.TryGetUvLength(stream with { Format = 7 }, 2, root, MeshInputLimit, out _))
         {
@@ -86,7 +88,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("Mesh diagnostic palette accepted non-finite opacity.");
         }
 
-        Console.WriteLine("[graphics-probe] Mesh retained upload/live UV range and diagnostic palette count contracts passed (CPU only).");
+        Console.WriteLine(
+            "[graphics-probe] Mesh retained upload/live UV range and diagnostic palette count contracts passed (CPU only).");
     }
 
     private static void VerifyMeshStencilDispatchGpu(nint queue)

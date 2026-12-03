@@ -52,26 +52,27 @@ public static class ScalarFlowCompiler
             throw new NotSupportedException("SALU flow: instruction limit");
         }
 
-        if (!instructions.Any(static instruction => instruction.Encoding == Gfx10Encoding.Sopp && instruction.Opcode == 1))
+        if (!instructions.Any(static instruction =>
+                instruction.Encoding == Gfx10Encoding.Sopp && instruction.Opcode == 1))
         {
             throw new NotSupportedException("SALU flow: no reachable endpgm");
         }
 
         var source = new StringBuilder();
         source.AppendLine($$"""
-            Buffer<uint> Input : register(t0);
-            RWBuffer<uint> Output : register(u0);
-            [numthreads(1,1,1)] void main() {
-            uint scalarRegisters[{{Registers}}];
-            [unroll] for (uint registerIndex=0; registerIndex<{{Registers}}; registerIndex++) {
-                scalarRegisters[registerIndex]=Input[registerIndex];
-            }
-            uint scc=Input[{{ScalarConditionWord}}]!=0?1u:0u;
-            uint pc=0;
-            bool done=false;
-            [loop] for (uint step=0;step<{{MaximumSteps}};step++) {
-                switch(pc) {
-            """);
+                            Buffer<uint> Input : register(t0);
+                            RWBuffer<uint> Output : register(u0);
+                            [numthreads(1,1,1)] void main() {
+                            uint scalarRegisters[{{Registers}}];
+                            [unroll] for (uint registerIndex=0; registerIndex<{{Registers}}; registerIndex++) {
+                                scalarRegisters[registerIndex]=Input[registerIndex];
+                            }
+                            uint scc=Input[{{ScalarConditionWord}}]!=0?1u:0u;
+                            uint pc=0;
+                            bool done=false;
+                            [loop] for (uint step=0;step<{{MaximumSteps}};step++) {
+                                switch(pc) {
+                            """);
 
         foreach (var instruction in instructions)
         {
@@ -83,17 +84,17 @@ public static class ScalarFlowCompiler
         }
 
         source.AppendLine($$"""
-                default: { step={{MaximumSteps}}; break; }
-                }
-                if(done) break;
-            }
-            [unroll] for (uint outputRegisterIndex=0; outputRegisterIndex<{{Registers}}; outputRegisterIndex++) {
-                Output[outputRegisterIndex]=done?scalarRegisters[outputRegisterIndex]:0u;
-            }
-            Output[{{ScalarConditionWord}}]=done?scc:0u;
-            Output[{{StatusWord}}]=done?1u:0u;
-            }
-            """);
+                                default: { step={{MaximumSteps}}; break; }
+                                }
+                                if(done) break;
+                            }
+                            [unroll] for (uint outputRegisterIndex=0; outputRegisterIndex<{{Registers}}; outputRegisterIndex++) {
+                                Output[outputRegisterIndex]=done?scalarRegisters[outputRegisterIndex]:0u;
+                            }
+                            Output[{{ScalarConditionWord}}]=done?scc:0u;
+                            Output[{{StatusWord}}]=done?1u:0u;
+                            }
+                            """);
 
         return source.ToString();
     }
@@ -129,7 +130,8 @@ public static class ScalarFlowCompiler
 
                     case 4:
                     case 5:
-                        source.AppendLine($"pc=(scc{(instruction.Opcode == 4 ? "==" : "!=")}0u)?{instruction.Target}u:{instruction.Next}u;");
+                        source.AppendLine(
+                            $"pc=(scc{(instruction.Opcode == 4 ? "==" : "!=")}0u)?{instruction.Target}u:{instruction.Next}u;");
 
                         return;
 
@@ -195,6 +197,7 @@ public static class ScalarFlowCompiler
 
                 break;
             }
+
             case Gfx10Encoding.Sop1 when instruction.Opcode is 3 or 5 or 7 or ReverseBits:
             {
                 var operand = Operand(instructionWord & OperandSelectorMask, instruction);
@@ -225,6 +228,7 @@ public static class ScalarFlowCompiler
 
                 break;
             }
+
             case Gfx10Encoding.Sop2
                 when instruction.Opcode is 0xb or 0xf or 0x11 or 0x13 or 0x15 or 0x17 or 0x19 or 0x1b or 0x1d:
             {
@@ -263,6 +267,7 @@ public static class ScalarFlowCompiler
 
                 break;
             }
+
             case Gfx10Encoding.Sop2:
             {
                 var leftOperand = Operand(instructionWord & OperandSelectorMask, instruction);
@@ -273,11 +278,18 @@ public static class ScalarFlowCompiler
 
                 var expression = instruction.Opcode switch
                 {
-                    0 or 2 => "leftOperand+rightOperand", 1 or 3 => "leftOperand-rightOperand", 4 => "leftOperand+rightOperand+scc", 5 => "leftOperand-rightOperand-scc",
-                    6 => "asint(leftOperand)<asint(rightOperand)?leftOperand:rightOperand", 7 => "leftOperand<rightOperand?leftOperand:rightOperand", 8 => "asint(leftOperand)>asint(rightOperand)?leftOperand:rightOperand", 9 => "leftOperand>rightOperand?leftOperand:rightOperand",
-                    0xa => "scc!=0?leftOperand:rightOperand", 0xe => "leftOperand&rightOperand", 0x10 => "leftOperand|rightOperand", 0x26 => "leftOperand*rightOperand",
-                    0x12 => "leftOperand^rightOperand", 0x14 => "leftOperand&~rightOperand", 0x16 => "leftOperand|~rightOperand", 0x18 => "~(leftOperand&rightOperand)",
-                    0x1a => "~(leftOperand|rightOperand)", 0x1c => "~(leftOperand^rightOperand)", 0x1e => "leftOperand<<(rightOperand&31u)",
+                    0 or 2 => "leftOperand+rightOperand", 1 or 3 => "leftOperand-rightOperand",
+                    4 => "leftOperand+rightOperand+scc", 5 => "leftOperand-rightOperand-scc",
+                    6 => "asint(leftOperand)<asint(rightOperand)?leftOperand:rightOperand",
+                    7 => "leftOperand<rightOperand?leftOperand:rightOperand",
+                    8 => "asint(leftOperand)>asint(rightOperand)?leftOperand:rightOperand",
+                    9 => "leftOperand>rightOperand?leftOperand:rightOperand",
+                    0xa => "scc!=0?leftOperand:rightOperand", 0xe => "leftOperand&rightOperand",
+                    0x10 => "leftOperand|rightOperand", 0x26 => "leftOperand*rightOperand",
+                    0x12 => "leftOperand^rightOperand", 0x14 => "leftOperand&~rightOperand",
+                    0x16 => "leftOperand|~rightOperand", 0x18 => "~(leftOperand&rightOperand)",
+                    0x1a => "~(leftOperand|rightOperand)", 0x1c => "~(leftOperand^rightOperand)",
+                    0x1e => "leftOperand<<(rightOperand&31u)",
                     0x20 => "leftOperand>>(rightOperand&31u)", 0x22 => "asuint(asint(leftOperand)>>(rightOperand&31u))",
                     _ => throw Unsupported(instruction)
                 };
@@ -288,10 +300,13 @@ public static class ScalarFlowCompiler
                 {
                     var condition = instruction.Opcode switch
                     {
-                        0 => "result<leftOperand", 1 => "leftOperand<rightOperand", 2 => "((~(leftOperand^rightOperand)&(leftOperand^result))&0x80000000u)!=0u",
+                        0 => "result<leftOperand", 1 => "leftOperand<rightOperand",
+                        2 => "((~(leftOperand^rightOperand)&(leftOperand^result))&0x80000000u)!=0u",
                         3 => "(((leftOperand^rightOperand)&(leftOperand^result))&0x80000000u)!=0u",
-                        4 => "(leftOperand+rightOperand)<leftOperand || result<(leftOperand+rightOperand)", 5 => "leftOperand<rightOperand || (leftOperand-rightOperand)<scc",
-                        6 => "asint(leftOperand)<asint(rightOperand)", 7 => "leftOperand<rightOperand", 8 => "asint(leftOperand)>asint(rightOperand)", 9 => "leftOperand>rightOperand", _ => "result!=0"
+                        4 => "(leftOperand+rightOperand)<leftOperand || result<(leftOperand+rightOperand)",
+                        5 => "leftOperand<rightOperand || (leftOperand-rightOperand)<scc",
+                        6 => "asint(leftOperand)<asint(rightOperand)", 7 => "leftOperand<rightOperand",
+                        8 => "asint(leftOperand)>asint(rightOperand)", 9 => "leftOperand>rightOperand", _ => "result!=0"
                     };
 
                     source.AppendLine($"scc=({condition})?1u:0u;");
@@ -405,6 +420,7 @@ public static class ScalarFlowCompiler
 
                 break;
             }
+
             case AddImmediate:
                 source.AppendLine($"uint previous={register}; uint immediate={signedImmediate};");
                 source.AppendLine("uint sum=previous+immediate;");

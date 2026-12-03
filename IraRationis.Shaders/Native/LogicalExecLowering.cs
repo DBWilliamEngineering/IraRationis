@@ -143,8 +143,11 @@ internal static class LogicalExecLowering
 
             var operation = opcode switch
             {
-                0xb => "scc!=0u?leftOperand:rightOperand", 0xf => "leftOperand&rightOperand", 0x11 => "leftOperand|rightOperand", 0x13 => "leftOperand^rightOperand",
-                0x15 => "leftOperand&~rightOperand", 0x17 => "leftOperand|~rightOperand", 0x19 => "~(leftOperand&rightOperand)", 0x1b => "~(leftOperand|rightOperand)", _ => "~(leftOperand^rightOperand)"
+                0xb => "scc!=0u?leftOperand:rightOperand", 0xf => "leftOperand&rightOperand",
+                0x11 => "leftOperand|rightOperand", 0x13 => "leftOperand^rightOperand",
+                0x15 => "leftOperand&~rightOperand", 0x17 => "leftOperand|~rightOperand",
+                0x19 => "~(leftOperand&rightOperand)", 0x1b => "~(leftOperand|rightOperand)",
+                _ => "~(leftOperand^rightOperand)"
             };
             source.AppendLine(
                 $"uint2 leftOperand={Pair(first, instruction)}; uint2 rightOperand={Pair(second, instruction)}; uint2 result={operation};");

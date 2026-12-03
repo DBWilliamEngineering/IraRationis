@@ -76,7 +76,7 @@ internal static class SparseColorOutputLayoutTests
             var targets = (byte)((variant << 1) | PrimaryTargetMask);
             var (signature, blend, formats) = CreateDecorationLayout(targets);
 
-            if (!SparseColorOutputLayout.TryRead(signature, blend, formats, out var layout, requireFullWrites: true) ||
+            if (!SparseColorOutputLayout.TryRead(signature, blend, formats, out var layout, true) ||
                 layout != new SparseColorOutputLayout(BoundDecorationTargets, targets, targets))
             {
                 throw new InvalidOperationException(
@@ -86,7 +86,7 @@ internal static class SparseColorOutputLayoutTests
             const byte redOnly = 0x1;
             blend[FirstTargetMaskOffset] = redOnly;
 
-            if (SparseColorOutputLayout.TryRead(signature, blend, formats, out _, requireFullWrites: true) ||
+            if (SparseColorOutputLayout.TryRead(signature, blend, formats, out _, true) ||
                 !SparseColorOutputLayout.TryRead(signature, blend, formats, out layout) ||
                 layout.WritableOutputs != targets)
             {

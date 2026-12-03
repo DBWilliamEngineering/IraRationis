@@ -54,11 +54,11 @@ internal static class ShaderCorpusCommand
         var files = File.Exists(input)
             ? new[] { input }
             : Directory.EnumerateFiles(input, "*", new EnumerationOptions
-            {
-                RecurseSubdirectories = true,
-                AttributesToSkip = FileAttributes.ReparsePoint,
-                IgnoreInaccessible = false
-            }).Where(static filePath => IsShaderFile(filePath))
+                {
+                    RecurseSubdirectories = true,
+                    AttributesToSkip = FileAttributes.ReparsePoint,
+                    IgnoreInaccessible = false
+                }).Where(static filePath => IsShaderFile(filePath))
                 .Take(MaxInputFiles + 1).Order(StringComparer.Ordinal).ToArray();
 
         if (files.Length > MaxInputFiles)
@@ -84,7 +84,8 @@ internal static class ShaderCorpusCommand
             "source\trecordOffset\tprogramIndex\tcontainerSha256\tnativeSha256\tstage\twave\trootLayoutSha256\tusedResourcesSha256\tstageMetadataSha256\tthreads\tvgprs\tsgprs\tldsBytes\tcodeBytes\tstatus\tinstructions\tblocks\tsaluLowering\twaveLowering\tloweringDetail\tdetail");
         errors.WriteLine("source\trecordOffset\treason");
         signatures.WriteLine("containerSha256\tchunk\tbytes\tshape");
-        bindings.WriteLine("containerSha256\tprogramIndex\tstage\tkind\trootKind\tslot\tuserData\tregister\ttableDword\tdescriptorDwords\tstride");
+        bindings.WriteLine(
+            "containerSha256\tprogramIndex\tstage\tkind\trootKind\tslot\tuserData\tregister\ttableDword\tdescriptorDwords\tstride");
         roots.WriteLine("rootLayoutSha256\tstatus\trootIndex\tkind\ttableDword\tsgprCount\tregister\tuserData\tslot");
         ShaderCorpusEvidence.WriteRequirementsHeader(requirements);
         var gate = new Lock();
@@ -189,7 +190,8 @@ internal static class ShaderCorpusCommand
                     instructions = Gfx10ControlFlow.Decode(program.Code);
                     blockCount = Gfx10ControlFlow.CountBlocks(instructions);
 
-                    if (instructions.All(static instruction => instruction.Encoding is Gfx10Encoding.Sop1 or Gfx10Encoding.Sop2 or
+                    if (instructions.All(static instruction => instruction.Encoding is Gfx10Encoding.Sop1
+                            or Gfx10Encoding.Sop2 or
                             Gfx10Encoding.Sopc or Gfx10Encoding.Sopp or Gfx10Encoding.Sopk))
                     {
                         try
@@ -210,7 +212,8 @@ internal static class ShaderCorpusCommand
 
                     try
                     {
-                        _ = WaveRegisterCompiler.Lower(program.Code, program.Wave64, checked((int)Math.Max(program.VectorRegisters, 1U)));
+                        _ = WaveRegisterCompiler.Lower(program.Code, program.Wave64,
+                            checked((int)Math.Max(program.VectorRegisters, 1U)));
                         wave = "register-wave-hlsl";
                     }
                     catch (NotSupportedException ex)
@@ -241,7 +244,8 @@ internal static class ShaderCorpusCommand
                     {
                         boundaryDecoded++;
 
-                        foreach (var group in instructions.GroupBy(static instruction => (instruction.Encoding, instruction.Opcode)))
+                        foreach (var group in instructions.GroupBy(static instruction =>
+                                     (instruction.Encoding, instruction.Opcode)))
                         {
                             var value = histogram.GetValueOrDefault(group.Key);
                             histogram[group.Key] = (value.Instructions + group.Count(), value.Programs + 1);

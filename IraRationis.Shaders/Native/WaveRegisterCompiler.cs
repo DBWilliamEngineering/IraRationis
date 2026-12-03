@@ -51,8 +51,10 @@ public static class WaveRegisterCompiler
         source.AppendLine($"groupshared uint MaskPredicates[{lanes}]; groupshared uint2 MaskBallot;");
         source.AppendLine($"[numthreads({lanes},1,1)] void main(uint3 groupThreadId:SV_GroupThreadID) {{");
         source.AppendLine($"uint lane=groupThreadId.x; uint scalarRegisters[102]; uint vectorRegisters[{vgprs}];");
-        source.AppendLine("[unroll] for(uint scalarIndex=0;scalarIndex<102;scalarIndex++) scalarRegisters[scalarIndex]=Input[scalarIndex];");
-        source.AppendLine($"[loop] for(uint vectorIndex=0;vectorIndex<{vgprs};vectorIndex++) vectorRegisters[vectorIndex]=Input[{InputHeaderWords}+lane*{vgprs}+vectorIndex];");
+        source.AppendLine(
+            "[unroll] for(uint scalarIndex=0;scalarIndex<102;scalarIndex++) scalarRegisters[scalarIndex]=Input[scalarIndex];");
+        source.AppendLine(
+            $"[loop] for(uint vectorIndex=0;vectorIndex<{vgprs};vectorIndex++) vectorRegisters[vectorIndex]=Input[{InputHeaderWords}+lane*{vgprs}+vectorIndex];");
         source.AppendLine(
             $"uint scc=Input[102]!=0?1u:0u; uint2 execMask=uint2(Input[103],{(wave64 ? "Input[104]" : "0u")}); bool active=(execMask[lane>>5]&(1u<<(lane&31)))!=0u;");
         source.AppendLine("uint pc=0; bool done=false;");
@@ -103,9 +105,12 @@ public static class WaveRegisterCompiler
         }
 
         source.AppendLine($"default: {{ step={MaximumSteps}; break; }} }} if(done) break; }}");
-        source.AppendLine("if(lane==0){ [unroll] for(uint scalarIndex=0;scalarIndex<102;scalarIndex++) Output[scalarIndex]=done?scalarRegisters[scalarIndex]:0u; " +
-                     "Output[102]=done?scc:0u; Output[103]=done?1u:0u; }");
-        source.AppendLine($"[loop] for(uint vectorIndex=0;vectorIndex<{vgprs};vectorIndex++) Output[{OutputHeaderWords}+lane*{vgprs}+vectorIndex]=done?vectorRegisters[vectorIndex]:0u; }}");
+        source.AppendLine(
+            "if(lane==0){ [unroll] for(uint scalarIndex=0;scalarIndex<102;scalarIndex++) Output[scalarIndex]=done?scalarRegisters[scalarIndex]:0u; "
+            +
+            "Output[102]=done?scc:0u; Output[103]=done?1u:0u; }");
+        source.AppendLine(
+            $"[loop] for(uint vectorIndex=0;vectorIndex<{vgprs};vectorIndex++) Output[{OutputHeaderWords}+lane*{vgprs}+vectorIndex]=done?vectorRegisters[vectorIndex]:0u; }}");
 
         return source.ToString();
     }
@@ -167,7 +172,8 @@ public static class WaveRegisterCompiler
 
             if (floatingExpression != null)
             {
-                source.AppendLine($"precise float r={floatingExpression}; vectorRegisters[{destinationRegister}]=asuint(r);");
+                source.AppendLine(
+                    $"precise float r={floatingExpression}; vectorRegisters[{destinationRegister}]=asuint(r);");
             }
             else
             {
@@ -236,7 +242,8 @@ public static class WaveRegisterCompiler
             throw Unsupported(instruction);
         }
 
-        source.AppendLine($"LaneExchange[lane]=vectorRegisters[{sourceSelector - 256}]; GroupMemoryBarrierWithGroupSync();");
+        source.AppendLine(
+            $"LaneExchange[lane]=vectorRegisters[{sourceSelector - 256}]; GroupMemoryBarrierWithGroupSync();");
 
         if (readFirstLane)
         {
@@ -252,7 +259,8 @@ public static class WaveRegisterCompiler
             source.AppendLine($"uint selected=scalarRegisters[{laneSelector}]&{lanes - 1}u;");
         }
 
-        source.AppendLine($"scalarRegisters[{destination}]=LaneExchange[selected]; GroupMemoryBarrierWithGroupSync(); pc={instruction.Next}u;");
+        source.AppendLine(
+            $"scalarRegisters[{destination}]=LaneExchange[selected]; GroupMemoryBarrierWithGroupSync(); pc={instruction.Next}u;");
     }
 
     private static void EmitIntegerVop3(StringBuilder source, Gfx10Instruction instruction, int vgprs)
@@ -284,9 +292,12 @@ public static class WaveRegisterCompiler
             _ => throw Unsupported(instruction)
         };
 
-        var thirdOperand = instruction.Opcode is 0x169 or 0x16b ? "0u" : Operand((instruction.Word1 >> 18) & 511U, instruction, vgprs);
+        var thirdOperand = instruction.Opcode is 0x169 or 0x16b
+            ? "0u"
+            : Operand((instruction.Word1 >> 18) & 511U, instruction, vgprs);
 
-        source.AppendLine($"if(active) {{ uint firstOperand={firstOperand}; uint secondOperand={secondOperand}; uint thirdOperand={thirdOperand}; vectorRegisters[{destinationRegister}]={expression}; }} pc={instruction.Next}u;");
+        source.AppendLine(
+            $"if(active) {{ uint firstOperand={firstOperand}; uint secondOperand={secondOperand}; uint thirdOperand={thirdOperand}; vectorRegisters[{destinationRegister}]={expression}; }} pc={instruction.Next}u;");
     }
 
     private static string Operand(uint value, Gfx10Instruction instruction, int vgprs)
@@ -313,6 +324,7 @@ public static class WaveRegisterCompiler
 
     private static NotSupportedException Unsupported(Gfx10Instruction instruction)
     {
-        return new NotSupportedException($"Wave ALU: {instruction.Encoding}:0x{instruction.Opcode:X} at 0x{instruction.Offset:X}");
+        return new NotSupportedException(
+            $"Wave ALU: {instruction.Encoding}:0x{instruction.Opcode:X} at 0x{instruction.Offset:X}");
     }
 }

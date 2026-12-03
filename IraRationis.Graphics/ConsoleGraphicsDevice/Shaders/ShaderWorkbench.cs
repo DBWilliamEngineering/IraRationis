@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using IraRationis.Graphics.Presentation;
+using IraRationis.Graphics.Shaders;
 using IraRationis.Shaders.Compute;
 using IraRationis.Shaders.Containers;
 using IraRationis.Shaders.Diagnostics;
@@ -16,14 +18,19 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private const long CompilerMemoryBudget = 2L << 30;
     private const int MaximumCompilerWorkers = 8;
-    public static int ShaderCompilerWorkers { get; } = ReadShaderCompilerWorkers();
     private static readonly SemaphoreSlim ShaderCompilerSlots = new(ShaderCompilerWorkers, ShaderCompilerWorkers);
     private static readonly Lazy<byte[]?> TranslatorFingerprint = new(ReadTranslatorFingerprint);
     private static readonly Lock[] ShaderCacheShardLocks = CreateShaderCacheShardLocks();
 
+    public static int ShaderCompilerWorkers
+    {
+        get;
+    } = ReadShaderCompilerWorkers();
+
     private static Lock[] CreateShaderCacheShardLocks()
     {
         var locks = new Lock[256];
+
         for (var index = 0; index < locks.Length; index++)
         {
             locks[index] = new Lock();
@@ -35,6 +42,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static int ReadShaderCompilerWorkers()
     {
         var requested = 1;
+
         if (int.TryParse(Environment.GetEnvironmentVariable("IRX_SHADER_COMPILER_WORKERS"), out var parsed))
         {
             requested = Math.Clamp(parsed, 1, MaximumCompilerWorkers);
@@ -43,7 +51,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         // Admission estimate, not a promise about native compiler allocations. Reserve 2 GiB for the host.
         var available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
         var memoryLimit = available > CompilerMemoryBudget
-            ? Math.Clamp((available - CompilerMemoryBudget) / CompilerMemoryBudget, 1, MaximumCompilerWorkers) : 1;
+            ? Math.Clamp((available - CompilerMemoryBudget) / CompilerMemoryBudget, 1, MaximumCompilerWorkers)
+            : 1;
+
         return (int)Math.Min(Math.Min(requested, Environment.ProcessorCount), memoryLimit);
     }
 
@@ -58,7 +68,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     public static int VerifyShaderWorkbenchContracts()
     {
         ShaderWorkbenchArtifact.VerifyContracts();
-        IraRationis.Graphics.Shaders.HostShaderBytecodeCache.Verify();
+        HostShaderBytecodeCache.Verify();
+
         return 0;
     }
 
@@ -66,6 +77,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         EnsureShaderWorkbench();
         ShaderCompilerSlots.Wait();
+
         try
         {
             return TrustedDxcCompiler.Compile(compiler, source, profile, cache, output);
@@ -92,7 +104,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 hash.AppendData(SHA256.HashData(b));
             }
             else if (Environment.ProcessPath is { } executable &&
-                     !string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet", StringComparison.OrdinalIgnoreCase))
+                     !string.Equals(Path.GetFileNameWithoutExtension(executable), "dotnet",
+                         StringComparison.OrdinalIgnoreCase))
             {
                 using var stream = File.OpenRead(executable);
                 hash.AppendData(SHA256.HashData(stream));
@@ -113,6 +126,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static string LowerNativeBlockPersistent(string identity, NativeProgram program)
     {
         var fingerprint = TranslatorFingerprint.Value;
+
         if (!PersistentShaderCacheEnabled || fingerprint is null)
         {
             return Lower();
@@ -132,12 +146,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             using var hit = ShaderWork.Begin("translation-cache-hit", identity, "cs_5_1", cached.Length);
             var source = Encoding.UTF8.GetString(cached);
             hit?.Complete();
+
             return source;
         }
 
         var result = Lower();
         var bytes = Encoding.UTF8.GetBytes(result);
         ShaderWorkbenchArtifact.Write(directory, path, key, "IRXSRC01"u8, bytes, 1024 * 1024);
+
         return result;
 
         string Lower()
@@ -145,6 +161,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             using var operation = ShaderWork.Begin("RDNA2-lower/HLSL", identity, "cs_5_1", program.Code.Length);
             var source = NativeBlockProgramCompiler.Lower(identity, program);
             operation?.Complete();
+
             return source;
         }
     }
@@ -152,9 +169,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static string WorkbenchCacheDirectory(string layer)
     {
         var root = Environment.GetEnvironmentVariable("IRX_SHADER_WORK_CACHE_ROOT");
+
         if (string.IsNullOrWhiteSpace(root))
         {
-            root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IraRationis", "cache");
+            root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "IraRationis", "cache");
         }
 
         return Path.Combine(root, layer);
@@ -164,7 +183,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     public static string PrepareCorpusShader(string identity, byte[] bytes, TextWriter report)
     {
         EnsureShaderWorkbench();
-        if (!NativeBlockProgramCompiler.IsSupportedContainer(identity) && identity != CapturedBlockEncoderCompiler.ContainerHash &&
+
+        if (!NativeBlockProgramCompiler.IsSupportedContainer(identity)
+            && identity != CapturedBlockEncoderCompiler.ContainerHash &&
             identity != Bc7BlockEncoderCompiler.ContainerHash)
         {
             return "no-admitted-stage-translator";
@@ -177,6 +198,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         using var preparation = ShaderWork.Begin("guest-stage-preparation", identity, "cs_5_1", bytes.Length);
         string source;
+
         if (NativeBlockProgramCompiler.IsSupportedContainer(identity))
         {
             source = TranslateNativeBlock(identity, bytes).Source;
@@ -184,7 +206,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         else if (identity == CapturedBlockEncoderCompiler.ContainerHash)
         {
             var programs = NativeProgramReader.Read(ShaderContainer.Parse(bytes));
-            if (programs.Count != 1 || Convert.ToHexString(SHA256.HashData(programs[0].Code)) != CapturedBlockEncoderCompiler.NativeHash ||
+
+            if (programs.Count != 1 || Convert.ToHexString(SHA256.HashData(programs[0].Code))
+                != CapturedBlockEncoderCompiler.NativeHash ||
                 !NativeTextureBlockLayout.TryRead(programs[0], out _))
             {
                 return "binding-or-native-refused";
@@ -195,6 +219,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         else if (identity == Bc7BlockEncoderCompiler.ContainerHash)
         {
             var programs = NativeProgramReader.Read(ShaderContainer.Parse(bytes));
+
             if (programs.Count != 1 || !Bc7BlockEncoderCompiler.Matches(programs[0]) ||
                 !NativeTextureBlockLayout.TryRead(programs[0], out _))
             {
@@ -211,6 +236,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var ready = CompilePersistentShader(source, "cs_5_1", report, true) is not null;
+
         if (ready)
         {
             preparation?.Complete();
@@ -245,21 +271,25 @@ public static unsafe partial class ConsoleGraphicsDevice
         var path = Path.Combine(directory, Convert.ToHexString(key) + ".irxpso");
         const int limit = 16 * 1024 * 1024;
         var cached = ShaderWorkbenchArtifact.Read(path, key, "IRXPSO01"u8, limit);
+
         if (cached is not null)
         {
             int status;
+
             using (var work = ShaderWork.Begin("compute-PSO-cache-load", Convert.ToHexString(key), "cs", cached.Length))
             {
                 fixed (byte* blob = cached)
                 {
                     var candidate = *description;
-                    candidate.CachedPSO = new D3D12_CACHED_PIPELINE_STATE { pCachedBlob = blob, CachedBlobSizeInBytes = (nuint)cached.Length };
+                    candidate.CachedPSO = new D3D12_CACHED_PIPELINE_STATE
+                        { pCachedBlob = blob, CachedBlobSizeInBytes = (nuint)cached.Length };
                     status = _host->CreateComputePipelineState(&candidate, iid, pipeline);
                 }
 
                 if (status >= 0 && *pipeline != null)
                 {
                     work?.Complete();
+
                     return status;
                 }
             }
@@ -274,12 +304,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var result = CreateWorkbenchComputePipeline(description, iid, pipeline);
+
         if (result < 0 || *pipeline == null)
         {
             return result;
         }
 
         nint cacheBlob = 0;
+
         try
         {
             // ID3D12PipelineState::GetCachedBlob is vtable slot 8 (IUnknown + ID3D12Object + ID3D12DeviceChild).
@@ -306,11 +338,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         return result;
     }
 
-    private static int CreateWorkbenchComputePipeline(D3D12_COMPUTE_PIPELINE_STATE_DESC* description, Guid* iid, void** pipeline)
+    private static int CreateWorkbenchComputePipeline(D3D12_COMPUTE_PIPELINE_STATE_DESC* description, Guid* iid,
+        void** pipeline)
     {
         EnsureShaderWorkbench();
-        using var operation = ShaderWork.Begin("D3D12-compute-PSO", "", "cs", checked((long)description->CS.BytecodeLength));
+        using var operation =
+            ShaderWork.Begin("D3D12-compute-PSO", "", "cs", checked((long)description->CS.BytecodeLength));
         var result = (int)_host->CreateComputePipelineState(description, iid, pipeline);
+
         if (result >= 0 && *pipeline != null)
         {
             operation?.Complete();
@@ -319,11 +354,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         return result;
     }
 
-    private static int CreateWorkbenchGraphicsPipeline(D3D12_GRAPHICS_PIPELINE_STATE_DESC* description, Guid* iid, void** pipeline)
+    private static int CreateWorkbenchGraphicsPipeline(D3D12_GRAPHICS_PIPELINE_STATE_DESC* description, Guid* iid,
+        void** pipeline)
     {
         EnsureShaderWorkbench();
-        using var operation = ShaderWork.Begin("D3D12-graphics-PSO", "", "graphics", checked((long)description->VS.BytecodeLength + (long)description->PS.BytecodeLength));
+        using var operation = ShaderWork.Begin("D3D12-graphics-PSO", "", "graphics",
+            checked((long)description->VS.BytecodeLength + (long)description->PS.BytecodeLength));
         var result = (int)_host->CreateGraphicsPipelineState(description, iid, pipeline);
+
         if (result >= 0 && *pipeline != null)
         {
             operation?.Complete();
@@ -337,6 +375,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         EnsureShaderWorkbench();
         using var operation = ShaderWork.Begin("D3D12-root-signature", "", "", checked((long)size));
         var result = (int)_host->CreateRootSignature(nodes, data, size, iid, root);
+
         if (result >= 0 && *root != null)
         {
             operation?.Complete();
@@ -345,11 +384,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         return result;
     }
 
-    private static int SerializeWorkbenchRoot(D3D12_VERSIONED_ROOT_SIGNATURE_DESC* description, nint* blob, nint* errors)
+    private static int SerializeWorkbenchRoot(D3D12_VERSIONED_ROOT_SIGNATURE_DESC* description, nint* blob,
+        nint* errors)
     {
         EnsureShaderWorkbench();
         using var operation = ShaderWork.Begin("root-serialization");
         var result = SerializeRootNative(description, blob, errors);
+
         if (result >= 0 && *blob != 0)
         {
             operation?.Complete();
@@ -358,12 +399,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         return result;
     }
 
-    private static int CreateWorkbenchStreamPipeline(ID3D12Device2* device, D3D12_PIPELINE_STATE_STREAM_DESC* description,
+    private static int CreateWorkbenchStreamPipeline(ID3D12Device2* device,
+        D3D12_PIPELINE_STATE_STREAM_DESC* description,
         Guid* iid, void** pipeline)
     {
         EnsureShaderWorkbench();
-        using var operation = ShaderWork.Begin("D3D12-stream-PSO", "", "stream", checked((long)description->SizeInBytes));
+        using var operation =
+            ShaderWork.Begin("D3D12-stream-PSO", "", "stream", checked((long)description->SizeInBytes));
         var result = (int)device->CreatePipelineState(description, iid, pipeline);
+
         if (result >= 0 && *pipeline != null)
         {
             operation?.Complete();

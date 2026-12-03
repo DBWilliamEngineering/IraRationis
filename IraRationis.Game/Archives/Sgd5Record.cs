@@ -18,8 +18,8 @@ public sealed record Sgd5Record(int Offset, string? Name, byte Kind, ReadOnlyMem
         try
         {
             using var input = MemoryMarshal.TryGetArray(Packed, out var segment) && segment.Array != null
-                ? new MemoryStream(segment.Array, segment.Offset, segment.Count, writable: false)
-                : new MemoryStream(Packed.ToArray(), writable: false);
+                ? new MemoryStream(segment.Array, segment.Offset, segment.Count, false)
+                : new MemoryStream(Packed.ToArray(), false);
             using var inflater = new DeflateStream(input, CompressionMode.Decompress);
 
             var output = new byte[UnpackedSize];

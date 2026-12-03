@@ -106,7 +106,8 @@ public readonly record struct NativeTextureBlockLayout(ulong InputOffset, ulong 
             !NativeBindingMetadata.TryFindUnique(bindings, SamplerKind, SamplerRegister, SamplerRootKind,
                 out var sampler) ||
             input.ShapeOrStride != ImageShape || constants.ShapeOrStride != 0 ||
-            sampler.TableDword != 0 || sampler.ShapeOrStride != 0 || sampler.DescriptorDwords != BufferDescriptorWords ||
+            sampler.TableDword != 0 || sampler.ShapeOrStride != 0 || sampler.DescriptorDwords != BufferDescriptorWords
+            ||
             sampler.Slot != ResourceTableSlot || sampler.UserData != 0 ||
             !MatchesResourceSlot(input, ImageDescriptorWords, InputTableOffset) ||
             !constants.TryGetTableByteOffset(out var constantsOffset) ||
@@ -117,7 +118,8 @@ public readonly record struct NativeTextureBlockLayout(ulong InputOffset, ulong 
 
         var hasWideOutput = NativeBindingMetadata.TryFindUnique(bindings, UnorderedAccessKind, WideDestinationRegister,
             ResourceTableKind, out var wideOutput);
-        var hasNarrowOutput = NativeBindingMetadata.TryFindUnique(bindings, UnorderedAccessKind, NarrowDestinationRegister,
+        var hasNarrowOutput = NativeBindingMetadata.TryFindUnique(bindings, UnorderedAccessKind,
+            NarrowDestinationRegister,
             ResourceTableKind, out var narrowOutput);
 
         if (hasWideOutput == hasNarrowOutput)

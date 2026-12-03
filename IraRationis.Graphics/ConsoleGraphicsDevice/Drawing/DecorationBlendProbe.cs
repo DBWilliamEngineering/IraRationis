@@ -30,7 +30,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         VerifyDecorationMaterialGpu(queue, DecorationMaterialPass.SparseBlend);
         VerifyDecorationMaterialGpu(queue, DecorationMaterialPass.ColorAndNormal);
         VerifyDecorationMaterialGpu(queue, DecorationMaterialPass.ColorAndNormal, true);
-        for (var mask = DecorationMaterialFamily.PrimaryOutput; mask <= DecorationMaterialFamily.MaximumOutputMask; mask += 2)
+
+        for (var mask = DecorationMaterialFamily.PrimaryOutput;
+             mask <= DecorationMaterialFamily.MaximumOutputMask;
+             mask += 2)
         {
             var pipeline = GetDecorationMaterialPipeline(DecorationMaterialPass.MaterialFamily, mask);
 

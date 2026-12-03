@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using IraRationis.Shaders.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using IraRationis.Shaders.ColorLut;
 using IraRationis.Shaders.Compute;
+using IraRationis.Shaders.Diagnostics;
 using IraRationis.Shaders.Raster;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
@@ -105,7 +105,10 @@ public static partial class ConsoleGraphicsDevice
         Add("ps_5_1", DecorationAtlasCompiler.PixelSource);
         Add("ps_5_1", DecorationBlendCompiler.PixelSource);
         Add("ps_5_1", DecorationNormalCompiler.PixelSource);
-        for (var mask = DecorationMaterialFamily.PrimaryOutput; mask <= DecorationMaterialFamily.MaximumOutputMask; mask += 2)
+
+        for (var mask = DecorationMaterialFamily.PrimaryOutput;
+             mask <= DecorationMaterialFamily.MaximumOutputMask;
+             mask += 2)
         {
             Add("ps_5_1", DecorationPackedChannelsCompiler.CreatePixelSource(mask));
         }
@@ -187,11 +190,13 @@ public static partial class ConsoleGraphicsDevice
         try
         {
             Parallel.ForEach(requests.OrderBy(static pair => pair.Key, StringComparer.Ordinal),
-                new ParallelOptions { MaxDegreeOfParallelism = ShaderCompilerWorkers, CancellationToken = cancellation.Token }, pair =>
+                new ParallelOptions
+                    { MaxDegreeOfParallelism = ShaderCompilerWorkers, CancellationToken = cancellation.Token }, pair =>
                 {
                     var (name, request) = pair;
                     // Require a valid persistent artifact, not just a successful in-memory compilation.
                     var bytecode = CompilePersistentShader(request.Source, request.Profile, report, true);
+
                     if (bytecode is not null)
                     {
                         Interlocked.Increment(ref prepared);
@@ -201,12 +206,15 @@ public static partial class ConsoleGraphicsDevice
                     {
                         report.WriteLine($"[shader-warm] refused {name}");
                     }
-                    ShaderWork.BatchProgress("Host warm", Interlocked.Increment(ref processed), requests.Count, Volatile.Read(ref prepared));
+
+                    ShaderWork.BatchProgress("Host warm", Interlocked.Increment(ref processed), requests.Count,
+                        Volatile.Read(ref prepared));
                 });
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
             report.WriteLine("[shader-warm] cancelled; completed artifacts are resumable.");
+
             return 130;
         }
         finally

@@ -165,7 +165,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         };
         byte familyMask = 0;
 
-        if (pass == DecorationMaterialPass.MaterialFamily && !TryReadDecorationFamilyMask(metadata, pixel, out familyMask))
+        if (pass == DecorationMaterialPass.MaterialFamily
+            && !TryReadDecorationFamilyMask(metadata, pixel, out familyMask))
         {
             return false;
         }
@@ -260,6 +261,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         out byte mask)
     {
         mask = 0;
+
         if (metadata.State.FirstOrDefault(static record => record.Kind == 8) is not { } blend ||
             metadata.State.FirstOrDefault(static record => record.Kind == 15) is not { } formats)
         {
@@ -270,7 +272,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (ShaderContainer.Parse(pixel.Container.Bytes).Part("OSG1") is not { } outputs ||
                 !SparseColorOutputLayout.TryRead(outputs.Data.Span, blend.Bytes, formats.Bytes, out var layout,
-                    requireFullWrites: true) ||
+                    true) ||
                 layout.BoundSlots != GuestDecorationTargetCount || layout.ShaderOutputs != layout.WritableOutputs ||
                 !DecorationMaterialFamily.MatchesVerifiedProgram(pixel.Hash, layout.WritableOutputs))
             {
@@ -586,12 +588,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             var binding = new PlanarColorTextureBinding(source, host);
+
             if (!UploadSampledTextureView(queue, binding))
             {
                 Console.Error.WriteLine($"[graphics] IRX-ATLAS descriptor={index}; generation={source.Generation}; " +
-                    $"address=0x{resource->Address:X}; firstMip={firstMip}; mips={count}; format={format}; " +
-                    $"flags=0x{resource->Description.Flags:X}; layout=0x{resource->Description.Layout:X}.");
+                                        $"address=0x{resource->Address:X}; firstMip={firstMip}; mips={count}; format={format}; "
+                                        +
+                                        $"flags=0x{resource->Description.Flags:X}; layout=0x{resource->Description.Layout:X}.");
                 ReportTextureBackingFailure(queue, [binding]);
+
                 throw new InvalidOperationException($"IRX-ATLAS texture {index} CPU upload refused.");
             }
         }
@@ -746,8 +751,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             readsBase = false;
         }
 
-        var descriptorCount = family ? DecorationPackedChannelsCompiler.DescriptorCount :
-            DecorationAtlasCompiler.DescriptorCount;
+        var descriptorCount =
+            family ? DecorationPackedChannelsCompiler.DescriptorCount : DecorationAtlasCompiler.DescriptorCount;
         var inputs = new AtlasInput?[descriptorCount];
         var samplers = new D3D12_SAMPLER_DESC[inputs.Length];
         Array.Fill(samplers, AtlasPointSampler());
@@ -809,7 +814,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (slot >= inputs.Length)
                 {
-                    throw new InvalidOperationException($"Decoration material mask 0x{draw.WritableOutputs:X} exceeded its texture/sampler budget.");
+                    throw new InvalidOperationException(
+                        $"Decoration material mask 0x{draw.WritableOutputs:X} exceeded its texture/sampler budget.");
                 }
 
                 BindLayerTexture(key.Texture, key.Sampler, slot);
@@ -820,8 +826,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var atlas = draw.Pass == DecorationMaterialPass.Atlas;
-        var retainedLayerCount = atlas || family ? DecorationAtlasCompiler.GetRetainedLayerCount(upload) :
-            checked((int)(end - begin));
+        var retainedLayerCount = atlas || family
+            ? DecorationAtlasCompiler.GetRetainedLayerCount(upload)
+            : checked((int)(end - begin));
 
         for (var layerIndex = 0; layerIndex < retainedLayerCount; layerIndex++)
         {
@@ -854,8 +861,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                 continue;
             }
 
-            if (atlas ? DecorationAtlasCompiler.NeedsUploadedTexture(upload, layerIndex, layer) :
-                DecorationAtlasCompiler.NeedsTexture(layer))
+            if (atlas
+                    ? DecorationAtlasCompiler.NeedsUploadedTexture(upload, layerIndex, layer)
+                    : DecorationAtlasCompiler.NeedsTexture(layer))
             {
                 BindLayerTexture(DecorationAtlasCompiler.Word(layer, 0),
                     DecorationAtlasCompiler.Word(layer, AtlasLayerSamplerOffset), firstLayerSlot + layerIndex);
@@ -1174,7 +1182,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                     (uint)sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS)) < 0 ||
                 features.ResourceBindingTier < D3D12_RESOURCE_BINDING_TIER.D3D12_RESOURCE_BINDING_TIER_2)
             {
-                Console.Error.WriteLine("[graphics] Decoration material family requires resource binding tier 2 or higher.");
+                Console.Error.WriteLine(
+                    "[graphics] Decoration material family requires resource binding tier 2 or higher.");
 
                 return default;
             }

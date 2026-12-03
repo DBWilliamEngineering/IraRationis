@@ -361,7 +361,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* bytes = blob)
             {
-                var resultCode = (int)CreateWorkbenchRootSignature(0, bytes, (nuint)blob.Length, &iid, &root);
+                var resultCode = CreateWorkbenchRootSignature(0, bytes, (nuint)blob.Length, &iid, &root);
 
                 if (resultCode < 0 || root == null)
                 {

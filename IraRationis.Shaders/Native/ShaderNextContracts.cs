@@ -82,10 +82,12 @@ internal static class ShaderNextContracts
             compareRegisterPairsForEquality, compareHighWordFirstBitToOne, compareBitWithLiteralIndex, 64, endProgram
         ]));
 
-        if (!source.Contains("scc=((~(previous^immediate)&(previous^sum))&0x80000000u)!=0u", StringComparison.Ordinal) ||
+        if (!source.Contains("scc=((~(previous^immediate)&(previous^sum))&0x80000000u)!=0u", StringComparison.Ordinal)
+            ||
             !source.Contains("scalarRegisters[2]*=0xFFFFFFFEu", StringComparison.Ordinal) ||
             !source.Contains("if(scc!=0u) scalarRegisters[3]=0xFFFFFFFCu", StringComparison.Ordinal) ||
-            !source.Contains("all(uint2(scalarRegisters[4],scalarRegisters[5])==uint2(scalarRegisters[6],scalarRegisters[7]))",
+            !source.Contains(
+                "all(uint2(scalarRegisters[4],scalarRegisters[5])==uint2(scalarRegisters[6],scalarRegisters[7]))",
                 StringComparison.Ordinal) ||
             !source.Contains("uint bitOffset=32u&63u", StringComparison.Ordinal) ||
             !source.Contains("bitSource[bitOffset>>5]>>(bitOffset&31u)", StringComparison.Ordinal) ||
@@ -139,10 +141,12 @@ internal static class ShaderNextContracts
             !exec.Contains("active && (left<right || left>right)", StringComparison.Ordinal) ||
             !exec.Contains("active && (unordered || left<right)", StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("Logical EXEC floating comparisons lost literal or unordered semantics.");
+            throw new InvalidOperationException(
+                "Logical EXEC floating comparisons lost literal or unordered semantics.");
         }
 
-        Console.WriteLine("Shader control flow, scalar arithmetic, register comparison, and EXEC contracts passed (CPU only).");
+        Console.WriteLine(
+            "Shader control flow, scalar arithmetic, register comparison, and EXEC contracts passed (CPU only).");
     }
 
     private static byte[] Bytes(ReadOnlySpan<uint> words)
@@ -151,7 +155,8 @@ internal static class ShaderNextContracts
 
         for (var wordIndex = 0; wordIndex < words.Length; wordIndex++)
         {
-            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(wordIndex * sizeof(uint), sizeof(uint)), words[wordIndex]);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(wordIndex * sizeof(uint), sizeof(uint)),
+                words[wordIndex]);
         }
 
         return bytes;

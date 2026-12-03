@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-using IraRationis.Shaders.Diagnostics;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Drawing;
@@ -14,6 +14,7 @@ using IraRationis.Graphics.Shaders;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Shaders.Compute;
 using IraRationis.Shaders.Containers;
+using IraRationis.Shaders.Diagnostics;
 using IraRationis.Shaders.Raster;
 using IraRationis.Shaders.VertexFetch;
 using IraRationis.Shaders.VertexFetch.Models;
@@ -200,11 +201,16 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 // ENABLE_STRICTNESS | OPTIMIZATION_LEVEL3. No skip validation.
                 int resultCode;
-                var sourceIdentity = ShaderWork.IsEnabled ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(sourceBytes)) : string.Empty;
-                using (var compiler = ShaderWork.Begin("FXC-O3-D3DCompile", sourceIdentity, profile, sourceBytes.Length))
+                var sourceIdentity = ShaderWork.IsEnabled
+                    ? Convert.ToHexString(SHA256.HashData(sourceBytes))
+                    : string.Empty;
+
+                using (var compiler =
+                       ShaderWork.Begin("FXC-O3-D3DCompile", sourceIdentity, profile, sourceBytes.Length))
                 {
                     resultCode = CompileHostShaderNative(text, (nuint)sourceBytes.Length, null, null, null,
                         entry, targetProfile, 0x8800, 0, &code, &errors);
+
                     if (resultCode >= 0 && code != 0)
                     {
                         compiler?.Complete();
@@ -337,7 +343,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             fixed (byte* blob = root)
             {
-                var resultCode = (int)CreateWorkbenchRootSignature(0, blob, (nuint)root.Length, &iid, &native);
+                var resultCode = CreateWorkbenchRootSignature(0, blob, (nuint)root.Length, &iid, &native);
 
                 report.WriteLine($"[graphics] R10 host CreateRootSignature HRESULT=0x{resultCode:X8}; " +
                                  $"created={native != null} (validation only).");
@@ -626,7 +632,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 };
                 var iid = PipelineId;
 
-                resultCode = CreateWorkbenchStreamPipeline((ID3D12Device2*)device2, &description, &iid, &nativePipeline);
+                resultCode =
+                    CreateWorkbenchStreamPipeline((ID3D12Device2*)device2, &description, &iid, &nativePipeline);
 
                 report.WriteLine($"[graphics] R10 native CreatePipelineState HRESULT=0x{resultCode:X8}; " +
                                  $"created={nativePipeline != null}.");

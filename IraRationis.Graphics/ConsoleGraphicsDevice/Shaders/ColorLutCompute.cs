@@ -254,7 +254,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             fixed (byte* bytes = rootBytes)
             {
                 var resultCode =
-                    (int)CreateWorkbenchRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &nativeRoot);
+                    CreateWorkbenchRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &nativeRoot);
 
                 if (resultCode < 0 || nativeRoot == null)
                 {
@@ -271,7 +271,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     pRootSignature = (ID3D12RootSignature*)nativeRoot,
                     CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = bytes, BytecodeLength = (nuint)code.Length }
                 };
-                var resultCode = (int)CreateWorkbenchComputePipeline(&desc, &pipelineId, &nativePipeline);
+                var resultCode = CreateWorkbenchComputePipeline(&desc, &pipelineId, &nativePipeline);
 
                 if (resultCode < 0 || nativePipeline == null)
                 {

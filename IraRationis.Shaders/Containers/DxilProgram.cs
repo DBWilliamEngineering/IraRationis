@@ -78,7 +78,8 @@ public sealed record DxilProgram(
 
         if (bitcode.SequenceEqual("NOBC"u8))
         {
-            throw new InvalidDataException("Console DXIL contains a NOBC placeholder; native shader translation is required.");
+            throw new InvalidDataException(
+                "Console DXIL contains a NOBC placeholder; native shader translation is required.");
         }
 
         if (!bitcode.StartsWith(LlvmBitcodeMagic))

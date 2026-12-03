@@ -214,11 +214,14 @@ internal sealed class BcPackExactTables
     {
         const int start = DictionaryStart + 255 * (22 + 40 + 18 + 36);
         var source = _data.AsSpan(start + entry * 58, 58);
+
         for (var word = 0; word < 12; word++)
         {
             destination[word] = BinaryPrimitives.ReadUInt16LittleEndian(source[(1 + word * 2)..]);
         }
+
         destination[12] = source[25];
+
         for (var word = 0; word < 16; word++)
         {
             destination[13 + word] = BinaryPrimitives.ReadUInt16LittleEndian(source[(26 + word * 2)..]);

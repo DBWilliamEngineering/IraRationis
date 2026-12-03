@@ -45,6 +45,7 @@ public readonly record struct MeshStencilProjection(
         if (constants.Length != ConstantBytes || header.Length < MeshVertexStreams.HeaderBytes)
         {
             reason = "projection constant or vertex header length invalid";
+
             return false;
         }
 
@@ -53,12 +54,14 @@ public readonly record struct MeshStencilProjection(
         if (!MeshUvSelection.TryRead(constants, out var selection))
         {
             reason = "projection or material UV selector outside verified range";
+
             return false;
         }
 
         if ((ulong)count * MaterialRecordBytes > (ulong)materials.Length)
         {
             reason = $"projection material range invalid: count={count}; bytes={materials.Length}";
+
             return false;
         }
 
@@ -70,6 +73,7 @@ public readonly record struct MeshStencilProjection(
             if ((flags & 0x42U) != 0)
             {
                 reason = $"unsupported projection material branch: index={index}; flags=0x{flags:X8}";
+
                 return false;
             }
         }
@@ -88,6 +92,7 @@ public readonly record struct MeshStencilProjection(
             !float.IsFinite(bias.X) || !float.IsFinite(bias.Y) || !float.IsFinite(scale))
         {
             reason = "projection transform contains a non-finite coefficient";
+
             return false;
         }
 

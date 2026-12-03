@@ -12,7 +12,8 @@ namespace IraRationis.Shaders.Raster;
 public static class DecorationPackedChannelsCompiler
 {
     public const string PixelHash = "35C0787A9E28D9F95673294DCC94DFDCAC4E9CB2DE91C8355B0D3C86554C2EAC";
-    public const string PixelSource = "#define IRX_DECORATION_PACKED_CHANNELS 1\n" + DecorationNormalCompiler.PixelSource;
+    public const string PixelSource =
+        "#define IRX_DECORATION_PACKED_CHANNELS 1\n" + DecorationNormalCompiler.PixelSource;
     public const int UploadBytes = DecorationAtlasCompiler.UploadBytes;
     public const int DescriptorCount = 32;
     public const int LayerDescriptorStart = 5;
@@ -91,7 +92,7 @@ public static class DecorationPackedChannelsCompiler
 
             // Normal transforms are the only extra data requirement beyond the shared atlas contract.
             // Consumed mask records are not independent color/normal layers.
-            if (readsNormal && !DecorationNormalCompiler.ValidateMaterialLayer(layer, packedChannels: true, validateNormalTransforms: true))
+            if (readsNormal && !DecorationNormalCompiler.ValidateMaterialLayer(layer, true, true))
             {
                 reason = $"material {index} has unsupported active normal or color data";
 
@@ -131,7 +132,7 @@ public static class DecorationPackedChannelsCompiler
         }
 
         return FormattableString.Invariant(
-            $"#define IRX_DECORATION_FAMILY 1\n#define IRX_DECORATION_OUTPUTS {writableOutputs}\n") +
+                   $"#define IRX_DECORATION_FAMILY 1\n#define IRX_DECORATION_OUTPUTS {writableOutputs}\n") +
                DecorationNormalCompiler.PixelSource;
     }
 

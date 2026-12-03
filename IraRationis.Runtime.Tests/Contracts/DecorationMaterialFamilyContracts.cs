@@ -30,7 +30,7 @@ internal static class DecorationMaterialFamilyContracts
         "987B9D7C8670F73C816BBE6916F70F979576516F1618376B5075EE237F5323ED",
         "DD23138BE92C06FE4DAE8609FE7BA91DE121241DB33069149F7746FB27D057C9",
         "413A90444D53122E9C48C07B510EEEB60F529DE49D71A2B20756CFC90E1349E1",
-        "A9E8DC80FD41A80E5F8334AA11E8619E3EDEAB3629DB7895877F15FB4119DA43",
+        "A9E8DC80FD41A80E5F8334AA11E8619E3EDEAB3629DB7895877F15FB4119DA43"
     ];
 
     internal static void Run()
@@ -162,9 +162,11 @@ internal static class DecorationMaterialFamilyContracts
         BinaryPrimitives.WriteUInt32LittleEndian(mask[flagsOffset..],
             DecorationAtlasCompiler.FollowingMask | DecorationAtlasCompiler.NoProjection);
         BinaryPrimitives.WriteSingleLittleEndian(mask[opacityOffset..], 1.0f);
+
         foreach (var multiplier in new[] { 0.0f, 0.95f, 1.0f, 1.038f, 1.5f })
         {
             BinaryPrimitives.WriteSingleLittleEndian(layer[saturationOffset..], multiplier);
+
             for (var outputMask = 1; outputMask <= 31; outputMask += 2)
             {
                 if (!DecorationPackedChannelsCompiler.TryPack(constants, materials, upload, (byte)outputMask,
@@ -175,12 +177,14 @@ internal static class DecorationMaterialFamilyContracts
                     !DecorationAtlasCompiler.NeedsUploadedTexture(upload, 1, mask) ||
                     !materials.AsSpan().SequenceEqual(upload.AsSpan(16, materials.Length)))
                 {
-                    throw new InvalidOperationException($"Shared material effect refused for output {outputMask:X}: {reason}");
+                    throw new InvalidOperationException(
+                        $"Shared material effect refused for output {outputMask:X}: {reason}");
                 }
             }
         }
 
         BinaryPrimitives.WriteSingleLittleEndian(mask[opacityOffset..], 0.0f);
+
         if (!DecorationPackedChannelsCompiler.TryPack(constants, materials, upload, 0x15,
                 out _, out _, out _, out _) || DecorationAtlasCompiler.NeedsUploadedTexture(upload, 1, mask))
         {
@@ -190,6 +194,7 @@ internal static class DecorationMaterialFamilyContracts
         foreach (var invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
         {
             BinaryPrimitives.WriteSingleLittleEndian(layer[saturationOffset..], invalid);
+
             if (DecorationPackedChannelsCompiler.TryPack(constants, materials, upload, 0x15,
                     out _, out _, out _, out _))
             {
@@ -199,6 +204,7 @@ internal static class DecorationMaterialFamilyContracts
 
         BinaryPrimitives.WriteSingleLittleEndian(layer[saturationOffset..], 1.0f);
         BinaryPrimitives.WriteUInt32LittleEndian(layer[flagsOffset..], dither | DecorationAtlasCompiler.NoProjection);
+
         if (DecorationPackedChannelsCompiler.TryPack(constants, materials, upload, 0x15,
                 out _, out _, out _, out _))
         {

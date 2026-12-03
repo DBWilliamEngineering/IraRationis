@@ -10,7 +10,6 @@ using System.Security.Cryptography;
 using System.Text;
 using IraRationis.Shaders.Native;
 using IraRationis.Shaders.Native.Models;
-using IraRationis.Shaders.Scalar;
 
 namespace IraRationis.Shaders.Compute;
 
@@ -87,75 +86,75 @@ public sealed class Bc7BlockEncoderCompiler
         }
 
         _source.AppendLine($$"""
-            Texture2D<float4> InputTexture : register(t0);
-            RWTexture2D<uint4> OutputBlocks : register(u0);
-            SamplerState BlockSampler : register(s0);
-            cbuffer BlockParameters : register(b0) { uint4 GuestConstants; };
-            groupshared uint laneVotes[{{WaveLanes}}];
-            groupshared uint waveVote;
+                             Texture2D<float4> InputTexture : register(t0);
+                             RWTexture2D<uint4> OutputBlocks : register(u0);
+                             SamplerState BlockSampler : register(s0);
+                             cbuffer BlockParameters : register(b0) { uint4 GuestConstants; };
+                             groupshared uint laneVotes[{{WaveLanes}}];
+                             groupshared uint waveVote;
 
-            bool AnyLogicalLane(bool vote, uint laneIndex) {
-                laneVotes[laneIndex] = vote ? 1u : 0u;
-                GroupMemoryBarrierWithGroupSync();
-                if (laneIndex == 0u) {
-                    uint combinedVote = 0u;
-                    [unroll] for (uint voteIndex = 0; voteIndex < {{WaveLanes}}; ++voteIndex) {
-                        combinedVote |= laneVotes[voteIndex];
-                    }
-                    waveVote = combinedVote;
-                }
-                GroupMemoryBarrierWithGroupSync();
-                bool any = waveVote != 0u;
-                GroupMemoryBarrierWithGroupSync();
-                return any;
-            }
+                             bool AnyLogicalLane(bool vote, uint laneIndex) {
+                                 laneVotes[laneIndex] = vote ? 1u : 0u;
+                                 GroupMemoryBarrierWithGroupSync();
+                                 if (laneIndex == 0u) {
+                                     uint combinedVote = 0u;
+                                     [unroll] for (uint voteIndex = 0; voteIndex < {{WaveLanes}}; ++voteIndex) {
+                                         combinedVote |= laneVotes[voteIndex];
+                                     }
+                                     waveVote = combinedVote;
+                                 }
+                                 GroupMemoryBarrierWithGroupSync();
+                                 bool any = waveVote != 0u;
+                                 GroupMemoryBarrierWithGroupSync();
+                                 return any;
+                             }
 
-            float LegacyMultiply(float left, float right) {
-                return left == 0.0f || right == 0.0f ? 0.0f : left * right;
-            }
+                             float LegacyMultiply(float left, float right) {
+                                 return left == 0.0f || right == 0.0f ? 0.0f : left * right;
+                             }
 
-            uint ToUnsigned(float value) {
-                uint result = 0u;
-                if (value >= 4294967296.0f) { result = 0xffffffffu; }
-                else if (value > 0.0f) { result = (uint)value; }
-                return result;
-            }
+                             uint ToUnsigned(float value) {
+                                 uint result = 0u;
+                                 if (value >= 4294967296.0f) { result = 0xffffffffu; }
+                                 else if (value > 0.0f) { result = (uint)value; }
+                                 return result;
+                             }
 
-            uint ToSignedBits(float value) {
-                uint result = 0u;
-                if (value >= 2147483648.0f) { result = 0x7fffffffu; }
-                else if (value <= -2147483648.0f) { result = 0x80000000u; }
-                else if (!isnan(value)) { result = asuint((int)value); }
-                return result;
-            }
+                             uint ToSignedBits(float value) {
+                                 uint result = 0u;
+                                 if (value >= 2147483648.0f) { result = 0x7fffffffu; }
+                                 else if (value <= -2147483648.0f) { result = 0x80000000u; }
+                                 else if (!isnan(value)) { result = asuint((int)value); }
+                                 return result;
+                             }
 
-            [numthreads({{GroupSize}}, {{GroupSize}}, 1)]
-            void main(uint3 groupId : SV_GroupID, uint3 localId : SV_GroupThreadID, uint laneIndex : SV_GroupIndex) {
-                uint vectorRegisters[{{VectorCount}}];
-                uint scalarRegisters[{{ScalarCount}}];
-                bool scalarMasks[{{ScalarCount}}];
-                [unroll] for (uint vectorIndex = 0; vectorIndex < {{VectorCount}}; ++vectorIndex) {
-                    vectorRegisters[vectorIndex] = 0u;
-                }
-                [unroll] for (uint scalarIndex = 0; scalarIndex < {{ScalarCount}}; ++scalarIndex) {
-                    scalarRegisters[scalarIndex] = 0u;
-                    scalarMasks[scalarIndex] = false;
-                }
-                vectorRegisters[0] = localId.x;
-                vectorRegisters[1] = localId.y;
-                scalarRegisters[5] = groupId.x;
-                scalarRegisters[6] = groupId.y;
-                uint relativeOffset = 0u;
-                bool laneActive = true;
-                bool vectorCondition = false;
-                bool scalarCondition = false;
-                uint2 outputExtent;
-                uint4 gatheredSamples;
-                OutputBlocks.GetDimensions(outputExtent.x, outputExtent.y);
-                uint programCounter = {{instructions[0].Offset}}u;
-                bool done = false;
-                [loop] for (uint visit = 0; visit < {{MaximumBlockVisits}} && !done; ++visit) {
-            """);
+                             [numthreads({{GroupSize}}, {{GroupSize}}, 1)]
+                             void main(uint3 groupId : SV_GroupID, uint3 localId : SV_GroupThreadID, uint laneIndex : SV_GroupIndex) {
+                                 uint vectorRegisters[{{VectorCount}}];
+                                 uint scalarRegisters[{{ScalarCount}}];
+                                 bool scalarMasks[{{ScalarCount}}];
+                                 [unroll] for (uint vectorIndex = 0; vectorIndex < {{VectorCount}}; ++vectorIndex) {
+                                     vectorRegisters[vectorIndex] = 0u;
+                                 }
+                                 [unroll] for (uint scalarIndex = 0; scalarIndex < {{ScalarCount}}; ++scalarIndex) {
+                                     scalarRegisters[scalarIndex] = 0u;
+                                     scalarMasks[scalarIndex] = false;
+                                 }
+                                 vectorRegisters[0] = localId.x;
+                                 vectorRegisters[1] = localId.y;
+                                 scalarRegisters[5] = groupId.x;
+                                 scalarRegisters[6] = groupId.y;
+                                 uint relativeOffset = 0u;
+                                 bool laneActive = true;
+                                 bool vectorCondition = false;
+                                 bool scalarCondition = false;
+                                 uint2 outputExtent;
+                                 uint4 gatheredSamples;
+                                 OutputBlocks.GetDimensions(outputExtent.x, outputExtent.y);
+                                 uint programCounter = {{instructions[0].Offset}}u;
+                                 bool done = false;
+                                 [loop] for (uint visit = 0; visit < {{MaximumBlockVisits}} && !done; ++visit) {
+                             """);
 
         var uniformConditionAvailable = false;
 
@@ -294,7 +293,8 @@ public sealed class Bc7BlockEncoderCompiler
         switch (instruction.Encoding)
         {
             case Gfx10Encoding.Sopc when opcode == 6:
-                _source.AppendLine($"scalarCondition = {Operand(firstSelector, instruction)} == {Operand(secondSelector, instruction)};");
+                _source.AppendLine(
+                    $"scalarCondition = {Operand(firstSelector, instruction)} == {Operand(secondSelector, instruction)};");
 
                 return;
 
@@ -314,6 +314,7 @@ public sealed class Bc7BlockEncoderCompiler
 
                 return;
             }
+
             case Gfx10Encoding.Sop1 when opcode is 3 or 0xb:
             {
                 var operand = Operand(firstSelector, instruction);
@@ -323,6 +324,7 @@ public sealed class Bc7BlockEncoderCompiler
 
                 return;
             }
+
             case Gfx10Encoding.Sop2 when opcode is 2 or 3 or 0xe:
             {
                 var operatorToken = opcode switch { 2 => "+", 3 => "-", _ => "&" };
@@ -332,6 +334,7 @@ public sealed class Bc7BlockEncoderCompiler
 
                 return;
             }
+
             default:
                 throw Unsupported(instruction);
         }
@@ -463,7 +466,7 @@ public sealed class Bc7BlockEncoderCompiler
                 0x12b => $"mad({left}, {right}, asfloat({target}))",
                 // A clamped projection becomes the anchor's four-bit index before the endpoint swap.
                 0x141 when instruction.Word0 == AnchorIndexDestinationWord && word == AnchorIndexOperandWord &&
-                            Literal(instruction) == FifteenFloatBits =>
+                           Literal(instruction) == FifteenFloatBits =>
                     $"mad({left}, {right}, 0.5f)",
                 0x14b => $"mad({left}, {right}, {ModifiedFloat(Operand(third, instruction), instruction, 2)})",
                 0x151 => $"min(min({left}, {right}), {ModifiedFloat(Operand(third, instruction), instruction, 2)})",
@@ -516,8 +519,10 @@ public sealed class Bc7BlockEncoderCompiler
         {
             _source.AppendLine($"uint2 block = uint2(vectorRegisters[{address}], vectorRegisters[{address + 1}]);");
             _source.AppendLine("if (laneActive && all(block < outputExtent)) {");
-            _source.AppendLine($"OutputBlocks[block] = uint4(vectorRegisters[{startRegister}], vectorRegisters[{startRegister + 1}], " +
-                               $"vectorRegisters[{startRegister + 2}], vectorRegisters[{startRegister + 3}]); }}");
+            _source.AppendLine(
+                $"OutputBlocks[block] = uint4(vectorRegisters[{startRegister}], vectorRegisters[{startRegister + 1}], "
+                +
+                $"vectorRegisters[{startRegister + 2}], vectorRegisters[{startRegister + 3}]); }}");
 
             return;
         }
@@ -534,13 +539,16 @@ public sealed class Bc7BlockEncoderCompiler
             _ => throw Unsupported(instruction)
         };
         var secondCoordinate = instruction.Opcode == 0x47 ? addressTail : addressTail >> 8;
-        var offset = instruction.Opcode == 0x47 ? (0, 0) : address switch
-        {
-            8 => (0, 2), 9 => (2, 0), 21 => (2, 2), _ => throw Unsupported(instruction)
-        };
+        var offset = instruction.Opcode == 0x47
+            ? (0, 0)
+            : address switch
+            {
+                8 => (0, 2), 9 => (2, 0), 21 => (2, 2), _ => throw Unsupported(instruction)
+            };
 
         _source.AppendLine($"gatheredSamples = asuint(InputTexture.Gather{component}(BlockSampler, " +
-                           $"float2(asfloat({Vector(firstCoordinate, instruction)}), asfloat({Vector(secondCoordinate, instruction)})), " +
+                           $"float2(asfloat({Vector(firstCoordinate, instruction)}), asfloat({Vector(secondCoordinate, instruction)})), "
+                           +
                            $"int2({offset.Item1}, {offset.Item2})));");
 
         for (var index = 0U; index < 4; index++)

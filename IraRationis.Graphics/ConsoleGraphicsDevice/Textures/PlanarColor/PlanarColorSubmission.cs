@@ -200,6 +200,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         OrderedTextureUploads? ordered = null, bool texturesAreRead = true)
     {
         uint uploadedMask = 0;
+
         for (var textureIndex = 0; textureIndex < textures.Length; textureIndex++)
         {
             var binding = textures[textureIndex];
@@ -231,6 +232,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                  UploadSampledTextureView(queue, binding, ordered)))
             {
                 uploadedMask |= 1U << textureIndex;
+
                 continue;
             }
 

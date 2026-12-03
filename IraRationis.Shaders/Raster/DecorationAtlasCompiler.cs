@@ -33,7 +33,8 @@ public static class DecorationAtlasCompiler
     private const uint ReadBaseBit = 1;
     private const int MaskSlotsShift = 1;
     // Every use of the current-layer flag word in the verified pixel shader is masked.
-    private const uint ImplementedLayerEffects = ConstantColor | Gradient | NoProjection | Mirror | Blend | PeriodicProjection;
+    private const uint ImplementedLayerEffects =
+        ConstantColor | Gradient | NoProjection | Mirror | Blend | PeriodicProjection;
     private const uint NativeLayerEffects = ImplementedLayerEffects | Dither;
     private const int FlagsOffset = 0x50;
     private const int GradientOffset = 0x90;
@@ -58,201 +59,201 @@ public static class DecorationAtlasCompiler
                                        """;
 
     public const string PixelSource = DecorationGeometryCompiler.Source + """
-                                      Texture2D<float4> Inputs[16] : register(t0);
-                                      SamplerState Filters[16] : register(s0);
-                                      struct AtlasConstants { uint4 Header; uint4 Records[285]; };
-                                      ConstantBuffer<AtlasConstants> AtlasData : register(b0);
+                                                                          Texture2D<float4> Inputs[16] : register(t0);
+                                                                          SamplerState Filters[16] : register(s0);
+                                                                          struct AtlasConstants { uint4 Header; uint4 Records[285]; };
+                                                                          ConstantBuffer<AtlasConstants> AtlasData : register(b0);
 
-                                      static const uint MaterialFlagsOffset = 0x50;
-                                      static const uint ProjectionXOffset = 0xA0;
-                                      static const uint ProjectionYOffset = 0xB0;
-                                      static const uint ProjectionDenominatorOffset = 0xC0;
-                                      static const uint MaterialOpacityOffset = 0xAC;
-                                      static const uint MaterialSaturationOffset = 0xBC;
-                                      static const uint BypassProjection = 0x40000000u;
-                                      static const uint InvertMaskAlpha = 0x80000000u;
+                                                                          static const uint MaterialFlagsOffset = 0x50;
+                                                                          static const uint ProjectionXOffset = 0xA0;
+                                                                          static const uint ProjectionYOffset = 0xB0;
+                                                                          static const uint ProjectionDenominatorOffset = 0xC0;
+                                                                          static const uint MaterialOpacityOffset = 0xAC;
+                                                                          static const uint MaterialSaturationOffset = 0xBC;
+                                                                          static const uint BypassProjection = 0x40000000u;
+                                                                          static const uint InvertMaskAlpha = 0x80000000u;
 
-                                      uint ReadMaterialWord(uint layerIndex, uint byteOffset)
-                                      {
-                                          const uint vectorsPerMaterial = 19;
-                                          uint wordIndex = byteOffset >> 2;
-                                          uint4 words = AtlasData.Records[layerIndex * vectorsPerMaterial + (wordIndex >> 2)];
-                                          return words[wordIndex & 3u];
-                                      }
-                                      float ReadMaterialScalar(uint layerIndex, uint byteOffset)
-                                      {
-                                          return asfloat(ReadMaterialWord(layerIndex, byteOffset));
-                                      }
-                                      float4 UnpackColor(uint packed)
-                                      {
-                                          return float4(packed & 255, (packed >> 8) & 255, (packed >> 16) & 255, packed >> 24);
-                                      }
-                                      float4 Color(uint packed) { return UnpackColor(packed) * (1.0f / 255.0f); }
-                                      float LegacyMul(float a,float b) { return a == 0.0f || b == 0.0f ? 0.0f : a*b; }
-                                      float3 LegacyMul3(float3 a,float b) { return float3(LegacyMul(a.x,b),LegacyMul(a.y,b),LegacyMul(a.z,b)); }
-                                      float3 ProjectionRow(uint layer, uint offset)
-                                      {
-                                          return float3(ReadMaterialScalar(layer, offset), ReadMaterialScalar(layer, offset + 4), ReadMaterialScalar(layer, offset + 8));
-                                      }
-                                      float3 Palette(uint layer, uint offset, float green, float3 middle)
-                                      {
-                                          float3 bytes = green < 0.5f
-                                              ? lerp(UnpackColor(ReadMaterialWord(layer, offset)).rgb, middle, green * 2.0f)
-                                              : lerp(middle, UnpackColor(ReadMaterialWord(layer, offset + 8)).rgb, (green - 0.5f) * 2.0f);
-                                          return bytes * (1.0f / 255.0f);
-                                      }
-                                      float4 ApplySecondaryPalette(uint layer, uint offset, float4 texel, float channel,
-                                          float4 middle, float4 material)
-                                      {
-                                          float midpointAlpha = middle.a * (1.0f / 255.0f);
-                                          float weight = LegacyMul(midpointAlpha, channel);
-                                          float3 color = Palette(layer, offset, texel.g, middle.rgb);
-                                          material.rgb = mad(material.rgb, mad(-midpointAlpha, channel, 1.0f), LegacyMul3(color, weight));
-                                          material.a = min(max(material.a, channel), texel.a);
-                                          return material;
-                                      }
-                                      float HalfRtz(float value)
-                                      {
-                                          uint bits = asuint(value), sign = (bits >> 16) & 0x8000u;
-                                          uint exponent = (bits >> 23) & 255u, mantissa = bits & 0x7fffffu;
-                                          uint h = sign;
-                                          if (exponent == 255u) h |= 0x7c00u | (mantissa == 0u ? 0u : ((mantissa >> 13) | 0x0200u));
-                                          else if (exponent >= 143u) h |= 0x7bffu;
-                                          else if (exponent >= 113u) h |= ((exponent - 112u) << 10) | (mantissa >> 13);
-                                          else if (exponent >= 103u) h |= (mantissa | 0x800000u) >> (126u - exponent);
-                                          return f16tof32(h);
-                                      }
-                                      float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target0
-                                      {
-                                          // Native first material at index zero replaces the base sample unconditionally.
-                                          float4 accum = 0;
-                                          bool readsBase = (AtlasData.Header.y & 1u) != 0;
-                                          uint maskSlots = AtlasData.Header.y >> 1u;
-                                          [branch] if (readsBase) accum = Inputs[0].Sample(Filters[0], position.xy / float(AtlasData.Header.z));
-                                          [loop] for (uint layerIndex = 0; layerIndex < AtlasData.Header.x; ++layerIndex)
-                                          {
-                                              if ((maskSlots & (1u << layerIndex)) != 0)
-                                                  continue;
+                                                                          uint ReadMaterialWord(uint layerIndex, uint byteOffset)
+                                                                          {
+                                                                              const uint vectorsPerMaterial = 19;
+                                                                              uint wordIndex = byteOffset >> 2;
+                                                                              uint4 words = AtlasData.Records[layerIndex * vectorsPerMaterial + (wordIndex >> 2)];
+                                                                              return words[wordIndex & 3u];
+                                                                          }
+                                                                          float ReadMaterialScalar(uint layerIndex, uint byteOffset)
+                                                                          {
+                                                                              return asfloat(ReadMaterialWord(layerIndex, byteOffset));
+                                                                          }
+                                                                          float4 UnpackColor(uint packed)
+                                                                          {
+                                                                              return float4(packed & 255, (packed >> 8) & 255, (packed >> 16) & 255, packed >> 24);
+                                                                          }
+                                                                          float4 Color(uint packed) { return UnpackColor(packed) * (1.0f / 255.0f); }
+                                                                          float LegacyMul(float a,float b) { return a == 0.0f || b == 0.0f ? 0.0f : a*b; }
+                                                                          float3 LegacyMul3(float3 a,float b) { return float3(LegacyMul(a.x,b),LegacyMul(a.y,b),LegacyMul(a.z,b)); }
+                                                                          float3 ProjectionRow(uint layer, uint offset)
+                                                                          {
+                                                                              return float3(ReadMaterialScalar(layer, offset), ReadMaterialScalar(layer, offset + 4), ReadMaterialScalar(layer, offset + 8));
+                                                                          }
+                                                                          float3 Palette(uint layer, uint offset, float green, float3 middle)
+                                                                          {
+                                                                              float3 bytes = green < 0.5f
+                                                                                  ? lerp(UnpackColor(ReadMaterialWord(layer, offset)).rgb, middle, green * 2.0f)
+                                                                                  : lerp(middle, UnpackColor(ReadMaterialWord(layer, offset + 8)).rgb, (green - 0.5f) * 2.0f);
+                                                                              return bytes * (1.0f / 255.0f);
+                                                                          }
+                                                                          float4 ApplySecondaryPalette(uint layer, uint offset, float4 texel, float channel,
+                                                                              float4 middle, float4 material)
+                                                                          {
+                                                                              float midpointAlpha = middle.a * (1.0f / 255.0f);
+                                                                              float weight = LegacyMul(midpointAlpha, channel);
+                                                                              float3 color = Palette(layer, offset, texel.g, middle.rgb);
+                                                                              material.rgb = mad(material.rgb, mad(-midpointAlpha, channel, 1.0f), LegacyMul3(color, weight));
+                                                                              material.a = min(max(material.a, channel), texel.a);
+                                                                              return material;
+                                                                          }
+                                                                          float HalfRtz(float value)
+                                                                          {
+                                                                              uint bits = asuint(value), sign = (bits >> 16) & 0x8000u;
+                                                                              uint exponent = (bits >> 23) & 255u, mantissa = bits & 0x7fffffu;
+                                                                              uint h = sign;
+                                                                              if (exponent == 255u) h |= 0x7c00u | (mantissa == 0u ? 0u : ((mantissa >> 13) | 0x0200u));
+                                                                              else if (exponent >= 143u) h |= 0x7bffu;
+                                                                              else if (exponent >= 113u) h |= ((exponent - 112u) << 10) | (mantissa >> 13);
+                                                                              else if (exponent >= 103u) h |= (mantissa | 0x800000u) >> (126u - exponent);
+                                                                              return f16tof32(h);
+                                                                          }
+                                                                          float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target0
+                                                                          {
+                                                                              // Native first material at index zero replaces the base sample unconditionally.
+                                                                              float4 accum = 0;
+                                                                              bool readsBase = (AtlasData.Header.y & 1u) != 0;
+                                                                              uint maskSlots = AtlasData.Header.y >> 1u;
+                                                                              [branch] if (readsBase) accum = Inputs[0].Sample(Filters[0], position.xy / float(AtlasData.Header.z));
+                                                                              [loop] for (uint layerIndex = 0; layerIndex < AtlasData.Header.x; ++layerIndex)
+                                                                              {
+                                                                                  if ((maskSlots & (1u << layerIndex)) != 0)
+                                                                                      continue;
 
-                                              uint flags = ReadMaterialWord(layerIndex, MaterialFlagsOffset);
-                                              uint maskLayer = layerIndex + 1;
-                                              bool hasMask = (maskSlots & (1u << maskLayer)) != 0;
-                                              float2 coord = uv;
-                                              if ((flags & 0x400) != 0) coord.x = 0.5f - abs(coord.x - 0.5f);
-                                              if ((flags & 0x800) != 0) coord.y = 0.5f - abs(coord.y - 0.5f);
-                                              if ((flags & BypassProjection) == 0)
-                                              {
-                                                  float2 projected = ProjectDecorationCoordinates(coord,
-                                                      ProjectionRow(layerIndex, ProjectionXOffset), ProjectionRow(layerIndex, ProjectionYOffset));
-                                                  coord = DivideDecorationCoordinates(coord, projected,
-                                                      ProjectionRow(layerIndex, ProjectionDenominatorOffset));
-                                              }
-                                              if ((flags & 0x20) != 0)
-                                              {
-                                                  float2 period = float2(ReadMaterialScalar(layerIndex, ProjectionXOffset),
-                                                      ReadMaterialScalar(layerIndex, ProjectionYOffset + 4));
-                                                  coord = ApplyDecorationPeriod(coord, period);
-                                              }
-                                              float opacity = min(ReadMaterialScalar(layerIndex, MaterialOpacityOffset), 1.0f);
-                                              [unroll] for (uint edge = 0; edge < 4; ++edge)
-                                              {
-                                                  uint edgeOffset = 0xD0 + edge * 16;
-                                                  float2 edgeStart = float2(ReadMaterialScalar(layerIndex, edgeOffset),
-                                                      ReadMaterialScalar(layerIndex, edgeOffset + 4));
-                                                  float2 edgeEnd = float2(ReadMaterialScalar(layerIndex, edgeOffset + 8),
-                                                      ReadMaterialScalar(layerIndex, edgeOffset + 12));
-                                                  float2 relative = uv - edgeStart;
-                                                  float2 direction = edgeEnd - edgeStart;
-                                                  if (mad(relative.x, direction.y, -LegacyMul(relative.y, direction.x)) < 0)
-                                                      opacity = 0;
-                                              }
-                                              [branch] if (hasMask)
-                                              {
-                                                  float maskOpacity = ReadMaterialScalar(maskLayer, MaterialOpacityOffset);
-                                                  [branch] if (maskOpacity != 0.0f)
-                                                  {
-                                                      uint maskFlags = ReadMaterialWord(maskLayer, MaterialFlagsOffset);
-                                                      float2 maskCoord = uv;
-                                                      if ((maskFlags & BypassProjection) == 0)
-                                                      {
-                                                          float2 projectedMask = ProjectDecorationCoordinates(uv,
-                                                              ProjectionRow(maskLayer, ProjectionXOffset), ProjectionRow(maskLayer, ProjectionYOffset));
-                                                          maskCoord = DivideDecorationCoordinates(uv, projectedMask,
-                                                              ProjectionRow(maskLayer, ProjectionDenominatorOffset));
-                                                      }
-                                                      float maskAlpha = Inputs[maskLayer + 1].Sample(Filters[maskLayer + 1], maskCoord).a;
-                                                      if ((maskFlags & InvertMaskAlpha) != 0)
-                                                          maskAlpha = 1.0f - maskAlpha;
-                                                      opacity = LegacyMul(opacity, mad(-(1.0f - maskAlpha), maskOpacity, 1.0f));
-                                                  }
-                                              }
-                                              float4 material;
-                                              [branch] if ((flags & 0x100000) != 0)
-                                              {
-                                                  material = Color(ReadMaterialWord(layerIndex,4));
-                                              }
-                                              else if ((flags & 0x2000000) != 0)
-                                              {
-                                                  float2 start = float2(ReadMaterialScalar(layerIndex, 0x90), ReadMaterialScalar(layerIndex, 0x94));
-                                                  float2 direction = float2(ReadMaterialScalar(layerIndex, 0x98),
-                                                      ReadMaterialScalar(layerIndex, 0x9C)) - start;
-                                                  float lengthSquared = dot(direction, direction);
-                                                  float progress = lengthSquared <= 0.0001f ? 0 : saturate(dot(coord - start, direction) / lengthSquared);
-                                                  // Preserve the native distance/length expression for nondegenerate gradients.
-                                                  float factor = lengthSquared > 0 ? length(progress * direction) * rsqrt(lengthSquared) : 0;
-                                                  material = lerp(Color(ReadMaterialWord(layerIndex, 0x60)),
-                                                      Color(ReadMaterialWord(layerIndex, 0x64)), factor);
-                                                  if (ReadMaterialWord(layerIndex, 0) != 0)
-                                                      material.a = LegacyMul(material.a, Inputs[layerIndex + 1].Sample(Filters[layerIndex + 1], coord).a);
-                                              }
-                                              else
-                                              {
-                                                  float4 texel = Inputs[layerIndex+1].Sample(Filters[layerIndex+1],coord);
-                                                  float4 paletteMaterial = 0.0f;
-                                                  float4 primaryMiddle = UnpackColor(ReadMaterialWord(layerIndex, 0x64));
-                                                  float4 redMiddle = UnpackColor(ReadMaterialWord(layerIndex, 0x74));
-                                                  float4 blueMiddle = UnpackColor(ReadMaterialWord(layerIndex, 0x84));
-                                                  if (primaryMiddle.a != 0.0f)
-                                                  {
-                                                      paletteMaterial = float4(LegacyMul3(Palette(layerIndex, 0x60, texel.g, primaryMiddle.rgb),
-                                                          primaryMiddle.a * (1.0f / 255.0f)), texel.a);
-                                                  }
-                                                  if (redMiddle.a != 0.0f)
-                                                      paletteMaterial = ApplySecondaryPalette(layerIndex, 0x70, texel, texel.r, redMiddle, paletteMaterial);
+                                                                                  uint flags = ReadMaterialWord(layerIndex, MaterialFlagsOffset);
+                                                                                  uint maskLayer = layerIndex + 1;
+                                                                                  bool hasMask = (maskSlots & (1u << maskLayer)) != 0;
+                                                                                  float2 coord = uv;
+                                                                                  if ((flags & 0x400) != 0) coord.x = 0.5f - abs(coord.x - 0.5f);
+                                                                                  if ((flags & 0x800) != 0) coord.y = 0.5f - abs(coord.y - 0.5f);
+                                                                                  if ((flags & BypassProjection) == 0)
+                                                                                  {
+                                                                                      float2 projected = ProjectDecorationCoordinates(coord,
+                                                                                          ProjectionRow(layerIndex, ProjectionXOffset), ProjectionRow(layerIndex, ProjectionYOffset));
+                                                                                      coord = DivideDecorationCoordinates(coord, projected,
+                                                                                          ProjectionRow(layerIndex, ProjectionDenominatorOffset));
+                                                                                  }
+                                                                                  if ((flags & 0x20) != 0)
+                                                                                  {
+                                                                                      float2 period = float2(ReadMaterialScalar(layerIndex, ProjectionXOffset),
+                                                                                          ReadMaterialScalar(layerIndex, ProjectionYOffset + 4));
+                                                                                      coord = ApplyDecorationPeriod(coord, period);
+                                                                                  }
+                                                                                  float opacity = min(ReadMaterialScalar(layerIndex, MaterialOpacityOffset), 1.0f);
+                                                                                  [unroll] for (uint edge = 0; edge < 4; ++edge)
+                                                                                  {
+                                                                                      uint edgeOffset = 0xD0 + edge * 16;
+                                                                                      float2 edgeStart = float2(ReadMaterialScalar(layerIndex, edgeOffset),
+                                                                                          ReadMaterialScalar(layerIndex, edgeOffset + 4));
+                                                                                      float2 edgeEnd = float2(ReadMaterialScalar(layerIndex, edgeOffset + 8),
+                                                                                          ReadMaterialScalar(layerIndex, edgeOffset + 12));
+                                                                                      float2 relative = uv - edgeStart;
+                                                                                      float2 direction = edgeEnd - edgeStart;
+                                                                                      if (mad(relative.x, direction.y, -LegacyMul(relative.y, direction.x)) < 0)
+                                                                                          opacity = 0;
+                                                                                  }
+                                                                                  [branch] if (hasMask)
+                                                                                  {
+                                                                                      float maskOpacity = ReadMaterialScalar(maskLayer, MaterialOpacityOffset);
+                                                                                      [branch] if (maskOpacity != 0.0f)
+                                                                                      {
+                                                                                          uint maskFlags = ReadMaterialWord(maskLayer, MaterialFlagsOffset);
+                                                                                          float2 maskCoord = uv;
+                                                                                          if ((maskFlags & BypassProjection) == 0)
+                                                                                          {
+                                                                                              float2 projectedMask = ProjectDecorationCoordinates(uv,
+                                                                                                  ProjectionRow(maskLayer, ProjectionXOffset), ProjectionRow(maskLayer, ProjectionYOffset));
+                                                                                              maskCoord = DivideDecorationCoordinates(uv, projectedMask,
+                                                                                                  ProjectionRow(maskLayer, ProjectionDenominatorOffset));
+                                                                                          }
+                                                                                          float maskAlpha = Inputs[maskLayer + 1].Sample(Filters[maskLayer + 1], maskCoord).a;
+                                                                                          if ((maskFlags & InvertMaskAlpha) != 0)
+                                                                                              maskAlpha = 1.0f - maskAlpha;
+                                                                                          opacity = LegacyMul(opacity, mad(-(1.0f - maskAlpha), maskOpacity, 1.0f));
+                                                                                      }
+                                                                                  }
+                                                                                  float4 material;
+                                                                                  [branch] if ((flags & 0x100000) != 0)
+                                                                                  {
+                                                                                      material = Color(ReadMaterialWord(layerIndex,4));
+                                                                                  }
+                                                                                  else if ((flags & 0x2000000) != 0)
+                                                                                  {
+                                                                                      float2 start = float2(ReadMaterialScalar(layerIndex, 0x90), ReadMaterialScalar(layerIndex, 0x94));
+                                                                                      float2 direction = float2(ReadMaterialScalar(layerIndex, 0x98),
+                                                                                          ReadMaterialScalar(layerIndex, 0x9C)) - start;
+                                                                                      float lengthSquared = dot(direction, direction);
+                                                                                      float progress = lengthSquared <= 0.0001f ? 0 : saturate(dot(coord - start, direction) / lengthSquared);
+                                                                                      // Preserve the native distance/length expression for nondegenerate gradients.
+                                                                                      float factor = lengthSquared > 0 ? length(progress * direction) * rsqrt(lengthSquared) : 0;
+                                                                                      material = lerp(Color(ReadMaterialWord(layerIndex, 0x60)),
+                                                                                          Color(ReadMaterialWord(layerIndex, 0x64)), factor);
+                                                                                      if (ReadMaterialWord(layerIndex, 0) != 0)
+                                                                                          material.a = LegacyMul(material.a, Inputs[layerIndex + 1].Sample(Filters[layerIndex + 1], coord).a);
+                                                                                  }
+                                                                                  else
+                                                                                  {
+                                                                                      float4 texel = Inputs[layerIndex+1].Sample(Filters[layerIndex+1],coord);
+                                                                                      float4 paletteMaterial = 0.0f;
+                                                                                      float4 primaryMiddle = UnpackColor(ReadMaterialWord(layerIndex, 0x64));
+                                                                                      float4 redMiddle = UnpackColor(ReadMaterialWord(layerIndex, 0x74));
+                                                                                      float4 blueMiddle = UnpackColor(ReadMaterialWord(layerIndex, 0x84));
+                                                                                      if (primaryMiddle.a != 0.0f)
+                                                                                      {
+                                                                                          paletteMaterial = float4(LegacyMul3(Palette(layerIndex, 0x60, texel.g, primaryMiddle.rgb),
+                                                                                              primaryMiddle.a * (1.0f / 255.0f)), texel.a);
+                                                                                      }
+                                                                                      if (redMiddle.a != 0.0f)
+                                                                                          paletteMaterial = ApplySecondaryPalette(layerIndex, 0x70, texel, texel.r, redMiddle, paletteMaterial);
 
-                                                  if (blueMiddle.a != 0.0f)
-                                                      paletteMaterial = ApplySecondaryPalette(layerIndex, 0x80, texel, texel.b, blueMiddle, paletteMaterial);
+                                                                                      if (blueMiddle.a != 0.0f)
+                                                                                          paletteMaterial = ApplySecondaryPalette(layerIndex, 0x80, texel, texel.b, blueMiddle, paletteMaterial);
 
-                                                  material = max(primaryMiddle.a, max(redMiddle.a, blueMiddle.a)) != 0.0f ? paletteMaterial : texel;
-                                              }
-                                              float saturationMultiplier = ReadMaterialScalar(layerIndex, MaterialSaturationOffset);
-                                              if (saturationMultiplier != 1.0f)
-                                                  material.rgb = AdjustDecorationSaturation(material.rgb, saturationMultiplier);
-                                              float alpha = LegacyMul(material.a,opacity);
-                                              if (layerIndex == 0 && !readsBase)
-                                              {
-                                                  accum = float4(LegacyMul3(material.rgb,alpha), alpha);
-                                              }
-                                              else
-                                              {
-                                                  float3 rgb = material.rgb;
-                                                  if ((flags & 0x4000000) != 0) rgb *= accum.rgb;
-                                                  else if ((flags & 0x8000000) != 0) rgb = 1-(1-rgb)*(1-accum.rgb);
-                                                  else if ((flags & 0x10000000) != 0)
-                                                  {
-                                                      rgb = float3(accum.r < 0.5 ? 2*accum.r*rgb.r : 1-2*(1-accum.r)*(1-rgb.r),
-                                                                   accum.g < 0.5 ? 2*accum.g*rgb.g : 1-2*(1-accum.g)*(1-rgb.g),
-                                                                   accum.b < 0.5 ? 2*accum.b*rgb.b : 1-2*(1-accum.b)*(1-rgb.b));
-                                                  }
-                                                  float combinedAlpha = mad(1.0f - alpha, accum.a, alpha);
-                                                  accum = combinedAlpha == 0 || isnan(combinedAlpha) ? 0 :
-                                                      float4(mad(rgb, alpha, LegacyMul3(accum.rgb, 1.0f - alpha)), combinedAlpha);
-                                              }
-                                          }
-                                          if ((AtlasData.Header.w & 8) != 0) accum.rgb = LegacyMul3(accum.rgb,rcp(max(0.0001f,accum.a)));
-                                          return float4(HalfRtz(accum.r),HalfRtz(accum.g),HalfRtz(accum.b),HalfRtz(accum.a));
-                                      }
-                                      """;
+                                                                                      material = max(primaryMiddle.a, max(redMiddle.a, blueMiddle.a)) != 0.0f ? paletteMaterial : texel;
+                                                                                  }
+                                                                                  float saturationMultiplier = ReadMaterialScalar(layerIndex, MaterialSaturationOffset);
+                                                                                  if (saturationMultiplier != 1.0f)
+                                                                                      material.rgb = AdjustDecorationSaturation(material.rgb, saturationMultiplier);
+                                                                                  float alpha = LegacyMul(material.a,opacity);
+                                                                                  if (layerIndex == 0 && !readsBase)
+                                                                                  {
+                                                                                      accum = float4(LegacyMul3(material.rgb,alpha), alpha);
+                                                                                  }
+                                                                                  else
+                                                                                  {
+                                                                                      float3 rgb = material.rgb;
+                                                                                      if ((flags & 0x4000000) != 0) rgb *= accum.rgb;
+                                                                                      else if ((flags & 0x8000000) != 0) rgb = 1-(1-rgb)*(1-accum.rgb);
+                                                                                      else if ((flags & 0x10000000) != 0)
+                                                                                      {
+                                                                                          rgb = float3(accum.r < 0.5 ? 2*accum.r*rgb.r : 1-2*(1-accum.r)*(1-rgb.r),
+                                                                                                       accum.g < 0.5 ? 2*accum.g*rgb.g : 1-2*(1-accum.g)*(1-rgb.g),
+                                                                                                       accum.b < 0.5 ? 2*accum.b*rgb.b : 1-2*(1-accum.b)*(1-rgb.b));
+                                                                                      }
+                                                                                      float combinedAlpha = mad(1.0f - alpha, accum.a, alpha);
+                                                                                      accum = combinedAlpha == 0 || isnan(combinedAlpha) ? 0 :
+                                                                                          float4(mad(rgb, alpha, LegacyMul3(accum.rgb, 1.0f - alpha)), combinedAlpha);
+                                                                                  }
+                                                                              }
+                                                                              if ((AtlasData.Header.w & 8) != 0) accum.rgb = LegacyMul3(accum.rgb,rcp(max(0.0001f,accum.a)));
+                                                                              return float4(HalfRtz(accum.r),HalfRtz(accum.g),HalfRtz(accum.b),HalfRtz(accum.a));
+                                                                          }
+                                                                          """;
 
     public static bool TryPack(ReadOnlySpan<byte> constants, ReadOnlySpan<byte> materials, Span<byte> upload,
         out uint begin, out uint end, out uint baseIndex, out bool readsBase, out string reason)
@@ -319,6 +320,7 @@ public static class DecorationAtlasCompiler
             }
 
             retainedEnd = Math.Max(retainedEnd, maskIndex + 1);
+
             if (retainedEnd - begin > MaximumLayers)
             {
                 reason = $"material {index} needs mask {maskIndex} beyond the retained layer budget";
@@ -327,6 +329,7 @@ public static class DecorationAtlasCompiler
             }
 
             var maskOpacity = Float(maskLayer, OpacityOffset);
+
             if (!float.IsFinite(maskOpacity) ||
                 (maskOpacity != 0.0f && (maskFlags & NoProjection) == 0 && !HasFiniteProjection(maskLayer)))
             {
@@ -390,6 +393,7 @@ public static class DecorationAtlasCompiler
         }
 
         var opacity = Float(layer, OpacityOffset);
+
         if (!float.IsFinite(opacity) || opacity < 0.0f || !Finite(layer, EdgeOffset, EdgeComponentCount))
         {
             return "has invalid opacity or edge coefficients";
@@ -493,7 +497,8 @@ public static class DecorationAtlasCompiler
             GetRetainedLayerCount(output) != 2 ||
             NeedsUploadedTexture(output, 1, materials.AsSpan(MaterialBytes, MaterialBytes)))
         {
-            throw new InvalidOperationException("Decoration atlas failed to consume a zero-opacity mask without binding it.");
+            throw new InvalidOperationException(
+                "Decoration atlas failed to consume a zero-opacity mask without binding it.");
         }
 
         Put(materials, MaterialBytes + OpacityOffset, 0x3F800000);
@@ -536,7 +541,8 @@ public static class DecorationAtlasCompiler
         if (TryPack(constants, materials, output, out _, out _, out _, out _, out reason) ||
             !reason.Contains("projection period", StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("Decoration atlas accepted a non-finite period with projection bypassed.");
+            throw new InvalidOperationException(
+                "Decoration atlas accepted a non-finite period with projection bypassed.");
         }
     }
 }

@@ -10,8 +10,8 @@ internal sealed class RuntimeBridgeAbiPolicy
     // Export RVAs reported by the developer match 9656; private interfaces are not yet verified.
     internal const string Candidate9681Sha256 = "71D759205FB7991FE43B6C128D603DE2023DEF33C9399EDF3BEF5426F0010359";
     internal const string CandidateEnvironmentName = "IRX_RUNTIME_TEST_ABI_9681";
-    private readonly string _modulePath;
     private readonly bool _enableCandidate9681;
+    private readonly string _modulePath;
 
     internal RuntimeBridgeAbiPolicy(string modulePath, string fingerprint, bool enableCandidate9681 = false)
     {

@@ -1,9 +1,9 @@
 /*
-* @file        Program.cs
-* @description Routes IRX commands and reports startup or diagnostic failures.
-* @author      Damon William
-* @date        2026-11-27
-*/
+ * @file        Program.cs
+ * @description Routes IRX commands and reports startup or diagnostic failures.
+ * @author      Damon William
+ * @date        2026-11-27
+ */
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.ComponentModel;
@@ -12,6 +12,7 @@ using IraRationis.Cli.Diagnostics.Instructions;
 using IraRationis.Cli.Diagnostics.Memory;
 using IraRationis.Cli.Diagnostics.Network;
 using IraRationis.Cli.Interop;
+using IraRationis.Graphics.ConsoleGraphicsDevice;
 using IraRationis.Graphics.Device;
 using IraRationis.Graphics.Diagnostics;
 using IraRationis.Graphics.Presentation;
@@ -35,13 +36,13 @@ internal static class Program
         {
             if (args is ["shader-cache-test"])
             {
-                return IraRationis.Graphics.ConsoleGraphicsDevice.ConsoleGraphicsDevice.VerifyShaderWorkbenchContracts();
+                return ConsoleGraphicsDevice.VerifyShaderWorkbenchContracts();
             }
 
             if (args.Length > 0 && args[0] == "shader-dxc")
             {
                 return args.Length == 6
-                    ? IraRationis.Graphics.ConsoleGraphicsDevice.ConsoleGraphicsDevice.CompileTrustedDxc(args[1], args[2], args[3], args[4], args[5])
+                    ? ConsoleGraphicsDevice.CompileTrustedDxc(args[1], args[2], args[3], args[4], args[5])
                     : 2;
             }
 

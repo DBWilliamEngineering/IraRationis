@@ -26,7 +26,8 @@ internal static class ShaderCorpusEvidence
 
     internal static void WriteRequirementsHeader(TextWriter writer)
     {
-        writer.Write("containerSha256\tprogramIndex\tstage\tbindingLayout\tboundaryStatus\trayIntersections\ttargetSensitiveOpcode");
+        writer.Write(
+            "containerSha256\tprogramIndex\tstage\tbindingLayout\tboundaryStatus\trayIntersections\ttargetSensitiveOpcode");
 
         foreach (var encoding in Encodings)
         {
@@ -63,7 +64,9 @@ internal static class ShaderCorpusEvidence
         try
         {
             var records = NativeBindingMetadata.ReadArchiveResources(program.UsedResources);
-            if (NativeTextureBlockLayout.TryReadCandidate(program, records, out var blockLayout, out var outputRegister))
+
+            if (NativeTextureBlockLayout.TryReadCandidate(program, records, out var blockLayout,
+                    out var outputRegister))
             {
                 bindingLayout = blockLayout.IsLegacyLayout
                     ? "image-to-block"
@@ -171,6 +174,7 @@ internal static class ShaderCorpusEvidence
 
         var count = Read(bytes, 0);
         var tableEnd = SignatureHeaderBytes + (long)count * SignatureElementBytes;
+
         if (count > MaximumSignatureElements || tableEnd > bytes.Length)
         {
             return "opaque";

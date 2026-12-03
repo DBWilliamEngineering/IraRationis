@@ -9,6 +9,7 @@
  * See the repository license and attribution notices.
  */
 
+using System.IO.Compression;
 using IraRationis.HLE.Storage;
 using IraRationis.HLE.Storage.BcPack;
 using IraRationis.HLE.Storage.Models;
@@ -80,7 +81,7 @@ internal static class DirectStorageBcPackTests
 
         var entropyState = 0x0100_0001U;
 
-        Require(BcPackEntropyModel.Decode(ref entropyState, model: 12, width: 5) == 0 &&
+        Require(BcPackEntropyModel.Decode(ref entropyState, 12, 5) == 0 &&
                 entropyState == 53_290U * 256,
             "Nonuniform entropy model uses the exact integer frequency");
 
@@ -95,6 +96,7 @@ internal static class DirectStorageBcPackTests
     private static void VerifyRgtcAssembly()
     {
         var pairs = new byte[64];
+
         for (var i = 0; i < pairs.Length; i++)
         {
             pairs[i] = (byte)i;
@@ -136,8 +138,9 @@ internal static class DirectStorageBcPackTests
     private static unsafe void VerifyZlibAtomicPublication()
     {
         using var compressed = new MemoryStream();
-        using (var stream = new System.IO.Compression.ZLibStream(compressed,
-                   System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
+
+        using (var stream = new ZLibStream(compressed,
+                   CompressionLevel.Fastest, true))
         {
             stream.Write(new byte[] { 1, 2, 3, 4, 5 });
         }
@@ -145,6 +148,7 @@ internal static class DirectStorageBcPackTests
         var packed = compressed.ToArray();
         Span<byte> output = stackalloc byte[5];
         output.Fill(0xA5);
+
         fixed (byte* source = packed)
         fixed (byte* destination = output)
         {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Independent lowering of a bounded GFX10 image-to-block compute subset.
 // Native program identities admit only the reviewed instruction and resource contracts.
+
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -33,12 +34,12 @@ public sealed class NativeBlockProgramCompiler
     private const uint PackedOffsetY = 0x200;
     private const uint PackedOffsetXY = PackedOffsetX | PackedOffsetY;
     private readonly byte[] _code;
-    private readonly uint _vectors;
-    private readonly uint _scalars;
-    private readonly bool _narrow;
     private readonly NativeTextureBlockLayout _layout;
-    private readonly StringBuilder _source = new();
     private readonly Dictionary<uint, uint> _literalVectors = new();
+    private readonly bool _narrow;
+    private readonly uint _scalars;
+    private readonly StringBuilder _source = new();
+    private readonly uint _vectors;
     private uint? _constantDescriptorBase;
     private uint? _inputDescriptorBase;
     private uint? _outputDescriptorBase;
@@ -78,8 +79,9 @@ public sealed class NativeBlockProgramCompiler
             Convert.ToHexString(SHA256.HashData(program.Code)) != nativeHash ||
             !NativeTextureBlockLayout.TryReadCandidate(program, out var candidate, out var outputRegister) ||
             candidate.InputOffset != 0 || candidate.ConstantsOffset != 96 ||
-            (IsNarrow(containerHash) ? outputRegister != 6 || candidate.OutputOffset != 64 :
-                outputRegister != 7 || candidate.OutputOffset != 32))
+            (IsNarrow(containerHash)
+                ? outputRegister != 6 || candidate.OutputOffset != 64
+                : outputRegister != 7 || candidate.OutputOffset != 32))
         {
             return false;
         }
@@ -137,53 +139,53 @@ public sealed class NativeBlockProgramCompiler
         }
 
         _source.AppendLine($$"""
-            Texture2D<float4> InputTexture : register(t0);
-            RWTexture2D<{{(_narrow ? "uint2" : "uint4")}}> OutputBlocks : register(u0);
-            SamplerState BlockSampler : register(s0);
-            cbuffer BlockParameters : register(b0) { uint4 GuestConstants; };
-            groupshared uint LaneVotes[64];
-            groupshared uint WaveVote;
-            bool AnyLane(bool vote, uint lane) {
-                LaneVotes[lane] = vote ? 1u : 0u;
-                GroupMemoryBarrierWithGroupSync();
-                if (lane == 0u) {
-                    uint combined = 0u;
-                    [unroll] for (uint i = 0; i < 64; ++i) { combined |= LaneVotes[i]; }
-                    WaveVote = combined;
-                }
-                GroupMemoryBarrierWithGroupSync();
-                bool result = WaveVote != 0u;
-                GroupMemoryBarrierWithGroupSync();
-                return result;
-            }
-            float LegacyMul(float a, float b) { return a == 0.0f || b == 0.0f ? 0.0f : a * b; }
-            uint ToUint(float f) {
-                if (isnan(f) || f <= 0.0f) { return 0u; }
-                if (f >= 4294967296.0f) { return 0xffffffffu; }
-                return (uint)f;
-            }
-            uint ToIntBits(float f) {
-                if (isnan(f)) { return 0u; }
-                if (f >= 2147483648.0f) { return 0x7fffffffu; }
-                if (f <= -2147483648.0f) { return 0x80000000u; }
-                return asuint((int)f);
-            }
-            uint ExtractBits(uint x, uint offset, uint width) {
-                return (x >> (offset & 31u)) & ((1u << (width & 31u)) - 1u);
-            }
-            [numthreads(8,8,1)]
-            void main(uint3 groupId : SV_GroupID, uint3 localId : SV_GroupThreadID, uint lane : SV_GroupIndex) {
-                uint v[{{_vectors}}]; uint s[{{_scalars}}]; bool masks[{{_scalars}}];
-                [unroll] for (uint i = 0; i < {{_vectors}}; ++i) { v[i] = 0u; }
-                [unroll] for (uint j = 0; j < {{_scalars}}; ++j) { s[j] = 0u; masks[j] = false; }
-                v[0] = localId.x; v[1] = localId.y;
-                s[5] = groupId.x; s[6] = groupId.y;
-                uint relativeOffset = 0u;
-                bool active = true, vcc = false, scc = false, sccMask = false, sccIsMask = false;
-                uint2 extent; OutputBlocks.GetDimensions(extent.x, extent.y);
-                uint pc = 0u; bool done = false;
-                [loop] for (uint visit = 0; visit < {{MaximumBlockVisits}} && !done; ++visit) {
-            """);
+                             Texture2D<float4> InputTexture : register(t0);
+                             RWTexture2D<{{(_narrow ? "uint2" : "uint4")}}> OutputBlocks : register(u0);
+                             SamplerState BlockSampler : register(s0);
+                             cbuffer BlockParameters : register(b0) { uint4 GuestConstants; };
+                             groupshared uint LaneVotes[64];
+                             groupshared uint WaveVote;
+                             bool AnyLane(bool vote, uint lane) {
+                                 LaneVotes[lane] = vote ? 1u : 0u;
+                                 GroupMemoryBarrierWithGroupSync();
+                                 if (lane == 0u) {
+                                     uint combined = 0u;
+                                     [unroll] for (uint i = 0; i < 64; ++i) { combined |= LaneVotes[i]; }
+                                     WaveVote = combined;
+                                 }
+                                 GroupMemoryBarrierWithGroupSync();
+                                 bool result = WaveVote != 0u;
+                                 GroupMemoryBarrierWithGroupSync();
+                                 return result;
+                             }
+                             float LegacyMul(float a, float b) { return a == 0.0f || b == 0.0f ? 0.0f : a * b; }
+                             uint ToUint(float f) {
+                                 if (isnan(f) || f <= 0.0f) { return 0u; }
+                                 if (f >= 4294967296.0f) { return 0xffffffffu; }
+                                 return (uint)f;
+                             }
+                             uint ToIntBits(float f) {
+                                 if (isnan(f)) { return 0u; }
+                                 if (f >= 2147483648.0f) { return 0x7fffffffu; }
+                                 if (f <= -2147483648.0f) { return 0x80000000u; }
+                                 return asuint((int)f);
+                             }
+                             uint ExtractBits(uint x, uint offset, uint width) {
+                                 return (x >> (offset & 31u)) & ((1u << (width & 31u)) - 1u);
+                             }
+                             [numthreads(8,8,1)]
+                             void main(uint3 groupId : SV_GroupID, uint3 localId : SV_GroupThreadID, uint lane : SV_GroupIndex) {
+                                 uint v[{{_vectors}}]; uint s[{{_scalars}}]; bool masks[{{_scalars}}];
+                                 [unroll] for (uint i = 0; i < {{_vectors}}; ++i) { v[i] = 0u; }
+                                 [unroll] for (uint j = 0; j < {{_scalars}}; ++j) { s[j] = 0u; masks[j] = false; }
+                                 v[0] = localId.x; v[1] = localId.y;
+                                 s[5] = groupId.x; s[6] = groupId.y;
+                                 uint relativeOffset = 0u;
+                                 bool active = true, vcc = false, scc = false, sccMask = false, sccIsMask = false;
+                                 uint2 extent; OutputBlocks.GetDimensions(extent.x, extent.y);
+                                 uint pc = 0u; bool done = false;
+                                 [loop] for (uint visit = 0; visit < {{MaximumBlockVisits}} && !done; ++visit) {
+                             """);
 
         for (var index = 0; index < instructions.Length; index++)
         {
@@ -220,22 +222,34 @@ public sealed class NativeBlockProgramCompiler
         {
             case Gfx10Encoding.Sopp:
                 EmitFlow(instruction);
+
                 break;
+
             case Gfx10Encoding.Sop1 or Gfx10Encoding.Sop2 or Gfx10Encoding.Sopc or Gfx10Encoding.Sopk:
                 EmitScalar(instruction);
+
                 break;
+
             case Gfx10Encoding.Smem:
                 EmitMemory(instruction);
+
                 break;
+
             case Gfx10Encoding.Vop1 or Gfx10Encoding.Vop2 or Gfx10Encoding.Vopc:
                 EmitVector(instruction);
+
                 break;
+
             case Gfx10Encoding.Vop3:
                 EmitExtended(instruction);
+
                 break;
+
             case Gfx10Encoding.Mimg:
                 EmitImage(instruction);
+
                 break;
+
             default:
                 throw Unsupported(instruction);
         }
@@ -248,11 +262,15 @@ public sealed class NativeBlockProgramCompiler
             case 0 or 0xc or 0x20:
                 // Host typed image/CBV operations have synchronous instruction dependencies.
                 return;
+
             case 1:
                 _source.AppendLine("done = true;");
+
                 return;
+
             case 2:
                 _source.AppendLine($"pc = {instruction.Target}u;");
+
                 return;
         }
 
@@ -279,11 +297,15 @@ public sealed class NativeBlockProgramCompiler
         {
             case Gfx10Encoding.Sop1 when opcode == 4:
                 _source.AppendLine($"{Mask(destination, instruction)} = {Mask(first, instruction)};");
+
                 return;
+
             case Gfx10Encoding.Sop1 when opcode == 0x24:
                 _source.AppendLine($"{{ bool previous = active; active = previous && {Mask(first, instruction)}; " +
                                    $"{Mask(destination, instruction)} = previous; sccMask = active; sccIsMask = true; }}");
+
                 return;
+
             case Gfx10Encoding.Sop1 when opcode is 3 or 0xb:
                 if (destination != Null)
                 {
@@ -291,18 +313,27 @@ public sealed class NativeBlockProgramCompiler
                     var value = opcode == 3 ? operand : $"reversebits({operand})";
                     _source.AppendLine($"{Scalar(destination, instruction)} = {value};");
                 }
+
                 return;
+
             case Gfx10Encoding.Sopk when opcode == 0:
                 _source.AppendLine($"{Scalar(destination, instruction)} = 0x{unchecked((uint)(short)word):X8}u;");
+
                 return;
+
             case Gfx10Encoding.Sopc when opcode == 6:
-                _source.AppendLine($"scc = {Operand(first, instruction)} == {Operand(second, instruction)}; sccIsMask = false;");
+                _source.AppendLine(
+                    $"scc = {Operand(first, instruction)} == {Operand(second, instruction)}; sccIsMask = false;");
+
                 return;
+
             case Gfx10Encoding.Sop2 when opcode == 2:
                 _source.AppendLine($"{{ uint a = {Operand(first, instruction)}, b = {Operand(second, instruction)}; " +
                                    $"uint sum = a + b; {Scalar(destination, instruction)} = sum; " +
                                    "scc = ((~(a ^ b) & (a ^ sum)) & 0x80000000u) != 0u; sccIsMask = false; }");
+
                 return;
+
             case Gfx10Encoding.Sop2 when opcode is 0xf or 0x11 or 0x13 or 0x15:
                 var left = Mask(first, instruction);
                 var right = Mask(second, instruction);
@@ -313,7 +344,9 @@ public sealed class NativeBlockProgramCompiler
                 };
                 _source.AppendLine($"{{ bool result = {expression}; {Mask(destination, instruction)} = result; " +
                                    "sccMask = result; sccIsMask = true; }");
+
                 return;
+
             default:
                 throw Unsupported(instruction);
         }
@@ -335,6 +368,7 @@ public sealed class NativeBlockProgramCompiler
             destination + 4 <= _scalars)
         {
             _constantDescriptorBase = destination;
+
             return;
         }
 
@@ -343,12 +377,14 @@ public sealed class NativeBlockProgramCompiler
             if (offset == _layout.InputOffset)
             {
                 _inputDescriptorBase = destination;
+
                 return;
             }
 
             if (offset == _layout.OutputOffset)
             {
                 _outputDescriptorBase = destination;
+
                 return;
             }
         }
@@ -356,7 +392,9 @@ public sealed class NativeBlockProgramCompiler
         if (instruction.Opcode == 8 && descriptor == _constantDescriptorBase &&
             offset is ConstantOffsetX or ConstantOffsetZ)
         {
-            _source.AppendLine($"{Scalar(destination, instruction)} = GuestConstants.{(offset == ConstantOffsetX ? "x" : "z")};");
+            _source.AppendLine(
+                $"{Scalar(destination, instruction)} = GuestConstants.{(offset == ConstantOffsetX ? "x" : "z")};");
+
             return;
         }
 
@@ -377,6 +415,7 @@ public sealed class NativeBlockProgramCompiler
             var relation = cmpx ? opcode - 0x10 : opcode;
             var target = cmpx ? "active" : "vcc";
             _source.AppendLine($"{target} = active && ({Compare(left, right, relation, instruction)});");
+
             return;
         }
 
@@ -396,7 +435,9 @@ public sealed class NativeBlockProgramCompiler
             if (opcode == 0x65 && selector >= FirstVector)
             {
                 _literalVectors.Remove(selector - FirstVector);
-                _source.AppendLine($"if (active) {{ uint temporary = {targetRegister}; {targetRegister} = {first}; {first} = temporary; }}");
+                _source.AppendLine(
+                    $"if (active) {{ uint temporary = {targetRegister}; {targetRegister} = {first}; {first} = temporary; }}");
+
                 return;
             }
 
@@ -429,6 +470,7 @@ public sealed class NativeBlockProgramCompiler
             {
                 _source.AppendLine($"if (active) {{ uint a = {first}, b = {right}, carry = vcc ? 1u : 0u; " +
                                    $"uint sum = a + b; uint result = sum + carry; vcc = sum < a || result < sum; {targetRegister} = result; }}");
+
                 return;
             }
 
@@ -466,6 +508,7 @@ public sealed class NativeBlockProgramCompiler
         if (opcode is 4 or 5 or 0xc2 or 0xc4)
         {
             _source.AppendLine($"{Mask(destination, instruction)} = active && ({Compare(a, b, opcode, instruction)});");
+
             return;
         }
 
@@ -475,6 +518,7 @@ public sealed class NativeBlockProgramCompiler
         if (opcode == 0x101)
         {
             _source.AppendLine($"if (active) {{ {target} = {Mask(third, instruction)} ? {b} : {a}; }}");
+
             return;
         }
 
@@ -496,6 +540,7 @@ public sealed class NativeBlockProgramCompiler
         if (integer != null)
         {
             _source.AppendLine($"if (active) {{ {target} = {integer}; }}");
+
             return;
         }
 
@@ -531,16 +576,19 @@ public sealed class NativeBlockProgramCompiler
         if (instruction.Opcode == 8 && dmask == 15 && descriptor == _outputDescriptorBase &&
             instruction.Bytes == 8)
         {
-            var values = _narrow ? $"uint2({Vector(destination, instruction)}, {Vector(destination + 1, instruction)})" :
-                $"uint4({Vector(destination, instruction)}, {Vector(destination + 1, instruction)}, " +
-                $"{Vector(destination + 2, instruction)}, {Vector(destination + 3, instruction)})";
-            _source.AppendLine($"{{ uint2 block = uint2({Vector(address, instruction)}, {Vector(address + 1, instruction)}); " +
-                               $"if (active && all(block < extent)) {{ OutputBlocks[block] = {values}; }} }}");
+            var values = _narrow
+                ? $"uint2({Vector(destination, instruction)}, {Vector(destination + 1, instruction)})"
+                : $"uint4({Vector(destination, instruction)}, {Vector(destination + 1, instruction)}, " +
+                  $"{Vector(destination + 2, instruction)}, {Vector(destination + 3, instruction)})";
+            _source.AppendLine(
+                $"{{ uint2 block = uint2({Vector(address, instruction)}, {Vector(address + 1, instruction)}); " +
+                $"if (active && all(block < extent)) {{ OutputBlocks[block] = {values}; }} }}");
+
             return;
         }
 
         if (instruction.Opcode is not (0x47 or 0x57) || descriptor != _inputDescriptorBase ||
-            (word >> 21) != 0 || instruction.Bytes is not (8 or 12))
+            word >> 21 != 0 || instruction.Bytes is not (8 or 12))
         {
             throw Unsupported(instruction);
         }
@@ -549,7 +597,9 @@ public sealed class NativeBlockProgramCompiler
         {
             1 => "Red", 2 => "Green", 4 => "Blue", 8 => "Alpha", _ => throw Unsupported(instruction)
         };
-        var tail = instruction.Bytes == 12 ? BinaryPrimitives.ReadUInt32LittleEndian(_code.AsSpan(instruction.Offset + 8)) : 0U;
+        var tail = instruction.Bytes == 12
+            ? BinaryPrimitives.ReadUInt32LittleEndian(_code.AsSpan(instruction.Offset + 8))
+            : 0U;
         uint x, y, packed = 0;
 
         if (instruction.Opcode == 0x57)
@@ -625,22 +675,31 @@ public sealed class NativeBlockProgramCompiler
         {
             case >= 128 and <= 192:
                 value = selector - 128;
+
                 return true;
+
             case >= 193 and <= 208:
                 value = unchecked(192U - selector);
+
                 return true;
+
             case >= 240 and <= 247:
                 value = selector switch
                 {
                     240 => 0x3f000000U, 241 => 0xbf000000U, 242 => 0x3f800000U, 243 => 0xbf800000U,
                     244 => 0x40000000U, 245 => 0xc0000000U, 246 => 0x40800000U, _ => 0xc0800000U
                 };
+
                 return true;
+
             case LiteralSelector:
                 value = BinaryPrimitives.ReadUInt32LittleEndian(_code.AsSpan(instruction.Next - sizeof(uint)));
+
                 return true;
+
             default:
                 value = 0;
+
                 return false;
         }
     }
@@ -652,7 +711,8 @@ public sealed class NativeBlockProgramCompiler
 
     private string Scalar(uint register, Gfx10Instruction instruction)
     {
-        return register == M0 ? "relativeOffset" : register < _scalars ? $"s[{register}]" : throw Unsupported(instruction);
+        return register == M0 ? "relativeOffset" :
+            register < _scalars ? $"s[{register}]" : throw Unsupported(instruction);
     }
 
     private string Mask(uint register, Gfx10Instruction instruction)
@@ -667,7 +727,8 @@ public sealed class NativeBlockProgramCompiler
 
     private static NotSupportedException Unsupported(Gfx10Instruction instruction)
     {
-        return new NotSupportedException($"Native block lowering: {instruction.Encoding} opcode 0x{instruction.Opcode:X} " +
-                                         $"at body byte 0x{instruction.Offset:X}, word 0x{instruction.Word0:X8}.");
+        return new NotSupportedException(
+            $"Native block lowering: {instruction.Encoding} opcode 0x{instruction.Opcode:X} " +
+            $"at body byte 0x{instruction.Offset:X}, word 0x{instruction.Word0:X8}.");
     }
 }

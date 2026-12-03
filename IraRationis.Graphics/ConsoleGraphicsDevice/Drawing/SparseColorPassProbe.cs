@@ -435,7 +435,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            CheckHostResult(SerializeWorkbenchRoot(&signature, &blob, &errors), "sparse color probe root serialization");
+            CheckHostResult(SerializeWorkbenchRoot(&signature, &blob, &errors),
+                "sparse color probe root serialization");
             RequireHostObject(blob, "sparse color probe serialized root");
 
             var bytes = ReadShaderBlob(blob, MaximumRootSignatureBytes);

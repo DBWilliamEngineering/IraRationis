@@ -137,7 +137,8 @@ internal static class NativeBindingContracts
         ExpectTextureBlockRefused(bindings);
         ExpectTextureBlockRefused(bindings.AsSpan(0, 3));
 
-        Console.WriteLine("Native image-to-block metadata candidates and strict legacy layout contracts passed (CPU only).");
+        Console.WriteLine(
+            "Native image-to-block metadata candidates and strict legacy layout contracts passed (CPU only).");
     }
 
     private static void ExpectTextureBlockRefused(ReadOnlySpan<NativeResourceBinding> bindings)

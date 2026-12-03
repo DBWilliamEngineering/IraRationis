@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Adapted from victory-shader/src/dxbc.rs and dxil.rs, Zettrox/ztrx.
 
-using IraRationis.Shaders.Diagnostics;
 using System.Text;
 using IraRationis.Core.Binary;
+using IraRationis.Shaders.Diagnostics;
 
 namespace IraRationis.Shaders.Containers;
 
@@ -19,6 +19,7 @@ public sealed record ShaderContainer(byte[] Digest, ushort Major, ushort Minor, 
         using var operation = ShaderWork.Begin("container-parse", "", "", memory.Length);
         var result = ParseCore(memory);
         operation?.Complete();
+
         return result;
     }
 

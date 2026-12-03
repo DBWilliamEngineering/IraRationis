@@ -39,7 +39,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* rootData = rootBytes)
             {
-                var result = (int)CreateWorkbenchRootSignature(0, rootData, (nuint)rootBytes.Length, &rootId, &native);
+                var result = CreateWorkbenchRootSignature(0, rootData, (nuint)rootBytes.Length, &rootId, &native);
                 root = (nint)native;
                 CheckHostResult(result, "Curve LUT probe root creation");
                 RequireHostObject(root, "Curve LUT probe root");
@@ -54,7 +54,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     pRootSignature = (ID3D12RootSignature*)root,
                     CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = shader, BytecodeLength = (nuint)code.Length }
                 };
-                var result = (int)CreateWorkbenchComputePipeline(&description, &pipelineId, &native);
+                var result = CreateWorkbenchComputePipeline(&description, &pipelineId, &native);
                 pipeline = (nint)native;
                 CheckHostResult(result, "Curve LUT probe pipeline creation");
                 RequireHostObject(pipeline, "Curve LUT probe pipeline");

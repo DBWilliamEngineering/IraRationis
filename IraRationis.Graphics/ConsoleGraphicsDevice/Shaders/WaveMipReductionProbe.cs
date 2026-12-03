@@ -44,6 +44,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 Dimension = 3, Width = (ulong)extent, Height = (uint)extent, DepthOrArraySize = 1,
                 MipLevels = (ushort)(chained ? 9 : 6), Format = 27, SampleCount = 1, Flags = 5
             };
+
             if (chained)
             {
                 publicationResource = CreateTransferProbeResource(description);
@@ -117,12 +118,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (chained)
             {
                 PublishCompleteColorMip(queue, publicationResource, 0);
-                PublishWaveMipOutputs(queue, publicationResource, 0, levels, diagnostic: false);
+                PublishWaveMipOutputs(queue, publicationResource, 0, levels, false);
 
                 if (!TryReadDecorationProducer(publicationResource, (uint)levels, queue, out var diagnostic) ||
                     diagnostic)
                 {
-                    throw new InvalidOperationException("Chained wave mip overwrite retained prior diagnostic provenance.");
+                    throw new InvalidOperationException(
+                        "Chained wave mip overwrite retained prior diagnostic provenance.");
                 }
 
                 // Each 16x16 tile is constant, so mip4 is exactly representable in UNORM.
@@ -132,13 +134,15 @@ public static unsafe partial class ConsoleGraphicsDevice
                 PublishWaveMipOutputs(queue, publicationResource, (uint)levels, ChainedTailLevels, diagnostic);
 
                 var lastWrittenMip = (uint)(levels + ChainedTailLevels);
-                _ = TryReadDecorationProducer(publicationResource, UntouchedProbeMip, queue, out var untouchedDiagnostic);
+                _ = TryReadDecorationProducer(publicationResource, UntouchedProbeMip, queue,
+                    out var untouchedDiagnostic);
 
                 if (!untouchedDiagnostic ||
                     !TryReadDecorationProducer(publicationResource, lastWrittenMip, queue, out var tailDiagnostic) ||
                     tailDiagnostic)
                 {
-                    throw new InvalidOperationException("Chained wave mip publication touched the wrong provenance range.");
+                    throw new InvalidOperationException(
+                        "Chained wave mip publication touched the wrong provenance range.");
                 }
 
                 var tail = WaveMipReductionCompiler.Evaluate(expected[levels - 1], extent / 16, extent / 16,
@@ -174,7 +178,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (chained)
             {
-                Console.WriteLine("[graphics-probe] R24 chained seven-level GPU readback and writer provenance passed.");
+                Console.WriteLine(
+                    "[graphics-probe] R24 chained seven-level GPU readback and writer provenance passed.");
             }
             else
             {
