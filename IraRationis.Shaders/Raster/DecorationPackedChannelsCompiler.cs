@@ -89,24 +89,23 @@ public static class DecorationPackedChannelsCompiler
             var offset = (int)index * stride;
             var layer = materials.Slice(offset, stride);
 
-            if (!DecorationNormalCompiler.ValidateMaterialLayer(layer, packedChannels: true, readsNormal) ||
-                index + 1 < count && (Word(materials, offset + stride + FlagsOffset) & FollowingMask) != 0)
+            // Normal transforms are the only extra data requirement beyond the shared atlas contract.
+            // Consumed mask records are not independent color/normal layers.
+            if (readsNormal && !DecorationNormalCompiler.ValidateMaterialLayer(layer, packedChannels: true, validateNormalTransforms: true))
             {
-                reason = $"material {index} uses unsupported projection, dither, saturation, edge or following-mask data";
+                reason = $"material {index} has unsupported active normal or color data";
 
                 return false;
             }
+
+            if (index + 1 < count && (Word(materials, offset + stride + FlagsOffset) & FollowingMask) != 0)
+            {
+                index++;
+            }
         }
 
-        upload.Clear();
-        BinaryPrimitives.WriteUInt32LittleEndian(upload, end - begin);
-        BinaryPrimitives.WriteUInt32LittleEndian(upload[sizeof(uint)..], readsBase ? 1U : 0U);
-        BinaryPrimitives.WriteUInt32LittleEndian(upload[(2 * sizeof(uint))..], extent);
-        BinaryPrimitives.WriteUInt32LittleEndian(upload[(3 * sizeof(uint))..], Word(constants, PassFlagsOffset));
-        materials.Slice((int)begin * stride, (int)(end - begin) * stride).CopyTo(upload[HeaderBytes..]);
-        reason = "";
-
-        return true;
+        return DecorationAtlasCompiler.TryPack(constants, materials, upload, out begin, out end,
+            out _, out readsBase, out reason);
     }
 
     public static bool NeedsPrimaryTexture(ReadOnlySpan<byte> layer)

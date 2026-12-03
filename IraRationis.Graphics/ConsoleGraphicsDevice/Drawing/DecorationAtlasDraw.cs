@@ -820,7 +820,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var atlas = draw.Pass == DecorationMaterialPass.Atlas;
-        var retainedLayerCount = atlas ? DecorationAtlasCompiler.GetRetainedLayerCount(upload) : checked((int)(end - begin));
+        var retainedLayerCount = atlas || family ? DecorationAtlasCompiler.GetRetainedLayerCount(upload) :
+            checked((int)(end - begin));
 
         for (var layerIndex = 0; layerIndex < retainedLayerCount; layerIndex++)
         {
@@ -829,6 +830,17 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (compactBindings is not null)
             {
+                if (DecorationAtlasCompiler.IsUploadedMask(upload, layerIndex))
+                {
+                    if (DecorationAtlasCompiler.NeedsUploadedTexture(upload, layerIndex, layer))
+                    {
+                        RemapLayerTexture(layer, DecorationPackedChannelsCompiler.GetLayerTextureOffset(0),
+                            DecorationPackedChannelsCompiler.GetLayerSamplerOffset(0), compactBindings);
+                    }
+
+                    continue;
+                }
+
                 for (var logicalSlot = 0; logicalSlot < GuestDecorationTargetCount; logicalSlot++)
                 {
                     if ((draw.WritableOutputs & (1U << logicalSlot)) != 0 &&

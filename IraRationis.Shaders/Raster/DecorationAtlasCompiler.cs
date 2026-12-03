@@ -111,22 +111,6 @@ public static class DecorationAtlasCompiler
                                           material.a = min(max(material.a, channel), texel.a);
                                           return material;
                                       }
-                                      float3 AdjustDecorationSaturation(float3 rgb, float multiplier)
-                                      {
-                                          float lowerGreenBlue = min(rgb.g, rgb.b);
-                                          float upperGreenBlue = max(rgb.g, rgb.b);
-                                          float middle = min(rgb.r, upperGreenBlue);
-                                          float value = max(rgb.r, upperGreenBlue);
-                                          float chroma = value - min(middle, lowerGreenBlue);
-                                          float shift = rgb.r < upperGreenBlue
-                                              ? (rgb.g < rgb.b ? 2.0f / 3.0f : -1.0f / 3.0f)
-                                              : (rgb.g < rgb.b ? -1.0f : 0.0f);
-                                          float hue = abs(mad(middle - lowerGreenBlue, rcp(mad(6.0f, chroma, 1.0e-10f)), shift));
-                                          float saturation = LegacyMul(LegacyMul(chroma, rcp(value + 1.0e-10f)), multiplier);
-                                          float3 ramp = saturate(float3(abs(mad(hue, 6.0f, -3.0f)) - 1.0f,
-                                              2.0f - abs(mad(6.0f, hue, -2.0f)), 2.0f - abs(mad(6.0f, hue, -4.0f))));
-                                          return LegacyMul3(mad(ramp - 1.0f, saturation, 1.0f), value);
-                                      }
                                       float HalfRtz(float value)
                                       {
                                           uint bits = asuint(value), sign = (bits >> 16) & 0x8000u;
@@ -388,7 +372,7 @@ public static class DecorationAtlasCompiler
         return IsUploadedMask(upload, index) ? Float(layer, OpacityOffset) != 0.0f : NeedsTexture(layer);
     }
 
-    private static bool IsUploadedMask(ReadOnlySpan<byte> upload, int index)
+    public static bool IsUploadedMask(ReadOnlySpan<byte> upload, int index)
     {
         var maskSlots = Word(upload, UploadOptionsOffset) >> MaskSlotsShift;
 

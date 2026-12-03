@@ -45,7 +45,7 @@ public static class DecorationNormalCompiler
     private const uint Dither = 0x20000000;
     private const uint ProjectionAlreadyApplied = 0x40000000;
 
-    public const string PixelSource = """
+    public const string PixelSource = DecorationGeometryCompiler.Source + """
                                       #ifdef IRX_DECORATION_FAMILY
                                       Texture2D<float4> Inputs[32] : register(t0);
                                       SamplerState Filters[32] : register(s0);
@@ -79,6 +79,7 @@ public static class DecorationNormalCompiler
                                       static const uint ProjectionRowY = 0xB0u;
                                       static const uint ProjectionDenominator = 0xC0u;
                                       static const uint OpacityOffset = 0xACu;
+                                      static const uint SaturationOffset = 0xBCu;
                                       static const uint FirstEdgeOffset = 0xD0u;
                                       static const uint EdgeStrideBytes = 16;
                                       static const uint NormalTransformX = 0x110u;
@@ -189,7 +190,7 @@ public static class DecorationNormalCompiler
 
                                       float Coverage(uint layer, float2 uv)
                                       {
-                                          float coverage = Scalar(layer, OpacityOffset);
+                                          float coverage = min(Scalar(layer, OpacityOffset), 1.0f);
                                           [unroll] for (uint edge = 0; edge < 4; ++edge)
                                           {
                                               uint offset = FirstEdgeOffset + edge * EdgeStrideBytes;
@@ -211,7 +212,7 @@ public static class DecorationNormalCompiler
                                           bool lowerHalf = green < 0.5f;
                                           float3 first = lowerHalf ? UnpackBytes(Word(layer, offset)).rgb : middle;
                                           float3 last = lowerHalf ? middle : UnpackBytes(Word(layer, offset + 8)).rgb;
-                                          float progress = lowerHalf ? green + green : green - 0.5f;
+                                          float progress = lowerHalf ? green + green : (green - 0.5f) * 2.0f;
                                           return mad(last - first, progress, first) * (1.0f / 255.0f);
                                       }
 
@@ -261,14 +262,24 @@ public static class DecorationNormalCompiler
                                           else
                                           {
                                               float4 texel = Inputs[slot].Sample(Filters[slot], uv);
-                                              value = texel;
                                               float4 middle = UnpackBytes(Word(layer, PrimaryPaletteOffset + 4));
                                               if (middle.a != 0.0f)
                                               {
-                                                  value.rgb = Scale(Palette(layer, PrimaryPaletteOffset, texel.g, middle.rgb), middle.a * (1.0f / 255.0f));
+                                                  value = float4(Scale(Palette(layer, PrimaryPaletteOffset, texel.g, middle.rgb),
+                                                      middle.a * (1.0f / 255.0f)), texel.a);
                                               }
                                               ApplyPalette(layer, RedPaletteOffset, texel.g, texel.r, texel.a, value);
                                               ApplyPalette(layer, BluePaletteOffset, texel.g, texel.b, texel.a, value);
+                                              if (middle.a == 0.0f && (Word(layer, RedPaletteOffset + 4) >> 24) == 0u &&
+                                                  (Word(layer, BluePaletteOffset + 4) >> 24) == 0u)
+                                              {
+                                                  value = texel;
+                                              }
+                                          }
+                                          float saturationMultiplier = Scalar(layer, SaturationOffset);
+                                          if (saturationMultiplier != 1.0f)
+                                          {
+                                              value.rgb = AdjustDecorationSaturation(value.rgb, saturationMultiplier);
                                           }
                                           return value;
                                       }
@@ -286,7 +297,7 @@ public static class DecorationNormalCompiler
                                           }
                                           else if ((flags & OverlayFlag) != 0u)
                                           {
-                                              float3 screen = mad(1.0f - layer, baseColor.rgb - 1.0f, 1.0f);
+                                              float3 screen = mad(1.0f - layer, 2.0f * (baseColor.rgb - 1.0f), 1.0f);
                                               float3 multiply = layer * (2.0f * baseColor.rgb);
                                               layer = float3(baseColor.r < 0.5f ? multiply.r : screen.r,
                                                   baseColor.g < 0.5f ? multiply.g : screen.g, baseColor.b < 0.5f ? multiply.b : screen.b);
@@ -369,9 +380,37 @@ public static class DecorationNormalCompiler
                                           return value;
                                       }
 
+                                      float FollowingMaskCoverage(uint maskLayer, float2 uv, float coverage)
+                                      {
+                                          float maskOpacity = Scalar(maskLayer, OpacityOffset);
+                                          [branch] if (maskOpacity != 0.0f)
+                                          {
+                                              uint maskFlags = Word(maskLayer, FlagsOffset);
+                                              float2 maskCoord = uv;
+                                              if ((maskFlags & ProjectionAlreadyAppliedFlag) == 0u)
+                                              {
+                                                  float2 projected = ProjectDecorationCoordinates(uv,
+                                                      float3(Scalar(maskLayer, ProjectionRowX), Scalar(maskLayer, ProjectionRowX + 4), Scalar(maskLayer, ProjectionRowX + 8)),
+                                                      float3(Scalar(maskLayer, ProjectionRowY), Scalar(maskLayer, ProjectionRowY + 4), Scalar(maskLayer, ProjectionRowY + 8)));
+                                                  maskCoord = DivideDecorationCoordinates(uv, projected,
+                                                      float3(Scalar(maskLayer, ProjectionDenominator), Scalar(maskLayer, ProjectionDenominator + 4), Scalar(maskLayer, ProjectionDenominator + 8)));
+                                              }
+                                              uint slot = Word(maskLayer, PrimaryTextureOffset);
+                                              float maskAlpha = Inputs[slot].Sample(Filters[slot], maskCoord).a;
+                                              if ((maskFlags & 0x80000000u) != 0u)
+                                              {
+                                                  maskAlpha = 1.0f - maskAlpha;
+                                              }
+                                              coverage = LegacyMultiply(coverage, mad(-(1.0f - maskAlpha), maskOpacity, 1.0f));
+                                          }
+                                          return coverage;
+                                      }
+
                                       Output main(float4 position : SV_Position, float2 uv : TEXCOORD0)
                                       {
                                           uint4 header = MaterialData.Load4(0);
+                                          bool readsBase = (header.y & 1u) != 0u;
+                                          uint maskSlots = header.y >> 1u;
                                           float4 color = 0;
                                       #if (IRX_DECORATION_OUTPUTS & 2)
                                           float3 normal = 0;
@@ -385,7 +424,7 @@ public static class DecorationNormalCompiler
                                       #if (IRX_DECORATION_OUTPUTS & 16)
                                           float4 fourth = 0;
                                       #endif
-                                          [branch] if (header.y != 0)
+                                          [branch] if (readsBase)
                                           {
                                               float2 baseUv = position.xy * rcp(float(header.z));
                                               color = Inputs[PrimaryBase].Sample(Filters[PrimaryBase], baseUv);
@@ -404,10 +443,20 @@ public static class DecorationNormalCompiler
                                           }
                                           [loop] for (uint layer = 0; layer < header.x; ++layer)
                                           {
+                                              if ((maskSlots & (1u << layer)) != 0u)
+                                              {
+                                                  continue;
+                                              }
                                               uint flags = Word(layer, FlagsOffset);
                                               float2 projected = Project(layer, flags, uv);
                                               float4 material = PrimaryMaterial(layer, flags, Word(layer, PrimaryTextureOffset), projected);
-                                              float coverage = LegacyMultiply(material.a, Coverage(layer, uv));
+                                              float opacity = Coverage(layer, uv);
+                                              uint maskLayer = layer + 1u;
+                                              if ((maskSlots & (1u << maskLayer)) != 0u)
+                                              {
+                                                  opacity = FollowingMaskCoverage(maskLayer, uv, opacity);
+                                              }
+                                              float coverage = LegacyMultiply(material.a, opacity);
                                       #if (IRX_DECORATION_OUTPUTS & 2)
                                               float3 detail = ReadNormal(layer, flags, Word(layer, NormalTextureOffset), projected);
                                       #endif
@@ -420,7 +469,7 @@ public static class DecorationNormalCompiler
                                       #if (IRX_DECORATION_OUTPUTS & 16)
                                               float4 fourthLayer = ReadChannel(layer, flags, PackedFourthFlag, FourthTextureOffset, projected);
                                       #endif
-                                              [branch] if (layer == 0 && header.y == 0)
+                                              [branch] if (layer == 0 && !readsBase)
                                               {
                                                   color = float4(Scale(material.rgb, coverage), coverage);
                                       #if (IRX_DECORATION_OUTPUTS & 2)
@@ -626,13 +675,16 @@ public static class DecorationNormalCompiler
         var opacity = Float(layer, OpacityOffset);
         var projects = (flags & ProjectionAlreadyApplied) == 0;
 
-        if ((flags & Dither) != 0 || !float.IsFinite(opacity) || opacity < 0.0f || opacity > 1.0f ||
-            Float(layer, SaturationOffset) != 1.0f || !Finite(layer, EdgeOffset, 16) ||
+        if ((flags & Dither) != 0 || !float.IsFinite(opacity) || opacity < 0.0f ||
+            !float.IsFinite(Float(layer, SaturationOffset)) || !Finite(layer, EdgeOffset, 16) ||
             ((!packedChannels || validateNormalTransforms) &&
              (!Finite(layer, NormalTransformXOffset, 2) || !Finite(layer, NormalTransformYOffset, 2))) ||
-            ((flags & Gradient) != 0 && !Finite(layer, GradientOffset, 4)) ||
-            ((projects || (flags & PeriodicProjection) != 0) &&
-             (!Finite(layer, ProjectionOffset, 3) || !Finite(layer, ProjectionOffset + 16, 3))))
+            ((flags & DecorationAtlasCompiler.ConstantColor) == 0 && (flags & Gradient) != 0 &&
+             !Finite(layer, GradientOffset, 4)) ||
+            (projects && (!Finite(layer, ProjectionOffset, 3) || !Finite(layer, ProjectionOffset + 16, 3))) ||
+            ((flags & PeriodicProjection) != 0 &&
+             (!float.IsFinite(Float(layer, ProjectionOffset)) ||
+              !float.IsFinite(Float(layer, ProjectionOffset + 16 + sizeof(float))))))
         {
             return false;
         }

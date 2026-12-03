@@ -37,6 +37,7 @@ internal static class DecorationMaterialFamilyContracts
     {
         VerifyProgramMasks();
         VerifyCombinedMaterialInputs();
+        VerifySharedMaterialEffects();
 
         Console.WriteLine("Decoration material-family identity, output and input contracts passed (CPU only).");
     }
@@ -138,6 +139,70 @@ internal static class DecorationMaterialFamilyContracts
                 out _, out _, out _, out _))
         {
             throw new InvalidOperationException("Decoration normal validation failed to follow the selected output.");
+        }
+    }
+
+    private static void VerifySharedMaterialEffects()
+    {
+        const int flagsOffset = 0x50;
+        const int opacityOffset = 0xAC;
+        const int saturationOffset = 0xBC;
+        const int endOffset = 0x7C;
+        const uint dither = 0x20000000;
+        var constants = new byte[DecorationAtlasCompiler.ConstantBytes];
+        var materials = new byte[2 * DecorationAtlasCompiler.MaterialBytes];
+        var upload = new byte[DecorationPackedChannelsCompiler.UploadBytes];
+        var layer = materials.AsSpan(0, DecorationAtlasCompiler.MaterialBytes);
+        var mask = materials.AsSpan(DecorationAtlasCompiler.MaterialBytes);
+        BinaryPrimitives.WriteUInt32LittleEndian(constants, 2);
+        BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(endOffset), 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(layer[flagsOffset..],
+            DecorationAtlasCompiler.ConstantColor | DecorationAtlasCompiler.NoProjection);
+        BinaryPrimitives.WriteSingleLittleEndian(layer[opacityOffset..], 1.25f);
+        BinaryPrimitives.WriteUInt32LittleEndian(mask[flagsOffset..],
+            DecorationAtlasCompiler.FollowingMask | DecorationAtlasCompiler.NoProjection);
+        BinaryPrimitives.WriteSingleLittleEndian(mask[opacityOffset..], 1.0f);
+        foreach (var multiplier in new[] { 0.0f, 0.95f, 1.0f, 1.038f, 1.5f })
+        {
+            BinaryPrimitives.WriteSingleLittleEndian(layer[saturationOffset..], multiplier);
+            for (var outputMask = 1; outputMask <= 31; outputMask += 2)
+            {
+                if (!DecorationPackedChannelsCompiler.TryPack(constants, materials, upload, (byte)outputMask,
+                        out var begin, out var end, out var readsBase, out var reason) ||
+                    begin != 0 || end != 1 || readsBase ||
+                    DecorationAtlasCompiler.GetRetainedLayerCount(upload) != 2 ||
+                    !DecorationAtlasCompiler.IsUploadedMask(upload, 1) ||
+                    !DecorationAtlasCompiler.NeedsUploadedTexture(upload, 1, mask) ||
+                    !materials.AsSpan().SequenceEqual(upload.AsSpan(16, materials.Length)))
+                {
+                    throw new InvalidOperationException($"Shared material effect refused for output {outputMask:X}: {reason}");
+                }
+            }
+        }
+
+        BinaryPrimitives.WriteSingleLittleEndian(mask[opacityOffset..], 0.0f);
+        if (!DecorationPackedChannelsCompiler.TryPack(constants, materials, upload, 0x15,
+                out _, out _, out _, out _) || DecorationAtlasCompiler.NeedsUploadedTexture(upload, 1, mask))
+        {
+            throw new InvalidOperationException("Zero-opacity family mask must not bind a texture.");
+        }
+
+        foreach (var invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        {
+            BinaryPrimitives.WriteSingleLittleEndian(layer[saturationOffset..], invalid);
+            if (DecorationPackedChannelsCompiler.TryPack(constants, materials, upload, 0x15,
+                    out _, out _, out _, out _))
+            {
+                throw new InvalidOperationException("Non-finite saturation admitted.");
+            }
+        }
+
+        BinaryPrimitives.WriteSingleLittleEndian(layer[saturationOffset..], 1.0f);
+        BinaryPrimitives.WriteUInt32LittleEndian(layer[flagsOffset..], dither | DecorationAtlasCompiler.NoProjection);
+        if (DecorationPackedChannelsCompiler.TryPack(constants, materials, upload, 0x15,
+                out _, out _, out _, out _))
+        {
+            throw new InvalidOperationException("Unverified dither admitted.");
         }
     }
 }

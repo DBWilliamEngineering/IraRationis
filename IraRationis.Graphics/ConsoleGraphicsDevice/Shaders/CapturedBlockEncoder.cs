@@ -32,6 +32,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         Environment.GetEnvironmentVariable("IRX_EXPERIMENTAL_BLOCK_ENCODER") == "1";
     private static readonly Lazy<(nint Root, nint Pipeline)> CapturedBlockPipeline =
         new(static () => CreateCapturedBlockPipeline(CapturedBlockEncoderCompiler.HostSource));
+    // Preserve the guest's typed view; linear BC3 is a distinct gather admission.
+    private static readonly Lazy<(nint Root, nint Pipeline)> LinearBc3BlockPipeline =
+        new(static () => CreateCapturedBlockPipeline(CapturedBlockEncoderCompiler.HostSource,
+            HostTextureViewFormats.Rgba8Unorm));
+
     private static readonly Lazy<(nint Root, nint Pipeline)> Bc7BlockPipeline =
         new(static () => CreateCapturedBlockPipeline(Bc7BlockEncoderCompiler.Lower(
             Volatile.Read(ref _bc7BlockProgram) ?? throw new InvalidOperationException("BC7 program unavailable."))));
@@ -177,6 +182,36 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
+    private const int BlockEncoderViewBytes = 40;
+    private const uint BlockEncoderDefaultMapping = 5768;
+    private const uint BlockEncoderSrvKind = 18;
+    private const uint BlockEncoderUavKind = 19;
+
+    private static bool TryReadCapturedBlockInputView(byte[]? descriptor, bool encodeBc7,
+        out uint format, out uint mip)
+    {
+        format = 0;
+        mip = 0;
+
+        if (descriptor is not { Length: BlockEncoderViewBytes })
+        {
+            return false;
+        }
+
+        format = ReadDescriptorUInt32(descriptor, 0);
+        mip = ReadDescriptorUInt32(descriptor, 16);
+
+        // The captured BC3 program consumes typed gathers. Keep BC7's
+        // separately validated sRGB-only contract until linear BC7 is proven.
+        return (format == HostTextureViewFormats.Rgba8Srgb ||
+                (!encodeBc7 && format == HostTextureViewFormats.Rgba8Unorm)) &&
+               ReadDescriptorUInt32(descriptor, 4) == (uint)D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2D &&
+               ReadDescriptorUInt32(descriptor, 8) == BlockEncoderDefaultMapping &&
+               ReadDescriptorUInt32(descriptor, 20) == 1 &&
+               ReadDescriptorUInt32(descriptor, 24) == 0 &&
+               ReadDescriptorUInt32(descriptor, 28) == 0;
+    }
+
     private static bool TryRecordCapturedBlockEncoder(nint self, RecordedCommandState state,
         ComputePipelineState metadata, uint x, uint y, uint z, uint flags)
     {
@@ -213,19 +248,27 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectCapturedBlock("container, root or native metadata identity");
         }
 
-        if (!TryGetTextureSource(state, table + layout.InputOffset, out var input) || input is not { Kind: 18 } ||
-            input.Description is not { Length: 40 } srv ||
-            (nativeHash == null ? ReadDescriptorUInt32(srv, 0) != 29 : ReadDescriptorUInt32(srv, 0) is not (28 or 29)) ||
-            ReadDescriptorUInt32(srv, 4) != 4 || ReadDescriptorUInt32(srv, 8) != 5768 ||
-            ReadDescriptorUInt32(srv, 20) != 1 || ReadDescriptorUInt32(srv, 24) != 0
-            || ReadDescriptorUInt32(srv, 28) != 0 ||
-            !TryReadMappingRecord(table + layout.OutputOffset, out DescriptorToken token) || token.Tag != DescriptorTag
-            || token.Kind != 19 ||
-            !TryReadConstantDescriptor(table + layout.ConstantsOffset, CapturedBlockEncoderCompiler.ConstantBytes, out var constants)
-            ||
-            constants.Size != CapturedBlockEncoderCompiler.ConstantBytes)
+        if (!TryGetTextureSource(state, table + layout.InputOffset, out var input) ||
+            input is not { Kind: BlockEncoderSrvKind })
         {
-            return RejectCapturedBlock("t71 single-mip normalized RGBA SRV, typed block UAV or b5 16-byte CBV unavailable");
+            return RejectCapturedBlock($"t71 source unavailable; shader={metadata.Hash}");
+        }
+
+        if (!TryReadCapturedBlockInputView(input.Description, encodeBc7, out var inputFormat, out var inputMip))
+        {
+            return RejectCapturedBlock($"t71 view refused; shader={metadata.Hash}; format={inputFormat}; mip={inputMip}");
+        }
+
+        if (!TryReadMappingRecord(table + layout.OutputOffset, out DescriptorToken token) ||
+            token.Tag != DescriptorTag || token.Kind != BlockEncoderUavKind)
+        {
+            return RejectCapturedBlock($"block UAV token unavailable; shader={metadata.Hash}; offset={layout.OutputOffset}");
+        }
+
+        if (!TryReadConstantDescriptor(table + layout.ConstantsOffset, CapturedBlockEncoderCompiler.ConstantBytes,
+                out var constants) || constants.Size != CapturedBlockEncoderCompiler.ConstantBytes)
+        {
+            return RejectCapturedBlock($"b5 constant buffer refused; shader={metadata.Hash}; offset={layout.ConstantsOffset}");
         }
 
         DescriptorMetadata? record;
@@ -246,8 +289,6 @@ public static unsafe partial class ConsoleGraphicsDevice
         var destination = (ResourceObject*)record.Resource;
         var from = source->Description;
         var to = destination->Description;
-        var inputFormat = ReadDescriptorUInt32(srv, 0);
-        var inputMip = ReadDescriptorUInt32(srv, 16);
         var outputMip = ReadDescriptorUInt32(uav, 8);
 
         if (source->Generation != input.Generation || destination->Generation != record.ResourceGeneration)
@@ -321,7 +362,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, BlockEncoder: boundary));
         TraceGraphicsSuccess($"[graphics] IRX-BLOCK: RECORDED {BlockEncoderName(encodeBc7, nativeHash)} {width}x{height} -> {outputWidth}x{outputHeight}; " +
-                             $"inputMip={inputMip}; outputMip={outputMip}; groups={x}x{y}; backing={reason}.");
+                             $"inputMip={inputMip}; outputMip={outputMip}; inputFormat={inputFormat}; groups={x}x{y}; backing={reason}.");
 
         return true;
     }
@@ -434,7 +475,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         string? nativeHash = null, uint inputFormat = 29, uint outputFormat = 3)
     {
         var pipeline = nativeHash != null ? GetNativeBlockPipeline(nativeHash, inputFormat) :
-            encodeBc7 ? Bc7BlockPipeline.Value : CapturedBlockPipeline.Value;
+            encodeBc7 ? Bc7BlockPipeline.Value :
+            inputFormat == HostTextureViewFormats.Rgba8Unorm ? LinearBc3BlockPipeline.Value : CapturedBlockPipeline.Value;
         var heap = (ID3D12DescriptorHeap*)heapValue;
         var cpu = heap->GetCPUDescriptorHandleForHeapStart();
         var srv = new D3D12_SHADER_RESOURCE_VIEW_DESC

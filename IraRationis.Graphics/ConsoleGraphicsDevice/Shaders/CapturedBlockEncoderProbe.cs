@@ -9,6 +9,7 @@
 
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using IraRationis.Graphics.Resources;
 using IraRationis.Shaders.Compute;
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
@@ -82,6 +83,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         VerifyCapturedBlockEncoderCoverage();
         VerifyCapturedBlockEncoderResourceAdmission();
+        VerifyCapturedBlockInputViewAdmission();
         VerifyCapturedBlockEncoderExtentGpu(queue, 32, 0, 0);
 
         foreach (var width in new uint[] { 64, 24, 16, 8, 4, 2, 1 })
@@ -92,8 +94,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         VerifyCapturedBlockEncoderExtentGpu(queue, 2, 10, 0);
         VerifyCapturedBlockEncoderExtentGpu(queue, 1, 11, 0);
 
+        // Exact captured geometry and smaller linear mip tails; no guest binaries required.
+        VerifyCapturedBlockEncoderExtentGpu(queue, 256, 3, 0, requestedInputFormat: HostTextureViewFormats.Rgba8Unorm);
+        VerifyCapturedBlockEncoderExtentGpu(queue, 4, 1, 0, requestedInputFormat: HostTextureViewFormats.Rgba8Unorm);
+        VerifyCapturedBlockEncoderExtentGpu(queue, 1, 1, 0, requestedInputFormat: HostTextureViewFormats.Rgba8Unorm);
+
         Console.WriteLine("[graphics-probe] IRX-BLOCK full and rounded dispatches passed selected-mip GPU readback " +
-                          "(10 fixtures, 2 modes; not full native equivalence).");
+                          "(13 BC3 fixtures, 2 modes; not full native equivalence).");
     }
 
     private static void VerifyCapturedBlockEncoderCoverage()
@@ -179,10 +186,75 @@ public static unsafe partial class ConsoleGraphicsDevice
             "[graphics-probe] IRX-BLOCK standalone guest UAV admission and invalid-resource contracts passed.");
     }
 
-    private static void VerifyCapturedBlockEncoderExtentGpu(nint queue, uint width, uint inputMip, uint outputMip,
-        bool encodeBc7 = false, string? nativeHash = null)
+    private static void VerifyCapturedBlockInputViewAdmission()
     {
-        var inputFormat = nativeHash == null ? 29U : 28U;
+        // Authored descriptor fields matching the captured view; no captured payload embedded.
+        var descriptor = new byte[BlockEncoderViewBytes];
+        BinaryPrimitives.WriteUInt32LittleEndian(descriptor, HostTextureViewFormats.Rgba8Unorm);
+        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(4),
+            (uint)D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2D);
+        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(8), BlockEncoderDefaultMapping);
+        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(16), 3);
+        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(20), 1);
+
+        if (!TryReadCapturedBlockInputView(descriptor, false, out var format, out var mip) ||
+            format != HostTextureViewFormats.Rgba8Unorm || mip != 3 ||
+            TryReadCapturedBlockInputView(descriptor, true, out _, out _))
+        {
+            throw new InvalidOperationException("Captured linear BC3 input view admission failed.");
+        }
+
+        var source = RasterTexture(2048, 2048, 0xC00005);
+        source.Format = HostTextureViewFormats.Rgba8Unorm;
+        source.MipLevels = 12;
+        var destination = RasterTexture(64, 64, 0x300004);
+        destination.Format = (uint)DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_UINT;
+        destination.Layout = 0x102;
+        destination.MipLevels = 7;
+
+        if (!TryGetCapturedBlockGeometry(source, mip, destination, 0, 8, 8,
+                out var width, out var height, out var blocksX, out var blocksY, out var reason, format) ||
+            width != 256 || height != 256 || blocksX != 64 || blocksY != 64 ||
+            TryGetCapturedBlockGeometry(source, mip, destination, 0, 8, 8,
+                out _, out _, out _, out _, out _, HostTextureViewFormats.Rgba8Srgb))
+        {
+            throw new InvalidOperationException($"Captured linear BC3 geometry or format isolation failed: {reason}");
+        }
+
+        BinaryPrimitives.WriteUInt32LittleEndian(descriptor, HostTextureViewFormats.Rgba8Srgb);
+
+        if (!TryReadCapturedBlockInputView(descriptor, false, out _, out _) ||
+            !TryReadCapturedBlockInputView(descriptor, true, out _, out _))
+        {
+            throw new InvalidOperationException("Existing sRGB block input admission regressed.");
+        }
+
+        foreach (var offset in new[] { 0, 4, 8, 20, 24, 28 })
+        {
+            var invalid = (byte[])descriptor.Clone();
+            BinaryPrimitives.WriteUInt32LittleEndian(invalid.AsSpan(offset), uint.MaxValue);
+
+            if (TryReadCapturedBlockInputView(invalid, false, out _, out _) ||
+                TryReadCapturedBlockInputView(invalid, true, out _, out _))
+            {
+                throw new InvalidOperationException($"Invalid block input descriptor admitted at offset {offset}.");
+            }
+        }
+
+        if (TryReadCapturedBlockInputView(descriptor[..^1], false, out _, out _) ||
+            TryReadCapturedBlockInputView(null, false, out _, out _))
+        {
+            throw new InvalidOperationException("Invalid block descriptor length admitted.");
+        }
+
+        Console.WriteLine("[graphics-probe] Captured BC3 linear view, geometry and rejection contracts passed.");
+    }
+
+    private static void VerifyCapturedBlockEncoderExtentGpu(nint queue, uint width, uint inputMip, uint outputMip,
+        bool encodeBc7 = false, string? nativeHash = null, uint? requestedInputFormat = null)
+    {
+        var inputFormat = requestedInputFormat ??
+                          (nativeHash == null ? HostTextureViewFormats.Rgba8Srgb : HostTextureViewFormats.Rgba8Unorm);
         var outputFormat = nativeHash != null && NativeBlockProgramCompiler.IsNarrow(nativeHash) ? 17U : 3U;
         var blockWords = outputFormat == 17 ? 2 : 4;
         var blockBytes = blockWords * sizeof(uint);
@@ -199,9 +271,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                 4);
             to.Format = outputFormat;
             to.MipLevels = checked((ushort)(outputMip + 1));
-            CheckHostResult(CreateHostResource(from, 1, 0, &source), "block probe SRGB input");
+            CheckHostResult(CreateHostResource(from, 1, 0, &source), "block probe normalized input");
             CheckHostResult(CreateHostResource(to, 1, 0, &output), "block probe UINT output");
-            RequireHostObject(source, "block probe SRGB input");
+            RequireHostObject(source, "block probe normalized input");
             RequireHostObject(output, "block probe UINT output");
             rtvs = CreateEntityMaskProbeHeap(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1);
             var rtv = ((ID3D12DescriptorHeap*)rtvs)->GetCPUDescriptorHandleForHeapStart();
@@ -322,7 +394,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             Console.WriteLine($"[graphics-probe] IRX-BLOCK {BlockEncoderName(encodeBc7, nativeHash)} passed GPU readback; "
                               +
-                              $"{width}x{width} -> {blocks}x{blocks}; inputMip={inputMip}; outputMip={outputMip}; groups={groups}x{groups}; 2 modes.");
+                              $"{width}x{width} -> {blocks}x{blocks}; inputMip={inputMip}; outputMip={outputMip}; inputFormat={inputFormat}; groups={groups}x{groups}; 2 modes.");
         }
         finally
         {
