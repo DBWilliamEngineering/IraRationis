@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using IraRationis.Shaders.Diagnostics;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -96,11 +97,12 @@ internal static unsafe class GuestPreviewWindow
             }
 
             var statusOnly = GraphicsDevice.EnableStatusOnlyWindow;
+
             // Status-only windows are hidden until actual compiler work starts.
             // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW: never steal the title's focus.
             window = statusOnly
-                ? CreateWindowExW(0x08000080, PreviewClassName, "IraRationis | Shader compilation",
-                    0x00CF0000, 24, 24, 700, 350, 0, 0, instance, 0)
+                ? CreateWindowExW(0x08000080, PreviewClassName, "IraRationis | Shader & Pipeline Workbench",
+                    0x00CF0000, 24, 24, 920, 480, 0, 0, instance, 0)
                 : CreateWindowExW(0, PreviewClassName, PreviewTitle, 0x10CF0000,
                     int.MinValue, int.MinValue, 1280, 760, 0, 0, instance, 0);
 
@@ -125,6 +127,7 @@ internal static unsafe class GuestPreviewWindow
 
             long previousFrame = -1;
             long lastRefresh = 0;
+
             var statusVisible = false;
 
             while (IsWindow(window) != 0)
@@ -143,19 +146,10 @@ internal static unsafe class GuestPreviewWindow
 
                 if (statusOnly)
                 {
-                    var active = GraphicsDevice.StatusSnapshot().Active > 0;
-
-                    if (active != statusVisible)
+                    if (!statusVisible)
                     {
-                        _ = ShowWindow(window, active ? 4 : 0); // SW_SHOWNOACTIVATE / SW_HIDE
-                        statusVisible = active;
-                    }
-
-                    if (!active)
-                    {
-                        Thread.Sleep(100);
-
-                        continue;
+                        _ = ShowWindow(window, 4); // SW_SHOWNOACTIVATE
+                        statusVisible = true;
                     }
                 }
 
@@ -217,14 +211,14 @@ internal static unsafe class GuestPreviewWindow
 
     private static string BuildCaption(GuestPreviewFrame? frame)
     {
-        if (!GraphicsDevice.EnableStartupStatus || Volatile.Read(ref _visibleContentSeen) != 0)
+        if (!GraphicsDevice.EnableStartupStatus || (!GraphicsDevice.EnableStatusOnlyWindow && Volatile.Read(ref _visibleContentSeen) != 0))
         {
             return PreviewTitle;
         }
 
         var status = GraphicsDevice.StatusSnapshot();
-        var phase = status.Active > 0 ? "Compiling shaders" : "Waiting for visible guest output";
-        var title = GraphicsDevice.EnableStatusOnlyWindow ? "IraRationis" : PreviewTitle;
+        var phase = status.Active > 0 ? "Host compiler active" : "Shader workbench";
+        var title = GraphicsDevice.EnableStatusOnlyWindow ? "IraRationis | Workbench" : PreviewTitle;
 
         return
             $"{title} | {phase} | {status.Succeeded} OK / {status.Failed} failed / {status.Active} active | Frame {frame?.Id ?? 0}";
@@ -244,46 +238,48 @@ internal static unsafe class GuestPreviewWindow
     {
         try
         {
-            if (message == 0x14) // WM_ERASEBKGND: our paint handler owns the background.
+            switch (message)
             {
-                return 1;
-            }
-
-            if (message == 0x0F) // WM_PAINT
-            {
-                var paint = default(PreviewPaintStruct);
-                var deviceContext = BeginPaint(window, &paint);
-
-                if (deviceContext == 0)
+                // WM_ERASEBKGND: our paint handler owns the background.
+                case 0x14:
+                    return 1;
+                // WM_PAINT
+                case 0x0F:
                 {
-                    ReportPaintFailure("BeginPaint");
+                    var paint = default(PreviewPaintStruct);
+                    var deviceContext = BeginPaint(window, &paint);
+
+                    if (deviceContext == 0)
+                    {
+                        ReportPaintFailure("BeginPaint");
+
+                        return 0;
+                    }
+
+                    try
+                    {
+                        if (Interlocked.Exchange(ref _paintReported, 1) == 0)
+                        {
+                            Console.Error.WriteLine("[graphics] IRX-GFX-STATUS-R18.1: first WM_PAINT received.");
+                        }
+
+                        var frame = Volatile.Read(ref _latest);
+
+                        if (Draw(window, deviceContext, frame) && frame != null &&
+                            Interlocked.Exchange(ref _displayed, frame.Id) != frame.Id &&
+                            (frame.Id <= 4 || (frame.Id & (frame.Id - 1)) == 0))
+                        {
+                            Console.Error.WriteLine(
+                                $"[graphics] IRX-GFX-PREVIEW-R16: DISPLAYED frame #{frame.Id}, sampledNonBlack={frame.NonBlack}, source={(frame.Present ? "PresentX" : "intermediate draw")}.");
+                        }
+                    }
+                    finally
+                    {
+                        _ = EndPaint(window, &paint);
+                    }
 
                     return 0;
                 }
-
-                try
-                {
-                    if (Interlocked.Exchange(ref _paintReported, 1) == 0)
-                    {
-                        Console.Error.WriteLine("[graphics] IRX-GFX-STATUS-R18.1: first WM_PAINT received.");
-                    }
-
-                    var frame = Volatile.Read(ref _latest);
-
-                    if (Draw(window, deviceContext, frame) && frame != null &&
-                        Interlocked.Exchange(ref _displayed, frame.Id) != frame.Id &&
-                        (frame.Id <= 4 || (frame.Id & (frame.Id - 1)) == 0))
-                    {
-                        Console.Error.WriteLine(
-                            $"[graphics] IRX-GFX-PREVIEW-R16: DISPLAYED frame #{frame.Id}, sampledNonBlack={frame.NonBlack}, source={(frame.Present ? "PresentX" : "intermediate draw")}.");
-                    }
-                }
-                finally
-                {
-                    _ = EndPaint(window, &paint);
-                }
-
-                return 0;
             }
         }
         catch (Exception exception)
@@ -326,6 +322,7 @@ internal static unsafe class GuestPreviewWindow
             var height = Math.Max(1, (int)(frame.Height * scale));
             var coordinateX = (clientWidth - width) / 2;
             var coordinateY = (clientHeight - height) / 2;
+
             var info = new PreviewBitmapHeader
             {
                 Size = 40,
@@ -367,7 +364,7 @@ internal static unsafe class GuestPreviewWindow
     {
         var status = GraphicsDevice.StatusSnapshot();
         var left = Math.Max(12, width / 12);
-        var top = Math.Max(12, height / 3);
+        var top = GraphicsDevice.EnableStatusOnlyWindow ? 16 : Math.Max(12, height / 3);
         var font = GetStockObject(17); // DEFAULT_GUI_FONT, owned by GDI.
         var previous = font == 0 ? 0 : SelectObject(deviceContext, font);
         var background = SetBkMode(deviceContext, 1); // TRANSPARENT
@@ -375,6 +372,18 @@ internal static unsafe class GuestPreviewWindow
 
         try
         {
+            if (GraphicsDevice.EnableStatusOnlyWindow)
+            {
+                WriteStatusLine(deviceContext, 16, top, "IRARATIONIS | SHADER & PIPELINE WORKBENCH");
+                var lines = ShaderWork.SnapshotLines(12);
+                for (var index = 0; index < lines.Length; index++)
+                {
+                    WriteStatusLine(deviceContext, 16, top + 30 + index * 24, lines[index]);
+                }
+
+                return;
+            }
+
             var heading = status.Active > 0 ? "Compiling shaders..." : "Waiting for visible guest output...";
 
             WriteStatusLine(deviceContext, left, top, "IRARATIONIS  |  FIRST LIGHT");

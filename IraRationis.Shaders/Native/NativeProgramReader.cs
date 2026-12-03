@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // XDAT/XBCH/FSSM format adapted from DexNom/VIctory victory-shader/src/native.rs.
 
+using IraRationis.Shaders.Diagnostics;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using IraRationis.Shaders.Containers;
@@ -23,6 +24,14 @@ public static class NativeProgramReader
     }
 
     public static IReadOnlyList<NativeProgram> ReadPart(ReadOnlySpan<byte> part)
+    {
+        using var operation = ShaderWork.Begin("native-extraction", "", "", part.Length);
+        var result = ReadPartCore(part);
+        operation?.Complete();
+        return result;
+    }
+
+    private static IReadOnlyList<NativeProgram> ReadPartCore(ReadOnlySpan<byte> part)
     {
         var programs = new List<NativeProgram>();
 

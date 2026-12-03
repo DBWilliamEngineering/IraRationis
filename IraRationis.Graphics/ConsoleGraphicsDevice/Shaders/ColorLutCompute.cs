@@ -153,7 +153,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var resultCode = SerializeRootNative(&description, &blob, &errors);
+            var resultCode = SerializeWorkbenchRoot(&description, &blob, &errors);
 
             Console.Error.WriteLine($"[graphics] R17 root serialization HRESULT=0x{resultCode:X8}.");
 
@@ -254,7 +254,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             fixed (byte* bytes = rootBytes)
             {
                 var resultCode =
-                    (int)_host->CreateRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &nativeRoot);
+                    (int)CreateWorkbenchRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &nativeRoot);
 
                 if (resultCode < 0 || nativeRoot == null)
                 {
@@ -271,7 +271,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     pRootSignature = (ID3D12RootSignature*)nativeRoot,
                     CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = bytes, BytecodeLength = (nuint)code.Length }
                 };
-                var resultCode = (int)_host->CreateComputePipelineState(&desc, &pipelineId, &nativePipeline);
+                var resultCode = (int)CreateWorkbenchComputePipeline(&desc, &pipelineId, &nativePipeline);
 
                 if (resultCode < 0 || nativePipeline == null)
                 {

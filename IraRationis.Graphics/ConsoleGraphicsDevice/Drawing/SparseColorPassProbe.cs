@@ -435,7 +435,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            CheckHostResult(SerializeRootNative(&signature, &blob, &errors), "sparse color probe root serialization");
+            CheckHostResult(SerializeWorkbenchRoot(&signature, &blob, &errors), "sparse color probe root serialization");
             RequireHostObject(blob, "sparse color probe serialized root");
 
             var bytes = ReadShaderBlob(blob, MaximumRootSignatureBytes);
@@ -443,7 +443,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* pointer = bytes)
             {
-                CheckHostResult(_host->CreateRootSignature(0, pointer, (nuint)bytes.Length, &rootId, &nativeRoot),
+                CheckHostResult(CreateWorkbenchRootSignature(0, pointer, (nuint)bytes.Length, &rootId, &nativeRoot),
                     "sparse color probe root");
             }
 
@@ -475,7 +475,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                             : (byte)0;
                 }
 
-                CheckHostResult(_host->CreateGraphicsPipelineState(&state, &pipelineId, &nativePipeline),
+                CheckHostResult(CreateWorkbenchGraphicsPipeline(&state, &pipelineId, &nativePipeline),
                     "sparse color probe pipeline");
             }
 

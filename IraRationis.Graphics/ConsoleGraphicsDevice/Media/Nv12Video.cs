@@ -406,7 +406,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var resultCode = SerializeRootNative(&description, &blob, &errors);
+            var resultCode = SerializeWorkbenchRoot(&description, &blob, &errors);
 
             if (errors != 0)
             {

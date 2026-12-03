@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using IraRationis.Shaders.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using IraRationis.Shaders.ColorLut;
@@ -168,24 +169,49 @@ public static partial class ConsoleGraphicsDevice
             }
         }
 
+        EnsureShaderWorkbench();
+        report = TextWriter.Synchronized(report);
         var prepared = 0;
+        var processed = 0;
+        ShaderWork.BatchProgress("Host warm", 0, requests.Count, 0);
+        using var cancellation = new CancellationTokenSource();
+        ConsoleCancelEventHandler handler = (_, args) =>
+        {
+            args.Cancel = true;
+            cancellation.Cancel();
+        };
+        Console.CancelKeyPress += handler;
         report.WriteLine(
             $"[shader-warm] known host variants={requests.Count}; archive-wide native translation is not implemented. Cache hits count as prepared, not new compilations.");
 
-        foreach (var (name, request) in requests.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+        try
         {
-            // Require a valid persistent artifact, not just a successful in-memory compilation.
-            var bytecode = CompilePersistentShader(request.Source, request.Profile, report, true);
-
-            if (bytecode is not null)
-            {
-                prepared++;
-                report.WriteLine($"[shader-warm] ready {name} bytes={bytecode.Length}");
-            }
-            else
-            {
-                report.WriteLine($"[shader-warm] refused {name}");
-            }
+            Parallel.ForEach(requests.OrderBy(static pair => pair.Key, StringComparer.Ordinal),
+                new ParallelOptions { MaxDegreeOfParallelism = ShaderCompilerWorkers, CancellationToken = cancellation.Token }, pair =>
+                {
+                    var (name, request) = pair;
+                    // Require a valid persistent artifact, not just a successful in-memory compilation.
+                    var bytecode = CompilePersistentShader(request.Source, request.Profile, report, true);
+                    if (bytecode is not null)
+                    {
+                        Interlocked.Increment(ref prepared);
+                        report.WriteLine($"[shader-warm] ready {name} bytes={bytecode.Length}");
+                    }
+                    else
+                    {
+                        report.WriteLine($"[shader-warm] refused {name}");
+                    }
+                    ShaderWork.BatchProgress("Host warm", Interlocked.Increment(ref processed), requests.Count, Volatile.Read(ref prepared));
+                });
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            report.WriteLine("[shader-warm] cancelled; completed artifacts are resumable.");
+            return 130;
+        }
+        finally
+        {
+            Console.CancelKeyPress -= handler;
         }
 
         report.WriteLine($"[shader-warm] prepared={prepared}/{requests.Count}; host bytecode only, PSOs not warmed.");

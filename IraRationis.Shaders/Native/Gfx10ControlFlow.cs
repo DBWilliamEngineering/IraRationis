@@ -2,6 +2,7 @@
 // ISA encoding reference: ReTerryDavis/ReVIctory 925ac0a3, gfx10/mod.rs and opcodes.rs.
 // Independent C# structural decoder. Do not interpret successfully decoded bytes as executable host code.
 
+using IraRationis.Shaders.Diagnostics;
 using System.Buffers.Binary;
 
 namespace IraRationis.Shaders.Native;
@@ -13,6 +14,14 @@ public static class Gfx10ControlFlow
     private const int MaxInstructions = 262144;
 
     public static Gfx10Instruction[] Decode(ReadOnlySpan<byte> code)
+    {
+        using var operation = ShaderWork.Begin("RDNA2-decode/CFG", "", "", code.Length);
+        var result = DecodeCore(code);
+        operation?.Complete();
+        return result;
+    }
+
+    private static Gfx10Instruction[] DecodeCore(ReadOnlySpan<byte> code)
     {
         if (code.IsEmpty || code.Length > MaxCodeBytes || (code.Length & 3) != 0)
         {

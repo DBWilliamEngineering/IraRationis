@@ -1202,14 +1202,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            CheckHostResult(SerializeRootNative(&signature, &blob, &errors), "IRX-ATLAS root serialization");
+            CheckHostResult(SerializeWorkbenchRoot(&signature, &blob, &errors), "IRX-ATLAS root serialization");
             RequireHostObject(blob, "IRX-ATLAS root blob");
             var rootBytes = ReadShaderBlob(blob, MaximumRootSignatureBytes);
             var rootId = RootSignatureId;
 
             fixed (byte* bytes = rootBytes)
             {
-                CheckHostResult(_host->CreateRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &root),
+                CheckHostResult(CreateWorkbenchRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &root),
                     "IRX-ATLAS native root");
             }
 
@@ -1242,7 +1242,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 state.BlendState.IndependentBlendEnable = state.NumRenderTargets > 1;
                 var id = PipelineId;
-                CheckHostResult(_host->CreateGraphicsPipelineState(&state, &id, &pipeline), "IRX-ATLAS host PSO");
+                CheckHostResult(CreateWorkbenchGraphicsPipeline(&state, &id, &pipeline), "IRX-ATLAS host PSO");
             }
 
             RequireHostObject((nint)pipeline, "IRX-ATLAS host PSO");

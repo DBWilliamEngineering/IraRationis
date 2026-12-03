@@ -896,7 +896,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var hr = SerializeRootNative(&signature, &blob, &errors);
+            var hr = SerializeWorkbenchRoot(&signature, &blob, &errors);
 
             if (hr < 0 || blob == 0)
             {
@@ -910,7 +910,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* p = rootBytes)
             {
-                hr = _host->CreateRootSignature(0, p, (nuint)rootBytes.Length, &rootId, &root);
+                hr = CreateWorkbenchRootSignature(0, p, (nuint)rootBytes.Length, &rootId, &root);
             }
 
             if (hr < 0 || root == null)
@@ -1005,7 +1005,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     SizeInBytes = (nuint)length, pPipelineStateSubobjectStream = stream
                 };
                 var id = PipelineId;
-                hr = ((ID3D12Device2*)device2)->CreatePipelineState(&desc, &id, &pipeline);
+                hr = CreateWorkbenchStreamPipeline((ID3D12Device2*)device2, &desc, &id, &pipeline);
             }
 
             Console.Error.WriteLine($"[graphics] IRX-MESH-R5 host PSO: HRESULT=0x{hr:X8}; created={pipeline != null}.");

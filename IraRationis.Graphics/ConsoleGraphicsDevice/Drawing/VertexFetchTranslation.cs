@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using IraRationis.Shaders.Diagnostics;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -122,6 +123,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static byte[]? CompileHostShader(string source, string profile, TextWriter report)
     {
+        EnsureShaderWorkbench();
         var bytecode = TranslatedShaderCache.GetOrCompile(source, profile, Compile, out var reused);
 
         if (!reused || bytecode == null)
@@ -129,6 +131,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             return bytecode;
         }
 
+        ShaderWork.NoteMemoryHit();
         var hits = Interlocked.Increment(ref _translatedShaderCacheHits);
 
         if (hits <= 4 || (hits & (hits - 1)) == 0)
@@ -155,9 +158,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         // Cache hits never enter this method. Include offline warm compilation too.
         BeginShaderCompilation(profile);
         var succeeded = false;
+        var admitted = false;
 
         try
         {
+            using (var waiting = ShaderWork.Begin("compiler-admission", "", profile, source.Length))
+            {
+                ShaderCompilerSlots.Wait();
+                admitted = true;
+                waiting?.Complete();
+            }
+
             var result = CompileShaderUncachedCore(source, profile, report);
             succeeded = result != null;
 
@@ -165,6 +176,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
         finally
         {
+            if (admitted)
+            {
+                ShaderCompilerSlots.Release();
+            }
+
             EndShaderCompilation(succeeded);
         }
     }
@@ -183,8 +199,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             fixed (byte* targetProfile = target)
             {
                 // ENABLE_STRICTNESS | OPTIMIZATION_LEVEL3. No skip validation.
-                var resultCode = CompileHostShaderNative(text, (nuint)sourceBytes.Length, null, null, null,
-                    entry, targetProfile, 0x8800, 0, &code, &errors);
+                int resultCode;
+                var sourceIdentity = ShaderWork.IsEnabled ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(sourceBytes)) : string.Empty;
+                using (var compiler = ShaderWork.Begin("FXC-O3-D3DCompile", sourceIdentity, profile, sourceBytes.Length))
+                {
+                    resultCode = CompileHostShaderNative(text, (nuint)sourceBytes.Length, null, null, null,
+                        entry, targetProfile, 0x8800, 0, &code, &errors);
+                    if (resultCode >= 0 && code != 0)
+                    {
+                        compiler?.Complete();
+                    }
+                }
 
                 if (errors != 0)
                 {
@@ -202,6 +227,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
             }
 
+            using var validation = ShaderWork.Begin("DXBC-structural-validation", "", profile);
             var bytes = ReadShaderBlob(code, 16 * 1024 * 1024);
             var container = ShaderContainer.Parse(bytes);
 
@@ -210,6 +236,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidDataException("Host compiler returned no executable shader bytecode.");
             }
 
+            validation?.Complete();
             report.WriteLine($"[graphics] R10 {profile} host DXBC bytes={bytes.Length}.");
 
             return bytes;
@@ -310,7 +337,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             fixed (byte* blob = root)
             {
-                var resultCode = (int)_host->CreateRootSignature(0, blob, (nuint)root.Length, &iid, &native);
+                var resultCode = (int)CreateWorkbenchRootSignature(0, blob, (nuint)root.Length, &iid, &native);
 
                 report.WriteLine($"[graphics] R10 host CreateRootSignature HRESULT=0x{resultCode:X8}; " +
                                  $"created={native != null} (validation only).");
@@ -419,7 +446,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             var resultCode =
-                SerializeRootNative(&description, &blob, &errors);
+                SerializeWorkbenchRoot(&description, &blob, &errors);
 
             report.WriteLine($"[graphics] R10 host root serialization HRESULT=0x{resultCode:X8}.");
 
@@ -599,7 +626,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 };
                 var iid = PipelineId;
 
-                resultCode = ((ID3D12Device2*)device2)->CreatePipelineState(&description, &iid, &nativePipeline);
+                resultCode = CreateWorkbenchStreamPipeline((ID3D12Device2*)device2, &description, &iid, &nativePipeline);
 
                 report.WriteLine($"[graphics] R10 native CreatePipelineState HRESULT=0x{resultCode:X8}; " +
                                  $"created={nativePipeline != null}.");

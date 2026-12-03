@@ -278,7 +278,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            if (SerializeRootNative(&signature, &blob, &errors) < 0 || blob == 0)
+            if (SerializeWorkbenchRoot(&signature, &blob, &errors) < 0 || blob == 0)
             {
                 return false;
             }
@@ -288,7 +288,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* data = bytes)
             {
-                if (_host->CreateRootSignature(0, data, (nuint)bytes.Length, &iid, &nativeRoot) < 0
+                if (CreateWorkbenchRootSignature(0, data, (nuint)bytes.Length, &iid, &nativeRoot) < 0
                     || nativeRoot == null)
                 {
                     return false;

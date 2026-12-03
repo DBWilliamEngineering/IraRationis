@@ -33,6 +33,23 @@ internal static class Program
 
         try
         {
+            if (args is ["shader-cache-test"])
+            {
+                return IraRationis.Graphics.ConsoleGraphicsDevice.ConsoleGraphicsDevice.VerifyShaderWorkbenchContracts();
+            }
+
+            if (args.Length > 0 && args[0] == "shader-dxc")
+            {
+                return args.Length == 6
+                    ? IraRationis.Graphics.ConsoleGraphicsDevice.ConsoleGraphicsDevice.CompileTrustedDxc(args[1], args[2], args[3], args[4], args[5])
+                    : 2;
+            }
+
+            if (args.Length > 0 && args[0] == "shader-precompile")
+            {
+                return ShaderPrecompileCommand.Execute(args[1..], Console.Out);
+            }
+
             if (args.Length > 0 && args[0] == "shader-warm")
             {
                 return ShaderWarmCommand.Execute(args[1..], Console.Out);
@@ -261,6 +278,9 @@ internal static class Program
         writer.WriteLine("       irx pipeline-resolve <shader-archive> <capture-directory>");
         writer.WriteLine("       irx shader-corpus <archive-or-directory> <report-directory> [workers:1..16]");
         writer.WriteLine("       irx shader-lower <cdxil> <output.hlsl> [program-index]");
+        writer.WriteLine("       irx shader-cache-test");
+        writer.WriteLine("       irx shader-dxc <dxc.exe> <trusted.hlsl> <profile> <cache-root> <output.dxil>");
+        writer.WriteLine("       irx shader-precompile <archive-or-directory> <cache-root> <report.tsv>");
         writer.WriteLine("       irx shader-warm <cache-directory> [trusted-host-request-directory]");
         writer.WriteLine("       irx shader-replay <shaders.rpf> <programs.tsv> <report.tsv>");
         writer.WriteLine("       irx shader-bindings <pipeline-inventory-directory> <report-directory>");

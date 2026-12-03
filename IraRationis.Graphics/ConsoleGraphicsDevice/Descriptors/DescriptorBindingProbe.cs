@@ -377,7 +377,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var resultCode = SerializeRootNative(&description, &blob, &errors);
+            var resultCode = SerializeWorkbenchRoot(&description, &blob, &errors);
 
             if (errors != 0)
             {
@@ -393,7 +393,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* bytes = rootBytes)
             {
-                CheckHostResult(_host->CreateRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &nativeRoot),
+                CheckHostResult(CreateWorkbenchRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &nativeRoot),
                     "R52 root signature");
             }
 
@@ -409,7 +409,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = bytes, BytecodeLength = (nuint)shader.Length }
                 };
 
-                CheckHostResult(_host->CreateComputePipelineState(&state, &pipelineId, &nativePipeline),
+                CheckHostResult(CreateWorkbenchComputePipeline(&state, &pipelineId, &nativePipeline),
                     "R52 compute pipeline");
             }
 

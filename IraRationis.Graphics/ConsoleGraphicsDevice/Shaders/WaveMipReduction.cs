@@ -333,7 +333,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            CheckHostResult(SerializeRootNative(&signature, &blob, &errors), "R23 root serialization");
+            CheckHostResult(SerializeWorkbenchRoot(&signature, &blob, &errors), "R23 root serialization");
             RequireHostObject(blob, "R23 root blob");
             var rootBytes = ReadShaderBlob(blob, 1024 * 1024);
             var rootId = RootSignatureId;
@@ -341,7 +341,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* data = rootBytes)
             {
-                CheckHostResult(_host->CreateRootSignature(0, data, (nuint)rootBytes.Length, &rootId, &root),
+                CheckHostResult(CreateWorkbenchRootSignature(0, data, (nuint)rootBytes.Length, &rootId, &root),
                     "R23 root");
                 RequireHostObject((nint)root, "R23 root");
             }
@@ -353,7 +353,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     pRootSignature = (ID3D12RootSignature*)root,
                     CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = data, BytecodeLength = (nuint)code.Length }
                 };
-                CheckHostResult(_host->CreateComputePipelineState(&description, &pipelineId, &pipeline), "R23 PSO");
+                CheckHostResult(CreateWorkbenchComputePipeline(&description, &pipelineId, &pipeline), "R23 PSO");
                 RequireHostObject((nint)pipeline, "R23 PSO");
             }
 

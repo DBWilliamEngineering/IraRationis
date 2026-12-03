@@ -372,14 +372,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             VerifyHostTextureTransfers(hostQueue, true);
             VerifyTextureUploadBatch(hostQueue);
             VerifyGpuTextureCopy(hostQueue);
-            VerifyGpuTextureMipCopy(hostQueue, allocator);
+            VerifyWorkbenchProbe("VerifyGpuTextureMipCopy", () => VerifyGpuTextureMipCopy(hostQueue, allocator));
             VerifyMultisampleResolve(hostQueue, allocator);
-            VerifyMeshStencilDispatchGpu(hostQueue);
+            VerifyWorkbenchProbe("VerifyMeshStencilDispatchGpu", () => VerifyMeshStencilDispatchGpu(hostQueue));
             VerifySparseColorPassGpu(hostQueue, allocator);
-            VerifyDecorationAtlasGpu(hostQueue);
-            VerifyDecorationMaterialGpu(hostQueue);
-            VerifyCapturedBlockEncoderGpu(hostQueue);
-            VerifyBlockMipCopyGpu(hostQueue, allocator);
+            VerifyWorkbenchProbe("VerifyDecorationAtlasGpu", () => VerifyDecorationAtlasGpu(hostQueue));
+            VerifyWorkbenchProbe("VerifyDecorationMaterialGpu", () => VerifyDecorationMaterialGpu(hostQueue));
+            VerifyWorkbenchProbe("VerifyCapturedBlockEncoderGpu", () => VerifyCapturedBlockEncoderGpu(hostQueue));
+            VerifyWorkbenchProbe("VerifyBlockMipCopyGpu", () => VerifyBlockMipCopyGpu(hostQueue, allocator));
 
             if (Environment.GetEnvironmentVariable("IRX_MANAGED_PUBLICATION") == "1")
             {
@@ -387,7 +387,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             VerifyStencilDilationGpu(hostQueue);
-            VerifyWaveMipReductionGpu(hostQueue);
+            VerifyWorkbenchProbe("VerifyWaveMipReductionGpu", () => VerifyWaveMipReductionGpu(hostQueue));
             VerifyTiledBc3Transfer(hostQueue);
 
             if (SupportsHostTextureSampling(HostTextureViewFormats.A8Unorm))

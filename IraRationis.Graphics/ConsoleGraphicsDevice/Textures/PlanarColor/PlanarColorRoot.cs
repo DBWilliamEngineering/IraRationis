@@ -77,7 +77,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var resultCode = SerializeRootNative(&description, &blob, &errors);
+            var resultCode = SerializeWorkbenchRoot(&description, &blob, &errors);
 
             report.WriteLine($"[graphics] planar-color root serialization HRESULT=0x{resultCode:X8}.");
 

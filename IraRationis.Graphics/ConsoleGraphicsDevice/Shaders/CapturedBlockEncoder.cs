@@ -68,7 +68,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new NotSupportedException("Native block binding or instruction identity mismatch.");
         }
 
-        return (layout, NativeBlockProgramCompiler.Lower(hash, programs[0]));
+        return (layout, LowerNativeBlockPersistent(hash, programs[0]));
     }
 
     private static bool TryGetNativeBlockLayout(string hash, byte[] shaderBytes, out NativeTextureBlockLayout layout)
@@ -527,7 +527,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            CheckHostResult(SerializeRootNative(&signature, &blob, &errors), "block encoder root serialization");
+            CheckHostResult(SerializeWorkbenchRoot(&signature, &blob, &errors), "block encoder root serialization");
             RequireHostObject(blob, "block encoder root blob");
 
             var rootBytes = ReadShaderBlob(blob, 1024 * 1024);
@@ -536,7 +536,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* data = rootBytes)
             {
-                CheckHostResult(_host->CreateRootSignature(0, data, (nuint)rootBytes.Length, &rootId, &root),
+                CheckHostResult(CreateWorkbenchRootSignature(0, data, (nuint)rootBytes.Length, &rootId, &root),
                     "block encoder root");
                 RequireHostObject((nint)root, "block encoder root");
             }
@@ -549,7 +549,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = data, BytecodeLength = (nuint)code.Length }
                 };
 
-                CheckHostResult(_host->CreateComputePipelineState(&description, &pipelineId, &pipeline),
+                CheckHostResult(CreateWorkbenchBlockPipeline(&description, &pipelineId, &pipeline, rootBytes, code),
                     "block encoder PSO");
                 RequireHostObject((nint)pipeline, "block encoder PSO");
             }

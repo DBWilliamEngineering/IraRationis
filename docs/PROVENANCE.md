@@ -156,3 +156,12 @@ This inventory is based on the R52 repository tree, selected source files, revis
 The current layout update preserves those provisional classifications and adds the physical-view index and network diagnostics. File moves, semantic renames, and extraction into top-level classes do not establish new authorship. Replacing earlier ported implementations should retain contract tests, record the replacement design and references, and keep notices applicable to any derived implementation that remains. The maintainer's successful local build is behavioral evidence about compilation, not a provenance audit.
 
 See also [Architecture and Research](architecture.md), [Architecture Atlas](ARCHITECTURE-ATLAS.md), and [Architectural Divergence](ARCHITECTURAL-DIVERGENCE.md). Retired release-specific notes remain in Git history; current subsystem behavior belongs in topic documents and source contracts.
+
+### Shader workbench cache and operation instrumentation
+
+Independent IRX implementation: bounded operation telemetry, existing Win32 status-window extension,
+FXC admission, sharded existing DXBC cache, local source/compute-PSO envelopes, and offline dispatch
+to existing native block lowering. Reference-informed by VIctory-xmem, ReVIctory, Foxhound, Leila,
+and Mandy cache/translation research; no external implementation copied in this changeset.
+The original translator and container-parser ancestry is unchanged. D3D12 cached-blob API follows
+Microsoft's documented device/driver compatibility contract.

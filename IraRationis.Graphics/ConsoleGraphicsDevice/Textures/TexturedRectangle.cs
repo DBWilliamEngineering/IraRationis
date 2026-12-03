@@ -463,7 +463,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var resultCode = SerializeRootNative(&description, &blob, &errors);
+            var resultCode = SerializeWorkbenchRoot(&description, &blob, &errors);
 
             report.WriteLine($"[graphics] R16 root serialization HRESULT=0x{resultCode:X8}.");
 
@@ -559,7 +559,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* bytes = blob)
             {
-                var resultCode = (int)_host->CreateRootSignature(0, bytes, (nuint)blob.Length, &iid, &root);
+                var resultCode = (int)CreateWorkbenchRootSignature(0, bytes, (nuint)blob.Length, &iid, &root);
 
                 if (resultCode < 0 || root == null)
                 {

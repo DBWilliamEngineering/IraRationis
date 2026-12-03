@@ -64,7 +64,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* bytes = rootBytes)
             {
-                var hr = (int)_host->CreateRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &native);
+                var hr = (int)CreateWorkbenchRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &native);
                 root = (nint)native;
                 CheckHostResult(hr, "R21 dilation root");
             }
@@ -79,7 +79,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     pRootSignature = (ID3D12RootSignature*)root,
                     CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = shader, BytecodeLength = (nuint)code.Length }
                 };
-                var hr = (int)_host->CreateComputePipelineState(&description, &pipelineId, &native);
+                var hr = (int)CreateWorkbenchComputePipeline(&description, &pipelineId, &native);
                 pipeline = (nint)native;
                 CheckHostResult(hr, "R21 dilation PSO");
             }

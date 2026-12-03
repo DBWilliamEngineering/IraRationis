@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using IraRationis.Shaders.Diagnostics;
 using System.Buffers.Binary;
 using System.Security;
 using System.Security.Cryptography;
@@ -13,7 +14,7 @@ public static partial class ConsoleGraphicsDevice
     // Only locally generated host bytecode. This directory is a trusted per-user
     // cache, not a boundary for accepting untrusted shader binaries.
     private const int MaximumPersistentShaderEntryBytes = 16 * 1024 * 1024;
-    private const long MaximumPersistentShaderBytes = 128L << 20;
+    private const long MaximumPersistentShaderBytes = 32L << 20; // Per digest shard; 256 shards.
     private const int MaximumPersistentShaderEntries = 256;
     private const int PersistentShaderHeaderBytes = 76;
 
@@ -23,7 +24,7 @@ public static partial class ConsoleGraphicsDevice
     {
         get
         {
-            return Environment.GetEnvironmentVariable("IRX_HOST_SHADER_DISK_CACHE") == "1";
+            return Environment.GetEnvironmentVariable("IRX_HOST_SHADER_DISK_CACHE") != "0";
         }
     }
 
@@ -45,8 +46,7 @@ public static partial class ConsoleGraphicsDevice
 
         if (string.IsNullOrWhiteSpace(directory))
         {
-            directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "IraRationis", "cache", "host-shaders-v1");
+            directory = WorkbenchCacheDirectory("host-shaders-v1");
         }
 
         // Version, entry point, flags, profile, compiler binary and exact compiler input.
@@ -59,8 +59,22 @@ public static partial class ConsoleGraphicsDevice
         hash.AppendData(Encoding.UTF8.GetBytes(source));
 
         var key = hash.GetHashAndReset();
-        var path = Path.Combine(directory, Convert.ToHexString(key) + ".irxbc");
-        var cached = ReadBytecode(path, key);
+        var digest = Convert.ToHexString(key);
+        var legacyPath = Path.Combine(directory, digest + ".irxbc");
+        directory = Path.Combine(directory, digest[..2]);
+        var path = Path.Combine(directory, digest + ".irxbc");
+        byte[]? cached;
+        using (var lookup = ShaderWork.Begin("DXBC-cache-lookup", digest, profile))
+        {
+            cached = ReadBytecode(path, key) ?? ReadBytecode(legacyPath, key);
+            lookup?.Complete();
+        }
+
+        using (var decision = ShaderWork.Begin(cached is not null ? "DXBC-cache-hit" :
+                   File.Exists(path) || File.Exists(legacyPath) ? "DXBC-cache-invalid" : "DXBC-cache-miss", digest, profile))
+        {
+            decision?.Complete();
+        }
 
         if (cached is not null)
         {
@@ -73,9 +87,12 @@ public static partial class ConsoleGraphicsDevice
 
         if (bytes is not null && bytes.Length <= MaximumPersistentShaderEntryBytes)
         {
-            if (StoreBytecode(directory, path, key, bytes))
+            lock (ShaderCacheShardLocks[key[0]])
             {
-                TraceGraphicsSuccess($"[graphics] IRX-R64-DISK: stored; profile={profile}; bytes={bytes.Length}.");
+                if (StoreBytecode(directory, path, key, bytes))
+                {
+                    TraceGraphicsSuccess($"[graphics] IRX-R64-DISK: stored; profile={profile}; bytes={bytes.Length}.");
+                }
             }
         }
 

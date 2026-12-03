@@ -102,7 +102,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* bytes = rootBytes)
             {
-                CheckHostResult(_host->CreateRootSignature(0, bytes, (nuint)rootBytes.Length, &iid, &root),
+                CheckHostResult(CreateWorkbenchRootSignature(0, bytes, (nuint)rootBytes.Length, &iid, &root),
                     $"{indexedUiProbeProgram.Name} root");
             }
 

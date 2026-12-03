@@ -58,7 +58,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* bytes = rootBlob)
             {
-                CheckHostResult(_host->CreateRootSignature(0, bytes, (nuint)rootBlob.Length, &iid, &root),
+                CheckHostResult(CreateWorkbenchRootSignature(0, bytes, (nuint)rootBlob.Length, &iid, &root),
                     "authored A8 vertex-fetch root");
             }
 

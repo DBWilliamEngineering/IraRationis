@@ -101,7 +101,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var result = SerializeRootNative(&signature, &blob, &errors);
+            var result = SerializeWorkbenchRoot(&signature, &blob, &errors);
 
             if (result < 0 || blob == 0)
             {
@@ -115,7 +115,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* rootBytes = bytes)
             {
-                result = _host->CreateRootSignature(0, rootBytes, (nuint)bytes.Length, &rootId, &nativeRoot);
+                result = CreateWorkbenchRootSignature(0, rootBytes, (nuint)bytes.Length, &rootId, &nativeRoot);
 
                 if (result < 0 || nativeRoot == null)
                 {
@@ -135,7 +135,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     { pShaderBytecode = pixelBytes, BytecodeLength = (nuint)pixel.Length };
                 var pipelineId = PipelineId;
 
-                result = _host->CreateGraphicsPipelineState(&state, &pipelineId, &nativePipeline);
+                result = CreateWorkbenchGraphicsPipeline(&state, &pipelineId, &nativePipeline);
 
                 if (result < 0 || nativePipeline == null)
                 {

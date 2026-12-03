@@ -460,7 +460,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var hr = SerializeRootNative(&desc, &blob, &errors);
+            var hr = SerializeWorkbenchRoot(&desc, &blob, &errors);
 
             if (errors != 0)
             {
@@ -692,7 +692,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* pointer = blob)
             {
-                if (_host->CreateRootSignature(0, pointer, (nuint)blob.Length, &iid, &root) < 0 || root == null)
+                if (CreateWorkbenchRootSignature(0, pointer, (nuint)blob.Length, &iid, &root) < 0 || root == null)
                 {
                     return null;
                 }

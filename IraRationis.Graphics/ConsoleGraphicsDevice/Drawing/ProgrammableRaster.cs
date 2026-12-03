@@ -108,7 +108,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var resultCode = SerializeRootNative(&signature, &blob, &errors);
+            var resultCode = SerializeWorkbenchRoot(&signature, &blob, &errors);
 
             if (errors != 0)
             {
@@ -123,7 +123,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* pointer = bytes)
             {
-                CheckHostResult(_host->CreateRootSignature(0, pointer, (nuint)bytes.Length, &rootId, &nativeRoot),
+                CheckHostResult(CreateWorkbenchRootSignature(0, pointer, (nuint)bytes.Length, &rootId, &nativeRoot),
                     "R67 root signature");
             }
 
@@ -181,7 +181,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     RenderTargetWriteMask = 15
                 };
 
-                CheckHostResult(_host->CreateGraphicsPipelineState(&state, &pipelineId, &nativePipeline),
+                CheckHostResult(CreateWorkbenchGraphicsPipeline(&state, &pipelineId, &nativePipeline),
                     "R67 graphics pipeline");
             }
 
