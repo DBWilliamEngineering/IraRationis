@@ -12,4 +12,5 @@ internal sealed record LinearTextureTransfer(
     LinearCopyBox Region,
     uint X,
     uint Y,
-    LinearCopyPlan Plan);
+    LinearCopyPlan Plan,
+    GuestLinearBackingProof? GuestBacking = null);

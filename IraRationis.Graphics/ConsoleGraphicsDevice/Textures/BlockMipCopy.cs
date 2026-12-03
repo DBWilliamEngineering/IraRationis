@@ -85,11 +85,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var resource = (ResourceObject*)location.Resource;
         var description = resource->Description;
+        // Copy locations use a discriminated union. Inactive words are unspecified.
+        var detail = location.Kind == 0
+            ? $"subresource={location.SubresourceIndex}"
+            : $"footprint={location.Format}:{location.Width}x{location.Height}x{location.Depth}; " +
+              $"pitch={location.Pitch}; offset=0x{location.Offset:X}";
         Console.Error.WriteLine(
-            $"[graphics] IRX-COPY {label}: kind={location.Kind}; subresource={location.SubresourceIndex}; " +
-            $"footprint={location.Format}:{location.Width}x{location.Height}x{location.Depth}; pitch={location.Pitch}; "
-            +
-            $"offset=0x{location.Offset:X}; resource=0x{location.Resource:X}; generation={resource->Generation}; " +
+            $"[graphics] IRX-COPY {label}: kind={location.Kind}; {detail}; " +
+            $"resource=0x{location.Resource:X}; generation={resource->Generation}; " +
             $"address=0x{resource->Address:X}; extent={description.Width}x{description.Height}x{description.DepthOrArraySize}; "
             +
             $"format={description.Format}; mips={description.MipLevels}; layout=0x{description.Layout:X}; " +

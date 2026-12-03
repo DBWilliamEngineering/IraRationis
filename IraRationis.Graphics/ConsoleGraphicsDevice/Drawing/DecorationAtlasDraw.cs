@@ -800,7 +800,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var firstLayerSlot = blend ? DecorationBlendCompiler.LayerDescriptorStart : 1;
-        var compactBindings = family ? new Dictionary<(uint Texture, uint Sampler), int>() : null;
+        var compactBindings = family || blend ? new Dictionary<(uint Texture, uint Sampler), int>() : null;
+        var compactStart = blend ? DecorationBlendCompiler.LayerDescriptorStart :
+            DecorationPackedChannelsCompiler.LayerDescriptorStart;
 
         void RemapLayerTexture(Span<byte> layer, int textureOffset, int samplerOffset,
             Dictionary<(uint Texture, uint Sampler), int> bindings)
@@ -810,7 +812,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (!bindings.TryGetValue(key, out var slot))
             {
-                slot = DecorationPackedChannelsCompiler.LayerDescriptorStart + bindings.Count;
+                slot = compactStart + bindings.Count;
 
                 if (slot >= inputs.Length)
                 {
@@ -834,6 +836,20 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var layer = upload.Slice(AtlasUploadHeaderBytes + layerIndex * DecorationAtlasCompiler.MaterialBytes,
                 DecorationAtlasCompiler.MaterialBytes);
+
+            if (blend && compactBindings is not null)
+            {
+                RemapLayerTexture(layer, DecorationBlendCompiler.PrimaryTextureOffset,
+                    DecorationBlendCompiler.LayerSamplerOffset, compactBindings);
+
+                if (DecorationBlendCompiler.NeedsSecondaryTexture(layer))
+                {
+                    RemapLayerTexture(layer, DecorationBlendCompiler.SecondaryTextureOffset,
+                        DecorationBlendCompiler.LayerSamplerOffset, compactBindings);
+                }
+
+                continue;
+            }
 
             if (compactBindings is not null)
             {

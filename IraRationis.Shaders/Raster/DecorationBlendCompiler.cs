@@ -20,6 +20,9 @@ public static class DecorationBlendCompiler
     public const int LayerDescriptorStart = 2;
     public const int MaximumLayers = DescriptorCount - LayerDescriptorStart;
     public const int SecondaryBaseDescriptor = 1;
+    public const int PrimaryTextureOffset = 0x00;
+    public const int SecondaryTextureOffset = 0x20;
+    public const int LayerSamplerOffset = 0x58;
 
     private const int MaterialCountOffset = 0x00;
     private const int BaseExtentOffset = 0x10;
@@ -47,7 +50,7 @@ public static class DecorationBlendCompiler
     private const uint DependentMaskLayer = 4;
     private const int UploadHeaderBytes = 16;
 
-    public const string PixelSource = """
+    public const string PixelSource = DecorationGeometryCompiler.Source + """
                                       Texture2D<float4> Inputs[16] : register(t0);
                                       SamplerState Filters[16] : register(s0);
                                       cbuffer BlendData : register(b0) { uint4 Header; uint4 Records[285]; };
@@ -160,17 +163,38 @@ public static class DecorationBlendCompiler
 
                                           [loop] for (uint layer = 0; layer < Header.x; ++layer)
                                           {
-                                              float4 texel = Inputs[layer + 2].Sample(Filters[layer + 2], Project(layer, uv));
+                                              const uint primaryTextureOffset = 0x00;
+                                              const uint secondaryTextureOffset = 0x20;
+                                              const uint secondaryPackedOffset = 0x24;
+                                              const uint secondaryPackedFlag = 0x00400000u;
+                                              float2 projected = Project(layer, uv);
+                                              uint primarySlot = Word(layer, primaryTextureOffset);
+                                              float4 texel = Inputs[primarySlot].Sample(Filters[primarySlot], projected);
+                                              float4 secondaryValue;
+                                              if ((Word(layer, 0x50) & secondaryPackedFlag) != 0u)
+                                              {
+                                                  secondaryValue = Unpack(Word(layer, secondaryPackedOffset));
+                                              }
+                                              else
+                                              {
+                                                  uint secondarySlot = Word(layer, secondaryTextureOffset);
+                                                  secondaryValue = Inputs[secondarySlot].Sample(Filters[secondarySlot], projected);
+                                              }
                                               float4 middle = Unpack(Word(layer, 0x64));
                                               float3 color = Scale(Palette(layer, 0x60, texel.g, middle.rgb), middle.a);
                                               color = BlendPalette(layer, 0x70, texel.g, texel.r, color);
                                               color = BlendPalette(layer, 0x80, texel.g, texel.b, color);
+                                              float saturation = Scalar(layer, 0xBC);
+                                              if (saturation != 1.0f)
+                                              {
+                                                  color = AdjustDecorationSaturation(color, saturation);
+                                              }
 
                                               float weight = LegacyMultiply(texel.a, Coverage(layer, uv));
                                               if (layer == 0)
                                               {
                                                   primary = float4(Scale(color, weight), weight);
-                                                  secondary = Unpack(Word(layer, 0x24));
+                                                  secondary = secondaryValue;
                                               }
                                               else
                                               {
@@ -180,8 +204,7 @@ public static class DecorationBlendCompiler
                                                       ? float4(mad(color, weight, Scale(primary.rgb, remainder)), alpha)
                                                       : 0;
 
-                                                  float3 secondaryColor = Unpack(Word(layer, 0x24)).rgb;
-                                                  secondary = float4(mad(secondaryColor, weight, Scale(secondary.rgb, remainder)), 1.0f);
+                                                  secondary = float4(mad(secondaryValue.rgb, weight, Scale(secondary.rgb, remainder)), 1.0f);
                                               }
                                           }
 
@@ -225,8 +248,8 @@ public static class DecorationBlendCompiler
             var flags = Word(layer, MaterialFlagsOffset);
             var opacity = Float(layer, PrimaryOpacityOffset);
 
-            if ((flags & ~KnownMaterialFlags) != 0 || (flags & SecondaryPackedColor) == 0 ||
-                !float.IsFinite(opacity) || opacity < 0 || opacity > 1 || Float(layer, SaturationOffset) != 1 ||
+            if ((flags & ~KnownMaterialFlags) != 0 ||
+                !float.IsFinite(opacity) || opacity < 0 || !float.IsFinite(Float(layer, SaturationOffset)) ||
                 (Word(layer, PrimaryPaletteMiddleOffset) & PrimaryPaletteAlphaMask) == 0 ||
                 !Finite(layer, FirstEdgeOffset, EdgeWordCount) ||
                 !Finite(layer, ProjectionRowXOffset, 3) || !Finite(layer, ProjectionRowYOffset, 3) ||
@@ -258,6 +281,11 @@ public static class DecorationBlendCompiler
         reason = "";
 
         return true;
+    }
+
+    public static bool NeedsSecondaryTexture(ReadOnlySpan<byte> layer)
+    {
+        return (Word(layer, MaterialFlagsOffset) & SecondaryPackedColor) == 0;
     }
 
     private static uint Word(ReadOnlySpan<byte> bytes, int offset)

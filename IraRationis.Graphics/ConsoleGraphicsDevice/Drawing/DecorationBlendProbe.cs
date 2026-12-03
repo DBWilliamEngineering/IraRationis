@@ -28,6 +28,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void VerifyDecorationMaterialGpu(nint queue)
     {
         VerifyDecorationMaterialGpu(queue, DecorationMaterialPass.SparseBlend);
+        VerifyDecorationMaterialGpu(queue, DecorationMaterialPass.SparseBlend, sampledSecondary: true);
         VerifyDecorationMaterialGpu(queue, DecorationMaterialPass.ColorAndNormal);
         VerifyDecorationMaterialGpu(queue, DecorationMaterialPass.ColorAndNormal, true);
 
@@ -45,7 +46,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void VerifyDecorationMaterialGpu(nint queue, DecorationMaterialPass pass,
-        bool texturedNormal = false)
+        bool texturedNormal = false, bool sampledSecondary = false)
     {
         var pipeline = GetDecorationMaterialPipeline(pass);
         var normal = pass == DecorationMaterialPass.ColorAndNormal;
@@ -100,7 +101,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             MapPlanarColorUpload(utility.Upload,
-                normal ? PackDecorationNormalProbeMaterial(texturedNormal) : PackDecorationBlendProbeMaterials());
+                normal ? PackDecorationNormalProbeMaterial(texturedNormal) : PackDecorationBlendProbeMaterials(sampledSecondary));
             WriteDecorationBlendProbeInputs(utility.Heap, samplers, white, normal, texturedNormal);
 
             var whiteColor = stackalloc float[] { 1, 1, 1, 1 };
@@ -151,7 +152,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             utility.SubmitAndWait(queue);
-            VerifyDecorationBlendProbeReadback(readback, bytes, footprints, normal, texturedNormal, secondarySlot);
+            VerifyDecorationBlendProbeReadback(readback, bytes, footprints, normal, texturedNormal, secondarySlot,
+                sampledSecondary);
 
             Console.WriteLine($"[graphics-probe] {GetDecorationPassName(pass)} mip pixels passed GPU readback " +
                               $"(texturedNormal={texturedNormal}).");
@@ -210,7 +212,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         return upload;
     }
 
-    private static byte[] PackDecorationBlendProbeMaterials()
+    private static byte[] PackDecorationBlendProbeMaterials(bool sampledSecondary)
     {
         const int layerCount = 2;
         const uint packedSecondary = 0x00400000;
@@ -233,15 +235,19 @@ public static unsafe partial class ConsoleGraphicsDevice
                 DecorationBlendCompiler.MaterialBytes);
             var primaryColor = index == 0 ? red : green;
 
+            BinaryPrimitives.WriteUInt32LittleEndian(layer[DecorationBlendCompiler.PrimaryTextureOffset..],
+                (uint)(DecorationBlendCompiler.LayerDescriptorStart + index));
+            BinaryPrimitives.WriteUInt32LittleEndian(layer[DecorationBlendCompiler.SecondaryTextureOffset..],
+                DecorationBlendCompiler.LayerDescriptorStart + 1);
             BinaryPrimitives.WriteUInt32LittleEndian(layer[0x24..], index == 0 ? yellow : red);
-            BinaryPrimitives.WriteUInt32LittleEndian(layer[0x50..], packedSecondary);
+            BinaryPrimitives.WriteUInt32LittleEndian(layer[0x50..], sampledSecondary && index == 1 ? 0U : packedSecondary);
             BinaryPrimitives.WriteUInt32LittleEndian(layer[0x60..], primaryColor);
             BinaryPrimitives.WriteUInt32LittleEndian(layer[0x64..], primaryColor);
             BinaryPrimitives.WriteUInt32LittleEndian(layer[0x68..], primaryColor);
             BinaryPrimitives.WriteSingleLittleEndian(layer[0xA0..], 1);
             BinaryPrimitives.WriteSingleLittleEndian(layer[0xAC..], index == 0 ? 1 : 0.5f);
             BinaryPrimitives.WriteSingleLittleEndian(layer[0xB4..], 1);
-            BinaryPrimitives.WriteSingleLittleEndian(layer[0xBC..], 1);
+            BinaryPrimitives.WriteSingleLittleEndian(layer[0xBC..], sampledSecondary && index == 1 ? 0 : 1);
             BinaryPrimitives.WriteSingleLittleEndian(layer[0xC8..], 1);
         }
 
@@ -358,7 +364,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void VerifyDecorationBlendProbeReadback(nint readback, ulong bytes,
-        D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprints, bool normal, bool texturedNormal, int secondarySlot)
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprints, bool normal, bool texturedNormal, int secondarySlot,
+        bool sampledSecondary)
     {
         var resource = (ID3D12Resource*)readback;
         var range = new D3D12_RANGE { End = checked((nuint)bytes) };
@@ -379,6 +386,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (texturedNormal)
             {
                 secondary = [255, 128, 255, 255];
+            }
+
+            if (sampledSecondary)
+            {
+                primary = [255, 188, 188, 255];
+                secondary = [255, 255, 128, 255];
             }
 
             for (var target = 0; target < 2; target++)

@@ -85,6 +85,11 @@ public static unsafe partial class PhysicalPageModule
             var to = ReadMappedBacking(destination, destinationBytes, MaximumTransferSnapshotViews,
                 MaximumTransferSnapshotRuns);
 
+            if (classifyDestination && from.Status == "missing-tracked-view")
+            {
+                from = ReadUnmappedTransferDestination(source, sourceBytes);
+            }
+
             if (classifyDestination && to.Status == "missing-tracked-view")
             {
                 to = ReadUnmappedTransferDestination(destination, destinationBytes);

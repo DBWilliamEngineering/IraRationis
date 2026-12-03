@@ -370,6 +370,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             VerifyHostTextureTransfers(hostQueue);
             VerifyHostTextureTransfers(hostQueue, true);
+            VerifyConsoleLinearTextureTransfer(hostQueue);
             VerifyTextureUploadBatch(hostQueue);
             VerifyGpuTextureCopy(hostQueue);
             VerifyWorkbenchProbe("VerifyGpuTextureMipCopy", () => VerifyGpuTextureMipCopy(hostQueue, allocator));
@@ -390,6 +391,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             VerifyWorkbenchProbe("VerifyWaveMipReductionGpu", () => VerifyWaveMipReductionGpu(hostQueue));
             VerifyTiledBc3Transfer(hostQueue);
             VerifyWorkbenchProbe("VerifyRegionSampleContracts", () => VerifyRegionSampleContracts(hostQueue));
+            VerifyWorkbenchProbe("VerifyLightingLookupGpu", () => VerifyLightingLookupGpu(hostQueue));
 
             if (SupportsHostTextureSampling(HostTextureViewFormats.A8Unorm))
             {

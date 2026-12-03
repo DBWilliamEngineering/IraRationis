@@ -17,4 +17,5 @@ internal readonly record struct DeferredCopy(
     MaximumDepthDraw? DepthDownsample = null,
     DecorationAtlasDraw? DecorationAtlas = null,
     CapturedBlockEncoderBoundary? BlockEncoder = null,
-    RegionSampleBoundary? RegionSample = null);
+    RegionSampleBoundary? RegionSample = null,
+    LightingLookupDraw? LightingLookup = null);

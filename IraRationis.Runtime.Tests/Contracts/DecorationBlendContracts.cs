@@ -51,6 +51,32 @@ internal static class DecorationBlendContracts
                 "Decoration blend changed the verified layer order, flags or base inputs.");
         }
 
+        // Captured sparse blend mixes packed and sampled secondary materials.
+        var sampled = materials.AsSpan(DecorationBlendCompiler.MaterialBytes, DecorationBlendCompiler.MaterialBytes);
+        Write(sampled, 0x50, mirrorMaterialX);
+        Write(sampled, DecorationBlendCompiler.SecondaryTextureOffset, 30);
+        Write(sampled, DecorationBlendCompiler.LayerSamplerOffset, 17);
+        Write(sampled, 0xBC, BitConverter.SingleToUInt32Bits(0.95f));
+        Write(sampled, 0xAC, BitConverter.SingleToUInt32Bits(1.25f));
+
+        if (!DecorationBlendCompiler.NeedsSecondaryTexture(sampled) ||
+            DecorationBlendCompiler.NeedsSecondaryTexture(materials.AsSpan(0, DecorationBlendCompiler.MaterialBytes)) ||
+            !DecorationBlendCompiler.TryPack(constants, materials, upload, out count, out _, out _, out _) ||
+            count != layerCount || !upload.AsSpan(16, materials.Length).SequenceEqual(materials))
+        {
+            throw new InvalidOperationException("Sparse blend sampled secondary or shared effects rejected.");
+        }
+
+        Write(sampled, 0xBC, BitConverter.SingleToUInt32Bits(float.NaN));
+        upload.AsSpan().Fill(0xFF);
+
+        if (DecorationBlendCompiler.TryPack(constants, materials, upload, out _, out _, out _, out _) ||
+            upload.AsSpan().IndexOfAnyExcept(byte.MaxValue) >= 0)
+        {
+            throw new InvalidOperationException("Sparse blend admitted nonfinite saturation.");
+        }
+
+        Write(sampled, 0xBC, BitConverter.SingleToUInt32Bits(0.95f));
         Write(materials, 0x50, secondaryPackedColor | unexpectedBlendMode);
         upload.AsSpan().Fill(0xFF);
 

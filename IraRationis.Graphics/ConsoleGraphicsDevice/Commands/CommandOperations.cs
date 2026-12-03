@@ -442,6 +442,20 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void ExecuteDeferredCopy(DeferredCopy copy, nint queue = 0)
     {
+        if (copy.LightingLookup is { } lighting)
+        {
+            try
+            {
+                ExecuteLightingLookup(queue, lighting);
+            }
+            catch (Exception exception)
+            {
+                Environment.FailFast($"[graphics] IRX-LIGHTING-LOOKUP submission refused: {exception.Message}", exception);
+            }
+
+            return;
+        }
+
         if (copy.RegionSample is { } region)
         {
             try
@@ -717,6 +731,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             return;
         }
 
+        if (TryRecordLightingLookup(self, state, vertices, instances, first, firstInstance))
+        {
+            return;
+        }
+
         var recorded = state.Topology switch
         {
             TriangleStripTopology => TryRecordPlanarColorGuestDraw(self, vertices, instances, first, firstInstance),
@@ -852,6 +871,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         return TryRecordBlockMipCopy(self, destination, x, y, z, source, box) ||
                TryRecordGpuMipCopy(self, destination, x, y, z, source, box) ||
+               TryRecordConsoleLinearTextureTransfer(self, destination, x, y, z, source, box) ||
                (LinearTextureTransferEnabled
                 && TryRecordLinearTextureTransfer(self, destination, x, y, z, source, box));
     }

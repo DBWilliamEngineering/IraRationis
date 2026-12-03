@@ -49,7 +49,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static bool TryRecordLinearTransfer(nint self, LinearCopyLocation from, LinearCopyLocation destination,
-        LinearCopyBox region, uint coordinateX, uint coordinateY, bool fullSource, bool wholeResource)
+        LinearCopyBox region, uint coordinateX, uint coordinateY, bool fullSource, bool wholeResource,
+        bool consoleLinear = false)
     {
         var state = StateFor(self);
 
@@ -64,8 +65,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         // Recording threads still require normal external command-list synchronization.
         lock (HostResourceGate)
         {
-            if (!TryResolveLinearSurface(from, out var sourceSurface) ||
-                !TryResolveLinearSurface(destination, out var destinationSurface) ||
+            if (!TryResolveLinearSurface(from, out var sourceSurface, consoleLinear) ||
+                !TryResolveLinearSurface(destination, out var destinationSurface, consoleLinear) ||
                 (from.Kind == 1 && destination.Kind == 1) || from.Resource == destination.Resource)
             {
                 return false;
@@ -94,11 +95,23 @@ public static unsafe partial class ConsoleGraphicsDevice
                 return false;
             }
 
+            GuestLinearBackingProof? backing = null;
+
+            if (consoleLinear)
+            {
+                if (!TryCaptureGuestLinearBacking(from.Resource, destination.Resource, out var current))
+                {
+                    return RejectConsoleLinearCopy("CPU allocation authority or disjoint backing unavailable");
+                }
+
+                backing = current;
+            }
+
             state.RetainObject(from.Resource);
             state.RetainObject(destination.Resource);
 
             transfer = new LinearTextureTransfer(from, destination, sourceSurface, destinationSurface, region,
-                coordinateX, coordinateY, plan);
+                coordinateX, coordinateY, plan, backing);
         }
 
         // Capture the descriptors at recording time, not the pixel bytes. The copy
@@ -136,7 +149,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         return success;
     }
 
-    private static bool TryResolveLinearSurface(LinearCopyLocation location, out LinearSurface surface)
+    private static bool TryResolveLinearSurface(LinearCopyLocation location, out LinearSurface surface,
+        bool consoleLinear = false)
     {
         surface = default;
 
@@ -148,11 +162,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         var resource = (ResourceObject*)location.Resource;
         var description = resource->Description;
 
-        // No external allocator, placed-resource alias, raw address view, host
-        // backing, or GPU-writable resource is eligible for this first slice.
-        if (resource->OwnedMemory == 0 || resource->FreeHook != 0 || resource->OwningHeap != 0 ||
-            resource->Address != (nuint)resource->OwnedMemory || resource->HostResource != 0 ||
-            description.Flags != 0 || resource->Address == 0 || resource->Address > (ulong)nint.MaxValue)
+        // The authored PC fixture path keeps its original ownership restriction.
+        // The explicit Scarlett linear path instead requires CPU authority and a
+        // separately retained allocation proof; host texture mirrors are not writers.
+        if (resource->Address == 0 || resource->Address > (ulong)nint.MaxValue ||
+            (consoleLinear ? !IsGuestLinearCpuResource(location, resource) :
+                resource->OwnedMemory == 0 || resource->FreeHook != 0 || resource->OwningHeap != 0 ||
+                resource->Address != (nuint)resource->OwnedMemory || resource->HostResource != 0 ||
+                description.Flags != 0))
         {
             return false;
         }
@@ -169,7 +186,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 location.Width, location.Height, location.Format, bytes, location.Pitch, out surface);
         }
 
-        if (location.Kind != 0 || description.Dimension != 3 || description.Layout != 1 ||
+        if (location.Kind != 0 || description.Dimension != 3 ||
+            (description.Layout != 1 && (!consoleLinear || description.Layout != ScarlettExplicitLinearLayout)) ||
             description.SampleCount != 1 || !TryLinearPixelBytes(description.Format, out var pixelBytes) ||
             !TextureFootprintCalculator.TryCreate(description, out var layout) || layout.Planes.Length != 1)
         {
@@ -295,23 +313,26 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             // A list may be replayed. Re-resolve its retained resources every time;
             // never reuse a CPU copy plan if host backing or identity has changed.
-            if (!TryResolveLinearSurface(transfer.Source, out var source) || source != transfer.SourceSurface ||
-                !TryResolveLinearSurface(transfer.Destination, out var destination) ||
+            var consoleLinear = transfer.GuestBacking.HasValue;
+
+            if (!TryResolveLinearSurface(transfer.Source, out var source, consoleLinear) ||
+                source != transfer.SourceSurface ||
+                !TryResolveLinearSurface(transfer.Destination, out var destination, consoleLinear) ||
                 destination != transfer.DestinationSurface ||
                 !TryPlanLinearCopy(source, destination, transfer.Region, transfer.X, transfer.Y, out var plan) ||
-                plan != transfer.Plan)
+                plan != transfer.Plan || (consoleLinear && !IsGuestLinearBackingCurrent(transfer)))
             {
                 Environment.FailFast("[graphics] R55 linear transfer resource identity or CPU ownership changed.");
             }
 
-            CopyLinearRows(transfer.Plan);
+            CopyLinearRows(transfer.Plan, consoleLinear ? transfer : null);
         }
 
         TraceGraphicsSuccess($"[graphics] IRX-R55-LINEAR-COPY: rows={transfer.Plan.Rows}; " +
                              $"rowBytes={transfer.Plan.RowBytes}; bytes={(long)transfer.Plan.Rows * transfer.Plan.RowBytes}; CPU-only.");
     }
 
-    private static void CopyLinearRows(LinearCopyPlan plan)
+    private static void CopyLinearRows(LinearCopyPlan plan, LinearTextureTransfer? guestTransfer = null)
     {
         var size = checked(plan.Rows * plan.RowBytes);
         var scratch = ArrayPool<byte>.Shared.Rent(size);
@@ -322,28 +343,44 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 // Snapshot every source row before writing any destination row.
                 // A failed source read cannot leave a partially updated texture.
-                for (var row = 0; row < plan.Rows; row++)
+                var readStep = plan.SourcePitch == (ulong)plan.RowBytes ? plan.Rows : 1;
+                var readBytes = (nuint)checked(readStep * plan.RowBytes);
+
+                for (var row = 0; row < plan.Rows; row += readStep)
                 {
                     var address = plan.Source + (ulong)row * plan.SourcePitch;
                     nuint transferred = 0;
 
                     if (ReadProcessMemory(-1, (void*)(nuint)address, bytes + row * plan.RowBytes,
-                            (nuint)plan.RowBytes, &transferred) == 0 || transferred != (nuint)plan.RowBytes)
+                            readBytes, &transferred) == 0 || transferred != readBytes)
                     {
                         Environment.FailFast("[graphics] R55 linear copy source is unreadable.");
                     }
                 }
 
-                for (var row = 0; row < plan.Rows; row++)
+                if (guestTransfer != null && !IsGuestLinearBackingCurrent(guestTransfer))
+                {
+                    Environment.FailFast("[graphics] Scarlett linear copy backing changed during source snapshot.");
+                }
+
+                var writeStep = plan.DestinationPitch == (ulong)plan.RowBytes ? plan.Rows : 1;
+                var writeBytes = (nuint)checked(writeStep * plan.RowBytes);
+
+                for (var row = 0; row < plan.Rows; row += writeStep)
                 {
                     var address = plan.Destination + (ulong)row * plan.DestinationPitch;
                     nuint transferred = 0;
 
                     if (WriteProcessMemory(-1, (void*)(nuint)address, bytes + row * plan.RowBytes,
-                            (nuint)plan.RowBytes, &transferred) == 0 || transferred != (nuint)plan.RowBytes)
+                            writeBytes, &transferred) == 0 || transferred != writeBytes)
                     {
                         Environment.FailFast("[graphics] R55 linear copy destination is unwritable.");
                     }
+                }
+
+                if (guestTransfer != null && !IsGuestLinearBackingCurrent(guestTransfer))
+                {
+                    Environment.FailFast("[graphics] Scarlett linear copy backing changed during destination write.");
                 }
             }
         }

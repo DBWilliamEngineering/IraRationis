@@ -180,6 +180,18 @@ internal static unsafe partial class PhysicalPageTests
             var (_, mappedOnly) = PhysicalPageModule.DescribeMappedBackingPair(mappedSource, PageSize,
                 privateAddress, PageSize);
             Require(mappedOnly.Status == "missing-tracked-view", "Mapped-only contract remains unchanged");
+            var (privateSource, mappedDestination) = PhysicalPageModule.DescribeTransferBackingPair(
+                privateAddress + 19, PageSize + 37, mappedSource, PageSize);
+            Require(privateSource.Status == "private-committed" &&
+                    privateSource.Runs.AsSpan().SequenceEqual(to.Runs.AsSpan()) &&
+                    mappedDestination.Status == "complete" && mappedDestination.Runs.AsSpan().SequenceEqual(from.Runs.AsSpan()),
+                "Private source and mapped destination are classified in the same transaction");
+            var (privatePairSource, privatePairDestination) = PhysicalPageModule.DescribeTransferBackingPair(
+                privateAddress, PageSize, privateAddress + PageSize, PageSize);
+            Require(privatePairSource.Status == "private-committed" && privatePairDestination.Status == "private-committed" &&
+                    privatePairSource.Runs[0] == (privateAddress, 0UL, (ulong)PageSize) &&
+                    privatePairDestination.Runs[0] == (privateAddress, (ulong)PageSize, (ulong)PageSize),
+                "Disjoint private ranges retain allocation-relative identities");
 
             var (_, pending) = PhysicalPageModule.DescribeTransferBackingPair(mappedSource, PageSize,
                 reservedAddress, PageSize);
