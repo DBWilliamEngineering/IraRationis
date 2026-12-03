@@ -16,4 +16,5 @@ internal readonly record struct DeferredCopy(
     WaveMipReductionBoundary? MipReduction = null,
     MaximumDepthDraw? DepthDownsample = null,
     DecorationAtlasDraw? DecorationAtlas = null,
-    CapturedBlockEncoderBoundary? BlockEncoder = null);
+    CapturedBlockEncoderBoundary? BlockEncoder = null,
+    RegionSampleBoundary? RegionSample = null);

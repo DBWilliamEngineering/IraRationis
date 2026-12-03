@@ -65,6 +65,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (TextureSubresourceWriterGate)
         {
+            // Only an explicitly complete write supersedes incomplete rectangular content.
+            _ = PendingRegionImages.Remove(key);
+
             if (SupportsColorSubresourceTracking(backing->Description))
             {
                 MarkSubmittedColorSubresources(queue, new AttachmentWrite(0, resource, mip, 1));
@@ -109,6 +112,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         lock (TextureSubresourceWriterGate)
         {
+            _ = PendingRegionImages.Remove((value, resource->Generation));
             _ = DecorationDiagnosticWriters.Remove((value, resource->Generation));
             _ = CompletedDepthPlanes.Remove((value, resource->Generation));
             _ = CompletedStencilPlanes.Remove((value, resource->Generation));

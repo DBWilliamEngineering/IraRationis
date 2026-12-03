@@ -18,9 +18,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private const long CompilerMemoryBudget = 2L << 30;
     private const int MaximumCompilerWorkers = 8;
-    private static readonly SemaphoreSlim ShaderCompilerSlots = new(ShaderCompilerWorkers, ShaderCompilerWorkers);
     private static readonly Lazy<byte[]?> TranslatorFingerprint = new(ReadTranslatorFingerprint);
     private static readonly Lock[] ShaderCacheShardLocks = CreateShaderCacheShardLocks();
+
+    // The worker count must be initialized before constructing the semaphore.
+    private static readonly SemaphoreSlim ShaderCompilerSlots = new(ShaderCompilerWorkers, ShaderCompilerWorkers);
 
     public static int ShaderCompilerWorkers
     {
@@ -186,7 +188,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!NativeBlockProgramCompiler.IsSupportedContainer(identity)
             && identity != CapturedBlockEncoderCompiler.ContainerHash &&
-            identity != Bc7BlockEncoderCompiler.ContainerHash)
+            identity != Bc7BlockEncoderCompiler.ContainerHash &&
+            identity != RegionSampleCompiler.ContainerHash)
         {
             return "no-admitted-stage-translator";
         }
@@ -199,7 +202,16 @@ public static unsafe partial class ConsoleGraphicsDevice
         using var preparation = ShaderWork.Begin("guest-stage-preparation", identity, "cs_5_1", bytes.Length);
         string source;
 
-        if (NativeBlockProgramCompiler.IsSupportedContainer(identity))
+        if (identity == RegionSampleCompiler.ContainerHash)
+        {
+            if (!RegionSampleCompiler.Matches(bytes))
+            {
+                return "binding-or-native-refused";
+            }
+
+            source = RegionSampleCompiler.HostSource;
+        }
+        else if (NativeBlockProgramCompiler.IsSupportedContainer(identity))
         {
             source = TranslateNativeBlock(identity, bytes).Source;
         }

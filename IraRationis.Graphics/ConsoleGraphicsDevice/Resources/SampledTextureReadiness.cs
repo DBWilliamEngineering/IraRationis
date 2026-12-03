@@ -69,6 +69,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         lock (TextureSubresourceWriterGate)
         {
             var key = (source.Resource, resource->Generation);
+
+            if (PendingRegionImages.TryGetValue(key, out var region))
+            {
+                return region.Host != binding.Host ? SampledTextureReadiness.Invalid :
+                    region.Queue != queue ? SampledTextureReadiness.ForeignQueue : SampledTextureReadiness.Partial;
+            }
+
             var whole = Volatile.Read(ref resource->HostWriterQueue);
             _ = DecorationDiagnosticWriters.TryGetValue(key, out var diagnostics);
 

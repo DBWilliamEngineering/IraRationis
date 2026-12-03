@@ -442,6 +442,21 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void ExecuteDeferredCopy(DeferredCopy copy, nint queue = 0)
     {
+        if (copy.RegionSample is { } region)
+        {
+            try
+            {
+                ExecuteRegionSample(queue, region);
+            }
+            catch (Exception exception)
+            {
+                Environment.FailFast($"[graphics] IRX-REGION-SAMPLE submission refused: {exception.Message}",
+                    exception);
+            }
+
+            return;
+        }
+
         if (copy.BlockEncoder is { } encoder)
         {
             try

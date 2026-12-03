@@ -534,17 +534,18 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static (nint Root, nint Pipeline) CreateCapturedBlockPipeline(string shaderSource,
-        uint inputFormat = 29, uint outputFormat = 3)
+        uint inputFormat = 29, uint outputFormat = 3,
+        D3D12_FORMAT_SUPPORT1 inputAccess = D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_GATHER)
     {
         var feature = new D3D12_FEATURE_DATA_FORMAT_SUPPORT { Format = (DXGI_FORMAT)outputFormat };
 
         if ((int)_host->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_FORMAT_SUPPORT, &feature,
                 (uint)sizeof(D3D12_FEATURE_DATA_FORMAT_SUPPORT)) < 0 ||
             (feature.Support2 & D3D12_FORMAT_SUPPORT2.D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE) == 0 ||
-            !SupportsHostTextureAccess(inputFormat, D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_GATHER))
+            !SupportsHostTextureAccess(inputFormat, inputAccess))
         {
             throw new NotSupportedException(
-                $"block encoder requires normalized gather format={inputFormat} and UINT typed stores format={outputFormat}");
+                $"compute image pipeline requires input format={inputFormat}, access={inputAccess}, and typed stores format={outputFormat}");
         }
 
         var code = CompileHostShader(shaderSource, "cs_5_1", Console.Error)

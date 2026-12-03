@@ -389,6 +389,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             VerifyStencilDilationGpu(hostQueue);
             VerifyWorkbenchProbe("VerifyWaveMipReductionGpu", () => VerifyWaveMipReductionGpu(hostQueue));
             VerifyTiledBc3Transfer(hostQueue);
+            VerifyWorkbenchProbe("VerifyRegionSampleContracts", () => VerifyRegionSampleContracts(hostQueue));
 
             if (SupportsHostTextureSampling(HostTextureViewFormats.A8Unorm))
             {

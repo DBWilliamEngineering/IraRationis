@@ -20,7 +20,8 @@ internal static class ShaderPrecompileCommand
     {
         return NativeBlockProgramCompiler.IsSupportedContainer(identity)
                || identity == Bc7BlockEncoderCompiler.ContainerHash ||
-               identity == CapturedBlockEncoderCompiler.ContainerHash
+               identity == CapturedBlockEncoderCompiler.ContainerHash ||
+               identity == RegionSampleCompiler.ContainerHash
             ? 0
             : 1;
     }

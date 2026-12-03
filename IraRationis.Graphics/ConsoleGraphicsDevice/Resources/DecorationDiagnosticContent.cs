@@ -40,6 +40,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (TextureSubresourceWriterGate)
         {
+            if (PendingRegionImages.ContainsKey(key))
+            {
+                Environment.FailFast(
+                    "[graphics] incomplete region image cannot be published as a diagnostic whole mip.");
+            }
+
             if (!DecorationDiagnosticWriters.TryGetValue(key, out var diagnostic))
             {
                 if (DecorationDiagnosticWriters.Count >= MaximumDiagnosticDecorationResources)
@@ -114,6 +120,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         lock (TextureSubresourceWriterGate)
         {
             var key = (resource, backing->Generation);
+
+            if (PendingRegionImages.ContainsKey(key))
+            {
+                return false;
+            }
+
             var writer = ColorSubresourceWriters.TryGetValue(key, out var writers)
                 ? writers.Queues.GetValueOrDefault(subresource, writers.PreviousWholeWriter)
                 : Volatile.Read(ref backing->HostWriterQueue);

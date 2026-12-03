@@ -334,6 +334,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectColorLutDispatch($"no compute metadata for bound pipeline 0x{state.Pipeline:X}");
         }
 
+        if (metadata.Hash == RegionSampleCompiler.ContainerHash)
+        {
+            return TryRecordRegionSample(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
+        }
+
         if (IsIdentityImageCopyShader(metadata.Shader))
         {
             return TryRecordDecorationCopy(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);

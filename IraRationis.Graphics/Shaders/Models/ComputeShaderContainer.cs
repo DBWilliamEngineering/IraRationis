@@ -10,4 +10,5 @@ internal sealed class ComputeShaderContainer(byte[] bytes)
     public int IdentityCopyClassification;
     public int Inspected;
     public int References;
+    public int RegionSampleClassification;
 }

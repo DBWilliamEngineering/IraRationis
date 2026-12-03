@@ -77,6 +77,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         lock (TextureSubresourceWriterGate)
         {
             var key = ((nint)backing, backing->Generation);
+
+            if (PendingRegionImages.ContainsKey(key))
+            {
+                Environment.FailFast(
+                    $"[graphics] incomplete region image cannot be published by {operation} without a complete-mip contract.");
+            }
+
             _ = CompletedDepthPlanes.Remove(key);
             _ = CompletedStencilPlanes.Remove(key);
 

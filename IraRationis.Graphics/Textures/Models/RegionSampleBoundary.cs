@@ -1,0 +1,19 @@
+/*
+ * @file RegionSampleBoundary.cs
+ * @description Retains sampled-image bindings until ordered submission.
+ * @author Damon William
+ * @date 2026-12-03
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+namespace IraRationis.Graphics.Textures.Models;
+
+internal sealed record RegionSampleBoundary(
+    TextureSource Input,
+    TextureSource Output,
+    ulong ConstantHandle,
+    uint GroupsX,
+    uint GroupsY,
+    ulong InputAddress,
+    ulong OutputAddress,
+    TextureTransferBackingProof? Backing);
