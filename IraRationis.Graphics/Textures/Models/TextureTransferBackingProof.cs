@@ -11,4 +11,5 @@ internal sealed record TextureTransferBackingProof(
     ulong DestinationAddress,
     ulong DestinationBytes,
     ImmutableArray<MappedBackingRun> SourceRuns,
-    ImmutableArray<MappedBackingRun> DestinationRuns);
+    ImmutableArray<MappedBackingRun> DestinationRuns,
+    string DestinationKind = "complete");

@@ -21,13 +21,35 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static readonly Lazy<byte[]?> TranslatorFingerprint = new(ReadTranslatorFingerprint);
     private static readonly Lock[] ShaderCacheShardLocks = CreateShaderCacheShardLocks();
 
-    // The worker count must be initialized before constructing the semaphore.
-    private static readonly SemaphoreSlim ShaderCompilerSlots = new(ShaderCompilerWorkers, ShaderCompilerWorkers);
-
     public static int ShaderCompilerWorkers
     {
-        get;
-    } = ReadShaderCompilerWorkers();
+        get
+        {
+            return ShaderCompilerAdmission.WorkerCount;
+        }
+    }
+
+    private static SemaphoreSlim ShaderCompilerSlots
+    {
+        get
+        {
+            return ShaderCompilerAdmission.Slots;
+        }
+    }
+
+    // Keep dependent initialization in one constructor, independent of partial-class
+    // field ordering and automated member reordering.
+    private static class ShaderCompilerAdmission
+    {
+        internal static readonly int WorkerCount;
+        internal static readonly SemaphoreSlim Slots;
+
+        static ShaderCompilerAdmission()
+        {
+            WorkerCount = ReadShaderCompilerWorkers();
+            Slots = new SemaphoreSlim(WorkerCount, WorkerCount);
+        }
+    }
 
     private static Lock[] CreateShaderCacheShardLocks()
     {
@@ -69,6 +91,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     public static int VerifyShaderWorkbenchContracts()
     {
+        var workers = ShaderCompilerWorkers;
+
+        if (workers is < 1 or > MaximumCompilerWorkers || ShaderCompilerSlots.CurrentCount != workers)
+        {
+            throw new InvalidOperationException("Shader compiler admission initialization contract failed.");
+        }
+
+        Console.WriteLine($"[shader-cache-test] Compiler admission initialized: workers={workers}.");
         ShaderWorkbenchArtifact.VerifyContracts();
         HostShaderBytecodeCache.Verify();
 

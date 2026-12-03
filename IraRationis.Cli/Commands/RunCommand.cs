@@ -172,7 +172,7 @@ internal static class RunCommand
         EntityMaskArchivePreparation.Prepare(titleDirectory, Console.Error);
         ConsoleGraphicsDevice.SetTextureBackingTraceImage(main.BaseAddress, main.Info.SizeOfImage,
             PhysicalPageModule.CaptureMappedBacking, PhysicalPageModule.DescribeMappedBacking,
-            PhysicalPageModule.DescribeMappedBackingPair);
+            PhysicalPageModule.DescribeTransferBackingPair);
 
         Console.WriteLine(
             "Entering native title code (experimental runtime; unresolved calls may terminate execution).");

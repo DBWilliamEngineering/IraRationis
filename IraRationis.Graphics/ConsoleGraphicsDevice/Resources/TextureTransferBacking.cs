@@ -11,8 +11,12 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
+    private const string MappedTransferBacking = "complete";
+    private const string PrivateTransferBacking = "private-committed";
+    private const string ReservedTransferBacking = "reserved-destination";
+
     private static bool TryProveTextureTransferBacking(ResourceObject* source, ResourceObject* destination,
-        out TextureTransferBackingProof? proof, out string reason)
+        out TextureTransferBackingProof? proof, out string reason, bool allowPrivateDestination = false)
     {
         proof = null;
         reason = "owned disjoint allocations";
@@ -36,21 +40,64 @@ public static unsafe partial class ConsoleGraphicsDevice
         var (from, to) = describePair(source->Address, sourceFootprint.Size,
             destination->Address, destinationFootprint.Size);
 
-        if (from.Status != "complete" || to.Status != "complete" ||
-            !IsCompleteDisjointBacking(from.Runs, sourceFootprint.Size, to.Runs, destinationFootprint.Size))
+        if (from.Status != MappedTransferBacking ||
+            !IsTransferDestinationAdmitted(source->Address, sourceFootprint.Size, from.Runs,
+                destination->Address, destinationFootprint.Size, to.Runs, to.Status,
+                allowPrivateDestination, allowPrivateDestination))
         {
-            reason = $"source={from.Status}; destination={to.Status}; " +
-                     $"physicalMatch={CompareMappedBacking(from.Runs, to.Runs)}; " +
+            var physicalMatch = to.Status == MappedTransferBacking
+                ? CompareMappedBacking(from.Runs, to.Runs).ToString() : "not-comparable";
+            reason = $"source={from.Status}; destination={to.Status}; physicalMatch={physicalMatch}; " +
                      $"owned={HasOwnedTextureBacking(source)}/{HasOwnedTextureBacking(destination)}";
 
             return false;
         }
 
         proof = new TextureTransferBackingProof(source->Address, sourceFootprint.Size,
-            destination->Address, destinationFootprint.Size, from.Runs, to.Runs);
-        reason = "verified disjoint tracked physical runs";
+            destination->Address, destinationFootprint.Size, from.Runs, to.Runs, to.Status);
+        reason = to.Status switch
+        {
+            MappedTransferBacking => "verified disjoint tracked physical runs",
+            PrivateTransferBacking => "mapped source and committed private destination (point-in-time)",
+            _ => "reserved destination; proof deferred until ordered submission"
+        };
 
         return true;
+    }
+
+    private static bool IsTransferDestinationAdmitted(ulong sourceAddress, ulong sourceBytes,
+        ImmutableArray<MappedBackingRun> source, ulong destinationAddress, ulong destinationBytes,
+        ImmutableArray<MappedBackingRun> destination, string kind, bool allowPrivate, bool allowReserved)
+    {
+        if (sourceAddress == 0 || destinationAddress == 0 || sourceBytes == 0 || destinationBytes == 0 ||
+            sourceBytes > ulong.MaxValue - sourceAddress || destinationBytes > ulong.MaxValue - destinationAddress ||
+            (sourceAddress < destinationAddress + destinationBytes &&
+             destinationAddress < sourceAddress + sourceBytes))
+        {
+            return false;
+        }
+
+        if (kind == MappedTransferBacking)
+        {
+            return IsCompleteDisjointBacking(source, sourceBytes, destination, destinationBytes);
+        }
+
+        if ((kind != PrivateTransferBacking || !allowPrivate) &&
+            (kind != ReservedTransferBacking || !allowReserved))
+        {
+            return false;
+        }
+
+        if (!CoversBacking(source, sourceBytes) || destination.IsDefault || destination.Length != 1)
+        {
+            return false;
+        }
+
+        // This record is a virtual allocation range, not a mapped section range.
+        var allocation = destination[0];
+        return allocation.SectionId != 0 && allocation.SectionId <= destinationAddress &&
+               allocation.ByteOffset == destinationAddress - allocation.SectionId &&
+               allocation.ByteLength == destinationBytes;
     }
 
     private static bool IsCompleteDisjointBacking(ImmutableArray<MappedBackingRun> source, ulong sourceBytes,
@@ -68,6 +115,13 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool IsTextureTransferBackingCurrent(ResourceObject* source, ResourceObject* destination,
         TextureTransferBackingProof proof)
     {
+        return TryRefreshTextureTransferBacking(source, destination, proof, out _);
+    }
+
+    private static bool TryRefreshTextureTransferBacking(ResourceObject* source, ResourceObject* destination,
+        TextureTransferBackingProof proof, out TextureTransferBackingProof current)
+    {
+        current = proof;
         var describePair = _describeTextureMappedBackingPair;
 
         if (source->Address != proof.SourceAddress || destination->Address != proof.DestinationAddress ||
@@ -79,17 +133,54 @@ public static unsafe partial class ConsoleGraphicsDevice
         var (from, to) = describePair(proof.SourceAddress, proof.SourceBytes,
             proof.DestinationAddress, proof.DestinationBytes);
 
-        if (from.Status != "complete" || to.Status != "complete")
+        var deferred = proof.DestinationKind == ReservedTransferBacking;
+        var allowPrivate = deferred || proof.DestinationKind == PrivateTransferBacking;
+
+        if (from.Status != MappedTransferBacking ||
+            !IsTransferDestinationAdmitted(proof.SourceAddress, proof.SourceBytes, from.Runs,
+                proof.DestinationAddress, proof.DestinationBytes, to.Runs, to.Status, allowPrivate, false) ||
+            CompareMappedBacking(from.Runs, proof.SourceRuns) != TextureBackingMatch.Exact ||
+            (!deferred && to.Status != proof.DestinationKind) ||
+            (!deferred && !MatchesTransferDestination(proof.DestinationKind, proof.DestinationRuns, to.Runs)) ||
+            (deferred && to.Status == PrivateTransferBacking &&
+             !proof.DestinationRuns.AsSpan().SequenceEqual(to.Runs.AsSpan())))
         {
             Console.Error.WriteLine(
-                $"[graphics] R20 submission backing unavailable: source={from.Status}; destination={to.Status}.");
+                $"[graphics] R20 submission backing unavailable/changed: source={from.Status}; " +
+                $"destination={to.Status}; recordedDestination={proof.DestinationKind}; " +
+                $"address=0x{proof.DestinationAddress:X}; bytes=0x{proof.DestinationBytes:X}.");
 
             return false;
         }
 
-        return IsCompleteDisjointBacking(from.Runs, proof.SourceBytes, to.Runs, proof.DestinationBytes) &&
-               CompareMappedBacking(from.Runs, proof.SourceRuns) == TextureBackingMatch.Exact &&
-               CompareMappedBacking(to.Runs, proof.DestinationRuns) == TextureBackingMatch.Exact;
+        if (deferred)
+        {
+            current = proof with { DestinationKind = to.Status, DestinationRuns = to.Runs };
+        }
+
+        return true;
+    }
+
+    private static bool MatchesTransferDestination(string kind, ImmutableArray<MappedBackingRun> first,
+        ImmutableArray<MappedBackingRun> second)
+    {
+        return kind == MappedTransferBacking
+            ? CompareMappedBacking(first, second) == TextureBackingMatch.Exact
+            : first.AsSpan().SequenceEqual(second.AsSpan());
+    }
+
+    private static bool MatchesRegionDestinationProof(TextureTransferBackingProof? previous,
+        TextureTransferBackingProof? current)
+    {
+        if (previous == null || current == null)
+        {
+            return previous == null && current == null;
+        }
+
+        return previous.DestinationAddress == current.DestinationAddress &&
+               previous.DestinationBytes == current.DestinationBytes &&
+               previous.DestinationKind == current.DestinationKind &&
+               MatchesTransferDestination(previous.DestinationKind, previous.DestinationRuns, current.DestinationRuns);
     }
 
     private static void VerifyTextureTransferBackingContracts()
@@ -120,6 +211,27 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("R19 physical texture backing contracts failed.");
         }
 
+        ImmutableArray<MappedBackingRun> privateRange = [(0x2000UL, 0x100UL, 64UL)];
+        ImmutableArray<MappedBackingRun> wrongPrivateRange = [(0x2000UL, 0x101UL, 64UL)];
+
+        if (!IsTransferDestinationAdmitted(0x1000, 64, first, 0x2100, 64, privateRange,
+                PrivateTransferBacking, true, false) ||
+            IsTransferDestinationAdmitted(0x1000, 64, first, 0x2100, 64, privateRange,
+                PrivateTransferBacking, false, false) ||
+            IsTransferDestinationAdmitted(0x1000, 64, first, 0x2100, 64, privateRange,
+                ReservedTransferBacking, true, false) ||
+            !IsTransferDestinationAdmitted(0x1000, 64, first, 0x2100, 64, privateRange,
+                ReservedTransferBacking, true, true) ||
+            IsTransferDestinationAdmitted(0x1000, 64, first, 0x2100, 64, wrongPrivateRange,
+                PrivateTransferBacking, true, false) ||
+            IsTransferDestinationAdmitted(0x2100, 64, first, 0x2100, 64, privateRange,
+                PrivateTransferBacking, true, false) ||
+            MatchesTransferDestination(PrivateTransferBacking, privateRange, wrongPrivateRange))
+        {
+            throw new InvalidOperationException("Mixed texture backing admission contracts failed.");
+        }
+
         Console.WriteLine("[graphics-probe] R19 disjoint physical texture backing contracts passed (CPU only).");
+        Console.WriteLine("[graphics-probe] Mixed texture backing and deferred destination contracts passed (CPU only).");
     }
 }

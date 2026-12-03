@@ -127,11 +127,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectRegionSample("resource shape, generation or virtual overlap");
         }
 
-        if (!TryProveTextureTransferBacking(source, destination, out var proof, out var reason))
+        if (!TryProveTextureTransferBacking(source, destination, out var proof, out var reason,
+                allowPrivateDestination: true))
         {
             return RejectRegionSample($"physical backing: {reason}");
         }
 
+        TraceGraphicsSuccess($"[graphics] IRX-REGION-SAMPLE backing admission: {reason}; " +
+                             $"generation={destination->Generation}; address=0x{destination->Address:X}.");
         _ = RegionSamplePipeline.Value;
         var output = new TextureSource(outputHandle, token.Id, token.Kind, record.Resource, record.ResourceGeneration,
             record.Description);
@@ -154,10 +157,25 @@ public static unsafe partial class ConsoleGraphicsDevice
         var source = (ResourceObject*)boundary.Input.Resource;
         var destination = (ResourceObject*)boundary.Output.Resource;
 
-        if (source->Address != boundary.InputAddress || destination->Address != boundary.OutputAddress ||
-            (boundary.Backing is { } proof && !IsTextureTransferBackingCurrent(source, destination, proof)))
+        var currentBacking = boundary.Backing;
+
+        if (source->Address != boundary.InputAddress || destination->Address != boundary.OutputAddress)
         {
-            throw new InvalidOperationException("region sample backing changed");
+            throw new InvalidOperationException("region sample addresses changed");
+        }
+
+        if (currentBacking is { } proof)
+        {
+            if (!TryRefreshTextureTransferBacking(source, destination, proof, out var refreshed))
+            {
+                throw new InvalidOperationException("region sample backing unavailable or changed at ordered submission");
+            }
+
+            currentBacking = refreshed;
+        }
+        else if (!HasOwnedTextureBacking(source) || !HasOwnedTextureBacking(destination))
+        {
+            throw new InvalidOperationException("region sample backing ownership lost");
         }
 
         Span<byte> upload = stackalloc byte[256];
@@ -204,9 +222,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (PendingRegionImages.TryGetValue(key, out pending))
             {
-                if (pending.Host != outputHost || pending.Queue != queue)
+                if (pending.Host != outputHost || pending.Queue != queue ||
+                    !MatchesRegionDestinationProof(pending.Backing, currentBacking))
                 {
-                    throw new InvalidOperationException("region sample partial image belongs to another host or queue");
+                    throw new InvalidOperationException("region sample partial image host, queue or backing changed");
                 }
             }
             else
@@ -225,10 +244,16 @@ public static unsafe partial class ConsoleGraphicsDevice
                     }
 
                     pending = new PendingRegionImage(outputHost, queue, checked((uint)destination->Description.Width),
-                        destination->Description.Height);
+                        destination->Description.Height, currentBacking);
                     PendingRegionImages.Add(key, pending);
                 }
             }
+        }
+
+        if (!IsTextureSourceCurrent(boundary.Input) || !IsTextureSourceCurrent(boundary.Output) ||
+            (currentBacking is { } finalProof && !IsTextureTransferBackingCurrent(source, destination, finalProof)))
+        {
+            throw new InvalidOperationException("region sample backing or bindings changed during source preparation");
         }
 
         using var utility = AcquireUtilityContext(256, 2);
@@ -237,6 +262,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             boundary.GroupsY);
         utility.SubmitAndWait(queue);
         CheckHostResult(_host->GetDeviceRemovedReason(), "region sample device status");
+
+        if (!IsTextureSourceCurrent(boundary.Input) || !IsTextureSourceCurrent(boundary.Output) ||
+            (currentBacking is { } completedProof && !IsTextureTransferBackingCurrent(source, destination, completedProof)))
+        {
+            throw new InvalidOperationException("region sample backing changed before completion publication");
+        }
 
         lock (TextureSubresourceWriterGate)
         {
@@ -446,10 +477,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private sealed class PendingRegionImage(nint host, nint queue, uint width, uint height)
+    private sealed class PendingRegionImage(nint host, nint queue, uint width, uint height,
+        TextureTransferBackingProof? backing = null)
     {
         internal readonly nint Host = host;
         internal readonly nint Queue = queue;
+        internal readonly TextureTransferBackingProof? Backing = backing;
         private readonly ulong[] _coverage = new ulong[checked((int)(((ulong)width * height + 63) / 64))];
         private readonly uint _height = height;
         private readonly uint _width = width;

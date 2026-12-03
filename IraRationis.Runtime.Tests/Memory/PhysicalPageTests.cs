@@ -96,6 +96,7 @@ internal static unsafe partial class PhysicalPageTests
                 "Invalid pair refused before sampling either view");
 
             VerifySnapshotRejectsReadOnlyAlias(reservation + 4 * PageSize, aliasSlice);
+            VerifyTransferDestinationBacking(address);
 
             var addresses = stackalloc nint[2] { reservation + PageSize, reservation + 3 * PageSize };
             var selectedPages = stackalloc nuint[2] { pages[1], pages[3] };
@@ -153,6 +154,67 @@ internal static unsafe partial class PhysicalPageTests
             else if (!cleanedUp)
             {
                 Console.Error.WriteLine("[physical-page-tests] Cleanup incomplete after the original failure.");
+            }
+        }
+    }
+
+    private static void VerifyTransferDestinationBacking(ulong mappedSource)
+    {
+        const uint reserve = 0x2000;
+        const uint commit = 0x1000;
+        const uint readWrite = 4;
+        const uint release = 0x8000;
+        var privateMemory = VirtualAlloc2(-1, 0, 2 * PageSize, reserve | commit, readWrite, 0, 0);
+        var reservedMemory = VirtualAlloc2(-1, 0, 2 * PageSize, reserve, readWrite, 0, 0);
+
+        try
+        {
+            Require(privateMemory != 0 && reservedMemory != 0, "Allocate mixed backing fixtures");
+            var privateAddress = (ulong)(nuint)privateMemory;
+            var reservedAddress = (ulong)(nuint)reservedMemory;
+            var (from, to) = PhysicalPageModule.DescribeTransferBackingPair(mappedSource, PageSize,
+                privateAddress + 19, PageSize + 37);
+            Require(from.Status == "complete" && to.Status == "private-committed" && to.Runs.Length == 1 &&
+                    to.Runs[0] == (privateAddress, 19UL, (ulong)PageSize + 37),
+                "Mapped source and byte-exact private destination classified separately");
+            var (_, mappedOnly) = PhysicalPageModule.DescribeMappedBackingPair(mappedSource, PageSize,
+                privateAddress, PageSize);
+            Require(mappedOnly.Status == "missing-tracked-view", "Mapped-only contract remains unchanged");
+
+            var (_, pending) = PhysicalPageModule.DescribeTransferBackingPair(mappedSource, PageSize,
+                reservedAddress, PageSize);
+            Require(pending.Status == "reserved-destination", "Reservation is not reported as committed");
+            Require(VirtualAlloc2(-1, reservedMemory, PageSize, commit, readWrite, 0, 0) == reservedMemory,
+                "Commit deferred destination");
+            var (_, ready) = PhysicalPageModule.DescribeTransferBackingPair(mappedSource, PageSize,
+                reservedAddress, PageSize);
+            Require(ready.Status == "private-committed" && ready.Runs.AsSpan().SequenceEqual(pending.Runs.AsSpan()),
+                "Deferred private destination is classified after actual commitment");
+            var (_, mixed) = PhysicalPageModule.DescribeTransferBackingPair(mappedSource, PageSize,
+                reservedAddress, 2 * PageSize);
+            Require(mixed.Status != "complete" && mixed.Status != "private-committed" &&
+                    mixed.Status != "reserved-destination", "Partially committed destination rejected");
+
+            Require(VirtualProtect(privateMemory + PageSize, PageSize, ReadOnlyPageProtection, out _) != 0,
+                "Protect part of private destination");
+            var (_, inaccessible) = PhysicalPageModule.DescribeTransferBackingPair(mappedSource, PageSize,
+                privateAddress, 2 * PageSize);
+            Require(inaccessible.Status != "private-committed", "Read-only private destination rejected");
+            var (_, aliased) = PhysicalPageModule.DescribeTransferBackingPair(mappedSource, PageSize,
+                mappedSource, PageSize);
+            Require(aliased.Status == "complete" && aliased.Runs.AsSpan().SequenceEqual(from.Runs.AsSpan()),
+                "Mapped aliases retain original section identities");
+        }
+        finally
+        {
+            if (privateMemory != 0)
+            {
+                _ = VirtualFree(privateMemory, 0, release);
+            }
+
+            if (reservedMemory != 0)
+            {
+                _ = VirtualFree(reservedMemory, 0, release);
             }
         }
     }

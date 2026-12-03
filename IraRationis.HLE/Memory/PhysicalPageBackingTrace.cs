@@ -24,6 +24,8 @@ public static unsafe partial class PhysicalPageModule
     private const int MaximumTransferSnapshotRuns = 128;
     private const int TransferSnapshotWaitMilliseconds = 200;
     private const uint MappedMemoryType = 0x40000;
+    private const uint PrivateMemoryType = 0x20000;
+    private const uint ReservedMemoryState = 0x2000;
 
     private static ConditionalWeakTable<SafeFileHandle, StrongBox<ulong>>? _backingTraceSectionIds;
     private static ulong _nextBackingTraceSectionId;
@@ -45,6 +47,22 @@ public static unsafe partial class PhysicalPageModule
         (ImmutableArray<MappedBackingRun> Runs, string Status) Destination) DescribeMappedBackingPair(
             ulong source, ulong sourceBytes, ulong destination, ulong destinationBytes)
     {
+        return DescribeBackingPairCore(source, sourceBytes, destination, destinationBytes, false);
+    }
+
+    // Transfer destinations can be ordinary private allocations or reservations which
+    // become backed before ordered execution. These are not physical section identities.
+    public static ((ImmutableArray<MappedBackingRun> Runs, string Status) Source,
+        (ImmutableArray<MappedBackingRun> Runs, string Status) Destination) DescribeTransferBackingPair(
+            ulong source, ulong sourceBytes, ulong destination, ulong destinationBytes)
+    {
+        return DescribeBackingPairCore(source, sourceBytes, destination, destinationBytes, true);
+    }
+
+    private static ((ImmutableArray<MappedBackingRun> Runs, string Status) Source,
+        (ImmutableArray<MappedBackingRun> Runs, string Status) Destination) DescribeBackingPairCore(
+            ulong source, ulong sourceBytes, ulong destination, ulong destinationBytes, bool classifyDestination)
+    {
         if (!IsBackingRangeValid(source, sourceBytes) || !IsBackingRangeValid(destination, destinationBytes))
         {
             return ((default, "invalid-range"), (default, "invalid-range"));
@@ -62,9 +80,17 @@ public static unsafe partial class PhysicalPageModule
                 return ((default, "view-table-timeout"), (default, "view-table-timeout"));
             }
 
-            return (ReadMappedBacking(source, sourceBytes, MaximumTransferSnapshotViews, MaximumTransferSnapshotRuns),
-                ReadMappedBacking(destination, destinationBytes, MaximumTransferSnapshotViews,
-                    MaximumTransferSnapshotRuns));
+            var from = ReadMappedBacking(source, sourceBytes, MaximumTransferSnapshotViews,
+                MaximumTransferSnapshotRuns);
+            var to = ReadMappedBacking(destination, destinationBytes, MaximumTransferSnapshotViews,
+                MaximumTransferSnapshotRuns);
+
+            if (classifyDestination && to.Status == "missing-tracked-view")
+            {
+                to = ReadUnmappedTransferDestination(destination, destinationBytes);
+            }
+
+            return (from, to);
         }
         catch (OutOfMemoryException)
         {
@@ -79,6 +105,63 @@ public static unsafe partial class PhysicalPageModule
 
             Marshal.SetLastSystemError(lastError);
         }
+    }
+
+    // A private result encodes allocation base, allocation-relative offset and length.
+    // Never compare its first field to a physical section ID. The kind is mandatory.
+    // VirtualQuery is a point-in-time check, not an allocation lifetime lease.
+    private static (ImmutableArray<MappedBackingRun> Runs, string Status) ReadUnmappedTransferDestination(
+        ulong address, ulong size)
+    {
+        Debug.Assert(Monitor.IsEntered(ViewGate));
+
+        if (Views.SnapshotOverlaps(address, size).Length != 0)
+        {
+            return (default, "incomplete-tracked-destination");
+        }
+
+        var start = address;
+        var end = address + size;
+        ulong allocation = 0;
+        string? kind = null;
+
+        for (var count = 0; address < end; count++)
+        {
+            if (count >= MaximumTransferSnapshotViews)
+            {
+                return (default, "private-region-limit");
+            }
+
+            if (VirtualQueryBacking((nuint)address, out var region, (nuint)sizeof(XMemMemoryInformation)) !=
+                (nuint)sizeof(XMemMemoryInformation))
+            {
+                return (default, $"destination-query-failed: address=0x{address:X}");
+            }
+
+            var regionBase = (ulong)region.BaseAddress;
+            var allocationBase = (ulong)region.AllocationBase;
+            var regionBytes = (ulong)region.RegionSize;
+            var currentKind = region.State == MemCommit && region.Type == PrivateMemoryType &&
+                              region.Protection == PageReadWrite ? "private-committed" :
+                region.State == ReservedMemoryState && region.Type is 0 or PrivateMemoryType
+                    ? "reserved-destination" : null;
+
+            if (currentKind == null || allocationBase == 0 || allocationBase > start ||
+                regionBase > address || address - regionBase >= regionBytes ||
+                (kind != null && (kind != currentKind || allocation != allocationBase)))
+            {
+                return (default, $"destination-unavailable: address=0x{address:X}; state=0x{region.State:X}; " +
+                    $"type=0x{region.Type:X}; protection=0x{region.Protection:X}; " +
+                    $"allocation=0x{allocationBase:X}; region=0x{regionBase:X}+0x{regionBytes:X}");
+            }
+
+            allocation = allocationBase;
+            kind = currentKind;
+            var advance = Math.Min(regionBytes - (address - regionBase), end - address);
+            address += advance;
+        }
+
+        return ([(allocation, start - allocation, size)], kind!);
     }
 
     private static bool IsBackingRangeValid(ulong address, ulong size)
