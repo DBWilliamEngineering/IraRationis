@@ -29,8 +29,32 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const uint RegionPlacedSrvKind = 70;
     private const int MaximumPendingRegionImages = 64;
     private static readonly Lazy<(nint Root, nint Pipeline)> RegionSamplePipeline = new(static () =>
-        CreateCapturedBlockPipeline(RegionSampleCompiler.HostSource, RegionInputFormat, RegionOutputFormat,
-            D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE));
+        CreateRegionPipeline(RegionSampleCompiler.Operation.Filtered));
+    private static readonly Lazy<(nint Root, nint Pipeline)> RegionLoadPipeline = new(static () =>
+        CreateRegionPipeline(RegionSampleCompiler.Operation.Load));
+    private static readonly Lazy<(nint Root, nint Pipeline)> RegionFlipLoadPipeline = new(static () =>
+        CreateRegionPipeline(RegionSampleCompiler.Operation.LoadFlipY));
+
+    private static (nint Root, nint Pipeline) CreateRegionPipeline(RegionSampleCompiler.Operation operation)
+    {
+        var access = operation == RegionSampleCompiler.Operation.Filtered
+            ? D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE
+            : D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_LOAD;
+
+        return CreateCapturedBlockPipeline(RegionSampleCompiler.GetHostSource(operation), RegionInputFormat,
+            RegionOutputFormat, access);
+    }
+
+    private static (nint Root, nint Pipeline) GetRegionPipeline(RegionSampleCompiler.Operation operation)
+    {
+        return operation switch
+        {
+            RegionSampleCompiler.Operation.Filtered => RegionSamplePipeline.Value,
+            RegionSampleCompiler.Operation.Load => RegionLoadPipeline.Value,
+            RegionSampleCompiler.Operation.LoadFlipY => RegionFlipLoadPipeline.Value,
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+    }
     // All accesses use TextureSubresourceWriterGate. A partial image has no normal writer.
     private static readonly Dictionary<(nint Resource, long Generation), PendingRegionImage>
         PendingRegionImages = new();
@@ -59,15 +83,18 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (classification == 0)
         {
-            classification = RegionSampleCompiler.Matches(metadata.Shader.Bytes) ? 1 : -1;
+            classification = RegionSampleCompiler.TryClassify(metadata.Shader.Bytes, out var classified)
+                ? (int)classified : -1;
             Interlocked.CompareExchange(ref metadata.Shader.RegionSampleClassification, classification, 0);
         }
 
         if (Convert.ToHexString(SHA256.HashData(RootSignatureBlob(metadata.Root))) != RegionSampleCompiler.RootHash ||
-            classification != 1)
+            classification <= 0)
         {
             return RejectRegionSample("shader/root identity");
         }
+
+        var operation = (RegionSampleCompiler.Operation)classification;
 
         if (!TryGetTextureSource(state, table + RegionSampleCompiler.SourceOffset, out var input) ||
             input is not { Kind: RegionPlacedSrvKind, Description: { Length: 40 } srv } ||
@@ -135,13 +162,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         TraceGraphicsSuccess($"[graphics] IRX-REGION-SAMPLE backing admission: {reason}; " +
                              $"generation={destination->Generation}; address=0x{destination->Address:X}.");
-        _ = RegionSamplePipeline.Value;
+        _ = GetRegionPipeline(operation);
         var output = new TextureSource(outputHandle, token.Id, token.Kind, record.Resource, record.ResourceGeneration,
             record.Description);
         state.RetainObject(input.Resource);
         state.RetainObject(output.Resource);
         var boundary = new RegionSampleBoundary(input, output, table + RegionSampleCompiler.ConstantsOffset, x, y,
-            source->Address, destination->Address, proof);
+            source->Address, destination->Address, proof, operation);
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, RegionSample: boundary));
 
         return true;
@@ -188,7 +215,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             || !TryReadConstantDescriptor(boundary.ConstantHandle, bytes.Length, out var after) ||
             !MatchesConstantDescriptor(cbv, after) || !RegionSampleCompiler.TryReadRegion(bytes,
                 checked((uint)destination->Description.Width), destination->Description.Height, boundary.GroupsX,
-                boundary.GroupsY, out var region))
+                boundary.GroupsY, boundary.Operation, checked((uint)source->Description.Width),
+                source->Description.Height, out var region))
         {
             throw new InvalidOperationException(
                 $"region sample b5 bounds/transform refused; bytes={Convert.ToHexString(bytes)}");
@@ -259,7 +287,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         using var utility = AcquireUtilityContext(256, 2);
         MapPlanarColorUpload(utility.Upload, upload);
         RecordRegionSampleDispatch(utility.List, utility.Heap, utility.Upload, inputHost, outputHost, boundary.GroupsX,
-            boundary.GroupsY);
+            boundary.GroupsY, boundary.Operation);
         utility.SubmitAndWait(queue);
         CheckHostResult(_host->GetDeviceRemovedReason(), "region sample device status");
 
@@ -288,7 +316,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             Console.Error.WriteLine(
-                $"[graphics] IRX-REGION-SAMPLE GPU COMPLETED generation={destination->Generation}; queue=0x{queue:X}; "
+                $"[graphics] IRX-REGION-SAMPLE GPU COMPLETED operation={boundary.Operation}; generation={destination->Generation}; queue=0x{queue:X}; "
                 +
                 $"rect={region.X},{region.Y},{region.Width},{region.Height}; completeCoverage={complete}; diagnostic=True; b5={Convert.ToHexString(bytes)}.");
         }
@@ -297,11 +325,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void RecordRegionSampleDispatch(nint list, nint heapValue, nint upload, nint input, nint output,
-        uint x, uint y)
+        uint x, uint y, RegionSampleCompiler.Operation operation)
     {
         const uint shaderRead = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         const uint unordered = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-        var pipeline = RegionSamplePipeline.Value;
+        var pipeline = GetRegionPipeline(operation);
         var heap = (ID3D12DescriptorHeap*)heapValue;
         var cpu = heap->GetCPUDescriptorHandleForHeapStart();
         var srv = new D3D12_SHADER_RESOURCE_VIEW_DESC
@@ -371,12 +399,51 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("out of bounds region admitted");
         }
 
-        VerifyRegionSampleGpu(queue);
+        VerifyRegionLoadParameters();
+        VerifyRegionSampleGpu(queue, RegionSampleCompiler.Operation.Filtered);
+        VerifyRegionSampleGpu(queue, RegionSampleCompiler.Operation.Load);
+        VerifyRegionSampleGpu(queue, RegionSampleCompiler.Operation.LoadFlipY);
         Console.WriteLine(
-            "[graphics-probe] Region sample constants, overlapping coverage and BC6H rectangle GPU readback passed (no guest differential validation).");
+            "[graphics-probe] Region sample and both BC6H integer load variants passed GPU readback (no guest differential validation).");
     }
 
-    private static void VerifyRegionSampleGpu(nint queue)
+    private static void VerifyRegionLoadParameters()
+    {
+        Span<byte> bytes = stackalloc byte[RegionSampleCompiler.ConstantBytes];
+        bytes.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes, 128);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes[4..], 128);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes[8..], 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes[16..], 128);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes[20..], 256);
+        // Unused transform data must not affect integer loads.
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes[32..], 0x7FC00000);
+
+        foreach (var operation in new[] { RegionSampleCompiler.Operation.Load, RegionSampleCompiler.Operation.LoadFlipY })
+        {
+            if (!RegionSampleCompiler.TryReadRegion(bytes, 384, 384, 8, 16, operation, 128, 128, out var region) ||
+                region != new RegionSampleCompiler.Region(128, 256, 64, 128) ||
+                RegionSampleCompiler.TryReadRegion(bytes, 384, 384, 8, 16, operation, 128, 127, out _))
+            {
+                throw new InvalidOperationException("region integer load bounds or clipped coverage failed");
+            }
+
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes[12..], 1);
+            if (RegionSampleCompiler.TryReadRegion(bytes, 384, 384, 16, 16, operation, 128, 128, out _))
+            {
+                throw new InvalidOperationException("region integer load admitted an unexposed mip");
+            }
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes[12..], 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes[8..], 0);
+            if (RegionSampleCompiler.TryReadRegion(bytes, 384, 384, 16, 16, operation, 128, 128, out _))
+            {
+                throw new InvalidOperationException("region integer load admitted zero depth");
+            }
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes[8..], 1);
+        }
+    }
+
+    private static void VerifyRegionSampleGpu(nint queue, RegionSampleCompiler.Operation operation)
     {
         const int readbackBytes = 2048;
         const uint rowPitch = 256;
@@ -386,7 +453,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var from = new ResourceDescription
             {
-                Dimension = 3, Width = 4, Height = 4, DepthOrArraySize = 1, MipLevels = 1,
+                Dimension = 3, Width = 4, Height = 8, DepthOrArraySize = 1, MipLevels = 1,
                 Format = RegionInputFormat, SampleCount = 1
             };
             var to = from;
@@ -401,19 +468,33 @@ public static unsafe partial class ConsoleGraphicsDevice
             RequireHostObject(source, "region probe source");
             RequireHostObject(target, "region probe target");
             RequireHostObject(readback, "region probe readback");
-            var sourceFootprint = new HostTextureTransferFootprint(0, RegionInputFormat, 4, 4, rowPitch, 0);
+            var sourceFootprint = new HostTextureTransferFootprint(0, RegionInputFormat, 4, 8, rowPitch, 0);
             var targetFootprint = new HostTextureTransferFootprint(0, RegionOutputFormat, 8, 8, rowPitch, 0);
 
             // All-zero BC6H block: zero RGB, implicit alpha one. Destination starts at zero alpha.
             using (var staging = AcquireUtilityContext(readbackBytes, 0))
             {
                 MapPlanarColorUpload(staging.Upload, new byte[readbackBytes]);
-                TransitionHostResource(staging.List, source, 0, CopyDestination);
-                RecordHostTextureTransfer(staging.List, source, staging.Upload, readbackBytes, sourceFootprint, true);
-                TransitionHostResource(staging.List, source, CopyDestination, 0);
                 TransitionHostResource(staging.List, target, 0, CopyDestination);
                 RecordHostTextureTransfer(staging.List, target, staging.Upload, readbackBytes, targetFootprint, true);
                 TransitionHostResource(staging.List, target, CopyDestination, 0);
+                staging.SubmitAndWait(queue);
+            }
+
+            using (var staging = AcquireUtilityContext(readbackBytes, 0))
+            {
+                var sourceData = new byte[readbackBytes];
+                if (operation != RegionSampleCompiler.Operation.Filtered)
+                {
+                    // BC6H mode 11: two identical unsigned 10-bit red endpoints, all indices zero.
+                    // Second block row is nonzero red, first row remains zero RGB.
+                    const ulong redBlock = 3UL | (256UL << 5) | (256UL << 35);
+                    BinaryPrimitives.WriteUInt64LittleEndian(sourceData.AsSpan((int)rowPitch), redBlock);
+                }
+                MapPlanarColorUpload(staging.Upload, sourceData);
+                TransitionHostResource(staging.List, source, 0, CopyDestination);
+                RecordHostTextureTransfer(staging.List, source, staging.Upload, readbackBytes, sourceFootprint, true);
+                TransitionHostResource(staging.List, source, CopyDestination, 0);
                 staging.SubmitAndWait(queue);
             }
 
@@ -421,6 +502,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             constants.Clear();
             BinaryPrimitives.WriteUInt32LittleEndian(constants, 3);
             BinaryPrimitives.WriteUInt32LittleEndian(constants[4..], 5);
+            BinaryPrimitives.WriteUInt32LittleEndian(constants[8..], 1);
             BinaryPrimitives.WriteUInt32LittleEndian(constants[16..], 3);
             BinaryPrimitives.WriteUInt32LittleEndian(constants[20..], 2);
             BinaryPrimitives.WriteSingleLittleEndian(constants[32..], 0.25f);
@@ -429,7 +511,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             using (var dispatch = AcquireUtilityContext(256, 2))
             {
                 MapPlanarColorUpload(dispatch.Upload, constants);
-                RecordRegionSampleDispatch(dispatch.List, dispatch.Heap, dispatch.Upload, source, target, 1, 1);
+                RecordRegionSampleDispatch(dispatch.List, dispatch.Heap, dispatch.Upload, source, target, 1, 1,
+                    operation);
                 TransitionHostResource(dispatch.List, target, 0, CopySource);
                 RecordHostTextureTransfer(dispatch.List, target, readback, readbackBytes, targetFootprint, false);
                 TransitionHostResource(dispatch.List, target, CopySource, 0);
@@ -454,11 +537,15 @@ public static unsafe partial class ConsoleGraphicsDevice
                     for (var x = 0; x < 8; x++)
                     {
                         var pixel = new ReadOnlySpan<ushort>((byte*)mapped + y * rowPitch + x * 8, 4);
-                        var alpha = x is >= 3 and < 6 && y is >= 2 and < 7 ? 0x3C00 : 0;
+                        var inside = x is >= 3 and < 6 && y is >= 2 and < 7;
+                        var alpha = inside ? 0x3C00 : 0;
+                        var red = inside && (operation == RegionSampleCompiler.Operation.Load && y == 6 ||
+                                             operation == RegionSampleCompiler.Operation.LoadFlipY && y == 2);
+                        var validRed = red ? pixel[0] != 0 && pixel[0] < 0x7C00 : pixel[0] == 0;
 
-                        if (pixel[0] != 0 || pixel[1] != 0 || pixel[2] != 0 || pixel[3] != alpha)
+                        if (!validRed || pixel[1] != 0 || pixel[2] != 0 || pixel[3] != alpha)
                         {
-                            throw new InvalidOperationException($"region probe mismatch at {x},{y}");
+                            throw new InvalidOperationException($"region {operation} probe mismatch at {x},{y}");
                         }
                     }
                 }

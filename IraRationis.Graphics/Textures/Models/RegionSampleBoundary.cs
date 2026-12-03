@@ -6,6 +6,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+using IraRationis.Shaders.Compute;
+
 namespace IraRationis.Graphics.Textures.Models;
 
 internal sealed record RegionSampleBoundary(
@@ -16,4 +18,5 @@ internal sealed record RegionSampleBoundary(
     uint GroupsY,
     ulong InputAddress,
     ulong OutputAddress,
-    TextureTransferBackingProof? Backing);
+    TextureTransferBackingProof? Backing,
+    RegionSampleCompiler.Operation Operation);

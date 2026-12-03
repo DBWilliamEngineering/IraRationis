@@ -219,7 +219,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (!NativeBlockProgramCompiler.IsSupportedContainer(identity)
             && identity != CapturedBlockEncoderCompiler.ContainerHash &&
             identity != Bc7BlockEncoderCompiler.ContainerHash &&
-            identity != RegionSampleCompiler.ContainerHash)
+            !RegionSampleCompiler.IsSupportedContainer(identity))
         {
             return "no-admitted-stage-translator";
         }
@@ -232,14 +232,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         using var preparation = ShaderWork.Begin("guest-stage-preparation", identity, "cs_5_1", bytes.Length);
         string source;
 
-        if (identity == RegionSampleCompiler.ContainerHash)
+        if (RegionSampleCompiler.IsSupportedContainer(identity))
         {
-            if (!RegionSampleCompiler.Matches(bytes))
+            if (!RegionSampleCompiler.TryClassify(bytes, out var operation))
             {
                 return "binding-or-native-refused";
             }
 
-            source = RegionSampleCompiler.HostSource;
+            source = RegionSampleCompiler.GetHostSource(operation);
         }
         else if (NativeBlockProgramCompiler.IsSupportedContainer(identity))
         {
