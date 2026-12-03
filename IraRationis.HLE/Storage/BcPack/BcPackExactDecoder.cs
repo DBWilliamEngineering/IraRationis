@@ -9,7 +9,7 @@ internal static class BcPackExactDecoder
 {
     internal static bool Supports(ulong mode)
     {
-        return mode is 2 or 6 or 8 or 10 or 14;
+        return mode is 2 or 6 or 8 or 10 or 12 or 14;
     }
 
     internal static int BlockBytes(ulong mode)
@@ -36,6 +36,7 @@ internal static class BcPackExactDecoder
             3 => [4, 4, 8, 6, 6, 6, 6, 5, 6, 5, 8, 8],
             4 => [8, 8, 8, 8, 6, 6, 6, 6, 6, 6, 6, 6],
             5 => [4, 4, 8, 8, 6, 6, 6, 6, 6, 6, 6, 6],
+            6 => [4, 4, 8, 8, 8, 5, 5, 5, 6, 6, 6, 8, 8, 8, 8, 5],
             7 => [4, 4, 8, 8, 8, 8, 8, 7, 7, 5, 6, 8, 8, 8, 8, 5],
             _ => throw new InvalidOperationException("Unsupported BCPack mode.")
         };
@@ -46,7 +47,8 @@ internal static class BcPackExactDecoder
         Span<byte> odd = stackalloc byte[16];
         Span<byte> record = stackalloc byte[32];
         var reader = new BcPackEntropyReader(compressed, lanes, widths, destination.Length / 8, tables);
-        var plainHistory = format == 7 ? Array.Empty<byte>() : new byte[256 * 40];
+        var plainHistory = format < 6 ? new byte[256 * 40] : Array.Empty<byte>();
+        var bc6History = format == 6 ? new ushort[256 * BcPackBc6Reconstruction.HistoryWords] : Array.Empty<ushort>();
         var bc7History = format == 7 ? new ushort[256 * 59] : Array.Empty<ushort>();
 
         for (var block = 0; block < blocks; block++)
@@ -76,6 +78,13 @@ internal static class BcPackExactDecoder
             if (format == 7)
             {
                 if (!BcPackBc7Reconstruction.TryBlock(record, block, bc7History, output, tables))
+                {
+                    return false;
+                }
+            }
+            else if (format == 6)
+            {
+                if (!BcPackBc6Reconstruction.TryBlock(record, block, bc6History, output, tables))
                 {
                     return false;
                 }
@@ -322,6 +331,7 @@ internal static class BcPackExactDecoder
             throw new InvalidOperationException("BC7 mode-six zero block mismatch.");
         }
 
+        BcPackBc6Reconstruction.Verify(tables);
         Console.WriteLine("[dstorage-probe] Exact BCPack predictor and BC7 packing CPU contracts passed.");
     }
 }

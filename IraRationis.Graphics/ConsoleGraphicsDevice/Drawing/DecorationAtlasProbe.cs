@@ -1,4 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * @file DecorationAtlasProbe.cs
+ * @description Checks selected-mip atlas composition and material effects with GPU readback.
+ * @author Damon William
+ * @date 2026-12-03
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
 
 using System.Buffers.Binary;
 using IraRationis.Shaders.Raster;
@@ -45,27 +52,51 @@ public static unsafe partial class ConsoleGraphicsDevice
             view.Anonymous.Texture2D.MipSlice = 1;
             _host->CreateRenderTargetView((ID3D12Resource*)target, &view, mipRtv);
 
-            // First material is solid red; second samples a real green texture.
-            // All fields the strict material contract reads are explicitly initialized.
             var constants = new byte[DecorationAtlasCompiler.ConstantBytes];
-            var materials = new byte[2 * DecorationAtlasCompiler.MaterialBytes];
+            const int totalMaterials = 3;
+            const int selectedMaterials = 2;
+            var materials = new byte[totalMaterials * DecorationAtlasCompiler.MaterialBytes];
             var upload = new byte[DecorationAtlasCompiler.UploadBytes];
-            BinaryPrimitives.WriteUInt32LittleEndian(constants, 2);
-            BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(0x7C), 2);
+            BinaryPrimitives.WriteUInt32LittleEndian(constants, totalMaterials);
+            BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(0x7C), selectedMaterials);
 
-            for (var i = 0; i < 2; i++)
+            for (var layerIndex = 0; layerIndex < totalMaterials; layerIndex++)
             {
-                var layer = materials.AsSpan(i * DecorationAtlasCompiler.MaterialBytes);
-                BinaryPrimitives.WriteUInt32LittleEndian(layer[0x50..],
-                    0x40000000U | (i == 0 ? DecorationAtlasCompiler.ConstantColor : 0));
+                var layer = materials.AsSpan(layerIndex * DecorationAtlasCompiler.MaterialBytes);
                 BinaryPrimitives.WriteSingleLittleEndian(layer[0xAC..], 1);
                 BinaryPrimitives.WriteSingleLittleEndian(layer[0xBC..], 1);
             }
 
+            BinaryPrimitives.WriteUInt32LittleEndian(materials.AsSpan(0x50),
+                DecorationAtlasCompiler.NoProjection | DecorationAtlasCompiler.ConstantColor);
             BinaryPrimitives.WriteUInt32LittleEndian(materials.AsSpan(4), 0xFF0000FF);
+            var texturedLayer = materials.AsSpan(DecorationAtlasCompiler.MaterialBytes);
+            BinaryPrimitives.WriteUInt32LittleEndian(texturedLayer[0x50..],
+                DecorationAtlasCompiler.PeriodicProjection | 0x18U);
+            BinaryPrimitives.WriteUInt32LittleEndian(texturedLayer[0x80..], 0x00FF00FF);
+            BinaryPrimitives.WriteUInt32LittleEndian(texturedLayer[0x84..], 0xFFFF00FF);
+            BinaryPrimitives.WriteUInt32LittleEndian(texturedLayer[0x88..], 0x00FF00FF);
+            BinaryPrimitives.WriteSingleLittleEndian(texturedLayer[0xA0..], 0.4f);
+            BinaryPrimitives.WriteSingleLittleEndian(texturedLayer[0xA4..], 0.5f);
+            BinaryPrimitives.WriteSingleLittleEndian(texturedLayer[0xA8..], 0.625f);
+            BinaryPrimitives.WriteSingleLittleEndian(texturedLayer[0xB4..], 1.0f);
+            BinaryPrimitives.WriteSingleLittleEndian(texturedLayer[0xBC..], 0.5f);
+            BinaryPrimitives.WriteSingleLittleEndian(texturedLayer[0xC8..], 1.25f);
+            BinaryPrimitives.WriteSingleLittleEndian(texturedLayer[0xD0..], 0.5f);
+            BinaryPrimitives.WriteSingleLittleEndian(texturedLayer[0xD8..], 0.5f);
+            BinaryPrimitives.WriteSingleLittleEndian(texturedLayer[0xDC..], 1.0f);
+            BinaryPrimitives.WriteSingleLittleEndian(texturedLayer[0xE4..], float.MaxValue);
+            BinaryPrimitives.WriteSingleLittleEndian(texturedLayer[0xE8..], float.MaxValue);
+            BinaryPrimitives.WriteSingleLittleEndian(texturedLayer[0xEC..], float.MaxValue);
+            var maskLayer = materials.AsSpan(2 * DecorationAtlasCompiler.MaterialBytes);
+            BinaryPrimitives.WriteUInt32LittleEndian(maskLayer[0x50..],
+                DecorationAtlasCompiler.FollowingMask | DecorationAtlasCompiler.NoProjection |
+                DecorationAtlasCompiler.InvertMask);
+            BinaryPrimitives.WriteSingleLittleEndian(maskLayer[0xAC..], 0.5f);
 
             if (!DecorationAtlasCompiler.TryPack(constants, materials, upload, out _, out _, out _, out var readsBase,
-                    out var reason) || readsBase)
+                    out var reason) || readsBase ||
+                DecorationAtlasCompiler.GetRetainedLayerCount(upload) != totalMaterials)
             {
                 throw new InvalidOperationException($"Atlas probe fixture rejected: {reason}.");
             }
@@ -88,6 +119,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             var blue = stackalloc float[4] { 0, 0, 1, 1 };
             TransitionHostResource(utility.List, source, 0, ColorPassTargetState);
             commands->ClearRenderTargetView(sourceRtv, green, 0, null);
+            var leftColumn = new RECT { right = 1, bottom = 2 };
+            commands->ClearRenderTargetView(sourceRtv, blue, 1, &leftColumn);
             TransitionHostResource(utility.List, source, ColorPassTargetState, 0);
             ulong feedbackBytes = 0;
             snapshot = RecordAtlasFeedbackSnapshot(utility.List, source, 0, 1, 2, 2, ref feedbackBytes);
@@ -96,9 +129,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             sourceView.Anonymous.Texture2D.MipLevels = 1;
             var sampler = AtlasPointSampler();
 
-            for (var i = 0; i < DecorationAtlasCompiler.DescriptorCount; i++)
+            for (var slot = 0; slot < DecorationAtlasCompiler.DescriptorCount; slot++)
             {
-                _host->CreateShaderResourceView(i == 2 ? (ID3D12Resource*)snapshot : null, &sourceView, cpu);
+                _host->CreateShaderResourceView(slot is 2 or 3 ? (ID3D12Resource*)snapshot : null, &sourceView, cpu);
                 _host->CreateSampler(&sampler, filter);
                 cpu.ptr += _host->GetDescriptorHandleIncrementSize(0);
                 filter.ptr += _host->GetDescriptorHandleIncrementSize((D3D12_DESCRIPTOR_HEAP_TYPE)1);
@@ -144,8 +177,6 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     var footprint = footprints[mip];
                     var extent = 4 >> mip;
-                    ReadOnlySpan<byte> expected = mip == 0 ? [255, 0, 0, 255] : [0, 255, 0, 255];
-
                     if (footprint.Footprint.Width != extent || footprint.Footprint.Height != extent ||
                         footprint.Footprint.RowPitch < extent * 4 || footprint.Offset > bytes ||
                         (ulong)(extent - 1) * footprint.Footprint.RowPitch + (ulong)extent * 4
@@ -158,12 +189,18 @@ public static unsafe partial class ConsoleGraphicsDevice
                     {
                         var row = (byte*)mapped + footprint.Offset + (ulong)y * footprint.Footprint.RowPitch;
 
-                        for (var x = 0; x < extent; x++)
+                        for (var column = 0; column < extent; column++)
                         {
-                            if (!new ReadOnlySpan<byte>(row + x * 4, 4).SequenceEqual(expected))
+                            ReadOnlySpan<byte> expected = mip == 1 && y == 0 && column == 1
+                                ? [255, 137, 188, 255]
+                                : [255, 0, 0, 255];
+                            var actual = new ReadOnlySpan<byte>(row + column * 4, 4);
+
+                            if (!actual.SequenceEqual(expected))
                             {
                                 throw new InvalidOperationException(
-                                    $"Atlas probe pixel differs: mip={mip}; ({x},{y}).");
+                                    $"Atlas probe pixel differs at mip {mip}, ({column},{y}). " +
+                                    $"Expected {Convert.ToHexString(expected)} and read {Convert.ToHexString(actual)}.");
                             }
                         }
                     }
@@ -176,7 +213,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             Console.WriteLine(
-                "[graphics-probe] IRX-ATLAS two-layer material composition, feedback snapshot, native sampler and selected mip passed GPU readback.");
+                "[graphics-probe] Atlas projection, periodic coordinates, edge clipping, secondary palette, saturation, trailing mask and selected mip passed GPU readback.");
         }
         finally
         {

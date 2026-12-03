@@ -585,8 +585,13 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
             }
 
-            if (!UploadTextureTexture(queue, source.Resource, host))
+            var binding = new PlanarColorTextureBinding(source, host);
+            if (!UploadSampledTextureView(queue, binding))
             {
+                Console.Error.WriteLine($"[graphics] IRX-ATLAS descriptor={index}; generation={source.Generation}; " +
+                    $"address=0x{resource->Address:X}; firstMip={firstMip}; mips={count}; format={format}; " +
+                    $"flags=0x{resource->Description.Flags:X}; layout=0x{resource->Description.Layout:X}.");
+                ReportTextureBackingFailure(queue, [binding]);
                 throw new InvalidOperationException($"IRX-ATLAS texture {index} CPU upload refused.");
             }
         }
@@ -814,7 +819,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             BinaryPrimitives.WriteUInt32LittleEndian(layer[textureOffset..], (uint)slot);
         }
 
-        for (var layerIndex = 0; layerIndex < end - begin; layerIndex++)
+        var atlas = draw.Pass == DecorationMaterialPass.Atlas;
+        var retainedLayerCount = atlas ? DecorationAtlasCompiler.GetRetainedLayerCount(upload) : checked((int)(end - begin));
+
+        for (var layerIndex = 0; layerIndex < retainedLayerCount; layerIndex++)
         {
             var layer = upload.Slice(AtlasUploadHeaderBytes + layerIndex * DecorationAtlasCompiler.MaterialBytes,
                 DecorationAtlasCompiler.MaterialBytes);
@@ -834,7 +842,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 continue;
             }
 
-            if (DecorationAtlasCompiler.NeedsTexture(layer))
+            if (atlas ? DecorationAtlasCompiler.NeedsUploadedTexture(upload, layerIndex, layer) :
+                DecorationAtlasCompiler.NeedsTexture(layer))
             {
                 BindLayerTexture(DecorationAtlasCompiler.Word(layer, 0),
                     DecorationAtlasCompiler.Word(layer, AtlasLayerSamplerOffset), firstLayerSlot + layerIndex);

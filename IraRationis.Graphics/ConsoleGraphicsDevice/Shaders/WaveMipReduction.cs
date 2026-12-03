@@ -1,4 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * @file WaveMipReduction.cs
+ * @description Validates guest mip reduction commands and publishes their completed texture writes.
+ * @author Damon William
+ * @date 2026-12-03
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
 
 using System.Collections.Immutable;
 using System.Security.Cryptography;
@@ -221,22 +228,28 @@ public static unsafe partial class ConsoleGraphicsDevice
         RecordWaveMipDispatch(utility.List, utility.Heap, resource->HostResource, mip, boundary.GroupsX,
             boundary.GroupsY, levels);
         utility.SubmitAndWait(queue);
-
-        for (var level = 1U; level <= (uint)levels; level++)
-        {
-            if (diagnostic)
-            {
-                MarkDecorationDiagnosticWrite(queue, boundary.Input.Resource, mip + level);
-            }
-            else
-            {
-                MarkSubmittedColorSubresources(queue, new AttachmentWrite(0, boundary.Input.Resource, mip + level, 1));
-            }
-        }
+        PublishWaveMipOutputs(queue, boundary.Input.Resource, mip, levels, diagnostic);
 
         Interlocked.Increment(ref _dispatches);
         Console.Error.WriteLine(
             $"[graphics] IRX-GFX-COMPUTE-R{(levels == 3 ? 24 : 23)}: GPU COMPLETED wave mip {mip} -> {mip + 1}..{mip + (uint)levels}; diagnostic={diagnostic}.");
+    }
+
+    private static void PublishWaveMipOutputs(nint queue, nint resource, uint sourceMip, int levels, bool diagnostic)
+    {
+        for (var level = 1U; level <= (uint)levels; level++)
+        {
+            var outputMip = sourceMip + level;
+
+            if (diagnostic)
+            {
+                MarkDecorationDiagnosticWrite(queue, resource, outputMip);
+            }
+            else
+            {
+                PublishCompleteColorMip(queue, resource, outputMip);
+            }
+        }
     }
 
     private static void RecordWaveMipDispatch(nint list, nint heapValue, nint texture, uint mip, uint x, uint y,

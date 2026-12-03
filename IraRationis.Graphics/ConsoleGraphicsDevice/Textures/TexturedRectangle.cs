@@ -1081,12 +1081,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private static bool DetileTextureTexture(HostTextureCopy plan, ReadOnlySpan<byte> source, Span<byte> destination)
+    private static bool DetileTextureTexture(HostTextureCopy plan, ReadOnlySpan<byte> source, Span<byte> destination,
+        TextureUploadSelection? selection = null)
     {
         using var timing = BeginTiming(GraphicsStage.DetileTexture);
         var plane = plan.Layout.Planes[0];
 
-        if ((ulong)source.Length < plan.Layout.Size || (ulong)destination.Length < plan.Bytes)
+        if ((ulong)source.Length < plan.Layout.Size || (ulong)destination.Length < plan.Bytes ||
+            (selection is { } selected && !selected.Valid(plan)))
         {
             return false;
         }
@@ -1095,6 +1097,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         for (var index = 0; index < plan.Pitches.Length; index++)
         {
+            if (selection is { } range && !range.Contains(index, plane.Mips.Length))
+            {
+                continue;
+            }
             var mip = plane.Mips[index % plane.Mips.Length];
             var sliceOffset = (ulong)(index / plane.Mips.Length) * plane.SliceSize;
 
@@ -1198,7 +1204,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static bool UploadTextureTexture(nint queue, nint guest, nint host, OrderedTextureUploads? ordered = null,
-        bool allowUnorderedAccess = false)
+        bool allowUnorderedAccess = false, TextureUploadSelection? selection = null)
     {
         using var stageTiming = BeginTiming(GraphicsStage.UploadTexture);
 
@@ -1237,13 +1243,24 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
         }
 
-        var versioned = VersionedTextureUploadsEnabled && plan.Bytes <= MaximumBucketedTextureUploadBytes;
+        if (selection is { } selected)
+        {
+            if (!selected.Valid(plan) || allowUnorderedAccess)
+            {
+                return false;
+            }
+            if (selected.IsWhole(plan))
+            {
+                selection = null;
+            }
+        }
+        var versioned = selection is null && VersionedTextureUploadsEnabled && plan.Bytes <= MaximumBucketedTextureUploadBytes;
         var utility = AcquireTextureUploadContext(plan.Bytes, versioned);
         var transferred = false;
 
         try
         {
-            if (!PrepareGuestTextureUpload(utility, plan, resource, allowUnorderedAccess, out var direct))
+            if (!PrepareGuestTextureUpload(utility, plan, resource, allowUnorderedAccess, out var direct, selection))
             {
                 return false;
             }
@@ -1255,6 +1272,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             for (var index = 0; index < plan.Pitches.Length; index++)
             {
+                if (selection is { } range && !range.Contains(index, description.MipLevels))
+                {
+                    continue;
+                }
                 var mip = index % description.MipLevels;
                 var footprint = new HostTextureTransferFootprint((uint)index, copyFormat,
                     (uint)Math.Max(1UL, description.Width >> mip), Math.Max(1U, description.Height >> mip),
@@ -1359,6 +1380,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void VerifyTextureTexturePlan()
     {
+        VerifyViewScopedTextureUpload();
         VerifyColorStats();
 
         var description = new ResourceDescription

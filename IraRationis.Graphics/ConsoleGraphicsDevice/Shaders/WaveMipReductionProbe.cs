@@ -1,4 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * @file WaveMipReductionProbe.cs
+ * @description Validates wave mip reduction pixels and chained writer provenance.
+ * @author Damon William
+ * @date 2026-12-03
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
 
 using System.Numerics;
 using IraRationis.Graphics.Resources.Models;
@@ -25,6 +32,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         var step = chained ? 16 : 1;
         const uint format = 28;
         const uint renderTarget = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET;
+        const uint UntouchedProbeMip = 8;
+        const int ChainedTailLevels = 3;
+        var publicationResource = nint.Zero;
         nint texture = 0, rtvHeap = 0, readback = 0;
 
         try
@@ -34,8 +44,24 @@ public static unsafe partial class ConsoleGraphicsDevice
                 Dimension = 3, Width = (ulong)extent, Height = (uint)extent, DepthOrArraySize = 1,
                 MipLevels = (ushort)(chained ? 9 : 6), Format = 27, SampleCount = 1, Flags = 5
             };
-            CheckHostResult(CreateHostResource(description, 1, 0, &texture), "R23 mip probe texture");
+            if (chained)
+            {
+                publicationResource = CreateTransferProbeResource(description);
+                CheckHostResult(MaterializeHostResource(publicationResource, out texture), "Chained mip probe texture");
+            }
+            else
+            {
+                CheckHostResult(CreateHostResource(description, 1, 0, &texture), "R23 mip probe texture");
+            }
+
             RequireHostObject(texture, "R23 mip probe texture");
+
+            if (chained)
+            {
+                MarkDecorationDiagnosticWrite(queue, publicationResource, (uint)levels);
+                MarkDecorationDiagnosticWrite(queue, publicationResource, UntouchedProbeMip);
+            }
+
             CheckHostResult(
                 CreateHostResource(HostBufferDescription((ulong)(extent * pitch)), 3, CopyDestination, &readback),
                 "R23 mip probe readback");
@@ -90,11 +116,33 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (chained)
             {
+                PublishCompleteColorMip(queue, publicationResource, 0);
+                PublishWaveMipOutputs(queue, publicationResource, 0, levels, diagnostic: false);
+
+                if (!TryReadDecorationProducer(publicationResource, (uint)levels, queue, out var diagnostic) ||
+                    diagnostic)
+                {
+                    throw new InvalidOperationException("Chained wave mip overwrite retained prior diagnostic provenance.");
+                }
+
                 // Each 16x16 tile is constant, so mip4 is exactly representable in UNORM.
-                using var second = AcquireUtilityContext(0, 4);
-                RecordWaveMipDispatch(second.List, second.Heap, texture, 4, 1, 1, 3);
+                using var second = AcquireUtilityContext(0, ChainedTailLevels + 1);
+                RecordWaveMipDispatch(second.List, second.Heap, texture, (uint)levels, 1, 1, ChainedTailLevels);
                 second.SubmitAndWait(queue);
-                var tail = WaveMipReductionCompiler.Evaluate(expected[3], extent / 16, extent / 16, 3);
+                PublishWaveMipOutputs(queue, publicationResource, (uint)levels, ChainedTailLevels, diagnostic);
+
+                var lastWrittenMip = (uint)(levels + ChainedTailLevels);
+                _ = TryReadDecorationProducer(publicationResource, UntouchedProbeMip, queue, out var untouchedDiagnostic);
+
+                if (!untouchedDiagnostic ||
+                    !TryReadDecorationProducer(publicationResource, lastWrittenMip, queue, out var tailDiagnostic) ||
+                    tailDiagnostic)
+                {
+                    throw new InvalidOperationException("Chained wave mip publication touched the wrong provenance range.");
+                }
+
+                var tail = WaveMipReductionCompiler.Evaluate(expected[levels - 1], extent / 16, extent / 16,
+                    ChainedTailLevels);
                 expected = [.. expected, .. tail];
             }
 
@@ -126,7 +174,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (chained)
             {
-                Console.WriteLine("[graphics-probe] R24 chained seven-level GPU readback passed.");
+                Console.WriteLine("[graphics-probe] R24 chained seven-level GPU readback and writer provenance passed.");
             }
             else
             {
@@ -138,7 +186,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             ReleaseHostObject(readback);
             ReleaseHostObject(rtvHeap);
-            ReleaseHostObject(texture);
+
+            if (publicationResource != 0)
+            {
+                ReleaseProbe(ref publicationResource);
+            }
+            else
+            {
+                ReleaseHostObject(texture);
+            }
         }
     }
 }

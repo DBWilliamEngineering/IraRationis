@@ -7,12 +7,17 @@ namespace IraRationis.HLE.Runtime.Diagnostics;
 internal sealed class RuntimeBridgeAbiPolicy
 {
     internal const string VerifiedSha256 = "38D212D8FC4F2723E2D0CAD88A0A78144D0E0CED9BCCE4A83468E7E90C6E88DF";
+    // Export RVAs reported by the developer match 9656; private interfaces are not yet verified.
+    internal const string Candidate9681Sha256 = "71D759205FB7991FE43B6C128D603DE2023DEF33C9399EDF3BEF5426F0010359";
+    internal const string CandidateEnvironmentName = "IRX_RUNTIME_TEST_ABI_9681";
     private readonly string _modulePath;
+    private readonly bool _enableCandidate9681;
 
-    internal RuntimeBridgeAbiPolicy(string modulePath, string fingerprint)
+    internal RuntimeBridgeAbiPolicy(string modulePath, string fingerprint, bool enableCandidate9681 = false)
     {
         _modulePath = modulePath;
         Fingerprint = fingerprint;
+        _enableCandidate9681 = enableCandidate9681;
     }
 
     internal string Fingerprint
@@ -25,6 +30,23 @@ internal sealed class RuntimeBridgeAbiPolicy
         get
         {
             return Fingerprint.Equals(VerifiedSha256, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    internal bool Candidate9681Enabled
+    {
+        get
+        {
+            return _enableCandidate9681 &&
+                   Fingerprint.Equals(Candidate9681Sha256, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    internal bool AdmittedForLocalServices
+    {
+        get
+        {
+            return Verified || Candidate9681Enabled;
         }
     }
 
@@ -43,7 +65,8 @@ internal sealed class RuntimeBridgeAbiPolicy
             }
 
             // O(file bytes), once before guest execution; callbacks do not hash files.
-            return new RuntimeBridgeAbiPolicy(path, Convert.ToHexString(SHA256.HashData(file)));
+            return new RuntimeBridgeAbiPolicy(path, Convert.ToHexString(SHA256.HashData(file)),
+                Environment.GetEnvironmentVariable(CandidateEnvironmentName) == "1");
         }
         catch
         {
@@ -53,9 +76,20 @@ internal sealed class RuntimeBridgeAbiPolicy
 
     internal bool CanObserve(string modulePath, nint module, string export, nint target)
     {
+        return Verified && MatchesExport(modulePath, module, export, target);
+    }
+
+    internal bool CanBindLocalServices(string modulePath, nint module, string export, nint target)
+    {
+        return AdmittedForLocalServices && export == "QueryApiImpl" &&
+               MatchesExport(modulePath, module, export, target);
+    }
+
+    private bool MatchesExport(string modulePath, nint module, string export, nint target)
+    {
         var relativeAddress = ExportRva(export);
 
-        return Verified && module != 0 && target != 0 && relativeAddress != 0
+        return module != 0 && target != 0 && relativeAddress != 0
                && _modulePath.Equals(modulePath, StringComparison.OrdinalIgnoreCase)
                && (nuint)target >= (nuint)module && (nuint)target - (nuint)module == relativeAddress;
     }

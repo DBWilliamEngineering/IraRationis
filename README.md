@@ -20,7 +20,7 @@
   </p>
   <p>Native console compatibility research<br />
   Windows x64 · C# · Native AOT · Direct3D 12<br />
-  Updated December 2, 2026 · Reaches runtime material atlas generation<br />
+  Updated December 3, 2026 · Reaches runtime material atlas generation<br />
   Next milestone · Interactive main menu</p>
   <p><a href="#current-status">Status</a> · <a href="#architecture">Architecture</a> · <a href="#build-and-validate">Build &amp; validate</a> · <a href="#documentation">Documentation</a> · <a href="#distribution-and-releases">Releases</a> · <a href="#licensing-and-attribution">Licensing</a></p>
 </div>
@@ -41,7 +41,7 @@ The December 2 diagnostic run completed the mesh submissions, three chained wave
 
 ### Abaddon preview and the main-menu milestone
 
-The December 2 capture recorded the decoration pass and its following mip reductions before stopping at a BC7 encode dispatch. The shader corpus command now reports instruction families, stage signatures, native roots and bindings, and observed pipeline combinations. [Shader investigation guide](docs/architecture.md#investigating-a-shader-family)
+The December 3 capture completed BC7 encoding, the copy into a compressed BC7 mip, and BC1-alpha encoding before stopping at a color atlas material draw. The revised translator accepts the captured material table and handles projective coordinates, clip edges, palettes, saturation, and adjacent masks for that shader. The title transition past this draw still needs end-to-end verification. [Shader investigation guide](docs/architecture.md#investigating-a-shader-family)
 
 The validated playback baseline is 27.58 FPS during the 30 FPS logo and about 192 kB/s of accepted PCM. The next milestone is an interactive main menu with continuous intro audio, correct textures and a reproducible transition from the initial settings. The prototype now includes an opt-in EntityMask color-clear and depth-copy path. Its captured pipeline match and authored GPU readbacks are the next validation targets.
 

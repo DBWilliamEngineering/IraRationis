@@ -34,9 +34,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static bool PrepareGuestTextureUpload(UtilityContext utility, HostTextureCopy plan,
-        ResourceObject* resource, bool allowUnorderedAccess, out bool direct)
+        ResourceObject* resource, bool allowUnorderedAccess, out bool direct, TextureUploadSelection? selection = null)
     {
-        direct = DirectLinearTextureUploadEnabled && !utility.Versioned && !allowUnorderedAccess &&
+        direct = selection is null && DirectLinearTextureUploadEnabled && !utility.Versioned && !allowUnorderedAccess &&
                  TryPrepareDirectLinearTextureUpload(utility, plan, resource->Address);
 
         if (direct)
@@ -49,18 +49,30 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             var source = rented.AsSpan(0, (int)plan.Layout.Size);
-            var readSource = allowUnorderedAccess
+            var readSource = selection is null && (allowUnorderedAccess
                 ? TryReadColorLutInputBacking(resource, source)
-                : TryReadGuestMemory(resource->Address, source);
+                : TryReadGuestMemory(resource->Address, source));
 
             if (!readSource)
             {
-                Console.Error.WriteLine("[graphics] Texture has unreadable or sparse CPU pages. Upload refused.");
-
-                return false;
+                var failure = "CPU fallback authority unavailable";
+                if (allowUnorderedAccess || !VerifyCpuTextureFallbackAuthority(resource) ||
+                    !TryGatherTexturePages(plan, selection, resource->Address, source, Environment.SystemPageSize,
+                        TryReadGuestMemory, out failure))
+                {
+                    Console.Error.WriteLine($"[graphics] Texture upload refused: {failure}; generation={resource->Generation}; " +
+                        $"address=0x{resource->Address:X}; format={resource->Description.Format}; " +
+                        $"layout=0x{resource->Description.Layout:X}; view={selection}; allocationBytes={plan.Layout.Size}.");
+                    return false;
+                }
+                if (!VerifyCpuTextureFallbackAuthority(resource))
+                {
+                    Console.Error.WriteLine("[graphics] Texture CPU authority changed during the active-page snapshot.");
+                    return false;
+                }
             }
 
-            return PrepareHostTextureUpload(utility, plan, source);
+            return PrepareHostTextureUpload(utility, plan, source, selection);
         }
         finally
         {
@@ -128,7 +140,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static bool PrepareHostTextureUpload(UtilityContext utility, HostTextureCopy plan,
-        ReadOnlySpan<byte> source)
+        ReadOnlySpan<byte> source, TextureUploadSelection? selection = null)
     {
         if (plan.Bytes > utility.UploadBytes)
         {
@@ -145,7 +157,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 target.Clear();
 
-                if (!DetileTextureTexture(plan, source, target))
+                if (!DetileTextureTexture(plan, source, target, selection))
                 {
                     return false;
                 }
@@ -182,7 +194,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             written.End = (nuint)plan.Bytes;
 
             // The copy footprint reads just the active texels or compressed blocks in each row.
-            return DetileTextureTexture(plan, source, new Span<byte>(mapped, (int)plan.Bytes));
+            return DetileTextureTexture(plan, source, new Span<byte>(mapped, (int)plan.Bytes), selection);
         }
         finally
         {

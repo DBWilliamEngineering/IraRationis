@@ -210,6 +210,21 @@ internal sealed class BcPackExactTables
         return BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(3008 + index * 2));
     }
 
+    internal void ReadBc6Dictionary(int entry, Span<ushort> destination)
+    {
+        const int start = DictionaryStart + 255 * (22 + 40 + 18 + 36);
+        var source = _data.AsSpan(start + entry * 58, 58);
+        for (var word = 0; word < 12; word++)
+        {
+            destination[word] = BinaryPrimitives.ReadUInt16LittleEndian(source[(1 + word * 2)..]);
+        }
+        destination[12] = source[25];
+        for (var word = 0; word < 16; word++)
+        {
+            destination[13 + word] = BinaryPrimitives.ReadUInt16LittleEndian(source[(26 + word * 2)..]);
+        }
+    }
+
     internal ReadOnlySpan<ushort> Bc7Dictionary(int entry)
     {
         return _bc7History.AsSpan(entry * 59, 59);
@@ -248,7 +263,7 @@ internal sealed class BcPackExactTables
             }
 
             var tables = new BcPackExactTables(bytes);
-            Console.WriteLine("[dstorage] Exact BCPack format tables verified; BC1/3/4/5/7 enabled.");
+            Console.WriteLine("[dstorage] Exact BCPack format tables verified; BC1/3/4/5/6/7 enabled.");
 
             return tables;
         }

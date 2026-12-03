@@ -58,10 +58,17 @@ public sealed unsafe partial class RuntimeServiceHost
 
         var abi = RuntimeBridgeAbiPolicy.Capture();
 
-        if (!abi.Verified)
+        if (!abi.AdmittedForLocalServices)
         {
             throw new NotSupportedException(
-                "The installed runtime ABI is not verified for local services. Disable IRX_RUNTIME_LOCAL_SERVICES to use the host runtime.");
+                $"The installed runtime ABI is not admitted for local services. Fingerprint={abi.Fingerprint}. " +
+                $"Only the known 9681 candidate supports explicit testing via {RuntimeBridgeAbiPolicy.CandidateEnvironmentName}=1.");
+        }
+
+        if (abi.Candidate9681Enabled)
+        {
+            writer.WriteLine("[runtime-services] WARNING: testing 9681 with unverified private ABI; " +
+                $"fingerprint={abi.Fingerprint}; verified=False. Native interface compatibility is not established.");
         }
 
         var session = new RuntimeServiceHost(abi, writer);
@@ -92,9 +99,9 @@ public sealed unsafe partial class RuntimeServiceHost
             return null;
         }
 
-        if (!_abi.CanObserve(path, module, export, original))
+        if (!_abi.CanBindLocalServices(path, module, export, original))
         {
-            _trace.Write("RuntimeBindingRejected", "reason=unverifiedPrivateAbi");
+            _trace.Write("RuntimeBindingRejected", "reason=localServiceAbiOrExportMismatch");
 
             return 0;
         }

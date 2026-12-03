@@ -25,6 +25,25 @@ internal static class RuntimeBridgeAbiPolicyTests
         Require(policy.Verified && !unverified.Verified && !missing.Verified,
             "Private-runtime observation must require the explicitly verified fingerprint.");
 
+        var candidateDisabled = new RuntimeBridgeAbiPolicy(modulePath, RuntimeBridgeAbiPolicy.Candidate9681Sha256);
+        var candidate = new RuntimeBridgeAbiPolicy(modulePath, RuntimeBridgeAbiPolicy.Candidate9681Sha256, true);
+        var unknownOptIn = new RuntimeBridgeAbiPolicy(modulePath, new string('0', 64), true);
+        var query = module + 0x185B0;
+
+        Require(!candidateDisabled.AdmittedForLocalServices && !candidate.Verified &&
+                candidate.AdmittedForLocalServices && !unknownOptIn.AdmittedForLocalServices,
+            "The 9681 candidate requires explicit opt-in and does not become verified.");
+        Require(policy.CanBindLocalServices(modulePath, module, "QueryApiImpl", query) &&
+                candidate.CanBindLocalServices(modulePath, module, "QueryApiImpl", query) &&
+                !candidateDisabled.CanBindLocalServices(modulePath, module, "QueryApiImpl", query) &&
+                !unknownOptIn.CanBindLocalServices(modulePath, module, "QueryApiImpl", query) &&
+                !candidate.CanObserve(modulePath, module, "QueryApiImpl", query),
+            "Candidate admission permits only local binding, not verified private observation.");
+        Require(!candidate.CanBindLocalServices(modulePath, module, "QueryApiImpl", query + 1) &&
+                !candidate.CanBindLocalServices(@"C:\authored\xgameruntime.dll", module, "QueryApiImpl", query) &&
+                !candidate.CanBindLocalServices(modulePath, module, "InitializeApiImpl", module + 0x17FB0),
+            "Candidate admission preserves module path, query export and RVA checks.");
+
         foreach (var export in exports)
         {
             var target = module + export.Offset;

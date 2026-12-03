@@ -102,6 +102,16 @@ The December 2 capture recorded the three-output decoration pass and two mip red
 
 Mandy's shader study provides a reference for pairing native programs with their pipeline records and for handling stage inputs that require signature evidence. Verify IRX's corresponding stages with GPU execution and readback after host compilation, then measure frame times in the title. [Mandy shader library study](https://github.com/ProjectLeonida/mandy/blob/main/docs/shader_library.md)
 
+### Color atlas material admission
+
+The December 3 capture completed BC7 encoding and the compressed mip copy before a color atlas draw rejected `0x18` in its final material record. To investigate a rejection like this, pair `constants.bin` and `materials.bin` from the atlas capture with the pixel program in the pipeline inventory. Trace each use of the material flag word in that program. For this shader, `0x18` has no effect. The translator keeps the original bits, validates the fields used by active effects, and reports an unsupported effect by name or bit mask.
+
+Material validation also has to follow the native loop. A layer can consume a following mask record outside the selected draw range. The packer accounts for the extra descriptor slot and uploads the exact record. The renderer binds its texture only if mask opacity calls for sampling. Clip edges use the original interpolated coordinates, while layer and mask sampling use their respective projective coordinates. Layer admission runs in linear time over the retained records within a fixed descriptor budget.
+
+Keep the atlas shader's typed constant buffer and separate vector load. Disassembling the original FXC output showed that it expanded a single dynamically addressed material read into comparisons against the whole buffer. The typed buffer retains direct indexing and preserves the same bytes and root binding. Check `dcl_constantbuffer` and the material loads in the generated DXBC when changing this layout. [HLSL shader model 5.1 resource binding](https://learn.microsoft.com/en-us/windows/win32/direct3d12/resource-binding-in-hlsl)
+
+Use `irx graphics-probe` to exercise the atlas shader with authored materials and read back the selected mip and its untouched neighbor. A captured table can verify that admission and packing preserve the original material bytes. Pixel readback on authored inputs and title execution answer separate questions. In particular, dither remains deliberately gated until its cosine-based alpha test matches guest results.
+
 ## Build-time ABI fallbacks
 
 ```mermaid

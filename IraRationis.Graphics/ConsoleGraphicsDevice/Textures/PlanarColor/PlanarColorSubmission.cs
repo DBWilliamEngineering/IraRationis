@@ -199,6 +199,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void PreparePlanarColorTextures(nint queue, PlanarColorTextureBinding[] textures, bool lookupEnabled,
         OrderedTextureUploads? ordered = null, bool texturesAreRead = true)
     {
+        uint uploadedMask = 0;
         for (var textureIndex = 0; textureIndex < textures.Length; textureIndex++)
         {
             var binding = textures[textureIndex];
@@ -226,9 +227,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             // producer cannot be repaired by reading potentially stale console pages.
             if (readiness == SampledTextureReadiness.Missing && !binding.DepthPlaneSubresource.HasValue &&
                 textureIndex != 3 && (resource->Description.Flags & 7U) == 0 &&
-                (HasEarlierPlanarColorHost(textures, textureIndex) ||
-                 UploadTextureTexture(queue, binding.Source.Resource, binding.Host, ordered)))
+                (HasUploadedSampledView(textures, textureIndex, uploadedMask) ||
+                 UploadSampledTextureView(queue, binding, ordered)))
             {
+                uploadedMask |= 1U << textureIndex;
                 continue;
             }
 
