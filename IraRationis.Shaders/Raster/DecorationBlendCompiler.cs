@@ -44,9 +44,13 @@ public static class DecorationBlendCompiler
     private const uint MirrorX = 0x00000400;
     private const uint MirrorY = 0x00000800;
     private const uint SecondaryPackedColor = 0x00400000;
+    // EABE3F77 writes targets 0 and 2 only. The normal source selector is
+    // not read by this native pixel program; keep it in the material record.
+    private const uint InactiveNormalTextureFlag = 0x00200000;
     // This tag is present in the authored case and is never read by this pixel program.
     private const uint UnusedMaterialTag = 0x01000000;
-    private const uint KnownMaterialFlags = MirrorX | MirrorY | SecondaryPackedColor | UnusedMaterialTag;
+    private const uint KnownMaterialFlags = MirrorX | MirrorY | SecondaryPackedColor |
+                                           InactiveNormalTextureFlag | UnusedMaterialTag;
     private const uint DependentMaskLayer = 4;
     private const int UploadHeaderBytes = 16;
 
@@ -246,17 +250,42 @@ public static class DecorationBlendCompiler
             var recordOffset = index * MaterialBytes;
             var layer = materials.Slice(recordOffset, MaterialBytes);
             var flags = Word(layer, MaterialFlagsOffset);
+            var unsupportedFlags = flags & ~KnownMaterialFlags;
             var opacity = Float(layer, PrimaryOpacityOffset);
 
-            if ((flags & ~KnownMaterialFlags) != 0 ||
-                !float.IsFinite(opacity) || opacity < 0 || !float.IsFinite(Float(layer, SaturationOffset)) ||
-                (Word(layer, PrimaryPaletteMiddleOffset) & PrimaryPaletteAlphaMask) == 0 ||
-                !Finite(layer, FirstEdgeOffset, EdgeWordCount) ||
-                !Finite(layer, ProjectionRowXOffset, 3) || !Finite(layer, ProjectionRowYOffset, 3) ||
+            if (unsupportedFlags != 0)
+            {
+                reason = $"material {index} unsupported flags=0x{unsupportedFlags:X8}; allFlags=0x{flags:X8}";
+
+                return false;
+            }
+
+            if (!float.IsFinite(opacity) || opacity < 0 || !float.IsFinite(Float(layer, SaturationOffset)))
+            {
+                reason = $"material {index} invalid opacity or saturation";
+
+                return false;
+            }
+
+            if ((Word(layer, PrimaryPaletteMiddleOffset) & PrimaryPaletteAlphaMask) == 0)
+            {
+                reason = $"material {index} unsupported primary palette alpha";
+
+                return false;
+            }
+
+            if (!Finite(layer, FirstEdgeOffset, EdgeWordCount))
+            {
+                reason = $"material {index} nonfinite edge data";
+
+                return false;
+            }
+
+            if (!Finite(layer, ProjectionRowXOffset, 3) || !Finite(layer, ProjectionRowYOffset, 3) ||
                 Float(layer, ProjectionDenominatorOffset) != 0 || Float(layer, ProjectionDenominatorOffset + 4) != 0 ||
                 Float(layer, ProjectionDenominatorOffset + 8) != 1)
             {
-                reason = $"material {index} unsupported flags=0x{flags:X8}, opacity, palette, projection or edge data";
+                reason = $"material {index} unsupported projection";
 
                 return false;
             }

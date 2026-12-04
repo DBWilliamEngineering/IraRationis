@@ -216,6 +216,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         const int layerCount = 2;
         const uint packedSecondary = 0x00400000;
+        const uint inactiveNormalTexture = 0x00200000;
         const uint red = 0xFF0000FF;
         const uint green = 0xFF00FF00;
         const uint yellow = 0xFF00FFFF;
@@ -240,7 +241,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             BinaryPrimitives.WriteUInt32LittleEndian(layer[DecorationBlendCompiler.SecondaryTextureOffset..],
                 DecorationBlendCompiler.LayerDescriptorStart + 1);
             BinaryPrimitives.WriteUInt32LittleEndian(layer[0x24..], index == 0 ? yellow : red);
-            BinaryPrimitives.WriteUInt32LittleEndian(layer[0x50..], sampledSecondary && index == 1 ? 0U : packedSecondary);
+            var flags = sampledSecondary && index == 1 ? 0U : packedSecondary;
+
+            if (index == 1)
+            {
+                flags |= inactiveNormalTexture;
+            }
+
+            BinaryPrimitives.WriteUInt32LittleEndian(layer[0x50..], flags);
             BinaryPrimitives.WriteUInt32LittleEndian(layer[0x60..], primaryColor);
             BinaryPrimitives.WriteUInt32LittleEndian(layer[0x64..], primaryColor);
             BinaryPrimitives.WriteUInt32LittleEndian(layer[0x68..], primaryColor);

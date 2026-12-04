@@ -19,6 +19,7 @@ internal static class DecorationBlendContracts
         const int secondaryPackedColor = 0x00400000;
         const int mirrorMaterialX = 0x00000400;
         const int unusedMaterialTag = 0x01000000;
+        const int normalTextureFlag = 0x00200000;
         const int unexpectedBlendMode = 0x04000000;
         var constants = new byte[DecorationBlendCompiler.ConstantBytes];
         var materials = new byte[layerCount * DecorationBlendCompiler.MaterialBytes];
@@ -67,6 +68,36 @@ internal static class DecorationBlendContracts
             throw new InvalidOperationException("Sparse blend sampled secondary or shared effects rejected.");
         }
 
+        // The sparse pass has no normal output. Preserve its flags and records,
+        // but do not let the normal selector affect secondary texture admission.
+        // Check all packed/sampled, mirror and unused-tag combinations.
+        for (var combination = 0; combination < 8; combination++)
+        {
+            var packed = (combination & 1) != 0;
+            var flags = normalTextureFlag | (packed ? secondaryPackedColor : 0) |
+                        ((combination & 2) != 0 ? mirrorMaterialX : 0) |
+                        ((combination & 4) != 0 ? unusedMaterialTag : 0);
+            Write(sampled, 0x50, (uint)flags);
+
+            if (DecorationBlendCompiler.NeedsSecondaryTexture(sampled) == packed ||
+                !DecorationBlendCompiler.TryPack(constants, materials, upload, out count, out _, out _, out _) ||
+                count != layerCount || !upload.AsSpan(16, materials.Length).SequenceEqual(materials))
+            {
+                throw new InvalidOperationException($"Sparse blend inactive normal selector failed: 0x{flags:X8}.");
+            }
+        }
+
+        Write(sampled, 0x50, normalTextureFlag | unexpectedBlendMode);
+        upload.AsSpan().Fill(byte.MaxValue);
+
+        if (DecorationBlendCompiler.TryPack(constants, materials, upload, out _, out _, out _, out var flagReason) ||
+            !flagReason.Contains("unsupported flags=0x04000000", StringComparison.Ordinal) ||
+            upload.AsSpan().IndexOfAnyExcept(byte.MaxValue) >= 0)
+        {
+            throw new InvalidOperationException("Sparse blend inactive normal selector weakened active flag validation.");
+        }
+
+        Write(sampled, 0x50, normalTextureFlag | mirrorMaterialX);
         Write(sampled, 0xBC, BitConverter.SingleToUInt32Bits(float.NaN));
         upload.AsSpan().Fill(0xFF);
 
