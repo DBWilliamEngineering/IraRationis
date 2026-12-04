@@ -26,6 +26,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const uint MaximumLightingLookupExtent = 256;
     private const uint LightingLookupRgba = (uint)DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT;
     private const uint LightingLookupRgb = HostTextureViewFormats.Rgb11Float;
+    private const uint LightingLookupRgUnorm = (uint)DXGI_FORMAT.DXGI_FORMAT_R16G16_UNORM;
     private const uint LightingLookupRg = (uint)DXGI_FORMAT.DXGI_FORMAT_R16G16_FLOAT;
     private const uint LightingLookupVertexTable = 1;
     private const uint LightingLookupPlacedSrv = 70;
@@ -47,7 +48,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (metadata is null || metadata.Shaders.Count != 2 ||
             !metadata.Shaders.Any(static shader => shader.Stage == 1 && shader.Hash == LightingLookupCompiler.VertexHash) ||
             metadata.Shaders.Find(static shader => shader.Stage == 2) is not { } pixel ||
-            LightingLookupCompiler.FindPixelProgram(pixel.Hash) is not { } program)
+            (LightingLookupCompiler.FindPixelProgram(pixel.Hash) ??
+             (Environment.GetEnvironmentVariable("IRX_ENABLE_EXPERIMENTAL_NATIVE_PIXEL_EXECUTION") == "1"
+                 ? NativeStraightLinePixelCompiler.FindOrTranslate(pixel.Hash, pixel.Container.Bytes)
+                 : null)) is not { } program)
         {
             return false;
         }
@@ -122,7 +126,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static uint GetLightingLookupFormat(LightingLookupProgram program)
     {
-        return program.ColorChannels == 3 ? LightingLookupRgb : LightingLookupRgba;
+        return program.ColorChannels switch
+        {
+            2 => LightingLookupRgUnorm,
+            3 => LightingLookupRgb,
+            _ => LightingLookupRgba
+        };
     }
 
     // The weighted GGX export has two live color terms; its other components
@@ -280,7 +289,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                                           D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_GREEN;
         var channels = format switch
         {
-            LightingLookupRg => rg,
+            LightingLookupRg or LightingLookupRgUnorm => rg,
             LightingLookupRgb => rgb,
             _ => D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL
         };

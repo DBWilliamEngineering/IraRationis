@@ -217,7 +217,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         EnsureShaderWorkbench();
 
         var lightingVertex = identity == LightingLookupCompiler.VertexHash;
-        var lightingPixel = LightingLookupCompiler.FindPixelProgram(identity);
+        var lightingPixel = LightingLookupCompiler.FindPixelProgram(identity) ??
+                            NativeStraightLinePixelCompiler.FindOrTranslate(identity, bytes);
         var lightingStage = lightingVertex || lightingPixel is not null;
 
         if (!lightingStage && !NativeBlockProgramCompiler.IsSupportedContainer(identity)
