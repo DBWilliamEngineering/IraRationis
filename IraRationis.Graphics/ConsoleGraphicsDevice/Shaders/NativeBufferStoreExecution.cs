@@ -7,10 +7,10 @@
 
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Commands.Models;
 using IraRationis.Graphics.Resources.Models;
+using IraRationis.Graphics.RootSignatures;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Shaders.Compute;
 using IraRationis.Shaders.Compute.Models;
@@ -21,10 +21,6 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private const string ScalarBufferStoreRoot = "6D7FD31D026631AB5C796B657D85159D02FA2ECB33A912BA8B2C1C88A1AD6159";
-    private const string IndexedBufferStoreRoot = "16A3165714A35EEA5D1771E8F422D254FE331DD9B8A262FAF6D70C5B1134849D";
-    private const int ScalarBufferStoreRootBytes = 1304;
-    private const int IndexedBufferStoreRootBytes = 1280;
     private const string OwnedBufferStoreBacking = "owned";
     private const int ZeroFillChunkBytes = 64 * 1024;
     private static readonly uint[] BufferStoreZeroes = new uint[ZeroFillChunkBytes / sizeof(uint)];
@@ -37,28 +33,16 @@ public static unsafe partial class ConsoleGraphicsDevice
             return null;
         }
 
-        var root = RootSignatureBlob(pipeline.Root);
-
-        if (root.Length is not (ScalarBufferStoreRootBytes or IndexedBufferStoreRootBytes))
-        {
-            return null;
-        }
-
-        var rootHash = Convert.ToHexString(SHA256.HashData(root));
-
-        if (rootHash is not (ScalarBufferStoreRoot or IndexedBufferStoreRoot))
-        {
-            return null;
-        }
-
         var decoded = NativeBufferStoreCompiler.Translate(pipeline.Shader.Bytes);
-        return decoded is { } plan && MatchesBufferStoreRoot(plan, rootHash) ? plan : null;
+
+        return decoded is { } plan && MatchesBufferStoreRoot(plan, RootSignatureBlob(pipeline.Root)) ? plan : null;
     }
 
-    private static bool MatchesBufferStoreRoot(NativeBufferStorePlan plan, string rootHash)
+    private static bool MatchesBufferStoreRoot(NativeBufferStorePlan plan, ReadOnlySpan<byte> root)
     {
-        // The serialized register numbers and console-native resource ordinals have different meanings.
-        return rootHash == (plan.Indexed ? IndexedBufferStoreRoot : ScalarBufferStoreRoot);
+        // RTS0 validates the argument slots. The native binding supplies the console table byte offset.
+        return RootDescriptorResolver.HasSingleComputeUavTable(root, plan.Output.Slot,
+            plan.Indexed ? NativeBufferStorePlan.CountRootSlot : null);
     }
 
     private static bool TryRecordNativeBufferStore(nint list, RecordedCommandState state, ComputePipelineState pipeline,
@@ -116,14 +100,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             return state.Constants.Count == 0;
         }
 
-        if (state.Constants.Count != 1 ||
-            !state.Constants.TryGetValue(NativeBufferStorePlan.CountRootSlot, out var words) || words.Length == 0)
-        {
-            return false;
-        }
-
-        count = words[0];
-        return true;
+        return state.Constants.Count == 1 && state.TryGetFirstConstant(NativeBufferStorePlan.CountRootSlot, out count);
     }
 
     private static bool TryResolveNativeBufferStoreTarget(ulong handle, NativeBufferStorePlan plan, out CpuBufferView view)
@@ -204,7 +181,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         while (wordCount != 0)
         {
             var count = Math.Min(wordCount, BufferStoreZeroes.Length);
+
             WriteGuestBufferWords(address, BufferStoreZeroes.AsSpan(0, count));
+
             address += (ulong)count * sizeof(uint);
             wordCount -= count;
         }

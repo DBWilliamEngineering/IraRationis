@@ -150,6 +150,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryGetLightingLookupFormat(GraphicsPipelineMetadata metadata,
         LightingLookupProgram program, out uint format)
     {
+        return TryReadSingleColorTargetFormat(metadata, out format) && SupportsLightingLookupFormat(program, format);
+    }
+
+    private static bool TryReadSingleColorTargetFormat(GraphicsPipelineMetadata metadata, out uint format)
+    {
         const uint renderTargetFormatsKind = 15;
         const int renderTargetRecordBytes = 40;
         const int renderTargetCountOffset = 36;
@@ -182,7 +187,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             found = true;
         }
 
-        return found && SupportsLightingLookupFormat(program, format);
+        return found;
     }
 
     private static bool RejectLightingLookup(string reason)

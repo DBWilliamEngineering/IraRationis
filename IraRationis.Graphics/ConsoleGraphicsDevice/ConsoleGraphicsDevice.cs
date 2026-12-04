@@ -1154,7 +1154,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var allocator = ChildTable(24);
 
         allocator[8] = (nint)(delegate* unmanaged[Stdcall]<nint, int>)&AllocatorReset;
-        allocator[9] = AllocationCallbackAddress;
+        allocator[AllocatorCallbackSlot] = AllocationCallbackAddress;
 
         _allocatorTable = (nint)allocator;
 

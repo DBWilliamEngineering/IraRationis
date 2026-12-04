@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * @file PipelineInventory.cs
+ * @description Records the guest shader programs, serialized root layouts, and translation capabilities seen by IRX.
+ * @author Damon William
+ * @date 2026-11-29
+ * @details Deduplicates captured blobs by content and bounds the inventory's file count and total byte size.
+ */
 
 using System.Globalization;
 using System.Security.Cryptography;
@@ -57,6 +63,7 @@ public static partial class ConsoleGraphicsDevice
                 }
 
                 Directory.CreateDirectory(PipelineInventoryDirectory);
+
                 var signature = IsRootSignature(root) ? RootSignatureBlob(root) : ReadOnlySpan<byte>.Empty;
                 var rootHash = signature.IsEmpty ? "none" : Convert.ToHexString(SHA256.HashData(signature));
 
@@ -86,11 +93,13 @@ public static partial class ConsoleGraphicsDevice
 
                 // A distinct root signature is a distinct binding contract.
                 var detail = "unparsed";
+
                 IReadOnlyList<NativeProgram> programs = [];
 
                 try
                 {
                     programs = NativeProgramReader.Read(ShaderContainer.Parse(bytes));
+
                     detail = string.Join(";", programs.Select(p =>
                         $"{p.Stage}:wave{(p.Wave64 ? 64 : 32)}:code{p.Code.Length}:resources{p.UsedResources.Length / 20}:"
                         +
@@ -103,7 +112,9 @@ public static partial class ConsoleGraphicsDevice
                     detail = "parse-refused:" + exception.GetType().Name;
                 }
 
-                var capability = ClassifyInventoriedShader(kind, hash, rootHash, programs);
+                var capability =
+                    ClassifyInventoriedShader(kind, hash, rootHash, signature, programs);
+
                 var manifest = Path.Combine(PipelineInventoryDirectory, "manifest-r24.tsv");
 
                 if (!File.Exists(manifest))
@@ -114,6 +125,7 @@ public static partial class ConsoleGraphicsDevice
 
                 File.AppendAllText(manifest, string.Create(CultureInfo.InvariantCulture,
                     $"{kind}\t{hash}\t{rootHash}\t{bytes.Length}\t{detail}\t{capability}\n"));
+
                 InventoriedShaders.Add((kind, hash, rootHash));
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
@@ -125,19 +137,27 @@ public static partial class ConsoleGraphicsDevice
         }
     }
 
-    private static string ClassifyInventoriedShader(string kind, string hash, string rootHash,
+    private static string ClassifyInventoriedShader(string kind, string hash, string rootHash, ReadOnlySpan<byte> root,
         IReadOnlyList<NativeProgram> programs)
     {
         if (kind == "compute")
         {
-            if (rootHash == HeapRelocationProgram.RootHash && HeapRelocationProgram.IsSupportedContainer(hash))
+            if (programs is [var program] && NativeBufferStoreCompiler.TryDecode(program, out var store) &&
+                MatchesBufferStoreRoot(store, root))
             {
-                return "heap-relocation-workgroup";
+                return store.Typed ? "native-typed-buffer-store" : "native-raw-buffer-store";
             }
 
-            if (rootHash == HeapCompactionProgram.RootHash && HeapCompactionProgram.IsSupportedContainer(hash))
+            switch (rootHash)
             {
-                return "heap-compaction-workgroup";
+                case HeapRelocationProgram.RootHash
+                    when HeapRelocationProgram.IsSupportedContainer(hash):
+
+                    return "heap-relocation-workgroup";
+                case HeapCompactionProgram.RootHash
+                    when HeapCompactionProgram.IsSupportedContainer(hash):
+
+                    return "heap-compaction-workgroup";
             }
 
             if (RawBufferCoalescingCompiler.IsSupportedContainer(hash) && rootHash == RawBufferCoalescingCompiler.RootHash)
@@ -211,16 +231,20 @@ public static partial class ConsoleGraphicsDevice
 
     private static void WriteInventoryBlob(string hash, string extension, ReadOnlySpan<byte> bytes)
     {
-        if (InventoryBlobs.Add(hash + extension))
+        if (!InventoryBlobs.Add(hash + extension))
         {
-            File.WriteAllBytes(Path.Combine(PipelineInventoryDirectory!, hash + extension), bytes.ToArray());
-            _inventoryBytes += bytes.Length;
+            return;
         }
+
+        File.WriteAllBytes(Path.Combine(PipelineInventoryDirectory!, hash + extension), bytes.ToArray());
+
+        _inventoryBytes += bytes.Length;
     }
 
     private static void StopPipelineInventory(string reason)
     {
         _inventoryStopped = true;
+
         Console.Error.WriteLine($"[graphics] IRX-GFX-R19 INVENTORY STOPPED: {reason}; " +
                                 $"shaderStages={InventoriedShaders.Count}; bytes={_inventoryBytes}.");
     }

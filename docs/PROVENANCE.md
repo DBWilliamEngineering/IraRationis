@@ -143,6 +143,8 @@ A first appearance in IRX history is not proof of independent authorship. Compar
 
 The November 27 baseline scan found 100 source files with matching Victory or ztrx port and adaptation notices. The count is an index for file-by-file review. Start with related clusters so an ABI change can be validated end to end. For each replacement, capture the existing behavior in fixtures, implement against the ABI and platform contracts, and record the lineage of any data it still uses. `HostPolicy.cs` is the first slice. Its new implementation preserves the existing module policy and uses a concurrent cache for successful loads, with serialization on cache misses. The default allowlist retains the original data attribution.
 
+On December 4, IRX replaced the command-state registration and argument recording in `CommandState.cs` with a managed recorder and a typed ABI entry table. The guest list slot layout in IRX was originally adapted from DexNom/VIctory, `crates/victory-gpu/src/list.rs` and `crates/victory-gpu/src/object.rs`. The replacement uses that existing guest ABI contract and exercises both vtable layouts in an authored probe. The repository license continues to govern this source. [D3D12 command-list interface](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nn-d3d12-id3d12graphicscommandlist)
+
 ```powershell
 rg -l '^(//|#) (Port of|Adapted from|Layout and addressing adapted from).*([Zz]ettrox|[Vv]ictory|[Zz]trx)' `
     -g '*.cs' -g '*.cpp' -g '*.h' -g '*.ps1'

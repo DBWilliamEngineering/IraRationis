@@ -128,6 +128,22 @@ Set `IRX_HEAP_RELOCATION_PROBE_SHADER` alongside the compaction fixture to exerc
 
 Mandy's shader study provides a reference for pairing native programs with their pipeline records and for handling stage inputs that require signature evidence. Verify IRX's corresponding stages with GPU execution and readback after host compilation, then measure frame times in the title. [Mandy shader library study](https://github.com/ProjectLeonida/mandy/blob/main/docs/shader_library.md)
 
+### L.A.U.R.E.N. graphics translation
+
+The December 4 09:21 capture completed the indirect VFX heap relocation, then reached two meshlet initialization shaders. The first writes one unsigned word. The other computes a global lane index and clears the prefix selected by the guest's inline count and dispatch dimensions. The same decoder recognizes constant raw stores used to initialize dispatch arguments. It requires the scalar descriptor load and wait, supported addressing and stores, and the expected control flow. [AMD RDNA 2 instruction reference](https://gpuopen.com/download/rdna2-shader-instruction-set-architecture.pdf)
+
+The shader decoder, root layout, and live UAV each prove a different part of the operation. The native shader's binding identifies the guest table byte offset. The serialized D3D12 root signature independently proves a compute-visible table with a single UAV and, for the indexed form, one inline constant word. The runtime separately checks that the count word was written, snapshots its value, and checks the live view format, extent and CPU backing. The captured scalar root has an SRV range before the UAV in the desktop descriptor layout, so using the desktop descriptor index for the console table would resolve the wrong slot. [D3D12 resource binding specification](https://microsoft.github.io/DirectX-Specs/d3d/ResourceBinding.html)
+
+Preparation is cached per compute pipeline for this store family. Recording retains the resource and queues its write, and submission rechecks the view and backing after earlier work. The indexed path makes one linear pass over the written bytes with a shared 64 KiB zero block. The store admits CPU-authoritative backing and validates the write extent against the UAV view. The pipeline inventory reports this structural eligibility as `native-typed-buffer-store` or `native-raw-buffer-store`. Title log entries marked `IRX-BUFFER-STORE COMPLETED` confirm actual publication.
+
+Set `IRX_BUFFER_STORE_PROBE_DIR` to the December 4 09:21 `pipeline-inventory` directory and run `irx graphics-probe`. The replay covers both captured clears, two raw argument initializers, and the same scalar shader paired with a different valid root signature. It compares the whole authored buffer before and after submission and checks that later root-constant changes cannot affect the recorded dispatch.
+
+### L.A.U.R.E.N. instruction profiling
+
+Run `irx instruction-profile <title-log> <report-directory>` on a capture made with `IRX_VEH_PROFILE=1`. The report uses the largest checkpoint for each thread and opcode as a lower bound on emulations. `instruction-sites.tsv` gives the image-relative locations at sampled checkpoints. Use a CPU sampling trace from the same run to measure time at those locations.
+
+The December 4 09:21 baseline records at least 65,536 emulations each of `MONITORX` and `MWAITX` on one thread. For ANEE, examine the guest loop around those two sites and identify how it rechecks its predicate, times out and handles wakeups. Compare the same startup or loading phase across runs before selecting a replacement. [AMD64 instruction reference](https://docs.amd.com/v/u/en-US/24594_3.37)
+
 ### Color atlas material admission
 
 The December 3 capture completed BC7 encoding and the compressed mip copy before a color atlas draw rejected `0x18` in its final material record. To investigate a rejection like this, pair `constants.bin` and `materials.bin` from the atlas capture with the pixel program in the pipeline inventory. Trace each use of the material flag word in that program. For this shader, `0x18` has no effect. The translator keeps the original bits, validates the fields used by active effects, and reports an unsupported effect by name or bit mask.
@@ -137,6 +153,16 @@ Material validation also has to follow the native loop. A layer can consume a fo
 Keep the atlas shader's typed constant buffer and separate vector load. Disassembling the original FXC output showed that it expanded a single dynamically addressed material read into comparisons against the whole buffer. The typed buffer retains direct indexing and preserves the same bytes and root binding. Check `dcl_constantbuffer` and the material loads in the generated DXBC when changing this layout. [HLSL shader model 5.1 resource binding](https://learn.microsoft.com/en-us/windows/win32/direct3d12/resource-binding-in-hlsl)
 
 Use `irx graphics-probe` to exercise the atlas shader with authored materials and read back the selected mip and its untouched neighbor. A captured table can verify that admission and packing preserve the original material bytes. Pixel readback on authored inputs and title execution answer separate questions. In particular, dither remains deliberately gated until its cosine-based alpha test matches guest results.
+
+### Separable texture filtering
+
+The December 4 10:21 capture reaches a three-vertex texture filter after the decoration material pass. The pass reads a single source mip and writes a separate sRGB target mip. Both runs loaded the same filter pair. The 09:21 run reported later heap and meshlet work before it stopped, while the 10:21 log records this draw as its first failure.
+
+The console table has a placed structured view of `(offset, weight)` pairs, the sampled texture view and a constant buffer. The pixel program loads the signed tap count, texture-coordinate step and explicit LOD. It samples two positions per tap with clamped bilinear filtering. The RGB variant accumulates weighted color and exports opaque alpha. The RGBA variant also weights color by sample alpha and divides by the accumulated alpha before packing its output. [AMD RDNA 2 instruction reference](https://gpuopen.com/download/rdna2-shader-instruction-set-architecture.pdf)
+
+The scalar verifier proves the loads, bounded loop and sampler. Vector lowering tracks register definitions, interpolation and image waits before emitting equivalent HLSL. Both axes and color variants share the compiler. At submission, IRX gathers the bounded tap prefix, checks the source writer and non-aliasing backing, then uses the live sRGB SRV and RTV. It publishes only the written mip and preserves the diagnostic status of any input producer. Preparation is cached per pipeline. Execution uses constant scratch and performs two texture samples per tap per pixel. [D3D12 subresources](https://learn.microsoft.com/en-us/windows/win32/direct3d12/subresources)
+
+With `IRX_SEPARABLE_FILTER_FIXTURES` pointing to the local archived stages and captured PSO, the graphics probe exercises both axes and both color variants. It verifies the guest draw, byte-range admission, late source production, mip-local ownership and a GPU readback of a nonuniform image. The CPU reference includes sRGB conversion, bilinear interpolation and alpha weighting. A tolerance of two 8-bit channel values covers rounding between the host render target and the reference.
 
 ### Procedural lighting lookup
 

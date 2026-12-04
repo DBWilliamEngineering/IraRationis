@@ -144,12 +144,14 @@ public static class NativeBufferStoreCompiler
         plan = new NativeBufferStorePlan(output, indexed, typed, typed ? 1 : words, values[0],
             !typed && words > 1 ? values[1] : 0, !typed && words > 2 ? values[2] : 0,
             !typed && words > 3 ? values[3] : 0);
+
         return true;
     }
 
     private static bool TryReadBindings(NativeProgram program, bool indexed, out NativeResourceBinding output)
     {
         output = default;
+
         var expectedBytes = (indexed ? 2 : 1) * NativeBindingBytes;
 
         if (program.UsedResources.Length != expectedBytes || program.RootLayout.Length != expectedBytes)
@@ -159,8 +161,11 @@ public static class NativeBufferStoreCompiler
 
         try
         {
-            var resources = NativeBindingMetadata.ReadArchiveResources(program.UsedResources);
+            var resources =
+                NativeBindingMetadata.ReadArchiveResources(program.UsedResources);
+
             var roots = NativeBindingMetadata.ReadArchiveRoots(program.RootLayout);
+
             output = resources[0];
 
             if (output is not
@@ -173,11 +178,18 @@ public static class NativeBufferStoreCompiler
                 return false;
             }
 
-            return !indexed || resources[1] is
-                {
-                    Kind: ConstantKind, RootKind: InlineConstantRootKind, TableDword: 0, ShapeOrStride: 0,
-                    DescriptorDwords: 4, UserData: CountUserDataRegister, Slot: NativeBufferStorePlan.CountRootSlot
-                } && MatchesRoot(resources[1], roots[1]);
+            return !indexed ||
+                   (resources[1] is
+                   {
+                       Kind: ConstantKind,
+                       RootKind: InlineConstantRootKind,
+                       TableDword: 0,
+                       ShapeOrStride: 0,
+                       DescriptorDwords: 4,
+                       UserData: CountUserDataRegister,
+                       Slot: NativeBufferStorePlan.CountRootSlot
+                   }
+                    && MatchesRoot(resources[1], roots[1]));
         }
         catch (InvalidDataException)
         {
@@ -197,8 +209,10 @@ public static class NativeBufferStoreCompiler
         var index = instructions[0];
         var compare = instructions[1];
         var branch = instructions[2];
+
         indexRegister = index.Word0 & VectorRegisterMask;
-        var indexOperands = ThreadGroupXRegister | ((InlineZero + GroupWidthShift) << 9) | (ThreadIdRegister << 18);
+
+        const uint indexOperands = ThreadGroupXRegister | ((InlineZero + GroupWidthShift) << 9) | (ThreadIdRegister << 18);
 
         return index is { Encoding: Gfx10Encoding.Vop3, Opcode: ShiftAddU32, Bytes: 8 } &&
                (index.Word0 & 0xFF00U) == 0 && index.Word1 == indexOperands &&
@@ -215,7 +229,9 @@ public static class NativeBufferStoreCompiler
         firstRegister = 0;
         words = 0;
         typed = false;
+
         var tableReady = false;
+        var descriptorReady = false;
         var descriptorRegister = -1;
         var initializedRegisters = 0U;
 
@@ -225,6 +241,7 @@ public static class NativeBufferStoreCompiler
             {
                 case { Word0: MoveTableHighZero, Bytes: 4 } when !tableReady:
                     tableReady = true;
+
                     break;
 
                 case { Encoding: Gfx10Encoding.Smem, Opcode: 2, Bytes: 8 } when tableReady && descriptorRegister < 0:
@@ -257,9 +274,11 @@ public static class NativeBufferStoreCompiler
 
                     registers[(int)register] = value;
                     initializedRegisters |= 1U << (int)register;
+
                     break;
 
                 case { Word0: WaitForScalarMemory, Bytes: 4 } when descriptorRegister >= 0:
+                    descriptorReady = true;
                     break;
 
                 default:
@@ -269,8 +288,10 @@ public static class NativeBufferStoreCompiler
 
         var store = instructions[^1];
         var expectedAddressFlags = indexed ? BufferIndexEnabled : 0U;
+
         firstRegister = (int)((store.Word1 >> 8) & VectorRegisterMask);
         typed = store.Opcode == FormattedStoreFour && output.ShapeOrStride == sizeof(uint);
+
         words = typed ? 4 : store.Opcode switch
         {
             StoreDword => 1,
@@ -280,7 +301,7 @@ public static class NativeBufferStoreCompiler
             _ => 0
         };
 
-        if (descriptorRegister < 0 || store is not { Encoding: Gfx10Encoding.Mubuf, Bytes: 8 } ||
+        if (!descriptorReady || store is not { Encoding: Gfx10Encoding.Mubuf, Bytes: 8 } ||
             store.Word0 != (BufferInstruction | ((uint)store.Opcode << BufferOpcodeShift) | expectedAddressFlags) ||
             (store.Word1 & VectorRegisterMask) != indexRegister || (store.Word1 >> 24) != InlineZero ||
             ((store.Word1 >> 16) & VectorRegisterMask) * 4 != descriptorRegister ||
@@ -291,6 +312,7 @@ public static class NativeBufferStoreCompiler
         }
 
         var required = ((1U << words) - 1) << firstRegister;
+
         return (initializedRegisters & required) == required;
     }
 
@@ -301,7 +323,9 @@ public static class NativeBufferStoreCompiler
 
         if (instruction.Bytes == 8 && selector == LiteralSelector)
         {
-            word = BinaryPrimitives.ReadUInt32LittleEndian(body[(instruction.Offset + sizeof(uint))..]);
+            word =
+                BinaryPrimitives.ReadUInt32LittleEndian(body[(instruction.Offset + sizeof(uint))..]);
+
             return true;
         }
 
@@ -310,7 +334,11 @@ public static class NativeBufferStoreCompiler
             return false;
         }
 
-        word = selector <= InlinePositiveLimit ? selector - InlineZero : unchecked(InlinePositiveLimit - selector);
+        word =
+            selector <= InlinePositiveLimit
+                ? selector - InlineZero
+                : unchecked(InlinePositiveLimit - selector);
+
         return true;
     }
 

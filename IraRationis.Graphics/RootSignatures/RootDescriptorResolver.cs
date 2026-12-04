@@ -11,6 +11,10 @@ internal static class RootDescriptorResolver
     private const uint MaximumParameters = 64;
     private const uint MaximumRanges = 4096;
     private const ulong MaximumDescriptors = 1UL << 32;
+    private const uint AllShaderVisibility = 0;
+    private const uint DescriptorTableParameter = 0;
+    private const uint ConstantWordsParameter = 1;
+    private const uint UavRange = 1;
 
     private static uint Word(ReadOnlySpan<byte> bytes, int offset)
     {
@@ -99,6 +103,14 @@ internal static class RootDescriptorResolver
             return false;
         }
 
+        return TryResolveTable(root, kind, register, space, visibility, out binding);
+    }
+
+    private static bool TryResolveTable(ReadOnlySpan<byte> root, uint kind, uint register, uint space,
+        uint visibility, out RootTableBinding binding)
+    {
+        binding = default;
+
         var version = Word(root, 0);
         var count = Word(root, 4);
         var parameters = Word(root, 8);
@@ -119,7 +131,11 @@ internal static class RootDescriptorResolver
             var stage = Word(entry, 4);
             var body = Word(entry, 8);
 
-            if (stage > 7 || type > 4 || !Fits(root, body, type == 1 || (type != 0 && version == 2) ? 12UL : 8UL))
+            if (stage > 7
+                || type > 4
+                || !Fits(root, body, type == 1 || (type != 0 && version == 2)
+                    ? 12UL
+                    : 8UL))
             {
                 return false;
             }
@@ -133,7 +149,9 @@ internal static class RootDescriptorResolver
             var ranges = Word(table, 0);
             var offset = Word(table, 4);
 
-            if (ranges == 0 || ranges > remaining || !Fits(root, offset, (ulong)ranges * (uint)rangeBytes))
+            if (ranges == 0
+                || ranges > remaining
+                || !Fits(root, offset, (ulong)ranges * (uint)rangeBytes))
             {
                 return false;
             }
@@ -163,6 +181,7 @@ internal static class RootDescriptorResolver
 
                 var start =
                     explicitOffset == uint.MaxValue ? next : explicitOffset;
+
                 // Conservative: ordered nonoverlapping table ranges, no range after an unbounded range.
                 var length =
                     descriptors == uint.MaxValue ? MaximumDescriptors - start : descriptors;
@@ -198,12 +217,83 @@ internal static class RootDescriptorResolver
                     return false;
                 }
 
-                binding = new RootTableBinding(parameter, (uint)(start + delta), rangeKind);
+                binding =
+                    new RootTableBinding(parameter, (uint)(start + delta), rangeKind);
+
                 matched = true;
             }
         }
 
         return matched;
+    }
+
+    internal static bool HasSingleComputeUavTable(ReadOnlySpan<byte> blob, uint tableSlot, uint? constantSlot)
+    {
+        var parameterCount = constantSlot.HasValue ? 2U : 1U;
+
+        if (!TryGetRoot(blob, out var root) || !AllowsStage(root, AllShaderVisibility) ||
+            Word(root, 4) != parameterCount ||
+            !TryReadComputeParameter(root, tableSlot, DescriptorTableParameter, 8, out var table) ||
+            (constantSlot is { } slot && (!TryReadComputeParameter(root, slot, ConstantWordsParameter, 12,
+                out var constants) || Word(constants, 8) != 1)))
+        {
+            return false;
+        }
+
+        var ranges = Word(table, 0);
+        var offset = Word(table, 4);
+        var rangeBytes = Word(root, 0) == 1 ? 20U : 24U;
+
+        if (ranges is 0 or > MaximumRanges || !Fits(root, offset, (ulong)ranges * rangeBytes))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> uav = default;
+
+        for (var index = 0U; index < ranges; index++)
+        {
+            var range = root[(int)(offset + index * rangeBytes)..];
+
+            if (Word(range, 0) != UavRange)
+            {
+                continue;
+            }
+
+            if (!uav.IsEmpty || Word(range, 4) != 1)
+            {
+                return false;
+            }
+
+            uav = range;
+        }
+
+        return !uav.IsEmpty && TryResolveTable(root, UavRange, Word(uav, 8), Word(uav, 12), AllShaderVisibility,
+            out var binding) && binding.Parameter == tableSlot;
+    }
+
+    private static bool TryReadComputeParameter(ReadOnlySpan<byte> root, uint slot, uint type, uint length,
+        out ReadOnlySpan<byte> data)
+    {
+        data = default;
+        var parameters = Word(root, 8);
+
+        if (slot >= Word(root, 4) || !Fits(root, parameters, (slot + 1UL) * 12))
+        {
+            return false;
+        }
+
+        var entry = root[(int)(parameters + slot * 12)..];
+        var body = Word(entry, 8);
+
+        if (Word(entry, 0) != type || Word(entry, 4) != AllShaderVisibility || !Fits(root, body, length))
+        {
+            return false;
+        }
+
+        data = root.Slice((int)body, (int)length);
+
+        return true;
     }
 
     internal static bool TryAddress(RootTableBinding binding, ulong tableBase, uint stride, out ulong address)
@@ -278,11 +368,6 @@ internal static class RootDescriptorResolver
             var rangeBytes = version == 1 ? 20 : 24;
             var root = new byte[64 + rangeBytes * 3];
 
-            void Write(int at, uint value)
-            {
-                BinaryPrimitives.WriteUInt32LittleEndian(root.AsSpan(at), value);
-            }
-
             Write(0, version);
             Write(4, 2);
             Write(8, 24);
@@ -308,20 +393,6 @@ internal static class RootDescriptorResolver
             Write(third + 4, 1);
             Write(third + 8, 255);
             Write(third + 12, 1);
-
-            byte[] Wrap()
-            {
-                var blob = new byte[44 + root.Length];
-                "DXBC"u8.CopyTo(blob);
-                "RTS0"u8.CopyTo(blob.AsSpan(36));
-                BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(24), (uint)blob.Length);
-                BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(28), 1);
-                BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(32), 36);
-                BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(40), (uint)root.Length);
-                root.CopyTo(blob, 44);
-
-                return blob;
-            }
 
             var bytes = Wrap();
 
@@ -367,8 +438,11 @@ internal static class RootDescriptorResolver
             }
 
             Write(20, 0);
+
             var samplerOffset = root.Length;
+
             Array.Resize(ref root, samplerOffset + 52);
+
             Write(12, 1);
             Write(16, (uint)samplerOffset);
             Write(samplerOffset + 4, 3);
@@ -387,6 +461,28 @@ internal static class RootDescriptorResolver
             if (HasPointClampSampler(Wrap(), 0, 0, 5))
             {
                 throw new InvalidOperationException("Wrap sampler mistaken for point/clamp sampler.");
+            }
+
+            continue;
+
+            void Write(int at, uint value)
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(root.AsSpan(at), value);
+            }
+
+            //Loc Func Wrap
+            byte[] Wrap()
+            {
+                var blob = new byte[44 + root.Length];
+                "DXBC"u8.CopyTo(blob);
+                "RTS0"u8.CopyTo(blob.AsSpan(36));
+                BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(24), (uint)blob.Length);
+                BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(28), 1);
+                BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(32), 36);
+                BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(40), (uint)root.Length);
+                root.CopyTo(blob, 44);
+
+                return blob;
             }
         }
 

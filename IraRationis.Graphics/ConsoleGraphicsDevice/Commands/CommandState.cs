@@ -1,32 +1,22 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// ABI adapted from DexNom/VIctory crates/victory-gpu/src/list.rs and object.rs.
+/*
+ * @file CommandState.cs
+ * @description Records and owns the state of a guest graphics command list.
+ * @author Damon William
+ * @date 2026-12-04
+ * @details Keeps root arguments and resource references alive for deferred command submission until reset or release.
+ */
 
 using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Commands.Models;
-using IraRationis.Graphics.Device.Models;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private const uint MaximumRootParameters = 64;
-    private const uint MaximumRootWords = 64;
     private const uint MaximumVertexViews = 32;
     private static readonly ConcurrentDictionary<nint, RecordedCommandState> CommandStates = new();
-
-    private static readonly int[] CommandStateSlots =
-        [25, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 50];
-
-    private static nint AllocationCallbackAddress
-    {
-        get
-        {
-            return (nint)(delegate* unmanaged[Stdcall]<int>)&AcceptAllocatorCallback;
-        }
-    }
 
     private static RecordedCommandState StateFor(nint self)
     {
@@ -140,7 +130,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void BindTableCore(nint self, uint slot, ulong handle, bool compute)
     {
-        if (slot >= MaximumRootParameters)
+        if (slot >= RecordedRootState.MaximumParameters)
         {
             Environment.FailFast("[graphics] Root descriptor table index exceeds supported limit.");
         }
@@ -150,7 +140,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void BindConstantsCore(nint self, uint slot, uint count, uint* values, uint offset, bool compute)
     {
-        if (slot >= MaximumRootParameters || offset > MaximumRootWords || count > MaximumRootWords - offset ||
+        if (slot >= RecordedRootState.MaximumParameters || offset > RecordedRootState.MaximumConstantWords ||
+            count > RecordedRootState.MaximumConstantWords - offset ||
             (count != 0 && values == null))
         {
             Environment.FailFast("[graphics] Invalid root constants range.");
@@ -161,21 +152,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             return;
         }
 
-        var constants = RootFor(StateFor(self), compute).Constants;
+        var binding = RootFor(StateFor(self), compute);
 
-        if (!constants.TryGetValue(slot, out var words))
-        {
-            words = new uint[MaximumRootWords];
-
-            constants.Add(slot, words);
-        }
-
-        new ReadOnlySpan<uint>(values, (int)count).CopyTo(words.AsSpan((int)offset));
+        binding.SetConstants(slot, (int)offset, new ReadOnlySpan<uint>(values, (int)count));
     }
 
     private static void BindViewCore(nint self, uint slot, ulong address, bool compute, uint kind)
     {
-        if (slot >= MaximumRootParameters)
+        if (slot >= RecordedRootState.MaximumParameters)
         {
             Environment.FailFast("[graphics] Root view index exceeds supported limit.");
         }
@@ -183,32 +167,16 @@ public static unsafe partial class ConsoleGraphicsDevice
         RootFor(StateFor(self), compute).Views[slot] = (kind, address);
     }
 
-    // Both VIctory and DexNom ignore this console command allocator setting.
-    // Windows x64 permits extra unused integer arguments. No callback is invoked.
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int AcceptAllocatorCallback()
+    private static void BindDescriptorHeapsCore(nint self, ReadOnlySpan<nint> heaps)
     {
-        return 0;
-    }
+        var state = StateFor(self);
 
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordPipeline(nint self, nint pipeline)
-    {
-        BindPipelineCore(self, pipeline);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordDescriptorHeaps(nint self, uint count, nint* heaps)
-    {
-        if (count > 2 || (count != 0 && heaps == null))
+        if (heaps.SequenceEqual(state.Heaps))
         {
-            Environment.FailFast("[graphics] Invalid shader descriptor heap count.");
+            return;
         }
 
-        var state = StateFor(self);
-        var next = new ReadOnlySpan<nint>(heaps, (int)count).ToArray();
-
-        foreach (var heap in next)
+        foreach (var heap in heaps)
         {
             if (!IsDescriptorHeap(heap))
             {
@@ -218,311 +186,84 @@ public static unsafe partial class ConsoleGraphicsDevice
             state.RetainObject(heap);
         }
 
-        if (state.Heaps.AsSpan().SequenceEqual(next))
+        state.Graphics.Tables.Clear();
+        state.Compute.Tables.Clear();
+        state.Heaps = heaps.ToArray();
+    }
+
+    private static void BindIndexBufferCore(nint self, RecordedBufferView? buffer)
+    {
+        StateFor(self).Index = buffer;
+    }
+
+    private static void BindVertexBuffersCore(nint self, uint firstSlot, uint count,
+        ReadOnlySpan<RecordedBufferView> views)
+    {
+        var vertices = StateFor(self).Vertices;
+
+        if (views.IsEmpty)
         {
+            for (var index = 0U; index < count; index++)
+            {
+                _ = vertices.Remove(firstSlot + index);
+            }
+
             return;
         }
 
-        state.Compute.Tables.Clear();
-
-        state.Graphics.Tables.Clear();
-
-        state.Heaps = next;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordIndexBuffer(nint self, RecordedBufferView* view)
-    {
-        StateFor(self).Index = view == null ? null : *view;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordVertexBuffers(nint self, uint start, uint count, RecordedBufferView* views)
-    {
-        if (start > MaximumVertexViews || count > MaximumVertexViews - start)
+        for (var index = 0; index < views.Length; index++)
         {
-            Environment.FailFast("[graphics] Invalid vertex buffer range.");
+            vertices[firstSlot + (uint)index] = views[index];
         }
+    }
 
+    private static void BindRenderTargetsCore(nint self, int count, ReadOnlySpan<ulong> handles,
+        bool contiguous, ulong? depth)
+    {
         var state = StateFor(self);
+        var targets = count == 0 ? Array.Empty<ulong>() : new ulong[count];
 
-        for (var index = 0U; index < count; index++)
+        if (contiguous && count > 0)
         {
-            if (views == null)
-            {
-                _ = state.Vertices.Remove(start + index);
-            }
-            else
-            {
-                state.Vertices[start + index] = views[index];
-            }
-        }
-    }
+            const uint renderTargetHeapKind = 2;
+            var first = handles[0];
+            var stride = (ulong)DescriptorStride(renderTargetHeapKind);
+            var lastOffset = (ulong)(count - 1) * stride;
 
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordRenderTargets(nint self, uint count, ulong* handles, int oneRange, ulong* depth)
-    {
-        if (count > 8 || (count != 0 && handles == null))
-        {
-            Environment.FailFast("[graphics] Invalid render target count.");
-        }
-
-        var state = StateFor(self);
-        var targets = new ulong[count];
-
-        for (var index = 0U; index < count; index++)
-        {
-            // Console RTV descriptor stride, not the host D3D12 stride.
-            if (oneRange != 0 && *handles > ulong.MaxValue - 128UL * index)
+            if (first > ulong.MaxValue - lastOffset)
             {
                 Environment.FailFast("[graphics] Render target handle overflow.");
             }
 
-            targets[index] = oneRange != 0 ? *handles + 128UL * index : handles[index];
+            for (var index = 0; index < targets.Length; index++)
+            {
+                targets[index] = first + (ulong)index * stride;
+            }
+        }
+        else
+        {
+            handles.CopyTo(targets);
         }
 
         state.Targets = targets;
-
-        state.Depth = depth == null ? null : *depth;
+        state.Depth = depth;
 
         if (Host(self) == 0)
         {
             return;
         }
 
+        const uint renderTargetDescriptorKind = 20;
+        const uint depthStencilDescriptorKind = 21;
+
         foreach (var target in targets)
         {
-            RetainBoundTarget(state, target, 20);
+            RetainBoundTarget(state, target, renderTargetDescriptorKind);
         }
 
-        if (state.Depth is { } depthHandle)
+        if (depth is { } depthHandle)
         {
-            RetainBoundTarget(state, depthHandle, 21);
+            RetainBoundTarget(state, depthHandle, depthStencilDescriptorKind);
         }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordComputeRootSignature(nint self, nint root)
-    {
-        BindRootCore(self, root, true);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordComputeRootTable(nint self, uint slot, ulong handle)
-    {
-        BindTableCore(self, slot, handle, true);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordComputeRootConstant(nint self, uint slot, uint value, uint offset)
-    {
-        BindConstantsCore(self, slot, 1, &value, offset, true);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordComputeRootConstants(nint self, uint slot, uint count, uint* values, uint offset)
-    {
-        BindConstantsCore(self, slot, count, values, offset, true);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordComputeRootCbv(nint self, uint slot, ulong address)
-    {
-        BindViewCore(self, slot, address, true, 0);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordComputeRootSrv(nint self, uint slot, ulong address)
-    {
-        BindViewCore(self, slot, address, true, 1);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordComputeRootUav(nint self, uint slot, ulong address)
-    {
-        BindViewCore(self, slot, address, true, 2);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordGraphicsRootSignature(nint self, nint root)
-    {
-        BindRootCore(self, root, false);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordGraphicsRootTable(nint self, uint slot, ulong handle)
-    {
-        BindTableCore(self, slot, handle, false);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordGraphicsRootConstant(nint self, uint slot, uint value, uint offset)
-    {
-        BindConstantsCore(self, slot, 1, &value, offset, false);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordGraphicsRootConstants(nint self, uint slot, uint count, uint* values, uint offset)
-    {
-        BindConstantsCore(self, slot, count, values, offset, false);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordGraphicsRootCbv(nint self, uint slot, ulong address)
-    {
-        BindViewCore(self, slot, address, false, 0);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordGraphicsRootSrv(nint self, uint slot, ulong address)
-    {
-        BindViewCore(self, slot, address, false, 1);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RecordGraphicsRootUav(nint self, uint slot, ulong address)
-    {
-        BindViewCore(self, slot, address, false, 2);
-    }
-
-    private static void RegisterCommandStateMethods(nint* table)
-    {
-        table[25] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, void>)&RecordPipeline;
-
-        table[32] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)&RecordDescriptorHeaps;
-
-        table[33] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, void>)&RecordComputeRootSignature;
-
-        table[34] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, void>)&RecordGraphicsRootSignature;
-
-        table[35] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&RecordComputeRootTable;
-
-        table[36] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&RecordGraphicsRootTable;
-
-        table[37] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, uint, void>)&RecordComputeRootConstant;
-
-        table[38] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, uint, void>)&RecordGraphicsRootConstant;
-
-        table[39] =
-            (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, uint*, uint, void>)&RecordComputeRootConstants;
-
-        table[40] =
-            (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, uint*, uint, void>)&RecordGraphicsRootConstants;
-
-        table[41] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&RecordComputeRootCbv;
-
-        table[42] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&RecordGraphicsRootCbv;
-
-        table[43] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&RecordComputeRootSrv;
-
-        table[44] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&RecordGraphicsRootSrv;
-
-        table[45] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&RecordComputeRootUav;
-
-        table[46] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&RecordGraphicsRootUav;
-
-        table[47] = (nint)(delegate* unmanaged[Stdcall]<nint, RecordedBufferView*, void>)&RecordIndexBuffer;
-
-        table[48] =
-            (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, RecordedBufferView*, void>)&RecordVertexBuffers;
-
-        table[50] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong*, int, ulong*, void>)&RecordRenderTargets;
-    }
-
-    private static void ValidateCommandStateRegistration()
-    {
-        if (((nint*)_allocatorTable)[9] != AllocationCallbackAddress || sizeof(RecordedBufferView) != 16)
-        {
-            throw new InvalidOperationException("Allocator callback or buffer view ABI registration failed.");
-        }
-
-        foreach (var slot in CommandStateSlots)
-        {
-            if (((nint*)_listOld)[slot] == MissingAddress(slot) || ((nint*)_listNew)[slot] != ((nint*)_listOld)[slot])
-            {
-                throw new InvalidOperationException($"Command state ABI registration failed at slot 0x{slot * 8:X}.");
-            }
-        }
-    }
-
-    private static string? CommandStateStatus(string kind, int slot)
-    {
-        if (kind == "allocator" && slot == 9)
-        {
-            return "registered-compatibility-noop";
-        }
-
-        if ((kind == "list-old" || kind == "list-new") && Array.IndexOf(CommandStateSlots, slot) >= 0)
-        {
-            return "registered-cpu-only";
-        }
-
-        return null;
-    }
-
-    private static void VerifyCommandStateAbi()
-    {
-        var callback = (delegate* unmanaged[Stdcall]<int>)((nint*)_allocatorTable)[9];
-
-        if (callback() != 0)
-        {
-            throw new InvalidOperationException("Allocator callback acceptance failed.");
-        }
-
-        // Synthetic header only: no host device is needed, and Drop is never called on it.
-        var list = (nint)NativeMemory.AllocZeroed(0x980);
-
-        try
-        {
-            ((GraphicsObjectHeader*)list)->Table = _listNew;
-
-            LiveObjects[list] = _listNew;
-
-            var table = (nint*)_listNew;
-            var constants = (delegate* unmanaged[Stdcall]<nint, uint, uint, uint*, uint, void>)table[39];
-            var words = stackalloc uint[2] { 7, 9 };
-
-            constants(list, 3, 2, words, 4);
-
-            words[0] = 99;
-
-            var single = (delegate* unmanaged[Stdcall]<nint, uint, uint, uint, void>)table[37];
-
-            single(list, 3, 11, 5);
-
-            var bindView = (delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)table[46];
-
-            bindView(list, 2, 0x10000);
-
-            var targets = (delegate* unmanaged[Stdcall]<nint, uint, ulong*, int, ulong*, void>)table[50];
-            var first = 0x20000UL;
-
-            targets(list, 2, &first, 1, null);
-
-            var state = StateFor(list);
-
-            if (state.Compute.Constants[3][4] != 7 || state.Compute.Constants[3][5] != 11 ||
-                state.Graphics.Views[2] != (2U, 0x10000UL) || state.Targets[1] != 0x20080)
-            {
-                throw new InvalidOperationException("Command state snapshot ABI failed.");
-            }
-
-            ReleaseCommandState(list);
-
-            if (CommandStates.ContainsKey(list))
-            {
-                throw new InvalidOperationException("Command state reset cleanup failed.");
-            }
-        }
-        finally
-        {
-            ReleaseCommandState(list);
-
-            _ = LiveObjects.TryRemove(list, out _);
-
-            NativeMemory.Free((void*)list);
-        }
-
-        Console.WriteLine("[graphics-probe] Allocator callback and command-list state ABI passed.");
     }
 }

@@ -81,6 +81,11 @@ internal static class Program
                 return NetworkTraceCommand.Execute(args[1..], Console.Out);
             }
 
+            if (args is ["instruction-profile", var titleLog, var reportDirectory])
+            {
+                return InstructionProfileCommand.Execute(titleLog, reportDirectory, Console.Out);
+            }
+
             if (args.Length > 0 && args[0] == "media-probe")
             {
                 return MediaProbeCommand.Execute(args[1..], Console.Out);
@@ -280,6 +285,7 @@ internal static class Program
         writer.WriteLine("       irx shader-corpus <archive-or-directory> <report-directory> [workers:1..16]");
         writer.WriteLine("       irx shader-lower <cdxil> <output.hlsl> [program-index]");
         writer.WriteLine("       irx shader-cache-test");
+        writer.WriteLine("       irx instruction-profile <title-log> <report-directory>");
         writer.WriteLine("       irx shader-dxc <dxc.exe> <trusted.hlsl> <profile> <cache-root> <output.dxil>");
         writer.WriteLine("       irx shader-precompile <archive-or-directory> <cache-root> <report.tsv>");
         writer.WriteLine("       irx shader-warm <cache-directory> [trusted-host-request-directory]");

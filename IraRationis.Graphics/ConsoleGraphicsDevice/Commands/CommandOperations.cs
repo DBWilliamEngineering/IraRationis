@@ -442,6 +442,20 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void ExecuteDeferredCopy(DeferredCopy copy, nint queue = 0)
     {
+        if (copy.SeparableFilter is { } filter)
+        {
+            try
+            {
+                ExecuteSeparableFilter(queue, filter);
+            }
+            catch (Exception exception)
+            {
+                Environment.FailFast($"[graphics] IRX-SEPARABLE-FILTER submission refused: {exception.Message}", exception);
+            }
+
+            return;
+        }
+
         if (copy.BufferStore is { } bufferStore)
         {
             try
@@ -797,6 +811,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         if (TryRecordDecorationMaterialDraw(self, state, vertices, instances, first, firstInstance))
+        {
+            return;
+        }
+
+        if (TryRecordSeparableFilter(self, state, vertices, instances, first, firstInstance))
         {
             return;
         }
@@ -1162,7 +1181,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             rtv(device, guest, viewFormat == 0 ? null : view, (ulong)descriptor);
 
             var target = (ulong)descriptor;
-            var bind = (delegate* unmanaged[Stdcall]<nint, uint, ulong*, int, ulong*, void>)&RecordRenderTargets;
+            var bind = (delegate* unmanaged[Stdcall]<nint, uint, ulong*, int, ulong*, void>)Slot(list, RenderTargetsSlot);
             bind(list, 1, &target, 0, null);
 
             if (!state.Owned.Contains(guest) || ((ResourceObject*)guest)->HostResource != 0)

@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+/*
+ * @file HostResources.cs
+ * @description Creates, retains, transitions, and releases the host resources used by console graphics commands.
+ * @author Damon William
+ * @date 2026-11-25
+ * @details Enforces resource budgets and keeps allocation separate from backing ownership and synchronization.
+ */
 
 using System.Runtime.InteropServices;
 using IraRationis.Graphics.Commands;
@@ -100,6 +106,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (description.Dimension == (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER)
             {
                 description = HostBufferDescription(description.Width);
+
                 // Buffer UAV access is the only supported host flag for this initial path.
                 description.Flags = resource->Description.Flags &
                                     (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
@@ -144,6 +151,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             resource->HostCharge = hostCharge;
 
             _hostResourceBytes += hostCharge;
+
             TraceTextureBacking(resource);
 
             host = created;
@@ -238,7 +246,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         const int probeTextureExtent = 64;
         const uint commonState = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON;
 
-        var data = NativeMemory.AlignedAlloc((nuint)ResourcePage, (nuint)ResourcePage);
+        var data =
+            NativeMemory.AlignedAlloc((nuint)ResourcePage, (nuint)ResourcePage);
 
         nint guest = 0, texture = 0, upload = 0, readback = 0, list = 0;
 
@@ -383,6 +392,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             VerifyWorkbenchProbe("VerifyBlockMipCopyGpu", () => VerifyBlockMipCopyGpu(hostQueue, allocator));
             VerifyWorkbenchProbe("VerifyRawBufferCoalescingReplay", () => VerifyRawBufferCoalescingReplay(hostQueue, allocator));
             VerifyWorkbenchProbe("VerifyHeapCompactionReplay", () => VerifyHeapCompactionReplay(hostQueue, allocator));
+            VerifyWorkbenchProbe("VerifyNativeBufferStoreReplay", () => VerifyNativeBufferStoreReplay(hostQueue, allocator));
+            VerifyWorkbenchProbe("VerifySeparableFilterReplay", () => VerifySeparableFilterReplay(hostQueue, allocator));
 
             if (Environment.GetEnvironmentVariable("IRX_MANAGED_PUBLICATION") == "1")
             {

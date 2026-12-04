@@ -23,4 +23,5 @@ internal readonly record struct DeferredCopy(
     RawBufferCoalescingBoundary? RawBufferCoalescing = null,
     HeapCompactionBoundary? HeapCompaction = null,
     HeapRelocationBoundary? HeapRelocation = null,
-    NativeBufferStoreBoundary? BufferStore = null);
+    NativeBufferStoreBoundary? BufferStore = null,
+    SeparableFilterDraw? SeparableFilter = null);

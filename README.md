@@ -55,6 +55,10 @@ An earlier December 3 capture completed the atlas and chained mip work, then rea
 
 The December 4 09:06 launch recorded heap compaction and reached an indirect VFX allocation relocation dispatch. IRX supports the captured command and reads the dispatch dimensions after the compaction writes have been published. The same relocation implementation supports the byte-address and halfword-index variants of the location table. [Heap compaction and relocation](docs/architecture.md#heap-compaction)
 
+The 09:21 launch completed VFX relocation and reached meshlet buffer initialization. The Native AOT graphics probe now replays both captured meshlet clears and two related argument initializers with exact buffer checks. [L.A.U.R.E.N. graphics translation](docs/architecture.md#lauren-graphics-translation)
+
+The 10:21 launch stopped at a decoration texture filter before the heap and meshlet dispatches. The translator now supports the captured horizontal and vertical RGB and alpha-weighted filters. Its GPU replay checks the sRGB mip output against an independent CPU reference. The next title run will verify the live filter inputs and the transition beyond loading. [Separable texture filtering](docs/architecture.md#separable-texture-filtering)
+
 The validated playback baseline is 27.58 FPS during the 30 FPS logo and about 192 kB/s of accepted PCM. The next milestone is an interactive main menu with continuous intro audio, correct textures and a reproducible transition from the initial settings. The prototype now includes an opt-in EntityMask color-clear and depth-copy path. Its captured pipeline match and authored GPU readbacks are the next validation targets.
 
 The 23:57 Native AOT validation on a Core Ultra 9 285K and RTX 4090 passed component validation and stopped at texture preparation for the 618-index UI draw. The title rendered 2,750 presents before this failure. Both inputs still had zero tracked GPU writes. A separate 23:48 run reached an unsupported stencil-only mesh dispatch.
