@@ -383,7 +383,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (metadata.Hash != Rdna2ColorLutCompiler.ContainerHash)
         {
-            if (TryRecordNativeBufferInitialization(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags))
+            if (TryRecordNativeBufferStore(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags) ||
+                TryRecordNativeBufferInitialization(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags))
             {
                 return true;
             }

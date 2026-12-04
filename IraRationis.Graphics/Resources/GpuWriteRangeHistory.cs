@@ -61,9 +61,29 @@ internal sealed class GpuWriteRangeHistory
             return true;
         }
 
+        return TryGetOverlap(start, bytes, out _);
+    }
+
+    // Diagnostic query only: invalid ranges still fail closed through Overlaps.
+    internal bool TryGetOverlap(ulong start, ulong bytes, out (ulong Start, ulong End) range)
+    {
+        range = default;
+
+        if (start == 0 || bytes == 0 || bytes > ulong.MaxValue - start)
+        {
+            return false;
+        }
+
         var index = LowerBound(start, false);
 
-        return index < _ranges.Count && _ranges[index].Start < start + bytes;
+        if (index >= _ranges.Count || _ranges[index].Start >= start + bytes)
+        {
+            return false;
+        }
+
+        range = _ranges[index];
+
+        return true;
     }
 
     private int LowerBound(ulong start, bool includeAdjacent)

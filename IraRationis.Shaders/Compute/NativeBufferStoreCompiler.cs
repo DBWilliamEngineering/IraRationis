@@ -1,0 +1,329 @@
+/*
+ * @file NativeBufferStoreCompiler.cs
+ * @description Proves single-store GFX10 compute programs and lowers their constant buffer writes.
+ * @author Damon William
+ * @date 2026-12-04
+ */
+
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using IraRationis.Shaders.Compute.Models;
+using IraRationis.Shaders.Containers;
+using IraRationis.Shaders.Native;
+using IraRationis.Shaders.Native.Models;
+
+namespace IraRationis.Shaders.Compute;
+
+public static class NativeBufferStoreCompiler
+{
+    public const int MaximumContainerBytes = 4096;
+    private const int MaximumCodeBytes = 1024;
+    private const int MaximumVectorRegisters = 32;
+    private const int NativeBindingBytes = 20;
+    private const uint BufferTableKind = 3;
+    private const uint UnorderedAccessKind = 3;
+    private const uint InlineConstantRootKind = 0;
+    private const uint ConstantKind = 2;
+    private const byte TableRootSlot = 0;
+    private const byte TableUserDataRegister = 4;
+    private const byte CountUserDataRegister = 5;
+    private const uint ThreadGroupXRegister = 6;
+    private const uint GroupWidthShift = 6;
+    private const uint ThreadIdRegister = 256;
+    private const uint InlineZero = 128;
+    private const uint InlinePositiveLimit = 192;
+    private const uint InlineNegativeLimit = 208;
+    private const uint LiteralSelector = 255;
+    private const uint NullScalarRegister = 125;
+    private const uint ScalarRegisterMask = 127;
+    private const uint VectorRegisterMask = 255;
+    private const uint VectorSourceMask = 511;
+    private const uint EndProgram = 0xBF810000;
+    private const uint CodeEndPadding = 0xBF9F0000;
+    private const uint MoveTableHighZero = 0xBE850380;
+    private const uint WaitForScalarMemory = 0xBF8CC07F;
+    private const uint LoadDescriptor = 0xF4080000;
+    private const uint ScalarMemoryOperandMask = 0x1FFF;
+    private const uint ScalarByteOffsetMask = 0x1FFFFF;
+    private const uint BufferInstruction = 0xE0000000;
+    private const uint BufferIndexEnabled = 0x2000;
+    private const int BufferOpcodeShift = 18;
+    private const int FormattedStoreFour = 0x07;
+    private const int StoreDword = 0x1C;
+    private const int StoreDwordPair = 0x1D;
+    private const int StoreDwordQuad = 0x1E;
+    private const int StoreDwordTriple = 0x1F;
+    private const int ShiftAddU32 = 0x346;
+    private const int CompareExecGreaterU32 = 0xD4;
+    private const int BranchExecZero = 0x08;
+
+    public static NativeBufferStorePlan? Translate(ReadOnlyMemory<byte> container)
+    {
+        if (container.Length is < 32 or > MaximumContainerBytes)
+        {
+            return null;
+        }
+
+        try
+        {
+            var programs = NativeProgramReader.Read(ShaderContainer.Parse(container));
+            return programs is [var program] && TryDecode(program, out var plan) ? plan : null;
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or ArgumentException or
+                                              OverflowException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    public static bool TryDecode(NativeProgram program, out NativeBufferStorePlan plan)
+    {
+        plan = default;
+
+        if (program.Stage != NativeShaderStage.Compute || !program.Wave64 || program.LocalBytes != 0 ||
+            program.Threads is not [1 or NativeBufferStorePlan.IndexedGroupWidth, 1, 1] ||
+            program.VectorRegisters is 0 or > MaximumVectorRegisters || program.Code.Length > MaximumCodeBytes ||
+            !Rdna2EntryPrelude.TrySkip(program.Code, out var preludeBytes))
+        {
+            return false;
+        }
+
+        var indexed = program.Threads[0] == NativeBufferStorePlan.IndexedGroupWidth;
+
+        if (!TryReadBindings(program, indexed, out var output))
+        {
+            return false;
+        }
+
+        var body = program.Code.AsSpan(preludeBytes);
+        Gfx10Instruction[] instructions;
+
+        try
+        {
+            instructions = Gfx10ControlFlow.Decode(body);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
+        {
+            return false;
+        }
+
+        if (instructions.Length < (indexed ? 7 : 4) || instructions[^1].Word0 != EndProgram ||
+            !HasOnlyCodeEndPadding(body[instructions[^1].Next..]))
+        {
+            return false;
+        }
+
+        var begin = 0;
+        var indexRegister = 0U;
+
+        if (indexed)
+        {
+            if (!TryReadIndexGuard(instructions, out indexRegister) || indexRegister >= program.VectorRegisters)
+            {
+                return false;
+            }
+
+            begin = 3;
+        }
+
+        Span<uint> registers = stackalloc uint[(int)program.VectorRegisters];
+
+        if (!TryReadStore(instructions.AsSpan(begin, instructions.Length - begin - 1), body, output,
+                indexed, indexRegister, registers, out var firstRegister, out var words, out var typed))
+        {
+            return false;
+        }
+
+        var values = registers.Slice(firstRegister, words);
+
+        if (typed && values.ContainsAnyExcept(0U))
+        {
+            return false;
+        }
+
+        plan = new NativeBufferStorePlan(output, indexed, typed, typed ? 1 : words, values[0],
+            !typed && words > 1 ? values[1] : 0, !typed && words > 2 ? values[2] : 0,
+            !typed && words > 3 ? values[3] : 0);
+        return true;
+    }
+
+    private static bool TryReadBindings(NativeProgram program, bool indexed, out NativeResourceBinding output)
+    {
+        output = default;
+        var expectedBytes = (indexed ? 2 : 1) * NativeBindingBytes;
+
+        if (program.UsedResources.Length != expectedBytes || program.RootLayout.Length != expectedBytes)
+        {
+            return false;
+        }
+
+        try
+        {
+            var resources = NativeBindingMetadata.ReadArchiveResources(program.UsedResources);
+            var roots = NativeBindingMetadata.ReadArchiveRoots(program.RootLayout);
+            output = resources[0];
+
+            if (output is not
+                {
+                    Kind: UnorderedAccessKind, RootKind: BufferTableKind, TableDword: 0, DescriptorDwords: 4,
+                    UserData: TableUserDataRegister, Slot: TableRootSlot, ShapeOrStride: 1 or sizeof(uint)
+                } ||
+                !MatchesRoot(output, roots[0]))
+            {
+                return false;
+            }
+
+            return !indexed || resources[1] is
+                {
+                    Kind: ConstantKind, RootKind: InlineConstantRootKind, TableDword: 0, ShapeOrStride: 0,
+                    DescriptorDwords: 4, UserData: CountUserDataRegister, Slot: NativeBufferStorePlan.CountRootSlot
+                } && MatchesRoot(resources[1], roots[1]);
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+    }
+
+    private static bool MatchesRoot(NativeResourceBinding resource, NativeRootBinding root)
+    {
+        return root.ScalarRegisterCount == 1 && root.Kind == resource.RootKind &&
+               root.TableDword == resource.TableDword && root.Register == resource.Register &&
+               root.UserData == resource.UserData && root.Slot == resource.Slot;
+    }
+
+    private static bool TryReadIndexGuard(ReadOnlySpan<Gfx10Instruction> instructions, out uint indexRegister)
+    {
+        var index = instructions[0];
+        var compare = instructions[1];
+        var branch = instructions[2];
+        indexRegister = index.Word0 & VectorRegisterMask;
+        var indexOperands = ThreadGroupXRegister | ((InlineZero + GroupWidthShift) << 9) | (ThreadIdRegister << 18);
+
+        return index is { Encoding: Gfx10Encoding.Vop3, Opcode: ShiftAddU32, Bytes: 8 } &&
+               (index.Word0 & 0xFF00U) == 0 && index.Word1 == indexOperands &&
+               compare is { Encoding: Gfx10Encoding.Vopc, Opcode: CompareExecGreaterU32, Bytes: 4 } &&
+               (compare.Word0 & 0x1FFFFU) == ((indexRegister << 9) | CountUserDataRegister) &&
+               branch is { Encoding: Gfx10Encoding.Sopp, Opcode: BranchExecZero } &&
+               branch.Target == instructions[^1].Offset;
+    }
+
+    private static bool TryReadStore(ReadOnlySpan<Gfx10Instruction> instructions, ReadOnlySpan<byte> body,
+        NativeResourceBinding output, bool indexed, uint indexRegister, Span<uint> registers,
+        out int firstRegister, out int words, out bool typed)
+    {
+        firstRegister = 0;
+        words = 0;
+        typed = false;
+        var tableReady = false;
+        var descriptorRegister = -1;
+        var initializedRegisters = 0U;
+
+        foreach (var instruction in instructions[..^1])
+        {
+            switch (instruction)
+            {
+                case { Word0: MoveTableHighZero, Bytes: 4 } when !tableReady:
+                    tableReady = true;
+                    break;
+
+                case { Encoding: Gfx10Encoding.Smem, Opcode: 2, Bytes: 8 } when tableReady && descriptorRegister < 0:
+                    if ((instruction.Word0 & ~ScalarMemoryOperandMask) != LoadDescriptor ||
+                        (instruction.Word0 & 0x3FU) * 2 != TableUserDataRegister ||
+                        (instruction.Word1 >> 25) != NullScalarRegister ||
+                        (instruction.Word1 & ScalarByteOffsetMask) != output.TableDword * sizeof(uint) ||
+                        (instruction.Word1 & 0x1E00000U) != 0)
+                    {
+                        return false;
+                    }
+
+                    descriptorRegister = (int)((instruction.Word0 >> 6) & ScalarRegisterMask);
+
+                    if (descriptorRegister > 100)
+                    {
+                        return false;
+                    }
+
+                    break;
+
+                case { Encoding: Gfx10Encoding.Vop1, Opcode: 1 }:
+                    var register = (instruction.Word0 >> 17) & VectorRegisterMask;
+
+                    if (register >= registers.Length || (indexed && register == indexRegister) ||
+                        !TryReadInlineWord(instruction, body, out var value))
+                    {
+                        return false;
+                    }
+
+                    registers[(int)register] = value;
+                    initializedRegisters |= 1U << (int)register;
+                    break;
+
+                case { Word0: WaitForScalarMemory, Bytes: 4 } when descriptorRegister >= 0:
+                    break;
+
+                default:
+                    return false;
+            }
+        }
+
+        var store = instructions[^1];
+        var expectedAddressFlags = indexed ? BufferIndexEnabled : 0U;
+        firstRegister = (int)((store.Word1 >> 8) & VectorRegisterMask);
+        typed = store.Opcode == FormattedStoreFour && output.ShapeOrStride == sizeof(uint);
+        words = typed ? 4 : store.Opcode switch
+        {
+            StoreDword => 1,
+            StoreDwordPair => 2,
+            StoreDwordTriple => 3,
+            StoreDwordQuad => 4,
+            _ => 0
+        };
+
+        if (descriptorRegister < 0 || store is not { Encoding: Gfx10Encoding.Mubuf, Bytes: 8 } ||
+            store.Word0 != (BufferInstruction | ((uint)store.Opcode << BufferOpcodeShift) | expectedAddressFlags) ||
+            (store.Word1 & VectorRegisterMask) != indexRegister || (store.Word1 >> 24) != InlineZero ||
+            ((store.Word1 >> 16) & VectorRegisterMask) * 4 != descriptorRegister ||
+            (!typed && (indexed || output.ShapeOrStride != 1)) || words == 0 ||
+            firstRegister + words > registers.Length)
+        {
+            return false;
+        }
+
+        var required = ((1U << words) - 1) << firstRegister;
+        return (initializedRegisters & required) == required;
+    }
+
+    private static bool TryReadInlineWord(Gfx10Instruction instruction, ReadOnlySpan<byte> body, out uint word)
+    {
+        var selector = instruction.Word0 & VectorSourceMask;
+        word = 0;
+
+        if (instruction.Bytes == 8 && selector == LiteralSelector)
+        {
+            word = BinaryPrimitives.ReadUInt32LittleEndian(body[(instruction.Offset + sizeof(uint))..]);
+            return true;
+        }
+
+        if (instruction.Bytes != 4 || selector is < InlineZero or > InlineNegativeLimit)
+        {
+            return false;
+        }
+
+        word = selector <= InlinePositiveLimit ? selector - InlineZero : unchecked(InlinePositiveLimit - selector);
+        return true;
+    }
+
+    private static bool HasOnlyCodeEndPadding(ReadOnlySpan<byte> tail)
+    {
+        foreach (var word in MemoryMarshal.Cast<byte, uint>(tail))
+        {
+            if (word != CodeEndPadding)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}

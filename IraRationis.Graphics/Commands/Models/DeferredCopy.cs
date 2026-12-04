@@ -22,4 +22,5 @@ internal readonly record struct DeferredCopy(
     NativeBufferInitializationBoundary? BufferInitialization = null,
     RawBufferCoalescingBoundary? RawBufferCoalescing = null,
     HeapCompactionBoundary? HeapCompaction = null,
-    HeapRelocationBoundary? HeapRelocation = null);
+    HeapRelocationBoundary? HeapRelocation = null,
+    NativeBufferStoreBoundary? BufferStore = null);

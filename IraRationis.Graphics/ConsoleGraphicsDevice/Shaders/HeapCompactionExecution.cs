@@ -22,8 +22,8 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    // This console resource bit was observed on the raw status UAV. The proven range is private or mapped CPU memory.
-    private const uint CompactionStatusAdditionalFlag = 0x20000;
+    // Both captured allocator UAVs carrying this console resource bit resolve to private or mapped CPU backing.
+    private const uint ObservedCpuUavAdditionalFlag = 0x20000;
     private const int WriteMaskWordBits = sizeof(ulong) * 8;
     private static readonly ConditionalWeakTable<ComputeShaderContainer, HeapCompactionProgram> HeapCompactionPlans = new();
 
@@ -65,7 +65,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             !TryRawCoalescingHandle(table, bindings.Moves, out var moveHandle) ||
             !TryRawCoalescingHandle(table, bindings.Constants, out var constantHandle) ||
             !TryResolveRawCoalescingView(heapHandle, out var heap) ||
-            !TryResolveCpuBufferView(statusHandle, 0, CompactionStatusAdditionalFlag, out var status) ||
+            !TryResolveCpuBufferView(statusHandle, 0, ObservedCpuUavAdditionalFlag, out var status) ||
             status.Bytes < HeapCompactionProgram.StatusBytesWritten ||
             !TryResolveCpuBufferView(moveHandle, HeapCompactionProgram.MoveStride, 0, out var moves) ||
             !TryReadConstantDescriptor(constantHandle, HeapCompactionProgram.ConstantBytes, out var constants) ||
@@ -90,8 +90,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private static bool TryProveCompactionBacking(in RawCoalescingBufferView heap, in RawCoalescingBufferView status,
-        in RawCoalescingBufferView moves, out HeapCompactionBacking backing)
+    private static bool TryProveCompactionBacking(in CpuBufferView heap, in CpuBufferView status,
+        in CpuBufferView moves, out HeapCompactionBacking backing)
     {
         backing = default;
 
@@ -109,7 +109,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool IsCompactionBackingCurrent(HeapCompactionBoundary operation)
     {
         return IsRawCoalescingViewCurrent(operation.Heap) &&
-               TryResolveCpuBufferView(operation.Status.Handle, 0, CompactionStatusAdditionalFlag, out var status) &&
+               TryResolveCpuBufferView(operation.Status.Handle, 0, ObservedCpuUavAdditionalFlag, out var status) &&
                status == operation.Status &&
                TryResolveCpuBufferView(operation.Moves.Handle, HeapCompactionProgram.MoveStride, 0, out var moves) &&
                moves == operation.Moves &&

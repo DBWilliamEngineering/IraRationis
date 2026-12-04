@@ -1,0 +1,15 @@
+/*
+ * @file NativeBufferStoreBoundary.cs
+ * @description Retains a validated buffer view and the range written by an ordered native buffer store.
+ * @author Damon William
+ * @date 2026-12-04
+ */
+
+using System.Collections.Immutable;
+using IraRationis.Shaders.Compute.Models;
+using MappedBackingRun = (ulong SectionId, ulong ByteOffset, ulong ByteLength);
+
+namespace IraRationis.Graphics.Commands.Models;
+
+internal sealed record NativeBufferStoreBoundary(CpuBufferView Target, NativeBufferStorePlan Plan, int WordCount,
+    string BackingKind, ImmutableArray<MappedBackingRun> Backing);

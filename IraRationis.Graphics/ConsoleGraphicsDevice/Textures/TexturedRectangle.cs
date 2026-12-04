@@ -124,12 +124,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var address = resource->Address;
+        var added = false;
 
         lock (GpuWritableBackingGate)
         {
             try
             {
-                if (!GpuWritableBackings.TryAdd(address, bytes))
+                added = GpuWritableBackings.TryAdd(address, bytes);
+
+                if (!added)
                 {
                     _gpuWritableBackingHistoryIncomplete = true;
                 }
@@ -137,6 +140,18 @@ public static unsafe partial class ConsoleGraphicsDevice
             catch (OutOfMemoryException)
             {
                 _gpuWritableBackingHistoryIncomplete = true;
+            }
+        }
+
+        // Reservations, not completed writes. Include buffers and flagless forced copy destinations.
+        // The existing bounded trace is optional and is never used to authorize a CPU upload.
+        if (added && TextureBackingHistory is not null)
+        {
+            lock (TextureBackingHistoryGate)
+            {
+                AppendTextureBackingEvent(resource, 0,
+                    force ? "ReserveGpuWritableBacking:forced" : nameof(ReserveGpuWritableBacking),
+                    backingSize: bytes);
             }
         }
     }

@@ -122,6 +122,10 @@ The captured compaction dispatch finds free spans and live allocations, claims s
 
 Set `IRX_HEAP_COMPACTION_PROBE_SHADER` to a captured container with the matching `root-<sha256>.bin` beside it and run `irx graphics-probe`. The probe compares authored heap metadata, status and relocation records byte for byte. In a title run, `IRX-HEAP-COMPACTION RECORDED` confirms descriptor admission and `IRX-HEAP-COMPACTION COMPLETED` confirms publication. Assess the frames that follow to establish visible progress.
 
+The relocation consumer takes one dispatch command from the 32-byte status UAV written by compaction. The title uses a 12-byte dispatch record, offset zero and no count buffer. IRX retains and bounds-checks the argument resource at recording, then reads the group count at the next ordered boundary. Each group releases the old allocation tags, copies the payload, updates the free-bin minima and writes the new allocation location. The captured VFX variant uses halfword indices in the location table. Direct dispatch and the single-record CPU-backed indirect form share the same bounds, alias and publication checks. [D3D12 indirect drawing](https://learn.microsoft.com/en-us/windows/win32/direct3d12/indirect-drawing)
+
+Set `IRX_HEAP_RELOCATION_PROBE_SHADER` alongside the compaction fixture to exercise the pair. The authored test leaves a canary in the indirect argument buffer at recording, submits both operations in order, and compares payload bytes, old and new tags, free bins, location entries, argument words and the move list.
+
 Mandy's shader study provides a reference for pairing native programs with their pipeline records and for handling stage inputs that require signature evidence. Verify IRX's corresponding stages with GPU execution and readback after host compilation, then measure frame times in the title. [Mandy shader library study](https://github.com/ProjectLeonida/mandy/blob/main/docs/shader_library.md)
 
 ### Color atlas material admission

@@ -7,5 +7,5 @@
 
 namespace IraRationis.Graphics.Commands.Models;
 
-internal sealed record RawBufferCoalescingBoundary(RawCoalescingBufferView Records, RawCoalescingBufferView Bins,
+internal sealed record RawBufferCoalescingBoundary(CpuBufferView Records, CpuBufferView Bins,
     ulong ConstantHandle, RawCoalescingBackingProof? Backing);

@@ -442,6 +442,20 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void ExecuteDeferredCopy(DeferredCopy copy, nint queue = 0)
     {
+        if (copy.BufferStore is { } bufferStore)
+        {
+            try
+            {
+                ExecuteNativeBufferStore(queue, bufferStore);
+            }
+            catch (Exception exception)
+            {
+                Environment.FailFast($"[graphics] IRX-BUFFER-STORE submission refused: {exception.Message}", exception);
+            }
+
+            return;
+        }
+
         if (copy.HeapRelocation is { } relocation)
         {
             try

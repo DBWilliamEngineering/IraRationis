@@ -66,6 +66,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var description = HostBufferDescription(RelocationProbeSlabBytes);
             description.Flags = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
             bins = CreateTransferProbeResource(description);
+            description.Flags |= ObservedCpuUavAdditionalFlag;
             locations = CreateTransferProbeResource(description);
 
             var resultId = PipelineId;
@@ -118,11 +119,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             PrepareRelocationProbeAllocation(heapWords, RelocationProbeSecondSource, SecondLength, SecondSourceTag,
                 RelocationProbeSecondLocation);
 
-            WriteRawCoalescingWords(heapAddress, heapWords);
-            WriteRawCoalescingWords(statusAddress, statusWords);
-            WriteRawCoalescingWords(moveAddress, movesWords);
-            WriteRawCoalescingWords(binAddress, binsWords);
-            WriteRawCoalescingWords(locationAddress, locationWords);
+            WriteGuestBufferWords(heapAddress, heapWords);
+            WriteGuestBufferWords(statusAddress, statusWords);
+            WriteGuestBufferWords(moveAddress, movesWords);
+            WriteGuestBufferWords(binAddress, binsWords);
+            WriteGuestBufferWords(locationAddress, locationWords);
 
             var compactionTableBytes = stackalloc byte[CompactionProbeTableBytes];
             var relocationTableBytes = stackalloc byte[RelocationProbeTableBytes];
@@ -182,8 +183,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             binsWords[2] = 304;
             binsWords[4] = 400;
             binsWords[5] = 496;
-            locationWords[RelocationProbeFirstLocation / sizeof(uint)] = RelocationProbeSecondTarget;
-            locationWords[RelocationProbeSecondLocation / sizeof(uint)] = RelocationProbeFirstTarget;
+            var locationUnit = hash == HeapRelocationProgram.VfxStartIndexContainerHash ? sizeof(ushort) : sizeof(byte);
+            locationWords[RelocationProbeFirstLocation / sizeof(uint)] = (uint)(RelocationProbeSecondTarget / locationUnit);
+            locationWords[RelocationProbeSecondLocation / sizeof(uint)] = (uint)(RelocationProbeFirstTarget / locationUnit);
             statusWords[0] = 2;
             statusWords[1] = statusWords[2] = 1;
             movesWords[0] = RelocationProbeSecondSource;

@@ -183,11 +183,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void AppendTextureBackingEvent(ResourceObject* resource, nint writerQueue, string operation,
-        TextureGuestCallSites guestCallSites = default)
+        TextureGuestCallSites guestCallSites = default, ulong? backingSize = null)
     {
         var slot = (int)(_textureBackingEvents % TextureBackingHistoryCapacity);
         var address = resource->Address;
-        var size = resource->TracedBackingSize;
+        var size = backingSize ?? resource->TracedBackingSize;
         var mappedBacking = _captureTextureMappedBacking?.Invoke(address, size) ?? default;
 
         TextureBackingHistory![slot] = new TextureBackingEvent(operation, address, size, resource->Generation,

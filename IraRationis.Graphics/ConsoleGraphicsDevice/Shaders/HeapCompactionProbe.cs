@@ -63,7 +63,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             description.Width = CompactionProbeMoveBytes;
             moves = CreateTransferProbeResource(description);
             description.Width = CompactionProbeStatusBytes;
-            description.Flags |= CompactionStatusAdditionalFlag;
+            description.Flags |= ObservedCpuUavAdditionalFlag;
             status = CreateTransferProbeResource(description);
 
             const int FreeHeader = 16;
@@ -87,9 +87,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             heapWords[FreeHeader] = heapWords[FreeFooter] = FreeBlock;
             heapWords[FirstLiveHeader] = heapWords[FirstLiveFooter] = FirstLiveBlock;
             heapWords[SecondLiveHeader] = heapWords[SecondLiveFooter] = SecondLiveBlock;
-            WriteRawCoalescingWords(heapAddress, heapWords);
-            WriteRawCoalescingWords(statusAddress, statusWords);
-            WriteRawCoalescingWords(moveAddress, moveWords);
+            WriteGuestBufferWords(heapAddress, heapWords);
+            WriteGuestBufferWords(statusAddress, statusWords);
+            WriteGuestBufferWords(moveAddress, moveWords);
 
             var rootId = RootSignatureId;
             var pipelineId = PipelineId;

@@ -74,8 +74,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 FreeFlags | 2, 88, 0, 0, FreeFlags | 2, 0, 0, 0,
                 FreeFlags | 2, 0, 0, 0, FreeFlags | 2, 0, 0, 0
             ];
-            WriteRawCoalescingWords(recordAddress, heap);
-            WriteRawCoalescingWords(binAddress, [0, 16, 32, 48, OutsideTheBinPrefix]);
+            WriteGuestBufferWords(recordAddress, heap);
+            WriteGuestBufferWords(binAddress, [0, 16, 32, 48, OutsideTheBinPrefix]);
 
             var rootId = RootSignatureId;
             var pipelineId = PipelineId;

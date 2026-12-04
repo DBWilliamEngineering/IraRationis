@@ -22,14 +22,24 @@
   Windows x64 · C# · Native AOT · Direct3D 12<br />
   Updated December 3, 2026 · Reaches procedural lighting lookup generation<br />
   Next milestone · Interactive main menu</p>
-  <p><a href="#current-status">Status</a> · <a href="#architecture">Architecture</a> · <a href="#build-and-validate">Build &amp; validate</a> · <a href="#documentation">Documentation</a> · <a href="#distribution-and-releases">Releases</a> · <a href="#licensing-and-attribution">Licensing</a></p>
+  <p><a href="#legal-notice-and-research-purpose">Legal notice</a> · <a href="#current-status">Status</a> · <a href="#architecture">Architecture</a> · <a href="#build-and-validate">Build &amp; validate</a> · <a href="#documentation">Documentation</a> · <a href="#distribution-and-releases">Releases</a> · <a href="#licensing-and-attribution">Licensing</a></p>
 </div>
 
 ---
 
 Ira Rationis (IRX) is an experimental native x86-64 Xbox Series X|S compatibility runtime for Windows. It develops its own architecture for loading, platform services, graphics, memory, input, storage, and media. It incorporates attributed upstream foundations; it does not claim that every component was independently authored from inception.
 
-IRX has progressed through local account selection, the animated title introduction, the Continue (A) prompt, and the initial configuration screens through brightness. The next milestone is an interactive main menu with continuous intro audio. The longer-term objective is smooth 3840×2160 gameplay at 60 FPS, with correct rendering and continuous audio.
+## Legal notice and research purpose
+
+Ira Rationis (IRX) is an experimental, general-purpose systems-engineering and software interoperability research project. Its purpose is education, technical exploration, and the development of a C# Native AOT-first systems-programming methodology that applies low-level C++ engineering principles to C#, including explicit memory ownership, native interoperability, hardware-aware execution, and performance-conscious design. Individual software titles may serve as compatibility test cases; the project's architectural objective is not tied to any particular game or publisher.
+
+**Distribution and lawful use.** IRX's distribution policy excludes third-party commercial game executables, proprietary game or console code, firmware, copyrighted game assets, encryption or signing keys, credentials, and tools designed to bypass DRM or other technological protection measures. IRX does not provide games or access to games. Users are responsible for independently obtaining software they are lawfully entitled to use and for ensuring that their acquisition, copying, and use are authorized by the rights holder or otherwise permitted by applicable law. Owning or licensing a game does not, by itself, authorize circumvention or redistribution.
+
+**Intellectual property and interoperability.** IRX is not intended to facilitate piracy, unauthorized access, infringement, or unlawful circumvention. Research and development must respect applicable copyright, trade-secret, and other laws, including the U.S. Copyright Act and the Digital Millennium Copyright Act (17 U.S.C. § 1201). Any reliance on fair use (17 U.S.C. § 107), computer-program copying provisions (17 U.S.C. § 117), or the limited interoperability exception (17 U.S.C. § 1201(f)) is subject to the specific conditions of those provisions. No blanket exemption or authorization is asserted.
+
+Commercial title files, extracted assets, decompiled proprietary code, title-derived shader dumps and caches, and restricted materials must not be submitted to the project's public repository, issues, or releases. Lawfully licensed upstream code and dependencies retain their applicable licenses and attribution; see [Licensing and attribution](#licensing-and-attribution) and [Implementation Provenance](docs/PROVENANCE.md).
+
+IRX is not affiliated with, sponsored by, or endorsed by Microsoft, Xbox, or any game developer or publisher. Third-party names and trademarks are used for identification and compatibility research. Nothing in this notice grants rights in third-party materials, limits rights granted under the GPL or another applicable license, or excludes liability that cannot lawfully be excluded. IRX is provided without warranty to the extent stated in its applicable [license](LICENSE).
 
 ## Current status
 
@@ -43,7 +53,7 @@ The December 2 diagnostic run completed the mesh submissions, three chained wave
 
 An earlier December 3 capture completed the atlas and chained mip work, then reached a fullscreen lighting lookup. IRX now translates that lookup and supports its packed floating-point render target, shader view, and same-format copy. [Lighting lookup investigation](docs/architecture.md#procedural-lighting-lookup)
 
-The December 3 22:12 launch recorded raw-buffer coalescing and reached the following heap compaction dispatch. IRX now executes both captured compaction variants through a bounded C# wave64 workgroup and publishes the heap tags, relocation list and status in submission order. The Native AOT graphics probe verified those outputs with authored buffers. [Heap compaction](docs/architecture.md#heap-compaction)
+The December 4 09:06 launch recorded heap compaction and reached an indirect VFX allocation relocation dispatch. IRX supports the captured command and reads the dispatch dimensions after the compaction writes have been published. The same relocation implementation supports the byte-address and halfword-index variants of the location table. [Heap compaction and relocation](docs/architecture.md#heap-compaction)
 
 The validated playback baseline is 27.58 FPS during the 30 FPS logo and about 192 kB/s of accepted PCM. The next milestone is an interactive main menu with continuous intro audio, correct textures and a reproducible transition from the initial settings. The prototype now includes an opt-in EntityMask color-clear and depth-copy path. Its captured pipeline match and authored GPU readbacks are the next validation targets.
 

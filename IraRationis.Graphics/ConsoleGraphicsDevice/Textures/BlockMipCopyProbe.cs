@@ -74,6 +74,18 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("IRX writable address history union or capacity contract failed.");
         }
 
+        if (!history.TryGetOverlap(129, 1, out var first) || first != (100UL, 130UL) ||
+            !history.TryGetOverlap(135, 6, out var second) || second != (140UL, 150UL) ||
+            !history.TryGetOverlap(105, 45, out var spanning) || spanning != first ||
+            history.TryGetOverlap(130, 10, out _) || history.TryGetOverlap(150, 1, out _) ||
+            history.TryGetOverlap(0, 1, out _) || history.TryGetOverlap(100, 0, out _) ||
+            history.TryGetOverlap(ulong.MaxValue - 1, 2, out _) || !history.Overlaps(0, 1))
+        {
+            throw new InvalidOperationException("IRX writable address history diagnostic query contract failed.");
+        }
+
+        Console.WriteLine("[graphics-probe] GPU-writable history overlap evidence contracts passed (CPU only).");
+
         Console.WriteLine(
             "[graphics-probe] IRX block copy shape, mip/slice and writable-range contracts passed (CPU only).");
     }

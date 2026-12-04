@@ -82,13 +82,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private static bool TryResolveRawCoalescingView(ulong handle, out RawCoalescingBufferView view)
+    private static bool TryResolveRawCoalescingView(ulong handle, out CpuBufferView view)
     {
         return TryResolveCpuBufferView(handle, 0, 0, out view);
     }
 
     private static bool TryResolveCpuBufferView(ulong handle, uint structureStride, uint allowedAdditionalFlags,
-        out RawCoalescingBufferView view)
+        out CpuBufferView view, DXGI_FORMAT? typedFormat = null)
     {
         view = default;
 
@@ -115,10 +115,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         var buffer = description.Anonymous.Buffer;
         var resource = (ResourceObject*)metadata.Resource;
         var resourceDescription = resource->Description;
-        var raw = structureStride == 0;
-        var elementBytes = raw ? sizeof(uint) : structureStride;
+        var raw = structureStride == 0 && !typedFormat.HasValue;
+        var elementBytes = structureStride == 0 ? sizeof(uint) : structureStride;
         var length = (ulong)buffer.NumElements * elementBytes;
-        var viewFormat = raw ? DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
+        var viewFormat = typedFormat ?? (raw ? DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT.DXGI_FORMAT_UNKNOWN);
         var viewFlags = raw
             ? D3D12_BUFFER_UAV_FLAGS.D3D12_BUFFER_UAV_FLAG_RAW
             : D3D12_BUFFER_UAV_FLAGS.D3D12_BUFFER_UAV_FLAG_NONE;
@@ -149,14 +149,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        view = new RawCoalescingBufferView(handle, token.Id, metadata.Resource, metadata.ResourceGeneration,
+        view = new CpuBufferView(handle, token.Id, metadata.Resource, metadata.ResourceGeneration,
             resource->Address + offset, (int)length);
 
         return true;
     }
 
-    private static bool TryProveRawCoalescingBacking(in RawCoalescingBufferView records,
-        in RawCoalescingBufferView bins, out RawCoalescingBackingProof? proof)
+    private static bool TryProveRawCoalescingBacking(in CpuBufferView records,
+        in CpuBufferView bins, out RawCoalescingBackingProof? proof)
     {
         proof = null;
 
@@ -216,7 +216,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         return operation.Backing is { } expected ? current is not null && expected.Matches(current) : current is null;
     }
 
-    private static bool IsRawCoalescingViewCurrent(in RawCoalescingBufferView retained)
+    private static bool IsRawCoalescingViewCurrent(in CpuBufferView retained)
     {
         return TryResolveRawCoalescingView(retained.Handle, out var current) && retained == current;
     }
@@ -272,7 +272,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
 
                 PublishCoalescedRecordRanges(records.Address, recordWords, writes);
-                WriteRawCoalescingWords(bins.Address, binWords);
+                WriteGuestBufferWords(bins.Address, binWords);
             }
         }
         finally
@@ -308,7 +308,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     if (end > start)
                     {
-                        WriteRawCoalescingWords(address + (ulong)start * sizeof(uint), words[start..end]);
+                        WriteGuestBufferWords(address + (ulong)start * sizeof(uint), words[start..end]);
                     }
 
                     start = index;
@@ -320,11 +320,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (end > start)
         {
-            WriteRawCoalescingWords(address + (ulong)start * sizeof(uint), words[start..end]);
+            WriteGuestBufferWords(address + (ulong)start * sizeof(uint), words[start..end]);
         }
     }
 
-    private static void WriteRawCoalescingWords(ulong address, ReadOnlySpan<uint> words)
+    private static void WriteGuestBufferWords(ulong address, ReadOnlySpan<uint> words)
     {
         var bytes = MemoryMarshal.AsBytes(words);
 

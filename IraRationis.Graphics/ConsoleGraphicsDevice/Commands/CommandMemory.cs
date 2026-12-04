@@ -251,7 +251,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             Interlocked.Increment(ref _reusedStateOnlyMemorySegments);
         }
-        else
+        else if (boundary.Copy?.BufferStore is null)
         {
             return false;
         }

@@ -17,6 +17,8 @@ public sealed class HeapRelocationProgram
 {
     public const string ContainerHash = "150139F97A6E955FC5AC7ECE0DA7989096E8E120FBB922528D55266F28C9E912";
     public const string AlternateContainerHash = "F439B7585E7ECAB732369857712A7874475CC8B49BBE303E49DB8FD0B28E475C";
+    public const string VfxStartIndexContainerHash =
+        "7561253C06303D8AED31FF59D062EDBB18501FDF085F890FE44159A77E2A1554";
     public const string RootHash = HeapCompactionProgram.RootHash;
     public const uint TableSlot = HeapCompactionProgram.TableSlot;
     public const int ConstantBytes = HeapCompactionProgram.ConstantBytes;
@@ -25,6 +27,10 @@ public sealed class HeapRelocationProgram
 
     private const string NativeHash = "D13D4A1D089B9631231AABE0BE874C7A12AB3DC0A4D3D74C3E5029E576EF73B0";
     private const string AlternateNativeHash = "B3762C7F923CCC80D3F5E3B18798C4C969A78F97FB87256E235E3DB0FD4AF94F";
+    private const string VfxStartIndexNativeHash =
+        "C1321B7A96CF5CB9937CA0B6277656200DBD9DE0FB36330B01A7E8D00881097D";
+    private const int ByteAddressShift = 0;
+    private const int HalfwordAddressShift = 1;
     private const uint UnorderedAccessKind = 3;
     private const uint ConstantKind = 2;
     private const uint RawAddressStride = 1;
@@ -41,16 +47,19 @@ public sealed class HeapRelocationProgram
     private const int BinCountWord = 9;
     private const int BinBytesWord = 10;
 
-    private HeapRelocationProgram(HeapRelocationBindings bindings)
+    private readonly int _locationStoreShift;
+
+    private HeapRelocationProgram(HeapRelocationBindings bindings, int locationStoreShift)
     {
         Bindings = bindings;
+        _locationStoreShift = locationStoreShift;
     }
 
     public HeapRelocationBindings Bindings { get; }
 
     public static bool IsSupportedContainer(string hash)
     {
-        return hash is ContainerHash or AlternateContainerHash;
+        return hash is ContainerHash or AlternateContainerHash or VfxStartIndexContainerHash;
     }
 
     public static HeapRelocationProgram? Translate(NativeProgram program)
@@ -63,8 +72,9 @@ public sealed class HeapRelocationProgram
 
         var registers = Convert.ToHexString(SHA256.HashData(program.Code)) switch
         {
-            NativeHash => (Heap: 6U, Bins: 7U, Locations: 10U, Moves: 8U, Constants: 5U),
-            AlternateNativeHash => (Heap: 15U, Bins: 16U, Locations: 19U, Moves: 17U, Constants: 17U),
+            NativeHash => (Heap: 6U, Bins: 7U, Locations: 10U, Moves: 8U, Constants: 5U, Shift: ByteAddressShift),
+            AlternateNativeHash => (Heap: 15U, Bins: 16U, Locations: 19U, Moves: 17U, Constants: 17U, Shift: ByteAddressShift),
+            VfxStartIndexNativeHash => (Heap: 6U, Bins: 7U, Locations: 14U, Moves: 8U, Constants: 5U, Shift: HalfwordAddressShift),
             _ => default
         };
 
@@ -91,7 +101,8 @@ public sealed class HeapRelocationProgram
             return null;
         }
 
-        return new HeapRelocationProgram(new HeapRelocationBindings(heap, bins, locations, moves, constants));
+        return new HeapRelocationProgram(new HeapRelocationBindings(heap, bins, locations, moves, constants),
+            registers.Shift);
     }
 
     public static int WriteMaskCount(int words)
@@ -99,7 +110,7 @@ public sealed class HeapRelocationProgram
         return (words + MaskBits - 1) / MaskBits;
     }
 
-    public static void Execute(ReadOnlySpan<uint> constants, ReadOnlySpan<uint> moves, Span<uint> heap, Span<uint> bins,
+    public void Execute(ReadOnlySpan<uint> constants, ReadOnlySpan<uint> moves, Span<uint> heap, Span<uint> bins,
         Span<uint> locations, Span<ulong> heapWrites, Span<ulong> binWrites, Span<ulong> locationWrites)
     {
         var count = moves.Length / (MoveStride / sizeof(uint));
@@ -178,7 +189,7 @@ public sealed class HeapRelocationProgram
                 Store(heap, heapWrites, move.SourceHeader, heap[move.SourceHeader] & ~AllocatedFlag);
                 Store(heap, heapWrites, move.SourceFooter, heap[move.SourceFooter] & ~AllocatedFlag);
                 var destination = (uint)move.Destination * sizeof(uint);
-                locations[move.Location] = destination;
+                locations[move.Location] = destination >> _locationStoreShift;
                 Store(heap, heapWrites, move.DestinationHeader + AllocationLocationWord,
                     (uint)move.Location * sizeof(uint));
                 UpdateBin(bins, binWrites, (uint)move.SourceHeader * sizeof(uint), binOrigin, binBytes, binCount);

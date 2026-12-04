@@ -5,8 +5,11 @@
  * @date 2026-12-03
  */
 
+using IraRationis.Shaders.Compute;
+
 namespace IraRationis.Graphics.Commands.Models;
 
-internal sealed record HeapRelocationBoundary(RawCoalescingBufferView Heap, RawCoalescingBufferView Bins,
-    RawCoalescingBufferView Locations, RawCoalescingBufferView Moves, ulong ConstantHandle, uint DirectGroupCount,
+internal sealed record HeapRelocationBoundary(HeapRelocationProgram Program, CpuBufferView Heap,
+    CpuBufferView Bins,
+    CpuBufferView Locations, CpuBufferView Moves, ulong ConstantHandle, uint DirectGroupCount,
     IndirectDispatchSource? Indirect, RawCoalescingBackingProof?[] Backing);

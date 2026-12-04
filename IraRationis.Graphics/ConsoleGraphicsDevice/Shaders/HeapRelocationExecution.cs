@@ -66,7 +66,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             !TryRawCoalescingHandle(table, bindings.Constants, out var constantHandle) ||
             !TryResolveRawCoalescingView(heapHandle, out var heap) ||
             !TryResolveRawCoalescingView(binHandle, out var bins) ||
-            !TryResolveRawCoalescingView(locationHandle, out var locations) ||
+            !TryResolveCpuBufferView(locationHandle, 0, ObservedCpuUavAdditionalFlag, out var locations) ||
             !TryResolveCpuBufferView(moveHandle, HeapRelocationProgram.MoveStride, 0, out var moves) ||
             !TryReadConstantDescriptor(constantHandle, HeapRelocationProgram.ConstantBytes, out var constants) ||
             constants.Size != HeapRelocationProgram.ConstantBytes || groupsX > moves.Bytes / HeapRelocationProgram.MoveStride)
@@ -74,7 +74,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectColorLutDispatch("heap relocation UAV or CBV view contract");
         }
 
-        ReadOnlySpan<RawCoalescingBufferView> views = [heap, bins, locations, moves];
+        ReadOnlySpan<CpuBufferView> views = [heap, bins, locations, moves];
         var backing = new RawCoalescingBackingProof?[HeapRelocationPairCount];
 
         if (!TryProveRelocationBacking(views, backing, false))
@@ -92,14 +92,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             state.RetainObject(source.Resource);
         }
 
-        var operation = new HeapRelocationBoundary(heap, bins, locations, moves, constantHandle, groupsX, indirect, backing);
+        var operation = new HeapRelocationBoundary(program, heap, bins, locations, moves, constantHandle, groupsX, indirect, backing);
         SealMemoryBoundary(list, state, null, null, new DeferredCopy(0, 0, 0, HeapRelocation: operation));
         TraceGraphicsSuccess($"[graphics] IRX-HEAP-RELOCATION RECORDED: shader={pipeline.Hash}; " +
                              $"indirect={indirect.HasValue}; heapBytes={heap.Bytes}; moveBytes={moves.Bytes}.");
         return true;
     }
 
-    private static bool TryProveRelocationBacking(ReadOnlySpan<RawCoalescingBufferView> views,
+    private static bool TryProveRelocationBacking(ReadOnlySpan<CpuBufferView> views,
         Span<RawCoalescingBackingProof?> proofs, bool revalidate)
     {
         var pair = 0;
@@ -135,14 +135,15 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool IsRelocationBackingCurrent(HeapRelocationBoundary operation)
     {
         if (!IsRawCoalescingViewCurrent(operation.Heap) || !IsRawCoalescingViewCurrent(operation.Bins) ||
-            !IsRawCoalescingViewCurrent(operation.Locations) ||
+            !TryResolveCpuBufferView(operation.Locations.Handle, 0, ObservedCpuUavAdditionalFlag, out var locations) ||
+            locations != operation.Locations ||
             !TryResolveCpuBufferView(operation.Moves.Handle, HeapRelocationProgram.MoveStride, 0, out var moves) ||
             moves != operation.Moves)
         {
             return false;
         }
 
-        ReadOnlySpan<RawCoalescingBufferView> views = [operation.Heap, operation.Bins, operation.Locations, moves];
+        ReadOnlySpan<CpuBufferView> views = [operation.Heap, operation.Bins, operation.Locations, moves];
         return TryProveRelocationBacking(views, operation.Backing, true);
     }
 
@@ -204,7 +205,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidOperationException("Heap relocation live memory snapshot is unavailable.");
             }
 
-            HeapRelocationProgram.Execute(constants, moves, heap, bins, locations, heapWrites, binWrites, locationWrites);
+            operation.Program.Execute(constants, moves, heap, bins, locations, heapWrites, binWrites, locationWrites);
 
             lock (HostResourceGate)
             {

@@ -578,16 +578,38 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidOperationException("IRX-ATLAS CPU source footprint unavailable.");
             }
 
+            bool historyIncomplete, historyOverlap, knownRange;
+            (ulong Start, ulong End) conflictingRange;
+
             lock (GpuWritableBackingGate)
             {
-                if (_gpuWritableBackingHistoryIncomplete
-                    || HasGpuWritableBackingOverlap(resource->Address, extent.Size))
-                {
-                    throw new InvalidOperationException("IRX-ATLAS CPU source overlaps GPU-writable history.");
-                }
+                historyIncomplete = _gpuWritableBackingHistoryIncomplete;
+                historyOverlap = HasGpuWritableBackingOverlap(resource->Address, extent.Size);
+                knownRange = GpuWritableBackings.TryGetOverlap(resource->Address, extent.Size, out conflictingRange);
             }
 
             var binding = new PlanarColorTextureBinding(source, host);
+
+            if (historyIncomplete || historyOverlap)
+            {
+                // Do not hold the authority lock while capturing mappings or writing evidence.
+                var overlap = knownRange
+                    ? $"[0x{conflictingRange.Start:X},0x{conflictingRange.End:X})"
+                    : "unavailable";
+                Console.Error.WriteLine($"[graphics] IRX-ATLAS CPU AUTHORITY REFUSED: index={index}; " +
+                                        $"descriptor={source.Token}; generation={source.Generation}; " +
+                                        $"address=0x{resource->Address:X}; bytes={extent.Size}; " +
+                                        $"format={format}; layout=0x{resource->Description.Layout:X}; " +
+                                        $"flags=0x{resource->Description.Flags:X}; firstMip={firstMip}; mips={count}; " +
+                                        $"extent={resource->Description.Width}x{resource->Description.Height}; " +
+                                        $"readiness={readiness}; historyIncomplete={historyIncomplete}; " +
+                                        $"historyOverlap={historyOverlap}; conflictingRange={overlap}.");
+                ReportTextureBackingFailure(queue, [binding]);
+
+                throw new InvalidOperationException(historyIncomplete
+                    ? "IRX-ATLAS CPU source authority refused: GPU-writable history incomplete."
+                    : "IRX-ATLAS CPU source overlaps GPU-writable history.");
+            }
 
             if (!UploadSampledTextureView(queue, binding))
             {
