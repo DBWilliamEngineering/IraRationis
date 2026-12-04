@@ -19,8 +19,16 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
+    private const string RgUnormFormatProbeIdentity = "IRX-RG-UNORM-FORMAT-PROBE";
+
     private static void VerifyLightingLookupGpu(nint queue, nint allocator)
     {
+        // This authored probe validates the entire RG UNORM PSO/RTV/copy/publication path.
+        // It is not evidence of equivalence for a translated guest shader.
+        var rgUnorm = new LightingLookupProgram(RgUnormFormatProbeIdentity, "RG UNORM format probe",
+            "float2 main() : SV_Target0 { return float2(0.25f, 0.75f); }", 2);
+        VerifyLightingLookupProgram(queue, allocator, rgUnorm, LightingLookupRgUnorm);
+
         foreach (var program in LightingLookupCompiler.PixelPrograms)
         {
             VerifyLightingLookupProgram(queue, allocator, program, GetLightingLookupFormat(program));
@@ -46,7 +54,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         const int targetDescriptorWords = 6;
 
         var packed = format == LightingLookupRgb;
-        var channels = format == LightingLookupRg ? 2 : 4;
+        var channels = format is LightingLookupRg or LightingLookupRgUnorm ? 2 : 4;
         const int extent = (int)MaximumLightingLookupExtent;
         var bytesPerPixel = packed ? packedPixelBytes : channels * sizeof(ushort);
         var pitch = D3D12.D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
@@ -175,6 +183,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 VerifyPackedLightingLookupPixels((byte*)mapped, pitch);
             }
+            else if (format == LightingLookupRgUnorm && program.Hash == RgUnormFormatProbeIdentity)
+            {
+                VerifyRgUnormFormatPixels((byte*)mapped, pitch);
+            }
+            else if (format == LightingLookupRgUnorm)
+            {
+                throw new InvalidOperationException("Missing translated RG UNORM numerical reference.");
+            }
             else
             {
                 VerifyHalfLightingLookupPixels((byte*)mapped, pitch, program, format == LightingLookupRg ? 2 : 4);
@@ -184,6 +200,32 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var noWrite = default(D3D12_RANGE);
             resource->Unmap(0, &noWrite);
+        }
+    }
+
+    private static void VerifyRgUnormFormatPixels(byte* data, uint pitch)
+    {
+        const int extent = (int)MaximumLightingLookupExtent;
+        const int bytesPerPixel = 2 * sizeof(ushort);
+        const int red = 16384;
+        const int green = 49151;
+
+        for (var row = 0; row < extent; row++)
+        {
+            var pixels = new ReadOnlySpan<byte>(data + row * pitch, extent * bytesPerPixel);
+
+            for (var column = 0; column < extent; column++)
+            {
+                var pixel = pixels.Slice(column * bytesPerPixel, bytesPerPixel);
+                var actualRed = BinaryPrimitives.ReadUInt16LittleEndian(pixel);
+                var actualGreen = BinaryPrimitives.ReadUInt16LittleEndian(pixel[sizeof(ushort)..]);
+
+                if (Math.Abs(actualRed - red) > 1 || Math.Abs(actualGreen - green) > 1)
+                {
+                    throw new InvalidOperationException(
+                        $"RG UNORM format probe differs at ({column}, {row}): {actualRed}, {actualGreen}.");
+                }
+            }
         }
     }
 

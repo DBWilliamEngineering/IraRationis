@@ -61,11 +61,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectLightingLookup($"{program.Name} unsupported or ambiguous render target format");
         }
 
+        if (!HasLightingLookupState(metadata, format))
+        {
+            return RejectLightingLookup($"{program.Name} fixed-function state incompatible with {(DXGI_FORMAT)format}");
+        }
+
         if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 ||
             !metadata.IsStream || !metadata.CompleteStream || metadata.InputLayout is { Length: > 0 } ||
             metadata.Root == 0 || metadata.Root != state.Graphics.Signature || !IsRootSignature(metadata.Root) ||
             Convert.ToHexString(SHA256.HashData(RootSignatureBlob(metadata.Root))) != LightingLookupCompiler.RootHash ||
-            !HasLightingLookupState(metadata, format) ||
             state.Topology != (uint)D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST ||
             vertices != 3 || instances != 1 ||
             first != 0 || firstInstance != 0 || state.Vertices.Count != 0 || state.Targets.Length != 1 ||
