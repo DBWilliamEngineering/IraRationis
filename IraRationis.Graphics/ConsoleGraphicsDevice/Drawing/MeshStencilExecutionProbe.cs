@@ -27,7 +27,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int MeshStencilProbeStencilPlane = 1;
     private const int MeshStencilProbePlaneCount = 2;
     private const byte MeshStencilProbeInitialStencil = 0xA5;
-    private const byte MeshStencilProbeWriteMask = 0x02;
+    private const byte MeshStencilProbeMaskOne = 0x01;
+    private const byte MeshStencilProbeMaskTwo = 0x02;
     private const float MeshStencilProbeDepth = 0.625f;
     private const float MeshStencilProbeDepthTolerance = 0.000001f;
     private const float MeshStencilProbeOrigin = 1.0f;
@@ -95,6 +96,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void VerifyMeshStencilDispatchGpu(nint queue)
     {
         VerifyMeshSubmissionRanges();
+        MeshStencilStateContract.Verify();
 
         if (!EnableMeshStencilProbe)
         {
@@ -112,7 +114,19 @@ public static unsafe partial class ConsoleGraphicsDevice
             return;
         }
 
-        var pipeline = MeshStencilPipeline.Value;
+        // Both observed title masks, including clearing a bit as well as setting it.
+        VerifyMeshStencilDispatchGpu(queue, MeshStencilProbeMaskOne, byte.MaxValue);
+        VerifyMeshStencilDispatchGpu(queue, MeshStencilProbeMaskOne, 0);
+        VerifyMeshStencilDispatchGpu(queue, MeshStencilProbeMaskTwo, byte.MaxValue);
+        VerifyMeshStencilDispatchGpu(queue, MeshStencilProbeMaskTwo, 0);
+    }
+
+    private static void VerifyMeshStencilDispatchGpu(nint queue, byte writeMask, byte reference)
+    {
+        var initialStencil = reference == 0
+            ? (byte)(MeshStencilProbeInitialStencil | writeMask)
+            : (byte)(MeshStencilProbeInitialStencil & ~writeMask);
+        var pipeline = GetMeshStencilPipeline(writeMask);
 
         RequireHostObject(pipeline.Root, "mesh stencil probe root signature");
         RequireHostObject(pipeline.Pipeline, "mesh stencil probe pipeline");
@@ -192,7 +206,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             TransitionHostResource(utility.List, depth, common, depthWrite);
             commands->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_DEPTH |
                                                  D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_STENCIL, MeshStencilProbeDepth,
-                MeshStencilProbeInitialStencil,
+                initialStencil,
                 0, null);
             commands->SetDescriptorHeaps(1, &shaderHeap);
             commands->SetPipelineState((ID3D12PipelineState*)pipeline.Pipeline);
@@ -201,7 +215,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             commands->SetGraphicsRootConstantBufferView(1, resource->GetGPUVirtualAddress());
             commands->RSSetViewports(1, &viewport);
             commands->RSSetScissorRects(1, &scissor);
-            commands->OMSetStencilRef(byte.MaxValue);
+            commands->OMSetStencilRef(reference);
             commands->OMSetRenderTargets(0, null, false, &dsv);
             ((ID3D12GraphicsCommandList6*)meshCommands)->DispatchMesh(MeshStencilProbeGroups, 1, 1);
             commands->OMSetRenderTargets(0, null, false, null);
@@ -212,10 +226,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                 footprints[MeshStencilProbeStencilPlane]);
             utility.SubmitAndWait(queue);
 
-            VerifyMeshStencilProbeReadback(readback, bytes, footprints);
+            VerifyMeshStencilProbeReadback(readback, bytes, footprints, writeMask, reference, initialStencil);
 
             Console.WriteLine(
-                "[graphics-probe] Mesh stencil dispatch coverage, write mask, and depth preservation passed GPU readback.");
+                $"[graphics-probe] Mesh stencil dispatch coverage, write mask, and depth preservation passed GPU readback; " +
+                $"mask=0x{writeMask:X2}; reference=0x{reference:X2}.");
         }
         finally
         {
@@ -314,7 +329,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void VerifyMeshStencilProbeReadback(nint readback, ulong bytes,
-        D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprints)
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprints, byte writeMask, byte reference, byte initialStencil)
     {
         var resource = (ID3D12Resource*)readback;
         var readRange = new D3D12_RANGE { End = checked((nuint)bytes) };
@@ -343,8 +358,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                                   offsetX / (MeshStencilProbeRight - MeshStencilProbeOrigin) +
                                   offsetY / (MeshStencilProbeBottom - MeshStencilProbeOrigin) < 1.0f;
                     var expectedStencil = covered
-                        ? MeshStencilProbeInitialStencil | MeshStencilProbeWriteMask
-                        : MeshStencilProbeInitialStencil;
+                        ? (initialStencil & ~writeMask) | (reference & writeMask)
+                        : initialStencil;
 
                     if (!float.IsFinite(depth[column]) ||
                         MathF.Abs(depth[column] - MeshStencilProbeDepth) > MeshStencilProbeDepthTolerance ||

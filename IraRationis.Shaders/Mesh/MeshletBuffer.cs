@@ -61,6 +61,42 @@ public static class MeshletBuffer
             return false;
         }
 
+        return TryGetRangeCore(data, group, groups, data.Length, out range);
+    }
+
+    // Header/record inspection only. The claimed storage extent is checked but
+    // never used to access bytes outside the supplied span.
+    public static bool TryGetRequiredExtent(ReadOnlySpan<byte> data, int storageLength, out int requiredBytes)
+    {
+        requiredBytes = 0;
+
+        if (storageLength < data.Length || !TryGetGroupCount(data, out var groups))
+        {
+            return false;
+        }
+
+        var required = HeaderBytes + groups * RecordBytes;
+
+        for (var group = 0; group < groups; group++)
+        {
+            if (!TryGetRangeCore(data, group, groups, storageLength, out var range))
+            {
+                return false;
+            }
+
+            required = Math.Max(required, range.PrimitiveOffset + range.PrimitiveCount * sizeof(uint));
+            required = Math.Max(required, range.VertexReferenceOffset + range.VertexCount * sizeof(ushort));
+        }
+
+        requiredBytes = required;
+
+        return true;
+    }
+
+    private static bool TryGetRangeCore(ReadOnlySpan<byte> data, int group, int groups, int storageLength,
+        out MeshletRange range)
+    {
+        range = default;
         var recordOffset = HeaderBytes + group * RecordBytes;
         var first = ReadWord(data, recordOffset);
         var second = ReadWord(data, recordOffset + sizeof(uint));
@@ -79,9 +115,9 @@ public static class MeshletBuffer
 
         // Reject noncanonical or truncated streams instead of reproducing
         // the hardware's unchecked address arithmetic or fallback group 0.
-        if (referenceBase > data.Length ||
+        if (referenceBase > storageLength ||
             primitiveOffset + (long)primitives * sizeof(uint) > referenceBase ||
-            referenceOffset + (long)vertices * sizeof(ushort) > data.Length)
+            referenceOffset + (long)vertices * sizeof(ushort) > storageLength)
         {
             return false;
         }
@@ -107,7 +143,7 @@ public static class MeshletBuffer
 
         for (var group = 0; group < groups; group++)
         {
-            if (!TryGetRange(data, group, out var range))
+            if (!TryGetRangeCore(data, group, groups, data.Length, out var range))
             {
                 return false;
             }
@@ -151,7 +187,7 @@ public static class MeshletBuffer
 
         for (var group = 0; group < groups; group++)
         {
-            if (!TryGetRange(data, group, out var range))
+            if (!TryGetRangeCore(data, group, groups, data.Length, out var range))
             {
                 return false;
             }
@@ -207,6 +243,48 @@ public static class MeshletBuffer
         if (TrySummarize(data, out _))
         {
             throw new InvalidOperationException("Meshlet stream bounds contract failed.");
+        }
+
+        VerifyLargeStream();
+    }
+
+    private static void VerifyLargeStream()
+    {
+        // Authored 130-group stream exceeds the old 64 KiB evidence limit.
+        const int groups = 130;
+        const int elementsPerGroup = 128;
+        const int elementCount = groups * elementsPerGroup;
+        const int primitiveBase = HeaderBytes + groups * RecordBytes;
+        const int referenceBase = primitiveBase + elementCount * sizeof(uint);
+        const int bytes = referenceBase + elementCount * sizeof(ushort);
+        var data = new byte[bytes];
+        BinaryPrimitives.WriteUInt32LittleEndian(data, 0x80000000U | groups);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), elementCount);
+
+        for (var group = 0; group < groups; group++)
+        {
+            var first = group * elementsPerGroup;
+            var record = data.AsSpan(HeaderBytes + group * RecordBytes, RecordBytes);
+            BinaryPrimitives.WriteUInt32LittleEndian(record, 127U | (127U << 7));
+            BinaryPrimitives.WriteUInt32LittleEndian(record[4..], ((uint)first << 16) | (uint)first);
+        }
+
+        for (var index = 0; index < elementCount; index++)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(primitiveBase + index * sizeof(uint)),
+                (1U << 7) | (2U << 14));
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(referenceBase + index * sizeof(ushort)), (ushort)index);
+        }
+
+        if (!TryGetRequiredExtent(data.AsSpan(0, 64 * 1024), bytes, out var required) || required != bytes ||
+            TryGetRequiredExtent(data.AsSpan(0, primitiveBase), bytes - 1, out _) ||
+            TryGetRequiredExtent(data.AsSpan(0, primitiveBase - 1), bytes, out _) ||
+            TryGetMaximumVertexReference(data.AsSpan(0, 64 * 1024), groups, out _) ||
+            !TryGetMaximumVertexReference(data, groups, out var maximum) || maximum != elementCount - 1 ||
+            !TrySummarize(data, out var statistics) || statistics.Groups != groups ||
+            statistics.VertexReferences != elementCount || statistics.Primitives != elementCount)
+        {
+            throw new InvalidOperationException("Large meshlet stream extent or truncation contract failed.");
         }
     }
 

@@ -23,30 +23,41 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         foreach (var program in LightingLookupCompiler.PixelPrograms)
         {
-            VerifyLightingLookupProgram(queue, allocator, program);
+            VerifyLightingLookupProgram(queue, allocator, program, GetLightingLookupFormat(program));
+
+            if (program.Hash == LightingLookupCompiler.WeightedGgxHash)
+            {
+                VerifyLightingLookupProgram(queue, allocator, program, LightingLookupRg);
+            }
+            else if (SupportsLightingLookupFormat(program, LightingLookupRg))
+            {
+                throw new InvalidOperationException($"Lighting lookup {program.Name} accepted an unverified RG target.");
+            }
         }
     }
 
-    private static void VerifyLightingLookupProgram(nint queue, nint allocator, LightingLookupProgram program)
+    private static void VerifyLightingLookupProgram(nint queue, nint allocator, LightingLookupProgram program,
+        uint format)
     {
         const int packedPixelBytes = sizeof(uint);
-        const int halfPixelBytes = 4 * sizeof(ushort);
         const uint renderTarget = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
         const uint renderTargetHeap = (uint)D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
         const uint readbackHeap = (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK;
         const int targetDescriptorWords = 6;
 
-        var format = GetLightingLookupFormat(program);
         var packed = format == LightingLookupRgb;
+        var channels = format == LightingLookupRg ? 2 : 4;
         const int extent = (int)MaximumLightingLookupExtent;
-        var bytesPerPixel = packed ? packedPixelBytes : halfPixelBytes;
+        var bytesPerPixel = packed ? packedPixelBytes : channels * sizeof(ushort);
         var pitch = D3D12.D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
         var rowPitch = (uint)((extent * bytesPerPixel + pitch - 1) & ~(pitch - 1));
         var bytes = (ulong)rowPitch * (uint)extent;
         var metadata = CreateLightingLookupProbeState(format);
         var otherFormat = packed ? LightingLookupRgba : LightingLookupRgb;
 
-        if (!HasLightingLookupState(metadata, format) || HasLightingLookupState(metadata, otherFormat))
+        if (!TryGetLightingLookupFormat(metadata, program, out var selected) || selected != format ||
+            !HasLightingLookupState(metadata, format) || HasLightingLookupState(metadata, otherFormat) ||
+            TryGetLightingLookupFormat(CreateLightingLookupProbeState(otherFormat), program, out _))
         {
             throw new InvalidOperationException($"Lighting lookup {program.Name} render format contract failed.");
         }
@@ -103,7 +114,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 new HostTextureTransferFootprint(0, format, (uint)extent, (uint)extent, rowPitch, 0), false);
             TransitionHostResource(utility.List, draw.Target.Host, CopySource, ColorPassCommonState, 0);
             utility.SubmitAndWait(queue);
-            VerifyLightingLookupPixels(readback, bytes, rowPitch, program, packed);
+            VerifyLightingLookupPixels(readback, bytes, rowPitch, program, format);
             PublishCompleteColorMip(queue, draw.Target.Resource, draw.Target.Subresource);
             VerifyLightingLookupPublication(queue, draw);
 
@@ -146,7 +157,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void VerifyLightingLookupPixels(nint readback, ulong bytes, uint pitch,
-        LightingLookupProgram program, bool packed)
+        LightingLookupProgram program, uint format)
     {
         var resource = (ID3D12Resource*)readback;
         var range = new D3D12_RANGE { End = (nuint)bytes };
@@ -160,13 +171,13 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidOperationException("Lighting lookup readback map is null.");
             }
 
-            if (packed)
+            if (format == LightingLookupRgb)
             {
                 VerifyPackedLightingLookupPixels((byte*)mapped, pitch);
             }
             else
             {
-                VerifyHalfLightingLookupPixels((byte*)mapped, pitch, program);
+                VerifyHalfLightingLookupPixels((byte*)mapped, pitch, program, format == LightingLookupRg ? 2 : 4);
             }
         }
         finally
@@ -210,9 +221,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private static void VerifyHalfLightingLookupPixels(byte* data, uint pitch, LightingLookupProgram program)
+    private static void VerifyHalfLightingLookupPixels(byte* data, uint pitch, LightingLookupProgram program,
+        int channels)
     {
-        const int channels = 4;
+        var pixelBytes = channels * sizeof(ushort);
         const int halfBits = 16;
         const int maximumCodeDifference = 1;
         ReadOnlySpan<(int Column, int Row)> coordinates =
@@ -251,7 +263,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         for (var index = 0; index < coordinates.Length; index++)
         {
             var (column, row) = coordinates[index];
-            var pixels = new ReadOnlySpan<byte>(data + row * pitch + column * sizeof(ulong), sizeof(ulong));
+            var pixels = new ReadOnlySpan<byte>(data + row * pitch + column * pixelBytes, pixelBytes);
 
             for (var channel = 0; channel < channels; channel++)
             {

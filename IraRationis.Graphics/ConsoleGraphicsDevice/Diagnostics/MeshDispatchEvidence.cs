@@ -20,6 +20,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const string CapturedMeshHash = "FBCE8120D713A7C1B1F8D44184858048BE0FACE395463C3C44A3C5FEAB46F64B";
     private const string CapturedMeshPixelHash = "E29D166BBC3AE3B0A2707C00BFB37F0A65EE118998ECCE2A1304795D399938CE";
     private const int MaximumMeshEvidenceBytes = 64 * 1024;
+    private const int MaximumMeshGeometryEvidenceBytes = MeshInputLimit;
+    private const int MeshGeometryBufferIndex = 1;
 
     private static void WriteMeshDispatchInputs(TextWriter report, RecordedCommandState state, string? directory)
     {
@@ -131,17 +133,27 @@ public static unsafe partial class ConsoleGraphicsDevice
             return null;
         }
 
-        var length = (int)Math.Min(width, MaximumMeshEvidenceBytes);
+        // Capture the full geometry accepted by the execution path. Other
+        // buffers keep the smaller budget; a truncated capture is never executable.
+        var limit = index == MeshGeometryBufferIndex ? MaximumMeshGeometryEvidenceBytes : MaximumMeshEvidenceBytes;
+        var length = (int)Math.Min(width, (ulong)limit);
         report.WriteLine(
             $"[graphics] Mesh placed buffer {index}: width={width}; snapshotBytes={length}; truncated={(ulong)length != width}.");
         var snapshot = WriteMeshSnapshot(report, directory, $"mesh-table1-buffer{index}", address, length);
+
+        if (index == MeshGeometryBufferIndex && snapshot != null && width <= int.MaxValue &&
+            MeshletBuffer.TryGetRequiredExtent(snapshot, (int)width, out var requiredBytes))
+        {
+            report.WriteLine($"[graphics] IRX-MESH-R2: header-derived extent={requiredBytes}; " +
+                             $"descriptorBytes={width}; complete={snapshot.Length >= requiredBytes}.");
+        }
 
         return (ulong)length == width ? snapshot : null;
     }
 
     private static byte[]? WriteMeshSnapshot(TextWriter report, string directory, string name, ulong address, int bytes)
     {
-        if (address == 0 || bytes is < 1 or > MaximumMeshEvidenceBytes || (ulong)bytes > ulong.MaxValue - address)
+        if (address == 0 || bytes is < 1 or > MaximumMeshGeometryEvidenceBytes || (ulong)bytes > ulong.MaxValue - address)
         {
             return null;
         }

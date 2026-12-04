@@ -24,34 +24,41 @@ public static class IdentityImageCopyCompiler
         {
             var programs = NativeProgramReader.Read(ShaderContainer.Parse(container));
 
-            if (programs.Count != 1)
-            {
-                return false;
-            }
-
-            var program = programs[0];
-
-            if (program.Stage != NativeShaderStage.Compute || !program.Wave64 ||
-                program.VectorRegisters != 6 || program.ScalarRegisters != 18 || program.LocalBytes != 0 ||
-                program.Threads is not [8, 8, 1] ||
-                program.RootLayout.Length != 19 * 20 || program.UsedResources.Length != 2 * 20 ||
-                !Rdna2EntryPrelude.MatchesStraightLineBody(program.Code, ExecutableBody))
-            {
-                return false;
-            }
-
-            // These are the two active resource references used by this program.
-            // Do not infer identity semantics from the name or texture dimensions.
-            return MatchResource(program.UsedResources.AsSpan(0, 20), 0, 0, 73) &&
-                   MatchResource(program.UsedResources.AsSpan(20, 20), 3, 8, 6) &&
-                   MatchRoot(program.RootLayout.AsSpan(17 * 20, 20), 0, 73) &&
-                   MatchRoot(program.RootLayout.AsSpan(18 * 20, 20), 8, 6);
+            return MatchesPrograms(programs);
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or ArgumentException or
                                               NotSupportedException or OverflowException)
         {
             return false;
         }
+    }
+
+    // Reuse already decoded programs during inventory and offline analysis.
+    // This does not retain decompressed shader data or loosen the matching contract.
+    public static bool MatchesPrograms(IReadOnlyList<NativeProgram> programs)
+    {
+        if (programs.Count != 1)
+        {
+            return false;
+        }
+
+        var program = programs[0];
+
+        if (program.Stage != NativeShaderStage.Compute || !program.Wave64 ||
+            program.VectorRegisters != 6 || program.ScalarRegisters != 18 || program.LocalBytes != 0 ||
+            program.Threads is not [8, 8, 1] ||
+            program.RootLayout.Length != 19 * 20 || program.UsedResources.Length != 2 * 20 ||
+            !Rdna2EntryPrelude.MatchesStraightLineBody(program.Code, ExecutableBody))
+        {
+            return false;
+        }
+
+        // These are the two active resource references used by this program.
+        // Do not infer identity semantics from the name or texture dimensions.
+        return MatchResource(program.UsedResources.AsSpan(0, 20), 0, 0, 73) &&
+               MatchResource(program.UsedResources.AsSpan(20, 20), 3, 8, 6) &&
+               MatchRoot(program.RootLayout.AsSpan(17 * 20, 20), 0, 73) &&
+               MatchRoot(program.RootLayout.AsSpan(18 * 20, 20), 8, 6);
     }
 
     private static bool MatchResource(ReadOnlySpan<byte> entry, byte kind, uint offset, uint register)

@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using IraRationis.Shaders.Compute;
 using IraRationis.Shaders.Containers;
 using IraRationis.Shaders.Native;
+using IraRationis.Shaders.Native.Models;
 using IraRationis.Shaders.Raster;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
@@ -85,10 +86,11 @@ public static partial class ConsoleGraphicsDevice
 
                 // A distinct root signature is a distinct binding contract.
                 var detail = "unparsed";
+                IReadOnlyList<NativeProgram> programs = [];
 
                 try
                 {
-                    var programs = NativeProgramReader.Read(ShaderContainer.Parse(bytes));
+                    programs = NativeProgramReader.Read(ShaderContainer.Parse(bytes));
                     detail = string.Join(";", programs.Select(p =>
                         $"{p.Stage}:wave{(p.Wave64 ? 64 : 32)}:code{p.Code.Length}:resources{p.UsedResources.Length / 20}:"
                         +
@@ -101,7 +103,7 @@ public static partial class ConsoleGraphicsDevice
                     detail = "parse-refused:" + exception.GetType().Name;
                 }
 
-                var capability = ClassifyInventoriedShader(kind, hash, rootHash, bytes);
+                var capability = ClassifyInventoriedShader(kind, hash, rootHash, programs);
                 var manifest = Path.Combine(PipelineInventoryDirectory, "manifest-r24.tsv");
 
                 if (!File.Exists(manifest))
@@ -123,7 +125,8 @@ public static partial class ConsoleGraphicsDevice
         }
     }
 
-    private static string ClassifyInventoriedShader(string kind, string hash, string rootHash, byte[] bytes)
+    private static string ClassifyInventoriedShader(string kind, string hash, string rootHash,
+        IReadOnlyList<NativeProgram> programs)
     {
         if (kind == "compute")
         {
@@ -144,7 +147,13 @@ public static partial class ConsoleGraphicsDevice
                 }
             }
 
-            if (IdentityImageCopyCompiler.Matches(bytes))
+            if (rootHash == RegionSampleCompiler.RootHash && RegionSampleCompiler.IsSupportedContainer(hash))
+            {
+                // Candidate identity is not proof of live descriptors, residency or GPU execution.
+                return "hdr-region-candidate";
+            }
+
+            if (IdentityImageCopyCompiler.MatchesPrograms(programs))
             {
                 return "identity-image-copy";
             }
@@ -152,6 +161,21 @@ public static partial class ConsoleGraphicsDevice
             var levels = WaveMipReductionCompiler.GetLevelCount(hash);
 
             return levels != 0 ? $"wave-mip-{levels}" : "not-classified";
+        }
+
+        const string decorationMeshRoot = "75707212924D6D43E9CA4C9A865ED8543B69B67148BADD55C2D2F3C16F5D0EC6";
+
+        if (rootHash == decorationMeshRoot)
+        {
+            if (kind == "graphics-24" && hash == CapturedMeshHash)
+            {
+                return "mesh-projection-diagnostic-candidate";
+            }
+
+            if (kind == "graphics-2" && hash == CapturedMeshPixelHash)
+            {
+                return "mesh-material-diagnostic-candidate";
+            }
         }
 
         if (rootHash == LightingLookupCompiler.RootHash)

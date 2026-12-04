@@ -30,10 +30,36 @@ public static unsafe partial class ConsoleGraphicsDevice
         Environment.GetEnvironmentVariable("IRX_PROBE_MESH_STENCIL") == "1";
     private static readonly bool EnableMeshColorProbe =
         Environment.GetEnvironmentVariable("IRX_PROBE_MESH_COLOR") == "1";
-    private static readonly Lazy<(nint Root, nint Pipeline)> MeshStencilPipeline =
-        new(() => CreateMeshStencilPipeline(false));
+    private static readonly Lazy<(nint Root, nint Pipeline)>[] MeshStencilPipelines =
+        CreateMeshStencilPipelines();
     private static readonly Lazy<(nint Root, nint Pipeline)> MeshColorProbePipeline =
-        new(() => CreateMeshStencilPipeline(true));
+        new(() => CreateMeshStencilPipeline(true, 0));
+
+    private static Lazy<(nint Root, nint Pipeline)>[] CreateMeshStencilPipelines()
+    {
+        // One immutable PSO per stencil bit, created only on first use. The
+        // dynamic stencil reference is deliberately not part of the cache key.
+        var pipelines = new Lazy<(nint Root, nint Pipeline)>[MeshStencilStateContract.BitCount];
+
+        for (var bit = 0; bit < pipelines.Length; bit++)
+        {
+            var writeMask = (byte)(1U << bit);
+            pipelines[bit] = new Lazy<(nint Root, nint Pipeline)>(
+                () => CreateMeshStencilPipeline(false, writeMask));
+        }
+
+        return pipelines;
+    }
+
+    private static (nint Root, nint Pipeline) GetMeshStencilPipeline(byte writeMask)
+    {
+        if (!MeshStencilStateContract.TryGetPipelineIndex(writeMask, out var index))
+        {
+            return default;
+        }
+
+        return MeshStencilPipelines[index].Value;
+    }
     private static MeshNativeBindingPlan? _meshNativeBindings;
 
     private static MeshNativeBindingPlan? GetMeshNativeBindings(GraphicsPipelineMetadata metadata)
@@ -99,6 +125,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var colorPass = state.Targets.Length == 5 && !state.Depth.HasValue;
         var stencil = state.Stencil ?? 0;
+        byte stencilWriteMask = 0;
 
         if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || x is 0 or > 65535 ||
             y != 1 || z != 1 || state.Viewports is not [var viewport] || state.Scissors is not [var scissor])
@@ -126,7 +153,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
         }
         else if (state.Targets.Length != 0 || !state.Depth.HasValue || !state.Stencil.HasValue ||
-                 stencil > byte.MaxValue || !IsMeshStencilState(metadata))
+                 stencil > byte.MaxValue || !IsMeshStencilState(metadata, out stencilWriteMask))
         {
             return RejectMeshStencil("stencil diagnostic attachments, reference or fixed state differ");
         }
@@ -134,10 +161,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         var nativeBindings = GetMeshNativeBindings(metadata);
 
         if (nativeBindings == null || !state.Graphics.Tables.TryGetValue(nativeBindings.TableSlot, out var table) ||
-            !state.Graphics.Views.TryGetValue(nativeBindings.RootSrvSlot, out var rootView) || rootView.Kind != 1 ||
-            !TryPlanMeshStencilUpload(table, nativeBindings, rootView.Address, (int)x, out var layout))
+            !state.Graphics.Views.TryGetValue(nativeBindings.RootSrvSlot, out var rootView) || rootView.Kind != 1)
         {
-            return RejectMeshStencil("recording-time input contract");
+            return RejectMeshStencil("recording-time native table or root SRV binding");
+        }
+
+        if (!TryPlanMeshStencilUpload(table, nativeBindings, rootView.Address, (int)x, out var layout))
+        {
+            return RejectMeshStencil($"recording-time mesh upload range: groups={x}; table=0x{table:X}; " +
+                                     $"root=0x{rootView.Address:X}; stencilMask=0x{stencilWriteMask:X2}");
         }
 
         nint targetHost;
@@ -178,7 +210,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var generation = ((ResourceObject*)targetResource)->Generation;
-        var pipeline = colorPass ? MeshColorProbePipeline.Value : MeshStencilPipeline.Value;
+        var pipeline = colorPass ? MeshColorProbePipeline.Value : GetMeshStencilPipeline(stencilWriteMask);
 
         if (pipeline.Root == 0 || pipeline.Pipeline == 0)
         {
@@ -286,7 +318,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (!colorPass)
             {
                 Console.Error.WriteLine(
-                    $"[graphics] Mesh stencil DispatchMesh recorded (groups={x}, stencil-only diagnostic).");
+                    $"[graphics] Mesh stencil DispatchMesh recorded (groups={x}, stencil-only diagnostic); " +
+                    $"writeMask=0x{stencilWriteMask:X2}; reference=0x{stencil:X2}.");
             }
 
             return true;
@@ -323,7 +356,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             foreach (var target in targets)
             {
-                if (!IsResource(target.Resource) || ((ResourceObject*)target.Resource)->HostResource != target.Host)
+                if (!IsResource(target.Resource) ||
+                    ((ResourceObject*)target.Resource)->Generation != target.ResourceGeneration ||
+                    ((ResourceObject*)target.Resource)->HostResource != target.Host)
                 {
                     Environment.FailFast("[graphics] Mesh color attachment backing changed.");
                 }
@@ -607,6 +642,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var stride = raw ? 4UL : 304UL;
 
         if (desc.Dimension != 1 || desc.Width is 0 or > MeshInputLimit || address == 0 ||
+            address > (ulong)nint.MaxValue || desc.Width > (ulong)nint.MaxValue - address ||
             ReadMeshWord(view, 0) != (raw ? 39U : 0U) || ReadMeshWord(view, 4) != 1 ||
             BinaryPrimitives.ReadUInt64LittleEndian(view.AsSpan(16)) != 0 ||
             ReadMeshWord(view, 28) != (raw ? 0U : 304U) || ReadMeshWord(view, 32) != (raw ? 1U : 0U) ||
@@ -736,15 +772,26 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private static bool IsMeshStencilState(GraphicsPipelineMetadata metadata)
+    private static bool IsMeshStencilState(GraphicsPipelineMetadata metadata, out byte writeMask)
     {
+        writeMask = 0;
+
         if (metadata.State.Count != 8)
         {
             return false;
         }
 
+        var seen = 0U;
+        byte admittedMask = 0;
+
         foreach (var record in metadata.State)
         {
+            if (record.Kind >= 32 || (seen & (1U << (int)record.Kind)) != 0)
+            {
+                return false;
+            }
+
+            seen |= 1U << (int)record.Kind;
             var expected = record.Kind switch
             {
                 8 => "6DA3C4D2A5465CD61543B7482D6ACC510536DBCE13D3220917ABD74EC29B3B07",
@@ -759,22 +806,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (record.Kind == 21)
             {
-                var b = record.Bytes;
-
-                if (b.Length != 64 || ReadMeshWord(b, 0) != 21 || ReadMeshWord(b, 4) != 0 ||
-                    ReadMeshWord(b, 8) != 0 || ReadMeshWord(b, 12) != 8 || ReadMeshWord(b, 16) != 1 ||
-                    b[20] != 255 || b[21] != 2 || ReadMeshWord(b, 56) != 0)
+                if (!MeshStencilStateContract.TryReadWriteMask(record.Bytes, out admittedMask))
                 {
-                    return false;
-                }
-
-                for (var face = 24; face <= 40; face += 16)
-                {
-                    if (ReadMeshWord(b, face) != 1 || ReadMeshWord(b, face + 4) != 1 ||
-                        ReadMeshWord(b, face + 8) != 3 || ReadMeshWord(b, face + 12) != 8)
-                    {
-                        return false;
-                    }
+                    return RejectMeshStencil("stencil state requires disabled depth, always/replace and a single write bit");
                 }
             }
             else if (!PipelineStateIdentity.Matches(record.Kind, record.Bytes, expected))
@@ -784,7 +818,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
         }
 
-        return metadata.State.Select(static r => r.Kind).Distinct().Count() == 8;
+        const uint required = (1U << 8) | (1U << 9) | (1U << 10) | (1U << 14) |
+                              (1U << 15) | (1U << 16) | (1U << 17) | (1U << 21);
+
+        if (seen != required || admittedMask == 0)
+        {
+            return false;
+        }
+
+        writeMask = admittedMask;
+
+        return true;
     }
 
     private static void WriteMeshRawSrv(ID3D12Resource* resource, D3D12_CPU_DESCRIPTOR_HANDLE cpu, int offset,
@@ -808,8 +852,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         _host->CreateShaderResourceView(resource, &view, cpu);
     }
 
-    private static (nint Root, nint Pipeline) CreateMeshStencilPipeline(bool colorPass)
+    private static (nint Root, nint Pipeline) CreateMeshStencilPipeline(bool colorPass, byte writeMask)
     {
+        if (colorPass ? writeMask != 0 : !MeshStencilStateContract.TryGetPipelineIndex(writeMask, out _))
+        {
+            return default;
+        }
+
         var path = Environment.GetEnvironmentVariable("IRX_MESH_STENCIL_DXIL");
 
         if (_host == null || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
@@ -959,7 +1008,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var depth = new D3D12_DEPTH_STENCIL_DESC1
             {
                 DepthFunc = (D3D12_COMPARISON_FUNC)8, StencilEnable = !colorPass, StencilReadMask = 255,
-                StencilWriteMask = (byte)(colorPass ? 0 : 2), FrontFace = face, BackFace = face
+                StencilWriteMask = writeMask, FrontFace = face, BackFace = face
             };
             var raster = new D3D12_RASTERIZER_DESC
             {
@@ -1025,7 +1074,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 hr = CreateWorkbenchStreamPipeline((ID3D12Device2*)device2, &desc, &id, &pipeline);
             }
 
-            Console.Error.WriteLine($"[graphics] IRX-MESH-R5 host PSO: HRESULT=0x{hr:X8}; created={pipeline != null}.");
+            Console.Error.WriteLine($"[graphics] IRX-MESH-R5 host PSO: HRESULT=0x{hr:X8}; created={pipeline != null}; " +
+                                    $"color={colorPass}; stencilWriteMask=0x{writeMask:X2}.");
 
             if (hr < 0 || pipeline == null)
             {

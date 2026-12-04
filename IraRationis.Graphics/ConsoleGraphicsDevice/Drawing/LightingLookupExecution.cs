@@ -26,12 +26,13 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const uint MaximumLightingLookupExtent = 256;
     private const uint LightingLookupRgba = (uint)DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT;
     private const uint LightingLookupRgb = HostTextureViewFormats.Rgb11Float;
+    private const uint LightingLookupRg = (uint)DXGI_FORMAT.DXGI_FORMAT_R16G16_FLOAT;
     private const uint LightingLookupVertexTable = 1;
     private const uint LightingLookupPlacedSrv = 70;
     private const int LightingLookupBufferBytes = 288;
     private static readonly Lock LightingLookupPipelineGate = new();
-    private static readonly Dictionary<string, (nint Root, nint Pipeline)> LightingLookupPipelines =
-        new(StringComparer.Ordinal);
+    private static readonly Dictionary<(string Shader, uint Format), (nint Root, nint Pipeline)>
+        LightingLookupPipelines = new();
 
     private static bool TryRecordLightingLookup(nint self, RecordedCommandState state, uint vertices,
         uint instances, uint first, uint firstInstance)
@@ -51,7 +52,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        var format = GetLightingLookupFormat(program);
+        if (!TryGetLightingLookupFormat(metadata, program, out var format))
+        {
+            return RejectLightingLookup($"{program.Name} unsupported or ambiguous render target format");
+        }
 
         if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 ||
             !metadata.IsStream || !metadata.CompleteStream || metadata.InputLayout is { Length: > 0 } ||
@@ -119,6 +123,53 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static uint GetLightingLookupFormat(LightingLookupProgram program)
     {
         return program.ColorChannels == 3 ? LightingLookupRgb : LightingLookupRgba;
+    }
+
+    // The weighted GGX export has two live color terms; its other components
+    // are constants. Preserve the previous four-channel contract and admit the
+    // captured two-channel storage only for that exact program.
+    private static bool SupportsLightingLookupFormat(LightingLookupProgram program, uint format)
+    {
+        return format == GetLightingLookupFormat(program) ||
+               (program.Hash == LightingLookupCompiler.WeightedGgxHash && format == LightingLookupRg);
+    }
+
+    private static bool TryGetLightingLookupFormat(GraphicsPipelineMetadata metadata,
+        LightingLookupProgram program, out uint format)
+    {
+        const uint renderTargetFormatsKind = 15;
+        const int renderTargetRecordBytes = 40;
+        const int renderTargetCountOffset = 36;
+        const int formatOffset = sizeof(uint);
+        format = 0;
+
+        if (metadata.State.Count != 8)
+        {
+            return false;
+        }
+
+        var found = false;
+
+        foreach (var record in metadata.State)
+        {
+            if (record.Kind != renderTargetFormatsKind)
+            {
+                continue;
+            }
+
+            if (found || record.Bytes.Length != renderTargetRecordBytes ||
+                BinaryPrimitives.ReadUInt32LittleEndian(record.Bytes) != renderTargetFormatsKind ||
+                BinaryPrimitives.ReadUInt32LittleEndian(record.Bytes.AsSpan(renderTargetCountOffset)) != 1 ||
+                record.Bytes.AsSpan(2 * sizeof(uint), 7 * sizeof(uint)).ContainsAnyExcept((byte)0))
+            {
+                return false;
+            }
+
+            format = BinaryPrimitives.ReadUInt32LittleEndian(record.Bytes.AsSpan(formatOffset));
+            found = true;
+        }
+
+        return found && SupportsLightingLookupFormat(program, format);
     }
 
     private static bool RejectLightingLookup(string reason)
@@ -225,7 +276,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         const D3D12_COLOR_WRITE_ENABLE rgb = D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_RED |
                                            D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_GREEN |
                                            D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_BLUE;
-        var channels = format == LightingLookupRgb ? rgb : D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL;
+        const D3D12_COLOR_WRITE_ENABLE rg = D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_RED |
+                                          D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_GREEN;
+        var channels = format switch
+        {
+            LightingLookupRg => rg,
+            LightingLookupRgb => rgb,
+            _ => D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL
+        };
         var target = blend.RenderTarget[0];
 
         return !blend.AlphaToCoverageEnable && !target.BlendEnable && !target.LogicOpEnable &&
@@ -245,7 +303,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         lock (LightingLookupPipelineGate)
         {
-            if (LightingLookupPipelines.TryGetValue(program.Hash, out var pipeline))
+            var key = (program.Hash, format);
+
+            if (LightingLookupPipelines.TryGetValue(key, out var pipeline))
             {
                 return pipeline;
             }
@@ -254,7 +314,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (pipeline.Pipeline != 0)
             {
-                LightingLookupPipelines.Add(program.Hash, pipeline);
+                LightingLookupPipelines.Add(key, pipeline);
             }
 
             return pipeline;
