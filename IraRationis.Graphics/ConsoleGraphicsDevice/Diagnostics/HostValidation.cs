@@ -104,6 +104,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                 $"[graphics] R3 host recording: last={state.LastHostCommand ?? "none"}, tracedCalls={state.HostCommandCount}, boundaryCount={state.MemoryBoundaries.Count}.");
         }
 
+        ReportHostValidationMessages();
+    }
+
+    private static void ReportHostValidationMessages()
+    {
         if (_host == null)
         {
             return;

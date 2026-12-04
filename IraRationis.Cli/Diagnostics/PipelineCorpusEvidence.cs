@@ -161,6 +161,15 @@ internal static class PipelineCorpusEvidence
                     {
                         WriteEvent(Path.GetFileName(capture), "resource-binding", line);
                     }
+                    else if (line.Contains("descriptor[", StringComparison.Ordinal) &&
+                             line.Contains("] view:", StringComparison.Ordinal))
+                    {
+                        WriteEvent(Path.GetFileName(capture), "resource-view", line);
+                    }
+                    else if (line.StartsWith("[graphics] compute capture ", StringComparison.Ordinal))
+                    {
+                        WriteEvent(Path.GetFileName(capture), "pipeline-identity", line);
+                    }
                 }
             }
         }
@@ -178,6 +187,12 @@ internal static class PipelineCorpusEvidence
 
     private static string ClassifyEvent(string line)
     {
+        if (line.StartsWith("[graphics] ", StringComparison.Ordinal) &&
+            line.Contains(" refused:", StringComparison.OrdinalIgnoreCase))
+        {
+            return "graphics-operation-refusal";
+        }
+
         if (line.Contains("not executed:", StringComparison.Ordinal) ||
             line.StartsWith("Process terminated.", StringComparison.Ordinal))
         {

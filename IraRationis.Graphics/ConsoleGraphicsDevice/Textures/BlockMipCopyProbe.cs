@@ -93,28 +93,40 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (EnableCapturedBlockEncoder && AllowDecorationDiagnostics)
         {
-            VerifyBlockMipCopyExtentGpu(queue, allocator, 2048, 10, true);
-            VerifyBlockMipCopyExtentGpu(queue, allocator, 2048, 11, true);
+            VerifyBlockMipCopyExtentGpu(queue, allocator, 2048, 10, true, DXGI_FORMAT.DXGI_FORMAT_BC3_UNORM_SRGB);
+            VerifyBlockMipCopyExtentGpu(queue, allocator, 2048, 11, true, DXGI_FORMAT.DXGI_FORMAT_BC3_UNORM_SRGB);
             Console.WriteLine(
                 "[graphics-probe] IRX-BLOCK standalone encoder -> BC3 SRGB copy and diagnostic ownership passed (2 fixtures).");
         }
 
-        if (Volatile.Read(ref _bc7BlockProgram) != null)
+        if (BlockEncoderTranslations.ContainsKey(Bc7BlockEncoderCompiler.ContainerHash))
         {
-            VerifyBlockMipCopyExtentGpu(queue, allocator, 32, 3, true, true);
-            VerifyBlockMipCopyExtentGpu(queue, allocator, 32, 5, true, true);
+            var capture = ReadBlockEncoderReplayFixture();
+            VerifyBlockMipCopyExtentGpu(queue, allocator, 32, 3, true, DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM_SRGB, capture);
+            VerifyBlockMipCopyExtentGpu(queue, allocator, 32, 5, true, DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM_SRGB, capture);
+
+            foreach (var mip in new uint[] { 3, 10, 11 })
+            {
+                VerifyBlockMipCopyExtentGpu(queue, allocator, 2048, mip, true, DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM, capture);
+            }
         }
     }
 
     private static void VerifyBlockMipCopyExtentGpu(nint queue, nint allocator, uint baseWidth, uint targetMip,
-        bool encode = false, bool encodeBc7 = false)
+        bool encode = false, DXGI_FORMAT destinationFormat = DXGI_FORMAT.DXGI_FORMAT_BC3_UNORM,
+        (byte[] Shader, byte[] Root)? capture = null)
     {
+        var encodeBc7 = encode &&
+            destinationFormat is DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM or DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM_SRGB;
+        var inputFormat = destinationFormat == DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM
+            ? HostTextureViewFormats.Rgba8Unorm
+            : HostTextureViewFormats.Rgba8Srgb;
         var width = Math.Max(1U, baseWidth >> (int)targetMip);
         var blocks = (width + 3U) / 4U;
         var rowBytes = checked((int)blocks * 16);
         // Different packed words per block expose wrong row pitch or unintended conversion.
         var sourceDescription = RasterTexture(checked((int)blocks), checked((int)blocks), 4);
-        sourceDescription.Format = 3;
+        sourceDescription.Format = WideBlockOutputFormat;
 
         if (encode)
         {
@@ -123,8 +135,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var destinationDescription = RasterTexture(checked((int)baseWidth), checked((int)baseWidth), 0);
-        destinationDescription.Format = (uint)(encodeBc7 ? DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM_SRGB :
-            encode ? DXGI_FORMAT.DXGI_FORMAT_BC3_UNORM_SRGB : DXGI_FORMAT.DXGI_FORMAT_BC3_UNORM);
+        destinationDescription.Format = (uint)destinationFormat;
         destinationDescription.MipLevels = checked((ushort)(targetMip + 1));
         nint source = 0, destination = 0, guestList = 0, readback = 0;
 
@@ -141,11 +152,25 @@ public static unsafe partial class ConsoleGraphicsDevice
             var targetFootprint =
                 GetBlockCopyFootprint(destinationHost, targetMip, blocks, (uint)rowBytes, out var targetBytes);
             var expected = encodeBc7 ? Array.Empty<byte>() : new byte[checked((int)blocks * rowBytes)];
+            var listId = HostListId;
+            var direct = (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT;
+            CheckHostResult(NewList(0, direct, allocator, 0, &listId, &guestList), "IRX BC copy probe list");
+            RequireHostObject(guestList, "IRX BC copy probe list");
+            var dispatchData = stackalloc byte[BlockEncoderProbeTableBytes + CapturedBlockEncoderCompiler.ConstantBytes];
 
-            if (encode)
+            if (capture is { } fixture)
+            {
+                RecordBlockEncoderReplay(queue, guestList, source, baseWidth, targetMip, inputFormat, dispatchData, fixture);
+
+                if (GetResourceWriterQueue(source) != 0)
+                {
+                    throw new InvalidOperationException("IRX block encoder published before submission.");
+                }
+            }
+            else if (encode)
             {
                 VerifyAndProduceStandaloneEncodedBlocks(queue, source, sourceHost, baseWidth, targetMip, expected,
-                    encodeBc7);
+                    encodeBc7, inputFormat);
             }
             else
             {
@@ -191,10 +216,6 @@ public static unsafe partial class ConsoleGraphicsDevice
                 MarkGpuWrite(source, queue);
             }
 
-            var listId = HostListId;
-            var direct = (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT;
-            CheckHostResult(NewList(0, direct, allocator, 0, &listId, &guestList), "IRX BC copy probe list");
-            RequireHostObject(guestList, "IRX BC copy probe list");
             var sourceLocation = new LinearCopyLocation { Resource = source, SubresourceIndex = 0 };
             var destinationLocation = new LinearCopyLocation { Resource = destination, SubresourceIndex = targetMip };
             var region = new LinearCopyBox { Right = blocks, Bottom = blocks, Back = 1 };
@@ -210,6 +231,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             delegate* unmanaged[Stdcall]<nint, int> close = &CloseList;
             CheckHostResult(close(guestList), "IRX BC copy probe close");
             SubmitWithCommandMemory(queue, guestList, Host(guestList));
+
+            if (capture.HasValue && GetResourceWriterQueue(source) != queue)
+            {
+                throw new InvalidOperationException("IRX BC7 output was not published before its ordered copy.");
+            }
 
             if (encode && !encodeBc7)
             {
@@ -283,7 +309,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             Console.WriteLine(
                 $"[graphics-probe] IRX-BC-COPY CopyTextureRegionX packed UINT -> {(encodeBc7 ? "BC7" : "BC3")} mip GPU readback passed; "
                 +
-                $"{blocks}x{blocks} -> {width}x{width}; mip={targetMip}; encoder={encode}.");
+                $"{blocks}x{blocks} -> {width}x{width}; mip={targetMip}; encoder={encode}; " +
+                $"destinationFormat={destinationFormat}; guestDispatch={capture.HasValue}.");
         }
         finally
         {
@@ -295,18 +322,18 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void VerifyAndProduceStandaloneEncodedBlocks(nint queue, nint outputResource, nint outputHost,
-        uint baseWidth, uint inputMip, Span<byte> expected, bool encodeBc7)
+        uint baseWidth, uint inputMip, Span<byte> expected, bool encodeBc7, uint inputFormat)
     {
         var width = Math.Max(1U, baseWidth >> (int)inputMip);
         var blocks = (width + 3U) / 4U;
         var groups = (blocks + 7U) / 8U;
         var from = RasterTexture(checked((int)baseWidth), checked((int)baseWidth), 1);
-        from.Format = 29;
+        from.Format = inputFormat;
         from.MipLevels = checked((ushort)(inputMip + 1));
         var to = ((ResourceObject*)outputResource)->Description;
 
         if (!TryGetCapturedBlockGeometry(from, inputMip, to, 0, groups, groups,
-                out _, out _, out _, out _, out var reason))
+                out _, out _, out _, out _, out var reason, inputFormat))
         {
             throw new InvalidOperationException($"IRX combined fixture admission refused: {reason}");
         }
@@ -315,13 +342,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            CheckHostResult(CreateHostResource(from, 1, 0, &sourceHost), "IRX combined fixture SRGB source");
-            RequireHostObject(sourceHost, "IRX combined fixture SRGB source");
+            CheckHostResult(CreateHostResource(from, 1, 0, &sourceHost), "IRX combined fixture RGBA8 source");
+            RequireHostObject(sourceHost, "IRX combined fixture RGBA8 source");
             rtvs = CreateEntityMaskProbeHeap(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1);
             var rtv = ((ID3D12DescriptorHeap*)rtvs)->GetCPUDescriptorHandleForHeapStart();
             var view = new D3D12_RENDER_TARGET_VIEW_DESC
             {
-                Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+                Format = (DXGI_FORMAT)inputFormat,
                 ViewDimension = D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2D
             };
             view.Anonymous.Texture2D.MipSlice = inputMip;
@@ -344,7 +371,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             commands->ClearRenderTargetView(rtv, green, 0, null);
             TransitionHostResource(utility.List, sourceHost, ColorPassTargetState, 0, inputMip);
             RecordCapturedBlockDispatch(utility.List, utility.Heap, utility.Upload, sourceHost, outputHost,
-                inputMip, 0, groups, groups, encodeBc7);
+                inputMip, 0, groups, groups, encodeBc7, inputFormat: inputFormat);
             utility.SubmitAndWait(queue);
             CheckHostResult(_host->GetDeviceRemovedReason(), "IRX combined fixture encoder device status");
 

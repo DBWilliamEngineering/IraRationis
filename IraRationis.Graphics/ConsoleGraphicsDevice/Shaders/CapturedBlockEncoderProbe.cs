@@ -20,6 +20,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private static void VerifyCapturedBlockEncoderGpu(nint queue)
     {
+        VerifyCapturedBlockInputViewAdmission();
+
         var nativeFixture = Environment.GetEnvironmentVariable("IRX_NATIVE_BLOCK_PROBE_SHADER");
 
         if (!string.IsNullOrWhiteSpace(nativeFixture))
@@ -35,7 +37,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var nativeHash = Convert.ToHexString(SHA256.HashData(nativeShader));
 
             if (!NativeBlockProgramCompiler.IsSupportedContainer(nativeHash) ||
-                !TryGetNativeBlockLayout(nativeHash, nativeShader, out _))
+                !TryGetBlockEncoderLayout(nativeHash, nativeShader, out _))
             {
                 throw new InvalidDataException("Native block probe shader identity or lowering refused.");
             }
@@ -66,14 +68,27 @@ public static unsafe partial class ConsoleGraphicsDevice
             var shader = File.ReadAllBytes(file.FullName);
 
             if (Convert.ToHexString(SHA256.HashData(shader)) != Bc7BlockEncoderCompiler.ContainerHash ||
-                !TryGetBlockBindingOffsets(shader, true, out _))
+                !TryGetBlockEncoderLayout(Bc7BlockEncoderCompiler.ContainerHash, shader, out _))
             {
                 throw new InvalidDataException("BC7 probe shader identity or resource layout mismatch.");
+            }
+
+            var differentContainer = (byte[])shader.Clone();
+            differentContainer[^1] ^= byte.MaxValue;
+
+            if (TryGetBlockEncoderLayout(Bc7BlockEncoderCompiler.ContainerHash, differentContainer, out _))
+            {
+                throw new InvalidOperationException("BC7 encoder cache accepted a different container.");
             }
 
             VerifyCapturedBlockEncoderExtentGpu(queue, 32, 1, 1, true);
             VerifyCapturedBlockEncoderExtentGpu(queue, 4, 1, 0, true);
             VerifyCapturedBlockEncoderExtentGpu(queue, 1, 3, 0, true);
+
+            const uint linear = HostTextureViewFormats.Rgba8Unorm;
+            VerifyCapturedBlockEncoderExtentGpu(queue, 256, 3, 0, true, requestedInputFormat: linear);
+            VerifyCapturedBlockEncoderExtentGpu(queue, 4, 1, 0, true, requestedInputFormat: linear);
+            VerifyCapturedBlockEncoderExtentGpu(queue, 1, 3, 0, true, requestedInputFormat: linear);
         }
 
         if (!EnableCapturedBlockEncoder)
@@ -83,7 +98,6 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         VerifyCapturedBlockEncoderCoverage();
         VerifyCapturedBlockEncoderResourceAdmission();
-        VerifyCapturedBlockInputViewAdmission();
         VerifyCapturedBlockEncoderExtentGpu(queue, 32, 0, 0);
 
         foreach (var width in new uint[] { 64, 24, 16, 8, 4, 2, 1 })
@@ -197,18 +211,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(16), 3);
         BinaryPrimitives.WriteUInt32LittleEndian(descriptor.AsSpan(20), 1);
 
-        if (!TryReadCapturedBlockInputView(descriptor, false, out var format, out var mip) ||
-            format != HostTextureViewFormats.Rgba8Unorm || mip != 3 ||
-            TryReadCapturedBlockInputView(descriptor, true, out _, out _))
+        if (!TryReadCapturedBlockInputView(descriptor, out var format, out var mip) ||
+            format != HostTextureViewFormats.Rgba8Unorm || mip != 3)
         {
-            throw new InvalidOperationException("Captured linear BC3 input view admission failed.");
+            throw new InvalidOperationException("Linear block encoder input view admission failed.");
         }
 
         var source = RasterTexture(2048, 2048, 0xC00005);
         source.Format = HostTextureViewFormats.Rgba8Unorm;
         source.MipLevels = 12;
         var destination = RasterTexture(64, 64, 0x300004);
-        destination.Format = (uint)DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_UINT;
+        destination.Format = WideBlockOutputFormat;
         destination.Layout = 0x102;
         destination.MipLevels = 7;
 
@@ -218,15 +231,25 @@ public static unsafe partial class ConsoleGraphicsDevice
             TryGetCapturedBlockGeometry(source, mip, destination, 0, 8, 8,
                 out _, out _, out _, out _, out _))
         {
-            throw new InvalidOperationException($"Captured linear BC3 geometry or format isolation failed: {reason}");
+            throw new InvalidOperationException($"Linear block encoder geometry or format isolation failed: {reason}");
         }
 
         BinaryPrimitives.WriteUInt32LittleEndian(descriptor, HostTextureViewFormats.Rgba8Srgb);
 
-        if (!TryReadCapturedBlockInputView(descriptor, false, out _, out _) ||
-            !TryReadCapturedBlockInputView(descriptor, true, out _, out _))
+        if (!TryReadCapturedBlockInputView(descriptor, out var srgbFormat, out var srgbMip) ||
+            srgbFormat != HostTextureViewFormats.Rgba8Srgb || srgbMip != mip)
         {
             throw new InvalidOperationException("Existing sRGB block input admission regressed.");
+        }
+
+        source.Format = HostTextureViewFormats.Rgba8Typeless;
+
+        if (!TryGetCapturedBlockGeometry(source, mip, destination, 0, 8, 8,
+                out _, out _, out _, out _, out _, format) ||
+            !TryGetCapturedBlockGeometry(source, mip, destination, 0, 8, 8,
+                out _, out _, out _, out _, out _, srgbFormat))
+        {
+            throw new InvalidOperationException("RGBA8 typeless storage rejected a compatible block input view.");
         }
 
         foreach (var offset in new[] { 0, 4, 8, 20, 24, 28 })
@@ -234,20 +257,19 @@ public static unsafe partial class ConsoleGraphicsDevice
             var invalid = (byte[])descriptor.Clone();
             BinaryPrimitives.WriteUInt32LittleEndian(invalid.AsSpan(offset), uint.MaxValue);
 
-            if (TryReadCapturedBlockInputView(invalid, false, out _, out _) ||
-                TryReadCapturedBlockInputView(invalid, true, out _, out _))
+            if (TryReadCapturedBlockInputView(invalid, out _, out _))
             {
                 throw new InvalidOperationException($"Invalid block input descriptor admitted at offset {offset}.");
             }
         }
 
-        if (TryReadCapturedBlockInputView(descriptor[..^1], false, out _, out _) ||
-            TryReadCapturedBlockInputView(null, false, out _, out _))
+        if (TryReadCapturedBlockInputView(descriptor[..^1], out _, out _) ||
+            TryReadCapturedBlockInputView(null, out _, out _))
         {
             throw new InvalidOperationException("Invalid block descriptor length admitted.");
         }
 
-        Console.WriteLine("[graphics-probe] Captured BC3 linear view, geometry and rejection contracts passed.");
+        Console.WriteLine("[graphics-probe] Block encoder typed views, storage compatibility, and rejection contracts passed.");
     }
 
     private static void VerifyCapturedBlockEncoderExtentGpu(nint queue, uint width, uint inputMip, uint outputMip,
@@ -255,17 +277,22 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var inputFormat = requestedInputFormat ??
                           (nativeHash == null ? HostTextureViewFormats.Rgba8Srgb : HostTextureViewFormats.Rgba8Unorm);
-        var outputFormat = nativeHash != null && NativeBlockProgramCompiler.IsNarrow(nativeHash) ? 17U : 3U;
-        var blockWords = outputFormat == 17 ? 2 : 4;
+        var outputFormat = nativeHash == null ? WideBlockOutputFormat : GetBlockEncoderOutputFormat(nativeHash);
+        var blockWords = outputFormat == NarrowBlockOutputFormat ? 2 : 4;
         var blockBytes = blockWords * sizeof(uint);
         var blocks = (width + 3U) / 4U;
         var groups = (blocks + 7U) / 8U;
         nint source = 0, output = 0, rtvs = 0, readback = 0;
 
+        if (!SupportsHostTextureAccess(inputFormat, D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_GATHER))
+        {
+            throw new NotSupportedException($"block probe gather unavailable for input format={inputFormat}");
+        }
+
         try
         {
             var from = RasterTexture(checked((int)(width << (int)inputMip)), checked((int)(width << (int)inputMip)), 1);
-            from.Format = inputFormat;
+            from.Format = encodeBc7 ? HostTextureViewFormats.Rgba8Typeless : inputFormat;
             from.MipLevels = checked((ushort)(inputMip + 1));
             var to = RasterTexture(checked((int)(blocks << (int)outputMip)), checked((int)(blocks << (int)outputMip)),
                 4);
@@ -279,7 +306,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             var rtv = ((ID3D12DescriptorHeap*)rtvs)->GetCPUDescriptorHandleForHeapStart();
             var view = new D3D12_RENDER_TARGET_VIEW_DESC
             {
-                Format = (DXGI_FORMAT)inputFormat,
+                Format = (DXGI_FORMAT)(encodeBc7 ? HostTextureViewFormats.Rgba8Unorm : inputFormat),
                 ViewDimension = D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2D
             };
             view.Anonymous.Texture2D.MipSlice = inputMip;
@@ -302,6 +329,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 "block probe readback");
             RequireHostObject(readback, "block probe readback");
             Span<byte> constants = stackalloc byte[256];
+            Span<int> expectedBc7Rgb = stackalloc int[3];
             var green = stackalloc float[4] { 0, 1, 0, 1 };
             var red = stackalloc float[4] { 1, 0, 0, 1 };
 
@@ -321,6 +349,19 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var commands = (ID3D12GraphicsCommandList*)utility.List;
                 TransitionHostResource(utility.List, source, 0, ColorPassTargetState, inputMip);
                 var color = mode == 0 ? green : red;
+
+                if (encodeBc7)
+                {
+                    ReadOnlySpan<byte> rawRgb = mode == 0 ? [64, 128, 192] : [200, 96, 48];
+                    var srgbInput = inputFormat == HostTextureViewFormats.Rgba8Srgb;
+                    var srgbOutput = mode == 1;
+
+                    for (var channel = 0; channel < rawRgb.Length; channel++)
+                    {
+                        color[channel] = rawRgb[channel] / 255f;
+                        expectedBc7Rgb[channel] = ExpectedBc7Color(rawRgb[channel], srgbInput, srgbOutput);
+                    }
+                }
 
                 if (encodeBc7 && width == 4)
                 {
@@ -370,11 +411,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                             if (nativeHash != null)
                             {
-                                VerifyNativeBlockTexels(words, mode, outputFormat == 17);
+                                VerifyNativeBlockTexels(words, mode, outputFormat == NarrowBlockOutputFormat);
                             }
                             else if (encodeBc7)
                             {
-                                VerifyBc7Mode6Texels(words, mode, width == 4);
+                                VerifyBc7Mode6Texels(words, mode, width == 4, expectedBc7Rgb);
                             }
                             else if (words[0] != 0x0000ffff || words[1] != 0 || words[2] != expectedColor
                                      || words[3] != 0)
@@ -398,6 +439,12 @@ public static unsafe partial class ConsoleGraphicsDevice
                 $"[graphics-probe] IRX-BLOCK {BlockEncoderName(encodeBc7, nativeHash)} passed GPU readback; "
                 +
                 $"{width}x{width} -> {blocks}x{blocks}; inputMip={inputMip}; outputMip={outputMip}; inputFormat={inputFormat}; groups={groups}x{groups}; 2 modes.");
+        }
+        catch (InvalidOperationException exception) when (encodeBc7)
+        {
+            throw new InvalidOperationException(
+                $"BC7 probe failed for {width}x{width}, inputFormat={inputFormat}, inputMip={inputMip}, " +
+                $"outputMip={outputMip}. {exception.Message}", exception);
         }
         finally
         {
@@ -466,7 +513,30 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private static void VerifyBc7Mode6Texels(ReadOnlySpan<uint> words, int mode, bool alphaRamp)
+    private static int ExpectedBc7Color(byte channel, bool srgbInput, bool srgbOutput)
+    {
+        const double ChannelMaximum = byte.MaxValue;
+        const double SrgbGain = 1.055;
+        const double SrgbOffset = 0.055;
+        const double LinearGain = 12.92;
+        const double SrgbPower = 2.4;
+        var value = channel / ChannelMaximum;
+
+        if (srgbInput)
+        {
+            value = value <= 0.04045 ? value / LinearGain : Math.Pow((value + SrgbOffset) / SrgbGain, SrgbPower);
+        }
+
+        if (srgbOutput)
+        {
+            value = value <= 0.0031308 ? value * LinearGain : SrgbGain * Math.Pow(value, 1 / SrgbPower) - SrgbOffset;
+        }
+
+        return (int)Math.Round(value * ChannelMaximum);
+    }
+
+    private static void VerifyBc7Mode6Texels(ReadOnlySpan<uint> words, int mode, bool alphaRamp,
+        ReadOnlySpan<int> expectedRgb = default)
     {
         const int TexelsPerBlock = 16;
         const int ModeBits = 7;
@@ -500,7 +570,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var first = (ExtractBc7Bits(packed, firstPosition, EndpointBits) << 1) | firstParity;
                 var second = (ExtractBc7Bits(packed, firstPosition + EndpointBits, EndpointBits) << 1) | secondParity;
                 var decoded = ((64 - weight) * first + weight * second + 32) >> 6;
-                var expected = component switch
+                var expected = component < expectedRgb.Length ? expectedRgb[component] : component switch
                 {
                     0 => mode == 0 ? 0 : 255,
                     1 => mode == 0 ? 255 : 0,

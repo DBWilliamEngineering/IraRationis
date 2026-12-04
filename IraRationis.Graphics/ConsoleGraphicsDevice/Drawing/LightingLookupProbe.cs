@@ -1,14 +1,17 @@
 /*
  * @file LightingLookupProbe.cs
- * @description GPU numerical smoke test for the procedural lighting lookup candidate.
+ * @description Verifies lighting lookup render targets, native-derived pixels and writer provenance.
  * @author Damon William
  * @date 2026-12-03
  */
 
 using System.Buffers.Binary;
 using IraRationis.Graphics.Drawing.Models;
+using IraRationis.Graphics.Resources;
+using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Graphics.Textures.Models;
+using IraRationis.Shaders.Raster;
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
 
@@ -16,24 +19,120 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static void VerifyLightingLookupGpu(nint queue)
+    private static void VerifyLightingLookupGpu(nint queue, nint allocator)
     {
-        if (!LightingLookupEnabled)
+        foreach (var program in LightingLookupCompiler.PixelPrograms)
         {
-            return;
+            VerifyLightingLookupProgram(queue, allocator, program);
+        }
+    }
+
+    private static void VerifyLightingLookupProgram(nint queue, nint allocator, LightingLookupProgram program)
+    {
+        const int packedPixelBytes = sizeof(uint);
+        const int halfPixelBytes = 4 * sizeof(ushort);
+        const uint renderTarget = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        const uint renderTargetHeap = (uint)D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+        const uint readbackHeap = (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK;
+        const int targetDescriptorWords = 6;
+
+        var format = GetLightingLookupFormat(program);
+        var packed = format == LightingLookupRgb;
+        const int extent = (int)MaximumLightingLookupExtent;
+        var bytesPerPixel = packed ? packedPixelBytes : halfPixelBytes;
+        var pitch = D3D12.D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
+        var rowPitch = (uint)((extent * bytesPerPixel + pitch - 1) & ~(pitch - 1));
+        var bytes = (ulong)rowPitch * (uint)extent;
+        var metadata = CreateLightingLookupProbeState(format);
+        var otherFormat = packed ? LightingLookupRgba : LightingLookupRgb;
+
+        if (!HasLightingLookupState(metadata, format) || HasLightingLookupState(metadata, otherFormat))
+        {
+            throw new InvalidOperationException($"Lighting lookup {program.Name} render format contract failed.");
         }
 
-        // Authored fixed state. This is a numerical test, not a guest ABI replay.
+        var pipeline = CreateLightingLookupPipeline(metadata, program, format);
+        nint guestList = 0, texture = 0, readback = 0;
+
+        try
+        {
+            RequireHostObject(pipeline.Root, "lighting lookup probe root");
+            RequireHostObject(pipeline.Pipeline, "lighting lookup probe PSO");
+            var listId = HostListId;
+            CheckHostResult(NewList(0, (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT,
+                allocator, 0, &listId, &guestList), "lighting lookup probe command list");
+            RequireHostObject(guestList, "lighting lookup probe command list");
+
+            var description = RasterTexture(extent, extent, renderTarget);
+            description.Format = format;
+            texture = CreateTransferProbeResource(description);
+            var descriptor = RenderTargetClearView.SingleTexture.CreateHostView(format);
+            var token = stackalloc byte[(int)DescriptorStride(renderTargetHeap)];
+            var handle = (ulong)(nuint)token;
+            RecordDescriptor(ColorPassDescriptorKind, renderTargetHeap, handle, texture, 0, (uint*)&descriptor,
+                targetDescriptorWords);
+
+            Span<ColorPassAttachment> attachments = stackalloc ColorPassAttachment[1];
+
+            if (!TryResolveColorPassAttachments(guestList, [handle], [(DXGI_FORMAT)format],
+                    (uint)extent, (uint)extent, 0, 0, attachments, true) ||
+                !attachments[0].CoversResource || attachments[0].Subresource != 0 ||
+                !HostTextureViewFormats.IsSampledCompatible(description, format))
+            {
+                throw new InvalidOperationException($"Lighting lookup {program.Name} target or sampled view refused.");
+            }
+
+            CheckHostResult(CreateHostResource(HostBufferDescription(bytes), readbackHeap, CopyDestination, &readback),
+                "lighting lookup probe readback");
+            RequireHostObject(readback, "lighting lookup probe readback");
+            var viewport = new D3D12_VIEWPORT { Width = extent, Height = extent, MaxDepth = 1 };
+            var scissor = new RECT { right = extent, bottom = extent };
+            var draw = new LightingLookupDraw(attachments[0], 0, viewport, scissor, pipeline.Root, pipeline.Pipeline,
+                program.Name);
+            var incompleteScissor = scissor;
+            incompleteScissor.bottom--;
+
+            if (!HasLightingLookupCoverage(viewport, scissor) || HasLightingLookupCoverage(viewport, incompleteScissor))
+            {
+                throw new InvalidOperationException("Lighting lookup partial coverage accepted.");
+            }
+
+            using var utility = AcquireUtilityContext(0, 0);
+            RecordLightingLookupPass(utility.List, draw, CopySource);
+            RecordHostTextureTransfer(utility.List, draw.Target.Host, readback, bytes,
+                new HostTextureTransferFootprint(0, format, (uint)extent, (uint)extent, rowPitch, 0), false);
+            TransitionHostResource(utility.List, draw.Target.Host, CopySource, ColorPassCommonState, 0);
+            utility.SubmitAndWait(queue);
+            VerifyLightingLookupPixels(readback, bytes, rowPitch, program, packed);
+            PublishCompleteColorMip(queue, draw.Target.Resource, draw.Target.Subresource);
+            VerifyLightingLookupPublication(queue, draw);
+
+            Console.WriteLine($"[graphics-probe] Lighting lookup {program.Name}: {extent}x{extent} " +
+                              $"{(DXGI_FORMAT)format} numeric readback, live target and sampled ownership passed.");
+        }
+        finally
+        {
+            ReleaseHostObject(readback);
+            ReleaseProbe(ref guestList);
+            ReleaseProbe(ref texture);
+            ReleaseHostObject(pipeline.Pipeline);
+            ReleaseHostObject(pipeline.Root);
+        }
+    }
+
+    private static GraphicsPipelineMetadata CreateLightingLookupProbeState(uint format)
+    {
         var state = CreateEntityMaskHostState(null);
         var targets = new D3D12_RT_FORMAT_ARRAY { NumRenderTargets = 1 };
-        targets.RTFormats[0] = (DXGI_FORMAT)LightingLookupFormat;
+        targets.RTFormats[0] = (DXGI_FORMAT)format;
         var depth = new D3D12_DEPTH_STENCIL_DESC1
         {
             DepthFunc = D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_ALWAYS,
             FrontFace = state.DepthStencilState.FrontFace,
             BackFace = state.DepthStencilState.BackFace
         };
-        var metadata = new GraphicsPipelineMetadata(0, [],
+
+        return new GraphicsPipelineMetadata(0, [],
         [
             CreateVertexFetchProbeRecord(8, state.BlendState),
             CreateVertexFetchProbeRecord(9, uint.MaxValue),
@@ -44,95 +143,139 @@ public static unsafe partial class ConsoleGraphicsDevice
             CreateVertexFetchProbeRecord(17, new DXGI_SAMPLE_DESC { Count = 1 }),
             CreateVertexFetchProbeRecord(21, depth)
         ], true, true);
-        var pipeline = CreateLightingLookupPipeline(metadata);
-        nint texture = 0, readback = 0, heap = 0;
-        const uint extent = 2;
-        const uint pitch = 256;
-        const int bytes = (int)(pitch * extent);
+    }
+
+    private static void VerifyLightingLookupPixels(nint readback, ulong bytes, uint pitch,
+        LightingLookupProgram program, bool packed)
+    {
+        var resource = (ID3D12Resource*)readback;
+        var range = new D3D12_RANGE { End = (nuint)bytes };
+        void* mapped = null;
+        CheckHostResult(resource->Map(0, &range, &mapped), "lighting lookup probe map");
 
         try
         {
-            RequireHostObject(pipeline.Root, "lighting lookup probe root");
-            RequireHostObject(pipeline.Pipeline, "lighting lookup probe PSO");
-            var description = RasterTexture((int)extent, (int)extent, 1);
-            description.Format = LightingLookupFormat;
-            CheckHostResult(CreateHostResource(description, 1, 0, &texture), "lighting lookup probe texture");
-            CheckHostResult(CreateHostResource(HostBufferDescription(bytes), 3, CopyDestination, &readback),
-                "lighting lookup probe readback");
-            heap = CreateEntityMaskProbeHeap(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1);
-            var rtv = ((ID3D12DescriptorHeap*)heap)->GetCPUDescriptorHandleForHeapStart();
-            _host->CreateRenderTargetView((ID3D12Resource*)texture, null, rtv);
-
-            using var utility = AcquireUtilityContext(0, 0);
-            var commands = (ID3D12GraphicsCommandList*)utility.List;
-            var viewport = new D3D12_VIEWPORT { Width = extent, Height = extent, MaxDepth = 1 };
-            var scissor = new RECT { right = (int)extent, bottom = (int)extent };
-            commands->SetGraphicsRootSignature((ID3D12RootSignature*)pipeline.Root);
-            commands->SetPipelineState((ID3D12PipelineState*)pipeline.Pipeline);
-            commands->IASetPrimitiveTopology((D3D_PRIMITIVE_TOPOLOGY)4);
-            commands->RSSetViewports(1, &viewport);
-            commands->RSSetScissorRects(1, &scissor);
-            Span<ColorPassAttachment> attachment = [new ColorPassAttachment(0, texture, rtv.ptr, 0, true)];
-            BindColorPassAttachments(utility.List, attachment, null);
-            commands->DrawInstanced(3, 1, 0, 0);
-            commands->OMSetRenderTargets(0, null, false, null);
-            TransitionHostResource(utility.List, texture, ColorPassTargetState, CopySource, 0);
-            RecordHostTextureTransfer(utility.List, texture, readback, bytes,
-                new HostTextureTransferFootprint(0, LightingLookupFormat, extent, extent, pitch, 0), false);
-            utility.SubmitAndWait(queue);
-
-            // Double precision CPU reconstruction, not a captured Scarlett golden image.
-            ReadOnlySpan<float> expected =
-            [
-                0.20335375f, 0.95626607f, 0.73806336f, 0.24369378f,
-                0.00149129f, 0.99322725f, 0.93678794f, 0.00947569f,
-                0.02800160f, 0.74441486f, 0.79462668f, 0.48139997f,
-                0.00163805f, 0.63337793f, 0.80813791f, 0.18425175f
-            ];
-            var resource = (ID3D12Resource*)readback;
-            var range = new D3D12_RANGE { End = bytes };
-            void* mapped = null;
-            CheckHostResult(resource->Map(0, &range, &mapped), "lighting lookup probe map");
-
-            try
+            if (mapped == null)
             {
-                if (mapped == null)
-                {
-                    throw new InvalidOperationException("Lighting lookup readback map is null.");
-                }
-
-                for (var y = 0; y < (int)extent; y++)
-                {
-                    var row = new ReadOnlySpan<byte>((byte*)mapped + y * (int)pitch, (int)extent * 8);
-
-                    for (var channel = 0; channel < (int)extent * 4; channel++)
-                    {
-                        var actual = (float)BitConverter.UInt16BitsToHalf(BinaryPrimitives.ReadUInt16LittleEndian(row[(channel * 2)..]));
-                        var reference = expected[y * (int)extent * 4 + channel];
-                        var tolerance = Math.Max(0.0004f, reference * 0.015f);
-
-                        if (!float.IsFinite(actual) || Math.Abs(actual - reference) > tolerance)
-                        {
-                            throw new InvalidOperationException($"Lighting lookup GPU mismatch: row={y}; channel={channel}; actual={actual}; CPU={reference}.");
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                var noWrite = default(D3D12_RANGE);
-                resource->Unmap(0, &noWrite);
+                throw new InvalidOperationException("Lighting lookup readback map is null.");
             }
 
-            Console.WriteLine("[graphics-probe] Lighting lookup four-channel GPU readback matches CPU reconstruction (diagnostic only).");
+            if (packed)
+            {
+                VerifyPackedLightingLookupPixels((byte*)mapped, pitch);
+            }
+            else
+            {
+                VerifyHalfLightingLookupPixels((byte*)mapped, pitch, program);
+            }
         }
         finally
         {
-            ReleaseHostObject(heap);
-            ReleaseHostObject(readback);
-            ReleaseHostObject(texture);
-            ReleaseHostObject(pipeline.Pipeline);
-            ReleaseHostObject(pipeline.Root);
+            var noWrite = default(D3D12_RANGE);
+            resource->Unmap(0, &noWrite);
+        }
+    }
+
+    private static void VerifyPackedLightingLookupPixels(byte* data, uint pitch)
+    {
+        const int greenShift = 11;
+        const int blueShift = 22;
+        const uint redGreenMask = (1U << 11) - 1;
+        const int maximumCodeDifference = 1;
+        // Reference exports use native half RTZ followed by DXGI packed-float RTZ.
+        ReadOnlySpan<(int Column, int Row, uint Pixel)> reference =
+        [
+            (1, 1, 0x4E1DFBBC), (0, 0, 0x415DCBB8), (255, 0, 0x771E0000),
+            (127, 64, 0x769DFA83), (72, 120, 0x749DA2F7), (32, 181, 0x73DDC2E6),
+            (250, 250, 0x731C087D), (0, 255, 0x781DFAC9), (255, 255, 0x72DBB850),
+            (172, 214, 0x745D31BB), (63, 61, 0x73DDFB39)
+        ];
+
+        foreach (var (column, row, pixel) in reference)
+        {
+            var actual = BinaryPrimitives.ReadUInt32LittleEndian(
+                new ReadOnlySpan<byte>(data + row * pitch + column * sizeof(uint), sizeof(uint)));
+
+            var redDifference = Math.Abs((int)(actual & redGreenMask) - (int)(pixel & redGreenMask));
+            var greenDifference = Math.Abs((int)((actual >> greenShift) & redGreenMask) -
+                                           (int)((pixel >> greenShift) & redGreenMask));
+            var blueDifference = Math.Abs((int)(actual >> blueShift) - (int)(pixel >> blueShift));
+
+            if (redDifference > maximumCodeDifference || greenDifference > maximumCodeDifference ||
+                blueDifference > maximumCodeDifference)
+            {
+                throw new InvalidOperationException(
+                    $"Lighting lookup Beckmann differs at ({column}, {row}). GPU=0x{actual:X8}, reference=0x{pixel:X8}.");
+            }
+        }
+    }
+
+    private static void VerifyHalfLightingLookupPixels(byte* data, uint pitch, LightingLookupProgram program)
+    {
+        const int channels = 4;
+        const int halfBits = 16;
+        const int maximumCodeDifference = 1;
+        ReadOnlySpan<(int Column, int Row)> coordinates =
+        [
+            (1, 1), (0, 0), (255, 0), (127, 64), (72, 120), (32, 181),
+            (250, 250), (0, 255), (255, 255), (172, 214), (63, 61)
+        ];
+        // The reference executes the captured instruction stream on a scalar FP32 model,
+        // then applies the native compressed export. Permit one half step for host math.
+        ReadOnlySpan<ulong> reference = program.Hash switch
+        {
+            LightingLookupCompiler.WeightedGgxHash =>
+            [
+                0x3C0000001E003BC4, 0x3C00000018023BEC, 0x3C0000003BFB0000,
+                0x3C000000381F27F7, 0x3C00000037112DE9, 0x3C00000037C72E05,
+                0x3C0000003B3D088F, 0x3C00000038442D94, 0x3C0000003B4805A7,
+                0x3C0000003A471C39, 0x3C0000003492328F
+            ],
+            LightingLookupCompiler.PhaseHash =>
+            [
+                0x314E30AB2FA32D17, 0x314E30AB2FA32D17, 0x2B8729582585073C,
+                0x30D030242E7B2BB1, 0x325631A330AF2E62, 0x325531A730BA2E8D,
+                0x39A2394C38B4362C, 0x315330B02FAD2D1F, 0x3E863E593E083D18,
+                0x365935DE35243382, 0x318030D72FE82D39
+            ],
+            LightingLookupCompiler.GgxSheenHash =>
+            [
+                0x492627133BD33B95, 0x4BB720BF3B2D3B11, 0x00003B9F3BFF0000,
+                0x2BEA3B493BE2283D, 0x35273A533AD52D1E, 0x38E339E83ABC2B01,
+                0x31523995355603C0, 0x3B373C1A3B8B29C2, 0x313F397E34F40251,
+                0x33C23A29385F1843, 0x33AA39E03BB132B9
+            ],
+            _ => throw new InvalidOperationException("Missing lighting lookup reference.")
+        };
+
+        for (var index = 0; index < coordinates.Length; index++)
+        {
+            var (column, row) = coordinates[index];
+            var pixels = new ReadOnlySpan<byte>(data + row * pitch + column * sizeof(ulong), sizeof(ulong));
+
+            for (var channel = 0; channel < channels; channel++)
+            {
+                var actual = BinaryPrimitives.ReadUInt16LittleEndian(pixels[(channel * sizeof(ushort))..]);
+                var expected = (ushort)(reference[index] >> (channel * halfBits));
+
+                if (!Half.IsFinite(BitConverter.UInt16BitsToHalf(actual)) ||
+                    Math.Abs(actual - expected) > maximumCodeDifference)
+                {
+                    throw new InvalidOperationException($"Lighting lookup {program.Name} differs at ({column}, {row}), " +
+                        $"component={channel}. GPU=0x{actual:X4}, reference=0x{expected:X4}.");
+                }
+            }
+        }
+    }
+
+    private static void VerifyLightingLookupPublication(nint queue, in LightingLookupDraw draw)
+    {
+        var source = new TextureSource(0, 0, 18, draw.Target.Resource, draw.Target.ResourceGeneration, null);
+        var binding = new PlanarColorTextureBinding(source, draw.Target.Host);
+        if (GetSampledTextureReadiness(binding, queue) != SampledTextureReadiness.Ready ||
+            GetSampledTextureReadiness(binding, queue ^ 1) != SampledTextureReadiness.ForeignQueue)
+        {
+            throw new InvalidOperationException($"Lighting lookup {draw.ProgramName} sampled ownership differs.");
         }
     }
 }

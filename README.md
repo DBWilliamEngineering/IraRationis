@@ -20,7 +20,7 @@
   </p>
   <p>Native console compatibility research<br />
   Windows x64 · C# · Native AOT · Direct3D 12<br />
-  Updated December 3, 2026 · Reaches runtime material atlas generation<br />
+  Updated December 3, 2026 · Reaches procedural lighting lookup generation<br />
   Next milestone · Interactive main menu</p>
   <p><a href="#current-status">Status</a> · <a href="#architecture">Architecture</a> · <a href="#build-and-validate">Build &amp; validate</a> · <a href="#documentation">Documentation</a> · <a href="#distribution-and-releases">Releases</a> · <a href="#licensing-and-attribution">Licensing</a></p>
 </div>
@@ -41,7 +41,9 @@ The December 2 diagnostic run completed the mesh submissions, three chained wave
 
 ### Abaddon preview and the main-menu milestone
 
-The December 3 capture completed BC7 encoding, the copy into a compressed BC7 mip, and BC1-alpha encoding before stopping at a color atlas material draw. The revised translator accepts the captured material table and handles projective coordinates, clip edges, palettes, saturation, and adjacent masks for that shader. The title transition past this draw still needs end-to-end verification. [Shader investigation guide](docs/architecture.md#investigating-a-shader-family)
+An earlier December 3 capture completed the atlas and chained mip work, then reached a fullscreen lighting lookup. IRX now translates that lookup and supports its packed floating-point render target, shader view, and same-format copy. [Lighting lookup investigation](docs/architecture.md#procedural-lighting-lookup)
+
+The later December 3 launch stopped at a BC7 compute dispatch that requested a linear RGBA8 view. The development build accepts compatible linear and sRGB views for the verified encoder. GPU readback passed for the captured mip 3 geometry and for ordered dispatch and compressed copies through the final 1×1 mip. Title progression is pending replay. [BC7 validation](docs/architecture.md#bc7-input-views-and-block-copies)
 
 The validated playback baseline is 27.58 FPS during the 30 FPS logo and about 192 kB/s of accepted PCM. The next milestone is an interactive main menu with continuous intro audio, correct textures and a reproducible transition from the initial settings. The prototype now includes an opt-in EntityMask color-clear and depth-copy path. Its captured pipeline match and authored GPU readbacks are the next validation targets.
 

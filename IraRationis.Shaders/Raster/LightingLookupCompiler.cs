@@ -1,6 +1,6 @@
 /*
  * @file LightingLookupCompiler.cs
- * @description Candidate lowering of the captured four-channel procedural lighting lookup pair.
+ * @description Selects translated procedural lighting shaders by verified program identity.
  * @author Damon William
  * @date 2026-12-03
  */
@@ -10,11 +10,43 @@ namespace IraRationis.Shaders.Raster;
 public static class LightingLookupCompiler
 {
     public const string VertexHash = "5AE51DE8DB9AD13FA112A13ED8A48EADD4E2003CD7256620E9A3EA5295055246";
-    public const string PixelHash = "BBBEEA8FA4132C0AC0914B8949CD5E1D8EDF0EC5AA0D4C02B8583E87B091F1D9";
+    public const string BeckmannHash = "D0E38935E108BDC5DC775B5D66CAD978CE9B7FC526F8F9E1DE38D1572D98EEAA";
+    public const string WeightedGgxHash = "6F0B62978E722C2EE7841B8A812A013C165643FB3500F87D5DC2C7ADB2BD2FCF";
+    public const string PhaseHash = "D50DA7F3F549A7D44F5CA1D7F9622A0574BADF7CF16C777E971ABD27D5279018";
+    public const string GgxSheenHash = "BBBEEA8FA4132C0AC0914B8949CD5E1D8EDF0EC5AA0D4C02B8583E87B091F1D9";
     public const string RootHash = "52B3BC96266EBEF5AE3B21D8830C94CA91404D236A096FF7298A1B4A741CDD15";
 
-    // TEXCOORD1 is exported by the guest VS but never interpolated by this exact PS.
-    // Do not reuse this dead-output elimination for a different shader pairing.
+    private static readonly LightingLookupProgram Beckmann = new(BeckmannHash, "Beckmann",
+        BeckmannLightingLookup.PixelSource, 3);
+    private static readonly LightingLookupProgram WeightedGgx = new(WeightedGgxHash, "Weighted GGX",
+        WeightedGgxLightingLookup.PixelSource, 4);
+    private static readonly LightingLookupProgram Phase = new(PhaseHash, "Scattering phase",
+        PhaseLightingLookup.PixelSource, 4);
+    private static readonly LightingLookupProgram GgxSheen = new(GgxSheenHash, "GGX and sheen", GgxSheenPixelSource, 4);
+    private static readonly LightingLookupProgram[] Programs = [Beckmann, WeightedGgx, Phase, GgxSheen];
+
+    public static ReadOnlySpan<LightingLookupProgram> PixelPrograms
+    {
+        get
+        {
+            return Programs;
+        }
+    }
+
+    public static LightingLookupProgram? FindPixelProgram(string hash)
+    {
+        return hash switch
+        {
+            BeckmannHash => Beckmann,
+            WeightedGgxHash => WeightedGgx,
+            PhaseHash => Phase,
+            GgxSheenHash => GgxSheen,
+            _ => null
+        };
+    }
+
+    // The selected shaders only interpolate TEXCOORD0. TEXCOORD1 is exported from
+    // a guest buffer and can be eliminated for these pairings.
     public const string VertexSource = """
         struct VertexOutput
         {
@@ -32,76 +64,77 @@ public static class LightingLookupCompiler
         }
         """;
 
-    // Three loops, each with 1024 Hammersley samples, from the native PS.
-    // Host transcendental and reciprocal rounding is not yet guest-differential verified.
-    public const string PixelSource = """
-        static const uint SampleCount = 1024u;
-        static const float TwoPi = 6.283185307179586f;
-
-        float Fifth(float x)
+    // The independent integrals share the native 1024-sample sequence.
+    private const string GgxSheenPixelSource = LightingLookupSampling.Source + """
+        float VisibilityExponent(float coordinate, float shape)
         {
-            float square = x * x;
-            return square * square * x;
-        }
-
-        float SampleCoordinate(uint index)
-        {
-            return clamp((float)index / SampleCount, asfloat(0x358637bdu), asfloat(0x3f7fffefu));
-        }
-
-        float Azimuth(uint index)
-        {
-            return TwoPi * frac((float)reversebits(index) * asfloat(0x2f800000u));
-        }
-
-        float HalfTowardZero(float value)
-        {
-            uint nearest = f32tof16(value);
-            if (abs(f16tof32(nearest)) > abs(value))
-            {
-                nearest--;
-            }
-            return f16tof32(nearest);
-        }
-
-        float VisibilityExponent(float x, float shape)
-        {
-            float a = mad(shape, asfloat(0x3f0a0470u), asfloat(0xc0afe46fu));
-            a = mad(asfloat(0xbeb423b8u), shape, a);
-            float b = mad(shape, asfloat(0xbf0a0470u), asfloat(0x409b826bu));
-            float c = mad(shape, asfloat(0xbf3423b8u), asfloat(0xbfa31023u));
-            float d = mad(shape, asfloat(0x3cf78ff0u), asfloat(0x3e2c0ad0u));
-            float e = mad(shape, asfloat(0x3f0169c0u), asfloat(0x4054c227u));
-            float f = mad(shape, asfloat(0xc071bda0u), asfloat(0x41ca9893u));
+            float midpointLinear = mad(shape, asfloat(0x3f0a0470u), asfloat(0xc0afe46fu));
+            midpointLinear = mad(asfloat(0xbeb423b8u), shape, midpointLinear);
+            float reflectedIntercept = mad(shape, asfloat(0xbf0a0470u), asfloat(0x409b826bu));
+            float linearSlope = mad(shape, asfloat(0xbf3423b8u), asfloat(0xbfa31023u));
+            float exponent = mad(shape, asfloat(0x3cf78ff0u), asfloat(0x3e2c0ad0u));
+            float denominatorScale = mad(shape, asfloat(0x3f0169c0u), asfloat(0x4054c227u));
+            float responseScale = mad(shape, asfloat(0xc071bda0u), asfloat(0x41ca9893u));
             float intercept = mad(shape, asfloat(0x3f0a0470u), asfloat(0xc09b826bu));
-            if (x < 0.5f)
+            if (coordinate < 0.5f)
             {
-                return mad(c, x, intercept) + f / (1.0f + e * pow(x, d));
+                float reciprocal = rcp(mad(denominatorScale, exp2(log2(coordinate) * exponent), 1.0f));
+                return mad(responseScale, reciprocal, mad(linearSlope, coordinate, intercept));
             }
-            float inverse = 1.0f - x;
-            float midpoint = a + f / (1.0f + e * exp2(-d));
-            return mad(-c, inverse, b) + 2.0f * midpoint - f / (1.0f + e * pow(inverse, d));
+
+            float inverse = 1.0f - coordinate;
+            float midpoint = mad(responseScale, rcp(mad(denominatorScale, exp2(-exponent), 1.0f)), midpointLinear);
+            float upperResponse = rcp(mad(denominatorScale, exp2(log2(inverse) * exponent), 1.0f));
+            float reflected = mad(-linearSlope, inverse, reflectedIntercept);
+            return mad(-responseScale, upperResponse, mad(2.0f, midpoint, reflected));
+        }
+
+        float SheenDistribution(float halfCosine, float exponent)
+        {
+            static const float InverseNaturalLogOfTwo = asfloat(0x3fb8aa3bu);
+            static const float NearOneThreshold = 0.03125f;
+            float sineSquared = mad(-halfCosine, halfCosine, 1.0f);
+            float distanceFromOne = 1.0f - sineSquared;
+            float logarithm;
+
+            // Preserve the small logarithm that is amplified by very low roughness.
+            if (distanceFromOne <= NearOneThreshold)
+            {
+                float series = mad(distanceFromOne, 1.0f / 5.0f, 1.0f / 4.0f);
+                series = mad(distanceFromOne, series, 1.0f / 3.0f);
+                series = mad(distanceFromOne, series, 0.5f);
+                series = mad(distanceFromOne, series, 1.0f);
+                logarithm = -distanceFromOne * series * InverseNaturalLogOfTwo;
+            }
+            else
+            {
+                logarithm = log2(sineSquared);
+            }
+
+            return exp2(exponent * logarithm);
         }
 
         float4 main(float4 position : SV_Position, float4 uv : TEXCOORD0) : SV_Target0
         {
-            float view = uv.x / uv.w;
-            float rough = uv.y / uv.w;
-            float roughSquared = rough * rough;
-            float alpha = max(asfloat(0x3a83126fu), roughSquared);
+            float inverseW = rcp(uv.w);
+            float view = uv.x * inverseW;
+            float roughness = uv.y * inverseW;
+            float roughnessSquared = roughness * roughness;
+            float alpha = max(MinimumAlpha, roughnessSquared);
             float alphaSquared = alpha * alpha;
-            float oneMinusAlphaSquared = 1.0f - alphaSquared;
-            float tangent = sqrt(1.0f - view * view);
+            float oneMinusAlphaSquared = mad(-alpha, alpha, 1.0f);
+            float tangent = sqrt(mad(-view, view, 1.0f));
             float viewVisibility = sqrt(mad(view * view, oneMinusAlphaSquared, alphaSquared));
-            float specular = 0.0f;
-            float fresnel = 0.0f;
-            float diffuse = 0.0f;
-            float sheen = 0.0f;
+            precise float specular = 0.0f;
+            precise float fresnel = 0.0f;
+            precise float diffuse = 0.0f;
+            precise float sheen = 0.0f;
             float viewFifth = Fifth(1.0f - view);
-            float diffuseScale = mad(asfloat(0xbeaced5au), roughSquared, 1.0f);
-            float shape = 1.0f - (1.0f - roughSquared) * (1.0f - roughSquared);
-            float roughReciprocal = rcp(roughSquared);
-            float lambdaView = exp(VisibilityExponent(view, shape));
+            float diffuseScale = mad(DiffuseRoughnessCorrection, roughnessSquared, 1.0f);
+            float inverseRoughnessSquared = 1.0f - roughnessSquared;
+            float shape = mad(-inverseRoughnessSquared, inverseRoughnessSquared, 1.0f);
+            float roughReciprocal = rcp(roughnessSquared);
+            float lambdaView = exp2(asfloat(0x3fb8aa3bu) * VisibilityExponent(view, shape));
 
             [loop] for (uint index = 0u; index < SampleCount; index++)
             {
@@ -117,31 +150,27 @@ public static class LightingLookupCompiler
                 if (light > 0.0f)
                 {
                     float lightVisibility = sqrt(mad(light * light, oneMinusAlphaSquared, alphaSquared));
-                    float visibility = 0.5f / mad(view, lightVisibility, light * viewVisibility);
-                    float weight = light * visibility * saturate(viewHalf) / saturate(cosHalf);
-                    specular += weight;
-                    fresnel += weight * Fifth(saturate(1.0f - viewHalf));
+                    float visibility = 0.5f * rcp(mad(view, lightVisibility, light * viewVisibility));
+                    float projectedHalf = saturate(viewHalf) * rcp(saturate(cosHalf));
+                    float visibleLight = light * visibility;
+                    specular = mad(visibleLight, projectedHalf, specular);
+                    fresnel = mad(Fifth(saturate(1.0f - viewHalf)), visibleLight * projectedHalf, fresnel);
                 }
 
-                // Cosine hemisphere diffuse integral (native second loop).
-                float cosLight = sqrt(1.0f - coordinate);
-                float sinLight = sqrt(coordinate);
-                float3 halfVector = normalize(float3(sinLight * cosAngle,
-                    mad(sinLight, sinAngle, tangent), cosLight + view));
-                float diffuseHalf = saturate(mad(view, halfVector.z, tangent * halfVector.y));
-                float grazing = mad(mad(2.0f, diffuseHalf * diffuseHalf, 0.5f), roughSquared, -1.0f);
-                diffuse += diffuseScale * mad(viewFifth, grazing, 1.0f) * mad(Fifth(1.0f - cosLight), grazing, 1.0f);
+                diffuse = AccumulateDiffuse(coordinate, sinAngle, cosAngle, view, tangent,
+                    roughnessSquared, viewFifth, diffuseScale, diffuse);
 
                 // Uniform half-vector sheen integral (native third loop).
                 float sheenHalf = 1.0f - coordinate;
-                float sheenViewHalf = mad(tangent, sqrt(1.0f - sheenHalf * sheenHalf) * sinAngle, view * sheenHalf);
+                float sheenViewHalf = mad(tangent, sqrt(mad(-sheenHalf, sheenHalf, 1.0f)) * sinAngle, view * sheenHalf);
                 float sheenLight = saturate(mad(2.0f * sheenViewHalf, sheenHalf, -view));
                 if (sheenLight > 0.0f)
                 {
-                    float distribution = pow(1.0f - sheenHalf * sheenHalf, 0.5f * roughReciprocal);
-                    float lambdaLight = exp(VisibilityExponent(sheenLight, shape));
-                    float denominator = max(4.0f * view * sheenLight * (1.0f + lambdaView + lambdaLight), asfloat(0x38d1b717u));
-                    sheen += distribution * (2.0f + roughReciprocal) * saturate(sheenViewHalf) * sheenLight * 0.15915494f / denominator;
+                    float distribution = SheenDistribution(sheenHalf, 0.5f * roughReciprocal);
+                    float lambdaLight = exp2(asfloat(0x3fb8aa3bu) * VisibilityExponent(sheenLight, shape));
+                    float denominator = max((4.0f * view * sheenLight) * (1.0f + lambdaView + lambdaLight), asfloat(0x38d1b717u));
+                    float projectedLight = ((0.15915494f * saturate(sheenViewHalf)) * sheenLight) * (2.0f + roughReciprocal);
+                    sheen = mad(projectedLight * distribution, rcp(denominator), sheen);
                 }
             }
 

@@ -391,7 +391,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             VerifyWorkbenchProbe("VerifyWaveMipReductionGpu", () => VerifyWaveMipReductionGpu(hostQueue));
             VerifyTiledBc3Transfer(hostQueue);
             VerifyWorkbenchProbe("VerifyRegionSampleContracts", () => VerifyRegionSampleContracts(hostQueue));
-            VerifyWorkbenchProbe("VerifyLightingLookupGpu", () => VerifyLightingLookupGpu(hostQueue));
+            VerifyWorkbenchProbe("VerifyLightingLookupGpu", () => VerifyLightingLookupGpu(hostQueue, allocator));
 
             if (SupportsHostTextureSampling(HostTextureViewFormats.A8Unorm))
             {

@@ -1,34 +1,37 @@
 /*
  * @file LightingLookupExecution.cs
- * @description Strict, opt-in lowering of the captured procedural lighting lookup draw.
+ * @description Records and submits validated procedural lighting lookup draws.
  * @author Damon William
  * @date 2026-12-03
  */
 
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Commands.Models;
 using IraRationis.Graphics.Descriptors.Models;
 using IraRationis.Graphics.Drawing.Models;
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Shaders.Raster;
 using TerraFX.Interop.DirectX;
+using TerraFX.Interop.Windows;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private const uint LightingLookupExtent = 256;
-    private const uint LightingLookupFormat = (uint)DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT;
+    private const uint MaximumLightingLookupExtent = 256;
+    private const uint LightingLookupRgba = (uint)DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT;
+    private const uint LightingLookupRgb = HostTextureViewFormats.Rgb11Float;
     private const uint LightingLookupVertexTable = 1;
     private const uint LightingLookupPlacedSrv = 70;
     private const int LightingLookupBufferBytes = 288;
-    private static readonly bool LightingLookupEnabled =
-        Environment.GetEnvironmentVariable("IRX_EXPERIMENTAL_LIGHTING_LOOKUP") == "1";
     private static readonly Lock LightingLookupPipelineGate = new();
-    private static (nint Root, nint Pipeline) _lightingLookupPipeline;
+    private static readonly Dictionary<string, (nint Root, nint Pipeline)> LightingLookupPipelines =
+        new(StringComparer.Ordinal);
 
     private static bool TryRecordLightingLookup(nint self, RecordedCommandState state, uint vertices,
         uint instances, uint first, uint firstInstance)
@@ -42,54 +45,51 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (metadata is null || metadata.Shaders.Count != 2 ||
             !metadata.Shaders.Any(static shader => shader.Stage == 1 && shader.Hash == LightingLookupCompiler.VertexHash) ||
-            !metadata.Shaders.Any(static shader => shader.Stage == 2 && shader.Hash == LightingLookupCompiler.PixelHash))
+            metadata.Shaders.Find(static shader => shader.Stage == 2) is not { } pixel ||
+            LightingLookupCompiler.FindPixelProgram(pixel.Hash) is not { } program)
         {
             return false;
         }
 
-        if (!LightingLookupEnabled)
-        {
-            return RejectLightingLookup("candidate disabled; IRX_EXPERIMENTAL_LIGHTING_LOOKUP=1 enables diagnostic execution");
-        }
+        var format = GetLightingLookupFormat(program);
 
         if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 ||
             !metadata.IsStream || !metadata.CompleteStream || metadata.InputLayout is { Length: > 0 } ||
             metadata.Root == 0 || metadata.Root != state.Graphics.Signature || !IsRootSignature(metadata.Root) ||
             Convert.ToHexString(SHA256.HashData(RootSignatureBlob(metadata.Root))) != LightingLookupCompiler.RootHash ||
-            !HasLightingLookupState(metadata) || state.Topology != 4 || vertices != 3 || instances != 1 ||
+            !HasLightingLookupState(metadata, format) ||
+            state.Topology != (uint)D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST ||
+            vertices != 3 || instances != 1 ||
             first != 0 || firstInstance != 0 || state.Vertices.Count != 0 || state.Targets.Length != 1 ||
             state.Depth.HasValue || state.Viewports is not [var viewport] || state.Scissors is not [var scissor] ||
-            viewport.TopLeftX != 0 || viewport.TopLeftY != 0 || viewport.Width != LightingLookupExtent ||
-            viewport.Height != LightingLookupExtent || viewport.MinDepth != 0 || viewport.MaxDepth != 1 ||
-            scissor.left != 0 || scissor.top != 0 || scissor.right != LightingLookupExtent ||
-            scissor.bottom != LightingLookupExtent || state.MemoryBoundaries.Count >= MaximumMemoryOperations ||
+            !HasLightingLookupCoverage(viewport, scissor) || state.MemoryBoundaries.Count >= MaximumMemoryOperations ||
             state.HostViews.Count >= MaximumCommandHostViews || state.Graphics.Tables.Count != 2 ||
             !state.Graphics.Tables.TryGetValue(LightingLookupVertexTable, out var descriptor) ||
             !TryReadLightingLookupVertexDescriptor(descriptor, false))
         {
-            return RejectLightingLookup("fixed state, full coverage, or captured raw vertex descriptor differs");
+            return RejectLightingLookup($"{program.Name} pipeline, coverage, or raw vertex descriptor differs");
         }
 
         Span<ColorPassAttachment> targets = stackalloc ColorPassAttachment[1];
-        ReadOnlySpan<DXGI_FORMAT> formats = [DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT];
+        ReadOnlySpan<DXGI_FORMAT> formats = [(DXGI_FORMAT)format];
 
-        if (!TryResolveColorPassAttachments(self, state.Targets, formats, LightingLookupExtent,
-                LightingLookupExtent, 0, 0, targets, true) || !targets[0].CoversResource ||
+        if (!TryResolveColorPassAttachments(self, state.Targets, formats, (uint)viewport.Width,
+                (uint)viewport.Height, 0, 0, targets, true) || !targets[0].CoversResource ||
             targets[0].Subresource != 0 || targets[0].Resource == 0)
         {
-            return RejectLightingLookup("full RGBA16_FLOAT target unavailable");
+            return RejectLightingLookup($"{program.Name} complete {(DXGI_FORMAT)format} target unavailable");
         }
 
         var target = (ResourceObject*)targets[0].Resource;
 
-        if (target->Description is not { Dimension: 3, Format: LightingLookupFormat, MipLevels: 1,
-                DepthOrArraySize: 1, SampleCount: 1, SampleQuality: 0 } ||
+        if (target->Description is not { MipLevels: 1, DepthOrArraySize: 1 } ||
+            target->Description.Format != format ||
             (target->Description.Flags & 7U) != 1U || target->Address == 0)
         {
             return RejectLightingLookup("target resource shape or flags differ");
         }
 
-        var pipeline = GetLightingLookupPipeline(metadata);
+        var pipeline = GetLightingLookupPipeline(metadata, program, format);
 
         if (pipeline.Root == 0 || pipeline.Pipeline == 0)
         {
@@ -97,11 +97,28 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         state.RetainObject(targets[0].Resource);
-        var draw = new LightingLookupDraw(targets[0], descriptor, viewport, scissor, pipeline.Root, pipeline.Pipeline);
+        var draw = new LightingLookupDraw(targets[0], descriptor, viewport, scissor, pipeline.Root, pipeline.Pipeline,
+            program.Name);
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, LightingLookup: draw));
-        TraceGraphicsSuccess("[graphics] IRX-LIGHTING-LOOKUP RECORDED: 256x256; diagnostic candidate.");
+        TraceGraphicsSuccess($"[graphics] IRX-LIGHTING-LOOKUP RECORDED: {program.Name}; " +
+                             $"{viewport.Width}x{viewport.Height}; format={(DXGI_FORMAT)format}.");
 
         return true;
+    }
+
+    private static bool HasLightingLookupCoverage(in D3D12_VIEWPORT viewport, in RECT scissor)
+    {
+        return viewport.TopLeftX == 0 && viewport.TopLeftY == 0 && viewport.MinDepth == 0 && viewport.MaxDepth == 1 &&
+               viewport.Width is >= 1 and <= MaximumLightingLookupExtent &&
+               viewport.Height is >= 1 and <= MaximumLightingLookupExtent &&
+               MathF.Truncate(viewport.Width) == viewport.Width && MathF.Truncate(viewport.Height) == viewport.Height &&
+               scissor.left == 0 && scissor.top == 0 && scissor.right == (int)viewport.Width &&
+               scissor.bottom == (int)viewport.Height;
+    }
+
+    private static uint GetLightingLookupFormat(LightingLookupProgram program)
+    {
+        return program.ColorChannels == 3 ? LightingLookupRgb : LightingLookupRgba;
     }
 
     private static bool RejectLightingLookup(string reason)
@@ -157,8 +174,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                after.Tag == token.Tag && after.Kind == token.Kind && after.Id == token.Id;
     }
 
-    private static bool HasLightingLookupState(GraphicsPipelineMetadata metadata)
+    private static bool HasLightingLookupState(GraphicsPipelineMetadata metadata, uint format)
     {
+        const uint requiredStates = (1U << 8) | (1U << 9) | (1U << 10) | (1U << 14) |
+                                    (1U << 15) | (1U << 16) | (1U << 17) | (1U << 21);
+
         if (metadata.State.Count != 8)
         {
             return false;
@@ -168,24 +188,28 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         foreach (var record in metadata.State)
         {
-            // Hash only the standard fixed-state payload, not trailing ABI padding.
-            var expected = record.Kind switch
-            {
-                8 => "2640065AC0855FAC5DD89E41A5F831063EFBC24124ABC28B41D51E7DD9E680E1",
-                9 => "608F0C3B9C90916263BD2827439494A8C48BACBA1976961298B3D9F547DC6BC0",
-                10 => "242741128D92190FF943DE3B7CC6D1B8A40A761681431832F9B7516CB59FB10A",
-                14 => "97A41570C2C86ACE150DAC6053CF44A586205034B583B2A39B3BDF8C4414C579",
-                15 => "8BE7FBBAFDC76E7099BD0FD9517019DFBCF66BD058B592D2307F259AAA0574F4",
-                16 => "5EB6DA0E0E522104C6D50B0748E6893762F7F2C00A7163A46CCBB535BFD61A0D",
-                17 => "FE8F3E631479853828E52C07CE46589849BB8B0802208A2603690DA58F88A1FB",
-                21 => "3FC19AEF619528D350F2985F41D388C4D6645E65179CB8AC2B6EA884F1B1390B",
-                _ => null
-            };
             var payload = ShaderPipelinePayloadSize(record.Kind);
 
-            if (expected is null || payload == 0 || record.Bytes.Length != ((payload + 11) & ~7) ||
-                (seen & (1U << (int)record.Kind)) != 0 ||
-                Convert.ToHexString(SHA256.HashData(record.Bytes.AsSpan(0, payload + 4))) != expected)
+            if (payload == 0 || record.Bytes.Length != ((payload + 11) & ~7) ||
+                BinaryPrimitives.ReadUInt32LittleEndian(record.Bytes) != record.Kind ||
+                (seen & (1U << (int)record.Kind)) != 0)
+            {
+                return false;
+            }
+
+            var state = record.Bytes.AsSpan(sizeof(uint), payload);
+            var valid = (D3D12_PIPELINE_STATE_SUBOBJECT_TYPE)record.Kind switch
+            {
+                D3D12_PIPELINE_STATE_SUBOBJECT_TYPE.D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND =>
+                    HasLightingLookupColorWrites(MemoryMarshal.Read<D3D12_BLEND_DESC>(state), format),
+                D3D12_PIPELINE_STATE_SUBOBJECT_TYPE.D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK =>
+                    (BinaryPrimitives.ReadUInt32LittleEndian(state) & 1U) != 0,
+                D3D12_PIPELINE_STATE_SUBOBJECT_TYPE.D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER =>
+                    HasLightingLookupRasterCoverage(MemoryMarshal.Read<D3D12_RASTERIZER_DESC>(state)),
+                _ => IsPipelineStateCompatible(record, false, true, format)
+            };
+
+            if (!valid)
             {
                 return false;
             }
@@ -193,28 +217,55 @@ public static unsafe partial class ConsoleGraphicsDevice
             seen |= 1U << (int)record.Kind;
         }
 
-        return true;
+        return seen == requiredStates && HasDisabledDepthStencil(metadata);
     }
 
-    private static (nint Root, nint Pipeline) GetLightingLookupPipeline(GraphicsPipelineMetadata metadata)
+    private static bool HasLightingLookupColorWrites(D3D12_BLEND_DESC blend, uint format)
+    {
+        const D3D12_COLOR_WRITE_ENABLE rgb = D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_RED |
+                                           D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_GREEN |
+                                           D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_BLUE;
+        var channels = format == LightingLookupRgb ? rgb : D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL;
+        var target = blend.RenderTarget[0];
+
+        return !blend.AlphaToCoverageEnable && !target.BlendEnable && !target.LogicOpEnable &&
+               ((D3D12_COLOR_WRITE_ENABLE)target.RenderTargetWriteMask & channels) == channels;
+    }
+
+    private static bool HasLightingLookupRasterCoverage(in D3D12_RASTERIZER_DESC rasterizer)
+    {
+        return rasterizer.FillMode == D3D12_FILL_MODE.D3D12_FILL_MODE_SOLID &&
+               rasterizer.CullMode == D3D12_CULL_MODE.D3D12_CULL_MODE_NONE &&
+               rasterizer.ForcedSampleCount == 0 &&
+               rasterizer.ConservativeRaster == D3D12_CONSERVATIVE_RASTERIZATION_MODE.D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF;
+    }
+
+    private static (nint Root, nint Pipeline) GetLightingLookupPipeline(GraphicsPipelineMetadata metadata,
+        LightingLookupProgram program, uint format)
     {
         lock (LightingLookupPipelineGate)
         {
-            if (_lightingLookupPipeline.Pipeline != 0)
+            if (LightingLookupPipelines.TryGetValue(program.Hash, out var pipeline))
             {
-                return _lightingLookupPipeline;
+                return pipeline;
             }
 
-            _lightingLookupPipeline = CreateLightingLookupPipeline(metadata);
+            pipeline = CreateLightingLookupPipeline(metadata, program, format);
 
-            return _lightingLookupPipeline;
+            if (pipeline.Pipeline != 0)
+            {
+                LightingLookupPipelines.Add(program.Hash, pipeline);
+            }
+
+            return pipeline;
         }
     }
 
-    private static (nint Root, nint Pipeline) CreateLightingLookupPipeline(GraphicsPipelineMetadata metadata)
+    private static (nint Root, nint Pipeline) CreateLightingLookupPipeline(GraphicsPipelineMetadata metadata,
+        LightingLookupProgram program, uint format)
     {
         var vertex = CompileHostShader(LightingLookupCompiler.VertexSource, "vs_5_1", Console.Error);
-        var pixel = CompileHostShader(LightingLookupCompiler.PixelSource, "ps_5_1", Console.Error);
+        var pixel = CompileHostShader(program.PixelSource, "ps_5_1", Console.Error);
 
         if (vertex is null || pixel is null)
         {
@@ -245,7 +296,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             pipeline = CreatePipelineCandidate(root, vertex, pixel, metadata, Console.Error,
-                allowDepthless: true, colorFormat: LightingLookupFormat);
+                allowDepthless: true, colorFormat: format);
 
             if (pipeline == 0)
             {
@@ -281,19 +332,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         using var utility = AcquireUtilityContext(0, 0);
-        var commands = (ID3D12GraphicsCommandList*)utility.List;
-        var viewport = draw.Viewport;
-        var scissor = draw.Scissor;
-        Span<ColorPassAttachment> attachments = [target];
-        commands->SetGraphicsRootSignature((ID3D12RootSignature*)draw.Root);
-        commands->SetPipelineState((ID3D12PipelineState*)draw.Pipeline);
-        commands->IASetPrimitiveTopology((D3D_PRIMITIVE_TOPOLOGY)4);
-        commands->RSSetViewports(1, &viewport);
-        commands->RSSetScissorRects(1, &scissor);
-        BindColorPassAttachments(utility.List, attachments, null);
-        commands->DrawInstanced(3, 1, 0, 0);
-        commands->OMSetRenderTargets(0, null, false, null);
-        TransitionHostResource(utility.List, target.Host, ColorPassTargetState, ColorPassCommonState, 0);
+        RecordLightingLookupPass(utility.List, draw, ColorPassCommonState);
         utility.SubmitAndWait(queue);
 
         if (!IsResource(target.Resource) || ((ResourceObject*)target.Resource)->Generation != target.ResourceGeneration ||
@@ -302,9 +341,26 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("Lighting lookup target changed before completion.");
         }
 
-        // No guest numeric differential yet. Never publish this as authoritative.
-        MarkDecorationDiagnosticWrite(queue, target.Resource, 0);
+        PublishCompleteColorMip(queue, target.Resource, target.Subresource);
         Interlocked.Increment(ref _draws);
-        Console.Error.WriteLine($"[graphics] IRX-LIGHTING-LOOKUP GPU COMPLETED: generation={target.ResourceGeneration}; diagnostic=True.");
+        Console.Error.WriteLine($"[graphics] IRX-LIGHTING-LOOKUP GPU COMPLETED: {draw.ProgramName}; " +
+                                $"generation={target.ResourceGeneration}; authoritative=True.");
+    }
+
+    private static void RecordLightingLookupPass(nint list, in LightingLookupDraw draw, uint destinationState)
+    {
+        var commands = (ID3D12GraphicsCommandList*)list;
+        var viewport = draw.Viewport;
+        var scissor = draw.Scissor;
+        Span<ColorPassAttachment> attachments = [draw.Target];
+        commands->SetGraphicsRootSignature((ID3D12RootSignature*)draw.Root);
+        commands->SetPipelineState((ID3D12PipelineState*)draw.Pipeline);
+        commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        commands->RSSetViewports(1, &viewport);
+        commands->RSSetScissorRects(1, &scissor);
+        BindColorPassAttachments(list, attachments, null);
+        commands->DrawInstanced(3, 1, 0, 0);
+        commands->OMSetRenderTargets(0, null, false, null);
+        TransitionHostResource(list, draw.Target.Host, ColorPassTargetState, destinationState, draw.Target.Subresource);
     }
 }

@@ -5,6 +5,7 @@ using System.Buffers;
 using System.Runtime.InteropServices;
 using IraRationis.Graphics.Commands.Models;
 using IraRationis.Graphics.Device.Models;
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Textures;
 using IraRationis.Graphics.Textures.Models;
@@ -235,13 +236,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool TryLinearPixelBytes(uint format, out uint bytes)
     {
-        // Only exact, typed, single-plane uncompressed color formats. No typeless,
-        // compressed, depth/stencil, planar, packed or reinterpretation support.
+        // Exact typed single-plane formats with a fixed byte count per texel.
         bytes = format switch
         {
             2 => 16,
             10 or 11 or 16 => 8,
-            28 or 29 or 34 or 35 or 41 or 42 or 87 or 91 => 4,
+            HostTextureViewFormats.Rgb11Float or 28 or 29 or 34 or 35 or 41 or 42 or 87 or 91 => 4,
             49 or 54 or 56 => 2,
             61 or 62 => 1,
             _ => 0

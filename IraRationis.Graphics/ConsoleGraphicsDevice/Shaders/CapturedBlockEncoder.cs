@@ -31,29 +31,21 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const uint BlockEncoderDefaultMapping = 5768;
     private const uint BlockEncoderSrvKind = 18;
     private const uint BlockEncoderUavKind = 19;
+    private const uint WideBlockOutputFormat = (uint)DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_UINT;
+    private const uint NarrowBlockOutputFormat = (uint)DXGI_FORMAT.DXGI_FORMAT_R32G32_UINT;
+
     // This exact program is experimental until console-vs-host comparison is available.
     // Never promote its result to the authoritative writer ledger.
     private static readonly bool EnableCapturedBlockEncoder =
         Environment.GetEnvironmentVariable("IRX_EXPERIMENTAL_BLOCK_ENCODER") == "1";
-    private static readonly Lazy<(nint Root, nint Pipeline)> CapturedBlockPipeline =
-        new(static () => CreateCapturedBlockPipeline(CapturedBlockEncoderCompiler.HostSource));
-    // Preserve the guest's typed view; linear BC3 is a distinct gather admission.
-    private static readonly Lazy<(nint Root, nint Pipeline)> LinearBc3BlockPipeline =
-        new(static () => CreateCapturedBlockPipeline(CapturedBlockEncoderCompiler.HostSource,
-            HostTextureViewFormats.Rgba8Unorm));
+    // The five admitted identities each retain one verified container, translation and PSO.
+    // Repeated dispatches of the same owned container check identity in O(1).
+    private static readonly ConcurrentDictionary<string,
+        Lazy<(NativeTextureBlockLayout Layout, string Source, byte[] Container)>> BlockEncoderTranslations =
+        new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, Lazy<(nint Root, nint Pipeline)>>
+        BlockEncoderPipelines = new(StringComparer.Ordinal);
 
-    private static readonly Lazy<(nint Root, nint Pipeline)> Bc7BlockPipeline =
-        new(static () => CreateCapturedBlockPipeline(Bc7BlockEncoderCompiler.Lower(
-            Volatile.Read(ref _bc7BlockProgram) ?? throw new InvalidOperationException("BC7 program unavailable."))));
-
-    // Bounded by the three admitted container identities and two normalized SRV formats.
-    // Parsing, instruction lowering and PSO creation are cold-path work.
-    private static readonly ConcurrentDictionary<string, Lazy<(NativeTextureBlockLayout Layout, string Source)>>
-        NativeBlockTranslations = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<(string Hash, uint InputFormat), Lazy<(nint Root, nint Pipeline)>>
-        NativeBlockPipelines = new();
-
-    private static NativeProgram? _bc7BlockProgram;
     private static long _capturedBlocksCompleted;
 
     private static bool RejectCapturedBlock(string reason)
@@ -63,90 +55,109 @@ public static unsafe partial class ConsoleGraphicsDevice
         return false;
     }
 
-    private static (NativeTextureBlockLayout Layout, string Source) TranslateNativeBlock(string hash,
+    private static (NativeTextureBlockLayout Layout, string Source, byte[] Container) TranslateBlockEncoder(string hash,
         byte[] shaderBytes)
     {
-        if (!NativeBlockProgramCompiler.IsSupportedContainer(hash) ||
-            Convert.ToHexString(SHA256.HashData(shaderBytes)) != hash)
-        {
-            throw new NotSupportedException("Native block container identity mismatch.");
-        }
-
         var programs = NativeProgramReader.Read(ShaderContainer.Parse(shaderBytes));
 
-        if (programs.Count != 1 || !NativeBlockProgramCompiler.TryMatch(hash, programs[0], out var layout))
+        if (programs.Count != 1)
         {
-            throw new NotSupportedException("Native block binding or instruction identity mismatch.");
+            throw new NotSupportedException("Block encoder requires one native program.");
         }
 
-        return (layout, LowerNativeBlockPersistent(hash, programs[0]));
+        var program = programs[0];
+
+        if (NativeBlockProgramCompiler.IsSupportedContainer(hash))
+        {
+            if (!NativeBlockProgramCompiler.TryMatch(hash, program, out var nativeLayout))
+            {
+                throw new NotSupportedException("Native block binding or instruction identity mismatch.");
+            }
+
+            return (nativeLayout, LowerBlockEncoderPersistent(hash, program), shaderBytes);
+        }
+
+        var encodeBc7 = hash == Bc7BlockEncoderCompiler.ContainerHash;
+        var matches = encodeBc7
+            ? Bc7BlockEncoderCompiler.Matches(program)
+            : Convert.ToHexString(SHA256.HashData(program.Code)) == CapturedBlockEncoderCompiler.NativeHash;
+
+        if (!matches || !NativeTextureBlockLayout.TryRead(program, out var layout))
+        {
+            throw new NotSupportedException("Block encoder binding or instruction identity mismatch.");
+        }
+
+        var source = encodeBc7 ? LowerBlockEncoderPersistent(hash, program) : CapturedBlockEncoderCompiler.HostSource;
+
+        return (layout, source, shaderBytes);
     }
 
-    private static bool TryGetNativeBlockLayout(string hash, byte[] shaderBytes, out NativeTextureBlockLayout layout)
+    private static bool TryGetBlockEncoderLayout(string hash, byte[] shaderBytes, out NativeTextureBlockLayout layout)
     {
         layout = default;
 
+        if (hash is not (CapturedBlockEncoderCompiler.ContainerHash or Bc7BlockEncoderCompiler.ContainerHash) &&
+            !NativeBlockProgramCompiler.IsSupportedContainer(hash))
+        {
+            return false;
+        }
+
         try
         {
-            if (!NativeBlockTranslations.TryGetValue(hash, out var translation))
+            if (!BlockEncoderTranslations.TryGetValue(hash, out var translation))
             {
-                translation = NativeBlockTranslations.GetOrAdd(hash,
-                    _ => new Lazy<(NativeTextureBlockLayout Layout, string Source)>(() =>
-                        TranslateNativeBlock(hash, shaderBytes)));
+                if (Convert.ToHexString(SHA256.HashData(shaderBytes)) != hash)
+                {
+                    return false;
+                }
+
+                translation = BlockEncoderTranslations.GetOrAdd(hash, static (identity, bytes) =>
+                    new Lazy<(NativeTextureBlockLayout Layout, string Source, byte[] Container)>(() =>
+                        TranslateBlockEncoder(identity, bytes)), shaderBytes);
             }
 
-            layout = translation.Value.Layout;
+            var verified = translation.Value;
+
+            if (!ReferenceEquals(verified.Container, shaderBytes) &&
+                !verified.Container.AsSpan().SequenceEqual(shaderBytes))
+            {
+                return false;
+            }
+
+            layout = verified.Layout;
 
             return true;
         }
         catch (Exception exception) when (exception is InvalidDataException or NotSupportedException
                                               or EndOfStreamException)
         {
-            return RejectCapturedBlock($"native translation {hash}: {exception.Message}");
+            return RejectCapturedBlock($"block encoder translation {hash}: {exception.Message}");
         }
     }
 
-    private static (nint Root, nint Pipeline) GetNativeBlockPipeline(string hash, uint inputFormat)
+    private static (nint Root, nint Pipeline) GetBlockEncoderPipeline(string hash)
     {
-        var key = (hash, inputFormat);
-
-        if (!NativeBlockPipelines.TryGetValue(key, out var pipeline))
+        if (!BlockEncoderPipelines.TryGetValue(hash, out var pipeline))
         {
-            pipeline = NativeBlockPipelines.GetOrAdd(key, _ => new Lazy<(nint Root, nint Pipeline)>(() =>
-                CreateCapturedBlockPipeline(NativeBlockTranslations[hash].Value.Source, inputFormat,
-                    NativeBlockProgramCompiler.IsNarrow(hash) ? 17U : 3U)));
+            pipeline = BlockEncoderPipelines.GetOrAdd(hash, static identity => new Lazy<(nint Root, nint Pipeline)>(() =>
+            {
+                var source = identity == CapturedBlockEncoderCompiler.ContainerHash
+                    ? CapturedBlockEncoderCompiler.HostSource
+                    : BlockEncoderTranslations[identity].Value.Source;
+
+                var result = CreateImageComputePipeline(source, GetBlockEncoderOutputFormat(identity));
+                Console.Error.WriteLine($"[graphics] IRX-BLOCK: host PSO created; shader={identity}.");
+
+                return result;
+            }));
         }
 
         return pipeline.Value;
     }
 
-    private static bool TryGetBlockBindingOffsets(byte[] shaderBytes, bool encodeBc7,
-        out NativeTextureBlockLayout layout)
+    private static uint GetBlockEncoderOutputFormat(string hash)
     {
-        layout = default;
-        var programs = NativeProgramReader.Read(ShaderContainer.Parse(shaderBytes));
-
-        if (programs.Count != 1)
-        {
-            return false;
-        }
-
-        var program = programs[0];
-        var matches = encodeBc7
-            ? Bc7BlockEncoderCompiler.Matches(program)
-            : Convert.ToHexString(SHA256.HashData(program.Code)) == CapturedBlockEncoderCompiler.NativeHash;
-
-        if (!matches || !NativeTextureBlockLayout.TryRead(program, out layout))
-        {
-            return false;
-        }
-
-        if (encodeBc7)
-        {
-            _ = Interlocked.CompareExchange(ref _bc7BlockProgram, program, null);
-        }
-
-        return true;
+        return NativeBlockProgramCompiler.IsNarrow(hash) ? NarrowBlockOutputFormat : WideBlockOutputFormat;
     }
 
     // Admission is a view/geometry contract, not a decision about the writer ledger.
@@ -154,14 +165,15 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryGetCapturedBlockGeometry(in ResourceDescription source, uint inputMip,
         in ResourceDescription destination, uint outputMip, uint groupsX, uint groupsY,
         out uint width, out uint height, out uint outputWidth, out uint outputHeight, out string reason,
-        uint inputFormat = 29, uint outputFormat = 3)
+        uint inputFormat = HostTextureViewFormats.Rgba8Srgb, uint outputFormat = WideBlockOutputFormat)
     {
         width = height = outputWidth = outputHeight = 0;
         reason = "resource format, access or layout";
 
         if (source.DepthOrArraySize != 1 || destination.DepthOrArraySize != 1 ||
-            inputFormat is not (28 or 29) || outputFormat is not (3 or 17) ||
-            source.Format is not (28 or 29) || destination.Format != outputFormat ||
+            inputFormat is not (HostTextureViewFormats.Rgba8Unorm or HostTextureViewFormats.Rgba8Srgb) ||
+            outputFormat is not (WideBlockOutputFormat or NarrowBlockOutputFormat) ||
+            destination.Format != outputFormat ||
             source.Layout != 0 || destination.Layout != 0x102 ||
             (source.Flags & 8U) != 0 || (destination.Flags & 6U) != 4U ||
             !HostTextureViewFormats.IsCompatible(source, inputFormat))
@@ -190,8 +202,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private static bool TryReadCapturedBlockInputView(byte[]? descriptor, bool encodeBc7,
-        out uint format, out uint mip)
+    private static bool TryReadCapturedBlockInputView(byte[]? descriptor, out uint format, out uint mip)
     {
         format = 0;
         mip = 0;
@@ -204,10 +215,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         format = ReadDescriptorUInt32(descriptor, 0);
         mip = ReadDescriptorUInt32(descriptor, 16);
 
-        // The captured BC3 program consumes typed gathers. Keep BC7's
-        // separately validated sRGB-only contract until linear BC7 is proven.
-        return (format == HostTextureViewFormats.Rgba8Srgb ||
-                (!encodeBc7 && format == HostTextureViewFormats.Rgba8Unorm)) &&
+        return format is (HostTextureViewFormats.Rgba8Unorm or HostTextureViewFormats.Rgba8Srgb) &&
                ReadDescriptorUInt32(descriptor, 4) == (uint)D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2D &&
                ReadDescriptorUInt32(descriptor, 8) == BlockEncoderDefaultMapping &&
                ReadDescriptorUInt32(descriptor, 20) == 1 &&
@@ -220,7 +228,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var encodeBc7 = metadata.Hash == Bc7BlockEncoderCompiler.ContainerHash;
         var nativeHash = NativeBlockProgramCompiler.IsSupportedContainer(metadata.Hash) ? metadata.Hash : null;
-        var outputFormat = nativeHash != null && NativeBlockProgramCompiler.IsNarrow(nativeHash) ? 17U : 3U;
+        var outputFormat = GetBlockEncoderOutputFormat(metadata.Hash);
 
         if (!encodeBc7 && !EnableCapturedBlockEncoder)
         {
@@ -238,17 +246,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectCapturedBlock("dispatch or root-table contract");
         }
 
-        var containerHash =
-            encodeBc7 ? Bc7BlockEncoderCompiler.ContainerHash : CapturedBlockEncoderCompiler.ContainerHash;
-
-        NativeTextureBlockLayout layout = default;
-
         if (Convert.ToHexString(SHA256.HashData(RootSignatureBlob(metadata.Root)))
             != CapturedBlockEncoderCompiler.RootHash ||
-            (nativeHash != null
-                ? !TryGetNativeBlockLayout(nativeHash, metadata.Shader.Bytes, out layout)
-                : Convert.ToHexString(SHA256.HashData(metadata.Shader.Bytes)) != containerHash ||
-                  !TryGetBlockBindingOffsets(metadata.Shader.Bytes, encodeBc7, out layout)))
+            !TryGetBlockEncoderLayout(metadata.Hash, metadata.Shader.Bytes, out var layout))
         {
             return RejectCapturedBlock("container, root or native metadata identity");
         }
@@ -259,10 +259,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectCapturedBlock($"t71 source unavailable; shader={metadata.Hash}");
         }
 
-        if (!TryReadCapturedBlockInputView(input.Description, encodeBc7, out var inputFormat, out var inputMip))
+        if (!TryReadCapturedBlockInputView(input.Description, out var inputFormat, out var inputMip))
         {
             return RejectCapturedBlock(
                 $"t71 view refused; shader={metadata.Hash}; format={inputFormat}; mip={inputMip}");
+        }
+
+        if (!SupportsHostTextureAccess(inputFormat, D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_GATHER))
+        {
+            return RejectCapturedBlock($"host t71 gather unsupported; format={inputFormat}; mip={inputMip}");
         }
 
         if (!TryReadMappingRecord(table + layout.OutputOffset, out DescriptorToken token) ||
@@ -286,10 +291,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             _ = DescriptorRecords.TryGetValue(token.Id, out record);
         }
 
-        if (record is not { Kind: 19, Description: { Length: 40 } uav } || record.Counter != 0 ||
+        if (record is not { Kind: BlockEncoderUavKind, Description: { Length: BlockEncoderViewBytes } uav } ||
+            record.Counter != 0 ||
             !IsResource(record.Resource) || input.Resource == record.Resource
             || ReadDescriptorUInt32(uav, 0) != outputFormat ||
-            ReadDescriptorUInt32(uav, 4) != 4 || ReadDescriptorUInt32(uav, 12) != 0)
+            ReadDescriptorUInt32(uav, 4) != (uint)D3D12_UAV_DIMENSION.D3D12_UAV_DIMENSION_TEXTURE2D ||
+            ReadDescriptorUInt32(uav, 12) != 0)
         {
             return RejectCapturedBlock($"typed block texture UAV required; format={outputFormat}");
         }
@@ -346,18 +353,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectCapturedBlock("opaque BC1 native bounds exclude sub-four-texel extents");
         }
 
-        if (nativeHash != null)
+        try
         {
-            try
-            {
-                // Compile before retaining resources or sealing the command boundary.
-                _ = GetNativeBlockPipeline(nativeHash, inputFormat);
-            }
-            catch (Exception exception) when (exception is NotSupportedException or InvalidOperationException or
-                                                  COMException)
-            {
-                return RejectCapturedBlock($"native block PSO {nativeHash}: {exception.Message}");
-            }
+            _ = GetBlockEncoderPipeline(metadata.Hash);
+        }
+        catch (Exception exception) when (exception is NotSupportedException or InvalidOperationException or
+                                              COMException)
+        {
+            return RejectCapturedBlock($"block encoder PSO {metadata.Hash}: {exception.Message}");
         }
 
         var output = new TextureSource(table + layout.OutputOffset, token.Id, token.Kind, record.Resource,
@@ -465,8 +468,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (count <= 8 || (count & (count - 1)) == 0)
         {
             Console.Error.WriteLine($"[graphics] IRX-BLOCK: GPU COMPLETED count={count}; " +
-                                    $"{width}x{height} -> {outputWidth}x{outputHeight}; outputMip={boundary.OutputMip}; "
+                                    $"{width}x{height} -> {outputWidth}x{outputHeight}; inputMip={boundary.InputMip}; "
                                     +
+                                    $"outputMip={boundary.OutputMip}; inputFormat={boundary.InputFormat}; " +
                                     $"codec={BlockEncoderName(boundary.EncodeBc7, boundary.NativeEncoderHash)}; diagnostic={diagnostic}.");
         }
     }
@@ -484,19 +488,19 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void RecordCapturedBlockDispatch(nint list, nint heapValue, nint upload, nint input, nint output,
         uint inputMip, uint outputMip, uint groupsX, uint groupsY, bool encodeBc7 = false,
-        string? nativeHash = null, uint inputFormat = 29, uint outputFormat = 3)
+        string? nativeHash = null, uint inputFormat = HostTextureViewFormats.Rgba8Srgb,
+        uint outputFormat = WideBlockOutputFormat)
     {
-        var pipeline = nativeHash != null ? GetNativeBlockPipeline(nativeHash, inputFormat) :
-            encodeBc7 ? Bc7BlockPipeline.Value :
-            inputFormat == HostTextureViewFormats.Rgba8Unorm ? LinearBc3BlockPipeline.Value :
-            CapturedBlockPipeline.Value;
+        var hash = nativeHash ?? (encodeBc7 ? Bc7BlockEncoderCompiler.ContainerHash :
+            CapturedBlockEncoderCompiler.ContainerHash);
+        var pipeline = GetBlockEncoderPipeline(hash);
         var heap = (ID3D12DescriptorHeap*)heapValue;
         var cpu = heap->GetCPUDescriptorHandleForHeapStart();
         var srv = new D3D12_SHADER_RESOURCE_VIEW_DESC
         {
             Format = (DXGI_FORMAT)inputFormat,
             ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2D,
-            Shader4ComponentMapping = 5768
+            Shader4ComponentMapping = BlockEncoderDefaultMapping
         };
         srv.Anonymous.Texture2D.MostDetailedMip = inputMip;
         srv.Anonymous.Texture2D.MipLevels = 1;
@@ -533,19 +537,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         TransitionHostResource(list, input, shaderRead, 0, inputMip);
     }
 
-    private static (nint Root, nint Pipeline) CreateCapturedBlockPipeline(string shaderSource,
-        uint inputFormat = 29, uint outputFormat = 3,
-        D3D12_FORMAT_SUPPORT1 inputAccess = D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_GATHER)
+    private static (nint Root, nint Pipeline) CreateImageComputePipeline(string shaderSource, uint outputFormat)
     {
         var feature = new D3D12_FEATURE_DATA_FORMAT_SUPPORT { Format = (DXGI_FORMAT)outputFormat };
 
         if ((int)_host->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_FORMAT_SUPPORT, &feature,
                 (uint)sizeof(D3D12_FEATURE_DATA_FORMAT_SUPPORT)) < 0 ||
-            (feature.Support2 & D3D12_FORMAT_SUPPORT2.D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE) == 0 ||
-            !SupportsHostTextureAccess(inputFormat, inputAccess))
+            (feature.Support2 & D3D12_FORMAT_SUPPORT2.D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE) == 0)
         {
-            throw new NotSupportedException(
-                $"compute image pipeline requires input format={inputFormat}, access={inputAccess}, and typed stores format={outputFormat}");
+            throw new NotSupportedException($"image compute pipeline requires typed stores for format={outputFormat}");
         }
 
         var code = CompileHostShader(shaderSource, "cs_5_1", Console.Error)
@@ -606,15 +606,14 @@ public static unsafe partial class ConsoleGraphicsDevice
                     CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = data, BytecodeLength = (nuint)code.Length }
                 };
 
-                CheckHostResult(CreateWorkbenchBlockPipeline(&description, &pipelineId, &pipeline, rootBytes, code),
-                    "block encoder PSO");
+                // D3D12 accepted a cached image compute PSO that returned encoded RGB through an sRGB view.
+                CheckHostResult(CreateWorkbenchComputePipeline(&description, &pipelineId, &pipeline),
+                    "image compute PSO");
                 RequireHostObject((nint)pipeline, "block encoder PSO");
             }
 
             var result = ((nint)root, (nint)pipeline);
             root = pipeline = null;
-
-            Console.Error.WriteLine("[graphics] IRX-BLOCK: host PSO created (experimental exact-program lowering).");
 
             return result;
         }

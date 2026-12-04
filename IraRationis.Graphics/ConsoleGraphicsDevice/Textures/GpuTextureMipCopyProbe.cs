@@ -5,6 +5,7 @@
  * @date 2026-11-29
  */
 
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Textures.Models;
 using TerraFX.Interop.DirectX;
@@ -17,15 +18,15 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void VerifyGpuTextureMipCopy(nint queue, nint allocator)
     {
         VerifyTextureTransferBackingContracts();
-        VerifyGpuTextureMipCopyCase(queue, allocator, false);
-        VerifyGpuTextureMipCopyCase(queue, allocator, true);
+        VerifyGpuTextureMipCopyCase(queue, allocator, HostTextureViewFormats.Rgba8Unorm);
+        VerifyGpuTextureMipCopyCase(queue, allocator, HostTextureViewFormats.Rgba8Srgb);
+        VerifyGpuTextureMipCopyCase(queue, allocator, HostTextureViewFormats.Rgb11Float);
     }
 
-    private static void VerifyGpuTextureMipCopyCase(nint queue, nint allocator, bool srgb)
+    private static void VerifyGpuTextureMipCopyCase(nint queue, nint allocator, uint storageFormat)
     {
         const uint sourceMip = 2;
         const uint destinationMip = 1;
-        const uint colorFormat = (uint)DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
         const uint colorTarget = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
         const uint renderTargetHeapKind = (uint)D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
         const uint renderTargetDescriptorKind = 20;
@@ -36,14 +37,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         var destinationDescription = RasterTexture(2, 2, colorTarget);
 
         sourceDescription.MipLevels = 3;
+        sourceDescription.Format = storageFormat;
         destinationDescription.MipLevels = 2;
+        destinationDescription.Format = storageFormat;
 
-        if (srgb)
+        if (storageFormat == HostTextureViewFormats.Rgba8Srgb)
         {
-            sourceDescription.Format = 29;
-            destinationDescription.Format = 29;
-            sourceDescription.Flags |= 4U;
-            destinationDescription.Flags |= 4U;
+            const uint unorderedAccess = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+            sourceDescription.Flags |= unorderedAccess;
+            destinationDescription.Flags |= unorderedAccess;
         }
 
         if (!CanCopyColorMips(sourceDescription, sourceMip, destinationDescription, destinationMip) ||
@@ -72,7 +74,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             var token = stackalloc byte[(int)DescriptorStride(renderTargetHeapKind)];
             var handle = (ulong)(nuint)token;
             var view = RenderTargetClearView.SingleTexture with { Mip = sourceMip };
-            var descriptor = view.CreateHostView(colorFormat);
+            var copyFormat = storageFormat == HostTextureViewFormats.Rgba8Srgb
+                ? HostTextureViewFormats.Rgba8Unorm : storageFormat;
+            var descriptor = view.CreateHostView(copyFormat);
             var color = stackalloc float[] { 1, 0, 0, 1 };
 
             var clear = (delegate* unmanaged[Stdcall]<nint, ulong, float*, uint, RECT*, void>)
@@ -100,7 +104,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             SubmitWithCommandMemory(queue, guestList, Host(guestList));
 
             var output = ((ResourceObject*)destination)->HostResource;
-            var footprint = new HostTextureTransferFootprint(destinationMip, colorFormat, 1, 1, rowPitch, 0);
+            var footprint = new HostTextureTransferFootprint(destinationMip, copyFormat, 1, 1, rowPitch, 0);
 
             RequireHostObject(output, "GPU mip copy destination");
             CheckHostResult(CreateHostResource(HostBufferDescription(rowPitch), readbackHeap, CopyDestination,
@@ -114,7 +118,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             TransitionHostResource(consumer.List, output, CopySource, 0, destinationMip);
             consumer.SubmitAndWait(queue);
 
-            ReadOnlySpan<byte> expected = [255, 0, 0, 255];
+            ReadOnlySpan<byte> expected = storageFormat == HostTextureViewFormats.Rgb11Float
+                ? [0xC0, 0x03, 0, 0]
+                : [255, 0, 0, 255];
 
             if (!ReadRasterPixels(readback, 1, 1, rowPitch).AsSpan().SequenceEqual(expected) ||
                 GetColorSubresourceWriter(source, sourceMip) != queue ||
@@ -124,7 +130,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidOperationException("GPU mip copy readback or subresource writer differs.");
             }
 
-            Console.WriteLine("[graphics-probe] Guest GPU mip copy readback and per-mip writer publication passed.");
+            Console.WriteLine($"[graphics-probe] Guest GPU mip copy {(DXGI_FORMAT)storageFormat}: " +
+                              "readback and per-mip writer publication passed.");
         }
         finally
         {

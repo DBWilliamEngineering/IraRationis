@@ -16,4 +16,5 @@ internal readonly record struct LightingLookupDraw(
     D3D12_VIEWPORT Viewport,
     RECT Scissor,
     nint Root,
-    nint Pipeline);
+    nint Pipeline,
+    string ProgramName);

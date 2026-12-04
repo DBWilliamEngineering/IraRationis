@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using IraRationis.Shaders.Compute;
 using IraRationis.Shaders.Containers;
 using IraRationis.Shaders.Native;
+using IraRationis.Shaders.Raster;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
@@ -100,12 +101,7 @@ public static partial class ConsoleGraphicsDevice
                     detail = "parse-refused:" + exception.GetType().Name;
                 }
 
-                var levels = kind == "compute" ? WaveMipReductionCompiler.GetLevelCount(hash) : 0;
-                var capability = kind == "compute" && IdentityImageCopyCompiler.Matches(bytes)
-                    ? "identity-image-copy"
-                    : levels != 0
-                        ? $"wave-mip-{levels}"
-                        : "not-classified";
+                var capability = ClassifyInventoriedShader(kind, hash, rootHash, bytes);
                 var manifest = Path.Combine(PipelineInventoryDirectory, "manifest-r24.tsv");
 
                 if (!File.Exists(manifest))
@@ -125,6 +121,53 @@ public static partial class ConsoleGraphicsDevice
                 StopPipelineInventory(exception.GetType().Name);
             }
         }
+    }
+
+    private static string ClassifyInventoriedShader(string kind, string hash, string rootHash, byte[] bytes)
+    {
+        if (kind == "compute")
+        {
+            if (rootHash == CapturedBlockEncoderCompiler.RootHash)
+            {
+                switch (hash)
+                {
+                    case Bc7BlockEncoderCompiler.ContainerHash:
+                        return "block-encoder-bc7";
+
+                    case CapturedBlockEncoderCompiler.ContainerHash:
+                        return "block-encoder-bc3-experimental";
+                }
+
+                if (NativeBlockProgramCompiler.IsSupportedContainer(hash))
+                {
+                    return "block-encoder-native-experimental";
+                }
+            }
+
+            if (IdentityImageCopyCompiler.Matches(bytes))
+            {
+                return "identity-image-copy";
+            }
+
+            var levels = WaveMipReductionCompiler.GetLevelCount(hash);
+
+            return levels != 0 ? $"wave-mip-{levels}" : "not-classified";
+        }
+
+        if (rootHash == LightingLookupCompiler.RootHash)
+        {
+            if (kind == "graphics-1" && hash == LightingLookupCompiler.VertexHash)
+            {
+                return "lighting-lookup-vertex";
+            }
+
+            if (kind == "graphics-2" && LightingLookupCompiler.FindPixelProgram(hash) != null)
+            {
+                return "lighting-lookup-pixel";
+            }
+        }
+
+        return "not-classified";
     }
 
     private static void WriteInventoryBlob(string hash, string extension, ReadOnlySpan<byte> bytes)

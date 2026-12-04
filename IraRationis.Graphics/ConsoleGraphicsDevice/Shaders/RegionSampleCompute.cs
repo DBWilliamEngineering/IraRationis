@@ -41,8 +41,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             ? D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE
             : D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_SHADER_LOAD;
 
-        return CreateCapturedBlockPipeline(RegionSampleCompiler.GetHostSource(operation), RegionInputFormat,
-            RegionOutputFormat, access);
+        if (!SupportsHostTextureAccess(RegionInputFormat, access))
+        {
+            throw new NotSupportedException($"region sampler requires {access} for format={RegionInputFormat}");
+        }
+
+        return CreateImageComputePipeline(RegionSampleCompiler.GetHostSource(operation), RegionOutputFormat);
     }
 
     private static (nint Root, nint Pipeline) GetRegionPipeline(RegionSampleCompiler.Operation operation)

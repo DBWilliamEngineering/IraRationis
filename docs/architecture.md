@@ -78,7 +78,7 @@ Run the corpus command against the `pipeline-inventory` directory of a captured 
 & $publishedHost shader-corpus $pipelineInventory $reportDirectory 4
 ```
 
-Start with `capture-events.tsv` to find the earliest runtime refusal and its descriptor or attachment evidence. Join the shader's container hash and program index to `programs.tsv`, `requirements.tsv`, and `bindings.tsv`. For an archive, use the source and record offset to recover the container. The native code hash groups programs that share instruction bytes. Keep the root layout, used resources, stage, wave size, and signature in the comparison because identical code can run in different pipeline contexts.
+Start with `capture-events.tsv` to find the earliest operation-specific refusal, captured shader and root identity, and the descriptor views or attachments. Join the shader's container hash and program index to `programs.tsv`, `requirements.tsv`, and `bindings.tsv`. For an archive, use the source and record offset to recover the container. The native code hash groups programs that share instruction bytes. Keep the root layout, used resources, stage, wave size, and signature in the comparison because identical code can run in different pipeline contexts.
 
 | Report | What to review |
 | --- | --- |
@@ -100,6 +100,14 @@ An encoding identifies how to read an instruction word. The opcode, operands, an
 
 The December 2 capture recorded the three-output decoration pass and two mip reductions, then refused a block encoder dispatch. The archive metadata and live descriptors match the resource layout already used by the BC3 encoder. The new code's packed output and index math indicate BC7 Mode 6. A target-sensitive VOP3 opcode contributes to those indices. Desktop RDNA2 measurements show behavior that differs from the generic GFX10 interpretation, so validating the guest result requires a reference block readback with varied colors, alpha, and anchor indices. Compare the emitted block bytes and the pixels decoded from them before admitting the dispatch. [VIctory hardware observations](https://gf.openbay.app/Marvisak/VIctory/pulls/284)
 
+### BC7 input views and block copies
+
+The December 3 17:10 capture binds the known BC7 shader to a 256×256 mip through a linear RGBA8 SRV. IRX validates the view against the storage format and binds that exact mip and typed SRV. BC7's output transfer curve comes from the shader constants. The same compiled pipeline can sample either input format because D3D12 interprets the bytes through the bound view. The translation and PSO are cached per admitted program. [DXGI color conversion](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/converting-data-color-space)
+
+The next validation run showed that a persisted driver pipeline blob could load successfully and still return encoded RGB through an sRGB view. A controlled swap reproduced the wrong value with the same executable and bytecode. Image compute pipelines now build directly from bytecode and reuse the resulting PSO in the current process. Shader preparation still persists lowered source and compiled bytecode. [D3D12 cached pipeline state](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_cached_pipeline_state)
+
+Point `IRX_BC7_PROBE_SHADER` at the local captured container and run `irx graphics-probe`. Midrange RGB and alpha checks cover both input formats and both shader output modes. When the matching `root-<sha256>.bin` is beside the shader, the probe also records the normal guest dispatch and copy on one list. It checks the completed writer and decodes the copied BC7 blocks from GPU readback. The fixture uses authored textures and owned allocations. A title capture is still required to evaluate mapped backing, scene pixels, and frame timing.
+
 Mandy's shader study provides a reference for pairing native programs with their pipeline records and for handling stage inputs that require signature evidence. Verify IRX's corresponding stages with GPU execution and readback after host compilation, then measure frame times in the title. [Mandy shader library study](https://github.com/ProjectLeonida/mandy/blob/main/docs/shader_library.md)
 
 ### Color atlas material admission
@@ -111,6 +119,16 @@ Material validation also has to follow the native loop. A layer can consume a fo
 Keep the atlas shader's typed constant buffer and separate vector load. Disassembling the original FXC output showed that it expanded a single dynamically addressed material read into comparisons against the whole buffer. The typed buffer retains direct indexing and preserves the same bytes and root binding. Check `dcl_constantbuffer` and the material loads in the generated DXBC when changing this layout. [HLSL shader model 5.1 resource binding](https://learn.microsoft.com/en-us/windows/win32/direct3d12/resource-binding-in-hlsl)
 
 Use `irx graphics-probe` to exercise the atlas shader with authored materials and read back the selected mip and its untouched neighbor. A captured table can verify that admission and packing preserve the original material bytes. Pixel readback on authored inputs and title execution answer separate questions. In particular, dither remains deliberately gated until its cosine-based alpha test matches guest results.
+
+### Procedural lighting lookup
+
+The December 3 draw capture has a three-vertex fullscreen triangle, one `R11G11B10_FLOAT` render target, and a pixel shader with RGB exports. The generic vertex-fetch compiler's `Unsupported OSG1 shape` report follows the lighting path's failure to recognize the pixel program. The paired vertex shader exports two texture coordinates. The pixel program only reads components of `TEXCOORD0`, so the translation can eliminate the unused vertex buffer loads for that pair.
+
+The native RGB program integrates Beckmann specular and Fresnel terms and a cosine-weighted diffuse term. The four-channel GGX and sheen program uses a different masking function and adds a sheen integral. The same root layout also contains a GGX program that normalizes by the sampled light weight and a four-lobe analytic scattering program. Each verified pixel identity selects its own equations and export width. Check both the shader output mask and live RTV format before reusing a host PSO. [AMD RDNA 2 instruction reference](https://gpuopen.com/download/rdna2-shader-instruction-set-architecture.pdf)
+
+The draw uses the standard color attachment resolver. It requires a complete single-sample target, a full viewport and scissor, and fixed state that writes every stored color channel. Keep `SV_Position` in the host pixel signature to preserve the interpolator register consumed by `TEXCOORD0`. The queue publishes written content after completion. The packed RGB format uses the same typed view for sampling and exact-format transfers. Each integration pass costs O(width × height × samples), with at most 256 × 256 pixels and 1,024 samples per integral. The shared sample sequence avoids regenerating the same coordinates for each integral.
+
+Use `irx graphics-probe` for numeric readback and queue ownership checks. The reference values come from scalar evaluation of the captured native instructions. Their final encoding includes the shader's half-precision round toward zero and, for packed RGB, the render target's smaller floating-point representation. The probe allows one storage step per channel for host arithmetic near quantization boundaries. The offline shader workbench can prepare bytecode from the verified container hashes. Follow the probe with a fresh title capture and look for `IRX-LIGHTING-LOOKUP GPU COMPLETED` with `authoritative=True`. [Direct3D floating-point conversion](https://microsoft.github.io/DirectX-Specs/d3d/archive/D3D11_3_FunctionalSpec.htm)
 
 ## Build-time ABI fallbacks
 
