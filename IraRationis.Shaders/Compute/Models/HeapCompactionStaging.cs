@@ -13,27 +13,42 @@ public readonly record struct HeapCompactionStaging(int HeapWords, int StatusWor
 
     public int StatusStart
     {
-        get { return MaskAligned(HeapWords); }
+        get
+        {
+            return MaskAligned(HeapWords);
+        }
     }
 
     public int MoveStart
     {
-        get { return StatusStart + MaskAligned(StatusWords); }
+        get
+        {
+            return StatusStart + MaskAligned(StatusWords);
+        }
     }
 
     public int ConstantStart
     {
-        get { return MoveStart + MaskAligned(MoveWords); }
+        get
+        {
+            return MoveStart + MaskAligned(MoveWords);
+        }
     }
 
     public int WordCount
     {
-        get { return ConstantStart + HeapCompactionProgram.ConstantBytes / sizeof(uint); }
+        get
+        {
+            return ConstantStart + HeapCompactionProgram.ConstantBytes / sizeof(uint);
+        }
     }
 
     public int WriteMaskCount
     {
-        get { return ConstantStart / BitsPerWriteMask; }
+        get
+        {
+            return ConstantStart / BitsPerWriteMask;
+        }
     }
 
     private static int MaskAligned(int words)

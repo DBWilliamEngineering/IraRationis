@@ -153,7 +153,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static byte[]? WriteMeshSnapshot(TextWriter report, string directory, string name, ulong address, int bytes)
     {
-        if (address == 0 || bytes is < 1 or > MaximumMeshGeometryEvidenceBytes || (ulong)bytes > ulong.MaxValue - address)
+        if (address == 0 || bytes is < 1 or > MaximumMeshGeometryEvidenceBytes
+                         || (ulong)bytes > ulong.MaxValue - address)
         {
             return null;
         }

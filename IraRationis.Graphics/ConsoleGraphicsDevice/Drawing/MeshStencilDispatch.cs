@@ -34,6 +34,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         CreateMeshStencilPipelines();
     private static readonly Lazy<(nint Root, nint Pipeline)> MeshColorProbePipeline =
         new(() => CreateMeshStencilPipeline(true, 0));
+    private static MeshNativeBindingPlan? _meshNativeBindings;
 
     private static Lazy<(nint Root, nint Pipeline)>[] CreateMeshStencilPipelines()
     {
@@ -44,8 +45,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         for (var bit = 0; bit < pipelines.Length; bit++)
         {
             var writeMask = (byte)(1U << bit);
-            pipelines[bit] = new Lazy<(nint Root, nint Pipeline)>(
-                () => CreateMeshStencilPipeline(false, writeMask));
+            pipelines[bit] = new Lazy<(nint Root, nint Pipeline)>(() => CreateMeshStencilPipeline(false, writeMask));
         }
 
         return pipelines;
@@ -60,7 +60,6 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         return MeshStencilPipelines[index].Value;
     }
-    private static MeshNativeBindingPlan? _meshNativeBindings;
 
     private static MeshNativeBindingPlan? GetMeshNativeBindings(GraphicsPipelineMetadata metadata)
     {
@@ -808,7 +807,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 if (!MeshStencilStateContract.TryReadWriteMask(record.Bytes, out admittedMask))
                 {
-                    return RejectMeshStencil("stencil state requires disabled depth, always/replace and a single write bit");
+                    return RejectMeshStencil(
+                        "stencil state requires disabled depth, always/replace and a single write bit");
                 }
             }
             else if (!PipelineStateIdentity.Matches(record.Kind, record.Bytes, expected))
@@ -1074,7 +1074,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 hr = CreateWorkbenchStreamPipeline((ID3D12Device2*)device2, &desc, &id, &pipeline);
             }
 
-            Console.Error.WriteLine($"[graphics] IRX-MESH-R5 host PSO: HRESULT=0x{hr:X8}; created={pipeline != null}; " +
+            Console.Error.WriteLine($"[graphics] IRX-MESH-R5 host PSO: HRESULT=0x{hr:X8}; created={pipeline != null}; "
+                                    +
                                     $"color={colorPass}; stencilWriteMask=0x{writeMask:X2}.");
 
             if (hr < 0 || pipeline == null)

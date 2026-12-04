@@ -139,17 +139,18 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         if (!BlockEncoderPipelines.TryGetValue(hash, out var pipeline))
         {
-            pipeline = BlockEncoderPipelines.GetOrAdd(hash, static identity => new Lazy<(nint Root, nint Pipeline)>(() =>
-            {
-                var source = identity == CapturedBlockEncoderCompiler.ContainerHash
-                    ? CapturedBlockEncoderCompiler.HostSource
-                    : BlockEncoderTranslations[identity].Value.Source;
+            pipeline = BlockEncoderPipelines.GetOrAdd(hash,
+                static identity => new Lazy<(nint Root, nint Pipeline)>(() =>
+                {
+                    var source = identity == CapturedBlockEncoderCompiler.ContainerHash
+                        ? CapturedBlockEncoderCompiler.HostSource
+                        : BlockEncoderTranslations[identity].Value.Source;
 
-                var result = CreateImageComputePipeline(source, GetBlockEncoderOutputFormat(identity));
-                Console.Error.WriteLine($"[graphics] IRX-BLOCK: host PSO created; shader={identity}.");
+                    var result = CreateImageComputePipeline(source, GetBlockEncoderOutputFormat(identity));
+                    Console.Error.WriteLine($"[graphics] IRX-BLOCK: host PSO created; shader={identity}.");
 
-                return result;
-            }));
+                    return result;
+                }));
         }
 
         return pipeline.Value;
@@ -215,7 +216,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         format = ReadDescriptorUInt32(descriptor, 0);
         mip = ReadDescriptorUInt32(descriptor, 16);
 
-        return format is (HostTextureViewFormats.Rgba8Unorm or HostTextureViewFormats.Rgba8Srgb) &&
+        return format is HostTextureViewFormats.Rgba8Unorm or HostTextureViewFormats.Rgba8Srgb &&
                ReadDescriptorUInt32(descriptor, 4) == (uint)D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2D &&
                ReadDescriptorUInt32(descriptor, 8) == BlockEncoderDefaultMapping &&
                ReadDescriptorUInt32(descriptor, 20) == 1 &&
@@ -491,8 +492,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         string? nativeHash = null, uint inputFormat = HostTextureViewFormats.Rgba8Srgb,
         uint outputFormat = WideBlockOutputFormat)
     {
-        var hash = nativeHash ?? (encodeBc7 ? Bc7BlockEncoderCompiler.ContainerHash :
-            CapturedBlockEncoderCompiler.ContainerHash);
+        var hash = nativeHash
+                   ?? (encodeBc7 ? Bc7BlockEncoderCompiler.ContainerHash : CapturedBlockEncoderCompiler.ContainerHash);
         var pipeline = GetBlockEncoderPipeline(hash);
         var heap = (ID3D12DescriptorHeap*)heapValue;
         var cpu = heap->GetCPUDescriptorHandleForHeapStart();

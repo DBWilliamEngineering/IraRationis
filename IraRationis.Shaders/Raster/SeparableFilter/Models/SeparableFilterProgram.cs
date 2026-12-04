@@ -9,8 +9,13 @@ using IraRationis.Shaders.Native.Models;
 
 namespace IraRationis.Shaders.Raster.SeparableFilter.Models;
 
-public sealed record SeparableFilterProgram(NativeResourceBinding Taps, NativeResourceBinding Image,
-    NativeResourceBinding Parameters, int StepOffset, int TapLimit, string PixelSource)
+public sealed record SeparableFilterProgram(
+    NativeResourceBinding Taps,
+    NativeResourceBinding Image,
+    NativeResourceBinding Parameters,
+    int StepOffset,
+    int TapLimit,
+    string PixelSource)
 {
     public const int TapBytes = 2 * sizeof(float);
     public const int MaximumTaps = 97;

@@ -46,7 +46,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         if (metadata is null || metadata.Shaders.Count != 2 ||
-            !metadata.Shaders.Any(static shader => shader.Stage == 1 && shader.Hash == LightingLookupCompiler.VertexHash) ||
+            !metadata.Shaders.Any(static shader =>
+                shader.Stage == 1 && shader.Hash == LightingLookupCompiler.VertexHash) ||
             metadata.Shaders.Find(static shader => shader.Stage == 2) is not { } pixel ||
             (LightingLookupCompiler.FindPixelProgram(pixel.Hash) ??
              (Environment.GetEnvironmentVariable("IRX_ENABLE_EXPERIMENTAL_NATIVE_PIXEL_EXECUTION") == "1"
@@ -217,7 +218,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReadDescriptorUInt32(view, 0) != 39 || ReadDescriptorUInt32(view, 4) != 1 ||
             ReadDescriptorUInt32(view, 8) != 5768 || ReadDescriptorUInt32(view, 24) != 72 ||
             ReadDescriptorUInt32(view, 28) != 0 || ReadDescriptorUInt32(view, 32) != 1 ||
-            ReadDescriptorUInt32(storage, 0) != 1 || BinaryPrimitives.ReadUInt64LittleEndian(storage.AsSpan(16)) != LightingLookupBufferBytes)
+            ReadDescriptorUInt32(storage, 0) != 1 || BinaryPrimitives.ReadUInt64LittleEndian(storage.AsSpan(16))
+            != LightingLookupBufferBytes)
         {
             return false;
         }
@@ -292,10 +294,10 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool HasLightingLookupColorWrites(D3D12_BLEND_DESC blend, uint format)
     {
         const D3D12_COLOR_WRITE_ENABLE rgb = D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_RED |
-                                           D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_GREEN |
-                                           D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_BLUE;
+                                             D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_GREEN |
+                                             D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_BLUE;
         const D3D12_COLOR_WRITE_ENABLE rg = D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_RED |
-                                          D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_GREEN;
+                                            D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_GREEN;
         var channels = format switch
         {
             LightingLookupRg or LightingLookupRgUnorm => rg,
@@ -313,7 +315,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         return rasterizer.FillMode == D3D12_FILL_MODE.D3D12_FILL_MODE_SOLID &&
                rasterizer.CullMode == D3D12_CULL_MODE.D3D12_CULL_MODE_NONE &&
                rasterizer.ForcedSampleCount == 0 &&
-               rasterizer.ConservativeRaster == D3D12_CONSERVATIVE_RASTERIZATION_MODE.D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF;
+               rasterizer.ConservativeRaster
+               == D3D12_CONSERVATIVE_RASTERIZATION_MODE.D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF;
     }
 
     private static (nint Root, nint Pipeline) GetLightingLookupPipeline(GraphicsPipelineMetadata metadata,
@@ -350,7 +353,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             return default;
         }
 
-        var signature = new D3D12_VERSIONED_ROOT_SIGNATURE_DESC { Version = D3D_ROOT_SIGNATURE_VERSION.D3D_ROOT_SIGNATURE_VERSION_1_1 };
+        var signature = new D3D12_VERSIONED_ROOT_SIGNATURE_DESC
+            { Version = D3D_ROOT_SIGNATURE_VERSION.D3D_ROOT_SIGNATURE_VERSION_1_1 };
         signature.Anonymous.Desc_1_1 = new D3D12_ROOT_SIGNATURE_DESC1();
         nint blob = 0, errors = 0, pipeline = 0;
         void* root = null;
@@ -406,15 +410,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             !TryReadLightingLookupVertexDescriptor(draw.VertexDescriptor, true) ||
             !CheckDecorationDestination(target.Resource, 0, queue, out _))
         {
-            throw new InvalidOperationException("Lighting lookup target or vertex descriptor changed before submission.");
+            throw new InvalidOperationException(
+                "Lighting lookup target or vertex descriptor changed before submission.");
         }
 
         using var utility = AcquireUtilityContext(0, 0);
         RecordLightingLookupPass(utility.List, draw, ColorPassCommonState);
         utility.SubmitAndWait(queue);
 
-        if (!IsResource(target.Resource) || ((ResourceObject*)target.Resource)->Generation != target.ResourceGeneration ||
-            ((ResourceObject*)target.Resource)->HostResource != target.Host)
+        if (!IsResource(target.Resource) || ((ResourceObject*)target.Resource)->Generation != target.ResourceGeneration
+                                         ||
+                                         ((ResourceObject*)target.Resource)->HostResource != target.Host)
         {
             throw new InvalidOperationException("Lighting lookup target changed before completion.");
         }

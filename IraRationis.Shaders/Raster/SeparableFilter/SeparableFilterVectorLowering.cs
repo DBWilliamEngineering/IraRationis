@@ -31,24 +31,25 @@ internal static class SeparableFilterVectorLowering
         var packedTapRegisters = (SeparableFilterProgram.MaximumTaps + 1) / 2;
         var source = new StringBuilder();
         source.AppendLine("Texture2D<float4> FilterInput : register(t0); SamplerState FilterSampler : register(s0);");
-        source.AppendLine($"cbuffer FilterData : register(b0) {{ float TexelStep; uint TapCount; float SampleLod; float Padding; float4 TapPairs[{packedTapRegisters}]; }};");
+        source.AppendLine(
+            $"cbuffer FilterData : register(b0) {{ float TexelStep; uint TapCount; float SampleLod; float Padding; float4 TapPairs[{packedTapRegisters}]; }};");
         source.AppendLine("""
-            uint HalfTowardZero(float value)
-            {
-                uint bits = f32tof16(value);
-                if (abs(f16tof32(bits)) > abs(value))
-                    bits -= 1u;
-                return bits;
-            }
+                          uint HalfTowardZero(float value)
+                          {
+                              uint bits = f32tof16(value);
+                              if (abs(f16tof32(bits)) > abs(value))
+                                  bits -= 1u;
+                              return bits;
+                          }
 
-            uint PackHalfPair(float first, float second)
-            {
-                return HalfTowardZero(first) | (HalfTowardZero(second) << 16u);
-            }
+                          uint PackHalfPair(float first, float second)
+                          {
+                              return HalfTowardZero(first) | (HalfTowardZero(second) << 16u);
+                          }
 
-            float4 main(float4 position : SV_Position, float4 coordinates : TEXCOORD0) : SV_Target0
-            {
-            """);
+                          float4 main(float4 position : SV_Position, float4 coordinates : TEXCOORD0) : SV_Target0
+                          {
+                          """);
 
         for (var register = 0; register < registers; register++)
         {
@@ -58,17 +59,17 @@ internal static class SeparableFilterVectorLowering
         source.AppendLine("if (TapCount != 0u) {");
         var loopDefined = 0U;
 
-        if (!EmitBlock(source, prepare, registers, ref loopDefined, setup: true))
+        if (!EmitBlock(source, prepare, registers, ref loopDefined, true))
         {
             return null;
         }
 
         source.AppendLine("""
-            [loop] for (uint tapIndex = 0; tapIndex < TapCount; ++tapIndex)
-            {
-                float4 pair = TapPairs[tapIndex >> 1u];
-                float2 tap = (tapIndex & 1u) == 0u ? pair.xy : pair.zw;
-            """);
+                          [loop] for (uint tapIndex = 0; tapIndex < TapCount; ++tapIndex)
+                          {
+                              float4 pair = TapPairs[tapIndex >> 1u];
+                              float2 tap = (tapIndex & 1u) == 0u ? pair.xy : pair.zw;
+                          """);
 
         if (!EmitBlock(source, loop, registers, ref loopDefined, sampling: true))
         {
@@ -88,7 +89,7 @@ internal static class SeparableFilterVectorLowering
 
         if (!EmitBlock(source, tail[..^1], registers, ref defined) ||
             tail[^1] is not { Encoding: Gfx10Encoding.Exp, Word0: ExportPackedColor } export ||
-            (export.Word1 >> 16) != 0)
+            export.Word1 >> 16 != 0)
         {
             return null;
         }
@@ -134,6 +135,7 @@ internal static class SeparableFilterVectorLowering
                     SetSamplerClamp => false,
                     _ => lodAvailable
                 };
+
                 continue;
             }
 
@@ -156,6 +158,7 @@ internal static class SeparableFilterVectorLowering
 
                     defined &= ~written;
                     pending[outstanding++] = written;
+
                     break;
 
                 case { Word0: WaitForOneImage or WaitForAllImages } when sampling:
@@ -180,7 +183,8 @@ internal static class SeparableFilterVectorLowering
                     break;
 
                 default:
-                    if (!EmitArithmetic(source, instruction, registers, sampling, lodAvailable, pending[0] | pending[1], ref defined))
+                    if (!EmitArithmetic(source, instruction, registers, sampling, lodAvailable, pending[0] | pending[1],
+                            ref defined))
                     {
                         return false;
                     }
@@ -319,7 +323,8 @@ internal static class SeparableFilterVectorLowering
         bool sampling)
     {
         var first = Operand(instruction.Word0 & VectorSelectorMask, registers, defined, sampling);
-        var second = Operand(FirstVectorSelector + ((instruction.Word0 >> 9) & VectorRegisterMask), registers, defined, sampling);
+        var second = Operand(FirstVectorSelector + ((instruction.Word0 >> 9) & VectorRegisterMask), registers, defined,
+            sampling);
 
         if (instruction.Bytes != 4 || first == null || second == null)
         {
@@ -330,7 +335,8 @@ internal static class SeparableFilterVectorLowering
         {
             0x03 => $"asuint({first} + {second})",
             0x07 => $"asuint({first} * {second})",
-            0x2B when IsDefined(register, registers, defined) => $"asuint(mad({first}, {second}, asfloat(v{register})))",
+            0x2B when IsDefined(register, registers, defined) =>
+                $"asuint(mad({first}, {second}, asfloat(v{register})))",
             0x2F => $"PackHalfPair({first}, {second})",
             _ => null
         };

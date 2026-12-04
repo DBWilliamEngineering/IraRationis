@@ -94,7 +94,8 @@ internal static class DecorationBlendContracts
             !flagReason.Contains("unsupported flags=0x04000000", StringComparison.Ordinal) ||
             upload.AsSpan().IndexOfAnyExcept(byte.MaxValue) >= 0)
         {
-            throw new InvalidOperationException("Sparse blend inactive normal selector weakened active flag validation.");
+            throw new InvalidOperationException(
+                "Sparse blend inactive normal selector weakened active flag validation.");
         }
 
         Write(sampled, 0x50, normalTextureFlag | mirrorMaterialX);

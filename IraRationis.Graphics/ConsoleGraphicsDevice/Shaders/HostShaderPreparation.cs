@@ -107,6 +107,7 @@ public static partial class ConsoleGraphicsDevice
         Add("ps_5_1", DecorationNormalCompiler.PixelSource);
 
         Add("vs_5_1", LightingLookupCompiler.VertexSource);
+
         foreach (var program in LightingLookupCompiler.PixelPrograms)
         {
             Add("ps_5_1", program.PixelSource);

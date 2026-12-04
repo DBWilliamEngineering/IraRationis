@@ -47,7 +47,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var parts = Path.GetFileNameWithoutExtension(path).Split('-');
 
-            if (parts.Length != 3 || !uint.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var kind) ||
+            if (parts.Length != 3
+                || !uint.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var kind) ||
                 state.Count >= 8 || new FileInfo(path).Length > 512)
             {
                 throw new InvalidDataException("Filter probe PSO record is invalid.");
@@ -66,7 +67,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* bytes = rootBytes)
             {
-                CheckHostResult(createRoot(0, 0, bytes, (nuint)rootBytes.Length, &id, &root), "filter probe guest root");
+                CheckHostResult(createRoot(0, 0, bytes, (nuint)rootBytes.Length, &id, &root),
+                    "filter probe guest root");
             }
 
             RequireHostObject(root, "filter probe guest root");
@@ -79,7 +81,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             foreach (var fixture in fixtures)
             {
                 var stage = ReadFilterProbeStage(directory, fixture.Pixel, 2);
-                VerifyFilterMipPixels(queue, allocator, root, vertex, stage, state, fixture.Vertical, fixture.AlphaWeighted);
+                VerifyFilterMipPixels(queue, allocator, root, vertex, stage, state, fixture.Vertical,
+                    fixture.AlphaWeighted);
             }
         }
         finally
@@ -87,7 +90,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReleaseProbe(ref root);
         }
 
-        Console.WriteLine("[graphics-probe] Separable filter replay passed for four captured shaders, sRGB mip views, bilinear pixels, and alpha weighting.");
+        Console.WriteLine(
+            "[graphics-probe] Separable filter replay passed for four captured shaders, sRGB mip views, bilinear pixels, and alpha weighting.");
     }
 
     private static PipelineShader ReadFilterProbeStage(string directory, string identity, uint stage)
@@ -151,8 +155,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 ReadOnlySpan<ShaderBytecode> bytecode =
                 [
-                    new ShaderBytecode { Code = vertexBytes, Size = (nuint)vertex.Container.Bytes.Length },
-                    new ShaderBytecode { Code = pixelBytes, Size = (nuint)pixel.Container.Bytes.Length }
+                    new() { Code = vertexBytes, Size = (nuint)vertex.Container.Bytes.Length },
+                    new() { Code = pixelBytes, Size = (nuint)pixel.Container.Bytes.Length }
                 ];
                 CheckHostResult(StoreGraphicsPipeline(root, bytecode, [vertex.Stage, pixel.Stage], stateRecords, true,
                     true, &pipelineId, &pipeline), "filter probe guest pipeline");
@@ -193,7 +197,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             guestConstants[vertical ? 1 : 0] = BitConverter.SingleToUInt32Bits(1.0f / FilterProbeExtent);
             guestConstants[SeparableFilterProgram.GuestCountOffset / sizeof(uint)] = FilterProbeTapCount;
             var constantsAddress = (ulong)(nuint)guestConstants;
-            var cbv = stackalloc uint[3] { (uint)constantsAddress, (uint)(constantsAddress >> 32), SeparableFilterProgram.MinimumGuestParameterBytes };
+            var cbv = stackalloc uint[3]
+            {
+                (uint)constantsAddress, (uint)(constantsAddress >> 32),
+                SeparableFilterProgram.MinimumGuestParameterBytes
+            };
             delegate* unmanaged[Stdcall]<nint, uint*, ulong, void> createCbv = &CreateCbv;
             createCbv(0, cbv, cbvHandle);
 
@@ -206,7 +214,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             tapView->Shader4ComponentMapping = DefaultFilterComponentMapping;
             tapView->Anonymous.Buffer.NumElements = FilterProbeTapCount;
             tapView->Anonymous.Buffer.StructureByteStride = SeparableFilterProgram.TapBytes;
-            *(ulong*)(tapBytes + PlacedViewAddressOffset) = (ulong)(nuint)taps;
+            *(ulong*)(tapBytes + PlacedViewAddressOffset) = (nuint)taps;
             delegate* unmanaged[Stdcall]<nint, uint*, uint*, ulong, void> createPlaced = &CreatePlacedSrv;
             createPlaced(0, (uint*)&tapResource, (uint*)tapBytes, baseHandle);
 
@@ -215,15 +223,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             BindTableCore(list, 0, baseHandle, false);
             var command = StateFor(list);
             command.Topology = (uint)D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
-            command.Viewports = [new D3D12_VIEWPORT { Width = FilterProbeExtent, Height = FilterProbeExtent, MaxDepth = 1 }];
+            command.Viewports =
+                [new D3D12_VIEWPORT { Width = FilterProbeExtent, Height = FilterProbeExtent, MaxDepth = 1 }];
             command.Scissors = [new RECT { right = FilterProbeExtent, bottom = FilterProbeExtent }];
             BindRenderTargetsCore(list, 1, [targetHandle], false, null);
             delegate* unmanaged[Stdcall]<nint, uint, uint, uint, uint, void> dispatch = &DrawGuest;
             dispatch(list, 3, 1, 0, 0);
 
-            if (command.MemoryBoundaries.Count != 1 || command.MemoryBoundaries[0].Copy?.SeparableFilter is not { } draw ||
-                GetColorSubresourceWriter(destination, FilterProbeMip) != 0 ||
-                GetColorSubresourceWriter(source, FilterProbeMip) != 0)
+            if (command.MemoryBoundaries.Count != 1 || command.MemoryBoundaries[0].Copy?.SeparableFilter is not { } draw
+                                                    ||
+                                                    GetColorSubresourceWriter(destination, FilterProbeMip) != 0 ||
+                                                    GetColorSubresourceWriter(source, FilterProbeMip) != 0)
             {
                 throw new InvalidOperationException("Filter did not record an ordered mip draw.");
             }
@@ -254,11 +264,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             using var utility = AcquireUtilityContext(0, 0);
             TransitionHostResource(utility.List, draw.Target.Host, 0, CopySource, FilterProbeMip);
-            RecordHostTextureTransfer(utility.List, draw.Target.Host, readback, FilterProbeTransferBytes, footprint, false);
+            RecordHostTextureTransfer(utility.List, draw.Target.Host, readback, FilterProbeTransferBytes, footprint,
+                false);
             TransitionHostResource(utility.List, draw.Target.Host, CopySource, 0, FilterProbeMip);
             utility.SubmitAndWait(queue);
             VerifyFilterReference(pixels,
-                ReadRasterPixels(readback, FilterProbeExtent, FilterProbeExtent, FilterProbePitch), vertical, alphaWeighted);
+                ReadRasterPixels(readback, FilterProbeExtent, FilterProbeExtent, FilterProbePitch), vertical,
+                alphaWeighted);
         }
         finally
         {
@@ -290,8 +302,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             for (var column = 0; column < FilterProbeExtent; column++)
             {
                 var center = ApplyFilterProbeAlpha(ReadFilterProbePixel(input, column, row), alphaWeighted);
-                var positive = ReadFilterProbeSample(input, column, row, FilterProbeOuterOffset, vertical, alphaWeighted);
-                var negative = ReadFilterProbeSample(input, column, row, -FilterProbeOuterOffset, vertical, alphaWeighted);
+                var positive =
+                    ReadFilterProbeSample(input, column, row, FilterProbeOuterOffset, vertical, alphaWeighted);
+                var negative =
+                    ReadFilterProbeSample(input, column, row, -FilterProbeOuterOffset, vertical, alphaWeighted);
                 var sum = (center + center + positive + negative) * FilterProbeTapWeight;
 
                 if (alphaWeighted)
@@ -313,7 +327,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                     if (Math.Abs(output[offset + channel] - expected) > FilterProbeTolerance)
                     {
-                        throw new InvalidOperationException($"Filter pixel ({column},{row}) channel {channel}: got {output[offset + channel]}, expected {expected}; vertical={vertical}, weighted={alphaWeighted}.");
+                        throw new InvalidOperationException(
+                            $"Filter pixel ({column},{row}) channel {channel}: got {output[offset + channel]}, expected {expected}; vertical={vertical}, weighted={alphaWeighted}.");
                     }
                 }
             }

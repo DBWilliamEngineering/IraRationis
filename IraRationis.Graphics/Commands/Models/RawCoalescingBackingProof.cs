@@ -9,9 +9,11 @@ using System.Collections.Immutable;
 
 namespace IraRationis.Graphics.Commands.Models;
 
-internal sealed record RawCoalescingBackingProof(string RecordKind,
+internal sealed record RawCoalescingBackingProof(
+    string RecordKind,
     ImmutableArray<(ulong SectionId, ulong ByteOffset, ulong ByteLength)> RecordRuns,
-    string BinKind, ImmutableArray<(ulong SectionId, ulong ByteOffset, ulong ByteLength)> BinRuns)
+    string BinKind,
+    ImmutableArray<(ulong SectionId, ulong ByteOffset, ulong ByteLength)> BinRuns)
 {
     public bool Matches(RawCoalescingBackingProof other)
     {

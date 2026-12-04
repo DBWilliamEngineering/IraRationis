@@ -39,7 +39,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
             else if (SupportsLightingLookupFormat(program, LightingLookupRg))
             {
-                throw new InvalidOperationException($"Lighting lookup {program.Name} accepted an unverified RG target.");
+                throw new InvalidOperationException(
+                    $"Lighting lookup {program.Name} accepted an unverified RG target.");
             }
         }
     }
@@ -59,7 +60,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var bytesPerPixel = packed ? packedPixelBytes : channels * sizeof(ushort);
         var pitch = D3D12.D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
         var rowPitch = (uint)((extent * bytesPerPixel + pitch - 1) & ~(pitch - 1));
-        var bytes = (ulong)rowPitch * (uint)extent;
+        var bytes = (ulong)rowPitch * extent;
         var metadata = CreateLightingLookupProbeState(format);
         var otherFormat = packed ? LightingLookupRgba : LightingLookupRgb;
 
@@ -94,7 +95,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             Span<ColorPassAttachment> attachments = stackalloc ColorPassAttachment[1];
 
             if (!TryResolveColorPassAttachments(guestList, [handle], [(DXGI_FORMAT)format],
-                    (uint)extent, (uint)extent, 0, 0, attachments, true) ||
+                    extent, extent, 0, 0, attachments, true) ||
                 !attachments[0].CoversResource || attachments[0].Subresource != 0 ||
                 !HostTextureViewFormats.IsSampledCompatible(description, format))
             {
@@ -119,7 +120,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             using var utility = AcquireUtilityContext(0, 0);
             RecordLightingLookupPass(utility.List, draw, CopySource);
             RecordHostTextureTransfer(utility.List, draw.Target.Host, readback, bytes,
-                new HostTextureTransferFootprint(0, format, (uint)extent, (uint)extent, rowPitch, 0), false);
+                new HostTextureTransferFootprint(0, format, extent, extent, rowPitch, 0), false);
             TransitionHostResource(utility.List, draw.Target.Host, CopySource, ColorPassCommonState, 0);
             utility.SubmitAndWait(queue);
             VerifyLightingLookupPixels(readback, bytes, rowPitch, program, format);
@@ -315,8 +316,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                 if (!Half.IsFinite(BitConverter.UInt16BitsToHalf(actual)) ||
                     Math.Abs(actual - expected) > maximumCodeDifference)
                 {
-                    throw new InvalidOperationException($"Lighting lookup {program.Name} differs at ({column}, {row}), " +
-                        $"component={channel}. GPU=0x{actual:X4}, reference=0x{expected:X4}.");
+                    throw new InvalidOperationException($"Lighting lookup {program.Name} differs at ({column}, {row}), "
+                                                        +
+                                                        $"component={channel}. GPU=0x{actual:X4}, reference=0x{expected:X4}.");
                 }
             }
         }
@@ -326,6 +328,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var source = new TextureSource(0, 0, 18, draw.Target.Resource, draw.Target.ResourceGeneration, null);
         var binding = new PlanarColorTextureBinding(source, draw.Target.Host);
+
         if (GetSampledTextureReadiness(binding, queue) != SampledTextureReadiness.Ready ||
             GetSampledTextureReadiness(binding, queue ^ 1) != SampledTextureReadiness.ForeignQueue)
         {

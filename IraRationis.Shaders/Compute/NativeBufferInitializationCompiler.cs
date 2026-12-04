@@ -8,8 +8,12 @@ using IraRationis.Shaders.Native.Models;
 namespace IraRationis.Shaders.Compute;
 
 /// <summary>A proven full-buffer constant initialization plan, not a general compute interpreter.</summary>
-public readonly record struct NativeBufferInitializationPlan(NativeResourceBinding Structured,
-    NativeResourceBinding Scalar, uint FirstWord, uint SecondWord, uint ScalarWord)
+public readonly record struct NativeBufferInitializationPlan(
+    NativeResourceBinding Structured,
+    NativeResourceBinding Scalar,
+    uint FirstWord,
+    uint SecondWord,
+    uint ScalarWord)
 {
     public const int ThreadsX = 64;
     public const int MaximumBytes = 65536;
@@ -17,12 +21,14 @@ public readonly record struct NativeBufferInitializationPlan(NativeResourceBindi
     public bool TryGetByteCount(uint groupsX, uint groupsY, uint groupsZ, out int bytes)
     {
         bytes = 0;
+
         if (groupsY != 1 || groupsZ != 1 || groupsX == 0 || groupsX > MaximumBytes / (ThreadsX * 8))
         {
             return false;
         }
 
         bytes = checked((int)groupsX * ThreadsX * 8);
+
         return true;
     }
 
@@ -57,9 +63,11 @@ public static class NativeBufferInitializationCompiler
         try
         {
             var programs = NativeProgramReader.Read(ShaderContainer.Parse(container));
+
             return programs is [var program] && TryDecode(program, out var plan) ? plan : null;
         }
-        catch (Exception exception) when (exception is InvalidDataException or IOException or ArgumentException or OverflowException or NotSupportedException)
+        catch (Exception exception) when (exception is InvalidDataException or IOException or ArgumentException
+                                              or OverflowException or NotSupportedException)
         {
             return null;
         }
@@ -68,6 +76,7 @@ public static class NativeBufferInitializationCompiler
     public static bool TryDecode(NativeProgram program, out NativeBufferInitializationPlan plan)
     {
         plan = default;
+
         if (program.Stage != NativeShaderStage.Compute || !program.Wave64 || program.LocalBytes != 0 ||
             program.VectorRegisters != 5 || program.ScalarRegisters != 12 || program.Threads is not [64, 1, 1] ||
             program.UsedResources.Length != 40 || program.RootLayout.Length != 500 ||
@@ -78,6 +87,7 @@ public static class NativeBufferInitializationCompiler
 
         NativeResourceBinding[] resources;
         NativeRootBinding[] roots;
+
         try
         {
             resources = NativeBindingMetadata.ReadArchiveResources(program.UsedResources);
@@ -89,8 +99,10 @@ public static class NativeBufferInitializationCompiler
         }
 
         if (roots.Count(static root => root.Kind == 3) != 2 ||
-            roots.Count(static root => root is { Kind: 5, TableDword: 0, ScalarRegisterCount: 1, Register: 0, UserData: 5, Slot: 0 }) != 1 ||
-            roots.Count(static root => root is { Kind: 6, TableDword: 0, ScalarRegisterCount: 1, Register: 0, UserData: 6, Slot: 0 }) != 1 ||
+            roots.Count(static root => root is
+                { Kind: 5, TableDword: 0, ScalarRegisterCount: 1, Register: 0, UserData: 5, Slot: 0 }) != 1 ||
+            roots.Count(static root => root is
+                { Kind: 6, TableDword: 0, ScalarRegisterCount: 1, Register: 0, UserData: 6, Slot: 0 }) != 1 ||
             !FindBinding(resources, roots, 0, 8, out var structured) ||
             !FindBinding(resources, roots, 8, 4, out var scalar) || structured.Register == scalar.Register)
         {
@@ -98,6 +110,7 @@ public static class NativeBufferInitializationCompiler
         }
 
         var code = program.Code.AsSpan();
+
         // Establish global invocation X and load the first descriptor. The instruction operands are
         // intentionally constrained; arbitrary register allocation, control flow and stores are not inferred.
         if (!Expect(code, ref cursor, 0xBE850380U) || // s_mov_b32 s5, 0
@@ -112,6 +125,7 @@ public static class NativeBufferInitializationCompiler
 
         var displacement = unchecked((short)(branch & 0xFFFFU));
         var restore = cursor + displacement * 4;
+
         if (displacement <= 0 || restore > code.Length - 4 ||
             !Expect(code, ref cursor, 0xF4080102U) || !Expect(code, ref cursor, 0xFA000020U) ||
             !ReadMove(code, ref cursor, 1, out var scalarValue) ||
@@ -138,14 +152,17 @@ public static class NativeBufferInitializationCompiler
         }
 
         plan = new NativeBufferInitializationPlan(structured, scalar, first, second, scalarValue);
+
         return true;
     }
 
-    private static bool FindBinding(ReadOnlySpan<NativeResourceBinding> resources, ReadOnlySpan<NativeRootBinding> roots,
+    private static bool FindBinding(ReadOnlySpan<NativeResourceBinding> resources,
+        ReadOnlySpan<NativeRootBinding> roots,
         uint tableDword, uint stride, out NativeResourceBinding binding)
     {
         binding = default;
         var count = 0;
+
         foreach (var candidate in resources)
         {
             if (candidate.Kind != 3 || candidate.RootKind != 3 || candidate.TableDword != tableDword ||
@@ -165,14 +182,17 @@ public static class NativeBufferInitializationCompiler
         }
 
         count = 0;
+
         foreach (var root in roots)
         {
             if (root.Kind == 3 && root.TableDword == tableDword)
             {
-                if (root.ScalarRegisterCount != 1 || root.Register != binding.Register || root.UserData != 4 || root.Slot != 0)
+                if (root.ScalarRegisterCount != 1 || root.Register != binding.Register || root.UserData != 4
+                    || root.Slot != 0)
                 {
                     return false;
                 }
+
                 count++;
             }
         }
@@ -183,6 +203,7 @@ public static class NativeBufferInitializationCompiler
     private static bool Take(ReadOnlySpan<byte> code, ref int cursor, out uint word)
     {
         word = 0;
+
         if (cursor < 0 || cursor > code.Length - 4)
         {
             return false;
@@ -190,6 +211,7 @@ public static class NativeBufferInitializationCompiler
 
         word = BinaryPrimitives.ReadUInt32LittleEndian(code[cursor..]);
         cursor += 4;
+
         return true;
     }
 
@@ -201,6 +223,7 @@ public static class NativeBufferInitializationCompiler
     private static bool ReadMove(ReadOnlySpan<byte> code, ref int cursor, uint destination, out uint value)
     {
         value = 0;
+
         if (!Take(code, ref cursor, out var word) ||
             (word & 0xFFFFFE00U) != (0x7E000200U | (destination << 17)))
         {
@@ -208,15 +231,18 @@ public static class NativeBufferInitializationCompiler
         }
 
         var source = word & 511U;
+
         if (source is >= 128 and <= 192)
         {
             value = source - 128;
+
             return true;
         }
 
         if (source is >= 193 and <= 208)
         {
             value = unchecked((uint)(192 - (int)source));
+
             return true;
         }
 

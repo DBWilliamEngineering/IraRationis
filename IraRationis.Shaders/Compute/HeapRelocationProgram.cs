@@ -55,7 +55,10 @@ public sealed class HeapRelocationProgram
         _locationStoreShift = locationStoreShift;
     }
 
-    public HeapRelocationBindings Bindings { get; }
+    public HeapRelocationBindings Bindings
+    {
+        get;
+    }
 
     public static bool IsSupportedContainer(string hash)
     {
@@ -73,8 +76,10 @@ public sealed class HeapRelocationProgram
         var registers = Convert.ToHexString(SHA256.HashData(program.Code)) switch
         {
             NativeHash => (Heap: 6U, Bins: 7U, Locations: 10U, Moves: 8U, Constants: 5U, Shift: ByteAddressShift),
-            AlternateNativeHash => (Heap: 15U, Bins: 16U, Locations: 19U, Moves: 17U, Constants: 17U, Shift: ByteAddressShift),
-            VfxStartIndexNativeHash => (Heap: 6U, Bins: 7U, Locations: 14U, Moves: 8U, Constants: 5U, Shift: HalfwordAddressShift),
+            AlternateNativeHash => (Heap: 15U, Bins: 16U, Locations: 19U, Moves: 17U, Constants: 17U,
+                Shift: ByteAddressShift),
+            VfxStartIndexNativeHash => (Heap: 6U, Bins: 7U, Locations: 14U, Moves: 8U, Constants: 5U,
+                Shift: HalfwordAddressShift),
             _ => default
         };
 
@@ -213,7 +218,8 @@ public sealed class HeapRelocationProgram
         if (source < headerBytes || destination < headerBytes || source > totalBytes || destination > totalBytes ||
             (source | destination) % sizeof(uint) != 0)
         {
-            throw new InvalidDataException($"Heap relocation addresses 0x{source:X} and 0x{destination:X} are invalid.");
+            throw new InvalidDataException(
+                $"Heap relocation addresses 0x{source:X} and 0x{destination:X} are invalid.");
         }
 
         var sourceHeader = (int)((source - headerBytes) / sizeof(uint));
@@ -240,7 +246,8 @@ public sealed class HeapRelocationProgram
             source + copyBytes > totalBytes || destination + copyBytes > nextHeader ||
             locationOffset % sizeof(uint) != 0 || locationOffset / sizeof(uint) >= locationWords)
         {
-            throw new InvalidDataException($"Heap relocation metadata at 0x{source:X} or 0x{destination:X} is invalid.");
+            throw new InvalidDataException(
+                $"Heap relocation metadata at 0x{source:X} or 0x{destination:X} is invalid.");
         }
 
         return new HeapRelocationMove((int)(source / sizeof(uint)), (int)(destination / sizeof(uint)),
@@ -248,7 +255,8 @@ public sealed class HeapRelocationProgram
             (int)(nextHeader / sizeof(uint)), (int)(locationOffset / sizeof(uint)));
     }
 
-    private static void UpdateBin(Span<uint> bins, Span<ulong> writes, uint address, uint origin, uint bytes, uint count)
+    private static void UpdateBin(Span<uint> bins, Span<ulong> writes, uint address, uint origin, uint bytes,
+        uint count)
     {
         if (address >= origin && (address - origin) / bytes < count)
         {

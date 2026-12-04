@@ -35,20 +35,6 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    // Keep dependent initialization in one constructor, independent of partial-class
-    // field ordering and automated member reordering.
-    private static class ShaderCompilerAdmission
-    {
-        internal static readonly int WorkerCount;
-        internal static readonly SemaphoreSlim Slots;
-
-        static ShaderCompilerAdmission()
-        {
-            WorkerCount = ReadShaderCompilerWorkers();
-            Slots = new SemaphoreSlim(WorkerCount, WorkerCount);
-        }
-    }
-
     private static Lock[] CreateShaderCacheShardLocks()
     {
         var locks = new Lock[256];
@@ -222,9 +208,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         var lightingStage = lightingVertex || lightingPixel is not null;
 
         if (!lightingStage && !NativeBlockProgramCompiler.IsSupportedContainer(identity)
-            && identity != CapturedBlockEncoderCompiler.ContainerHash &&
-            identity != Bc7BlockEncoderCompiler.ContainerHash &&
-            !RegionSampleCompiler.IsSupportedContainer(identity))
+                           && identity != CapturedBlockEncoderCompiler.ContainerHash &&
+                           identity != Bc7BlockEncoderCompiler.ContainerHash &&
+                           !RegionSampleCompiler.IsSupportedContainer(identity))
         {
             return "no-admitted-stage-translator";
         }
@@ -359,5 +345,19 @@ public static unsafe partial class ConsoleGraphicsDevice
         using var operation = ShaderWork.Begin("GPU-validation", identity);
         verify();
         operation?.Complete();
+    }
+
+    // Keep dependent initialization in one constructor, independent of partial-class
+    // field ordering and automated member reordering.
+    private static class ShaderCompilerAdmission
+    {
+        internal static readonly int WorkerCount;
+        internal static readonly SemaphoreSlim Slots;
+
+        static ShaderCompilerAdmission()
+        {
+            WorkerCount = ReadShaderCompilerWorkers();
+            Slots = new SemaphoreSlim(WorkerCount, WorkerCount);
+        }
     }
 }

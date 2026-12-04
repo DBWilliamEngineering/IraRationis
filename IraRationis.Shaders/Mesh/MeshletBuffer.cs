@@ -273,7 +273,8 @@ public static class MeshletBuffer
         {
             BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(primitiveBase + index * sizeof(uint)),
                 (1U << 7) | (2U << 14));
-            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(referenceBase + index * sizeof(ushort)), (ushort)index);
+            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(referenceBase + index * sizeof(ushort)),
+                (ushort)index);
         }
 
         if (!TryGetRequiredExtent(data.AsSpan(0, 64 * 1024), bytes, out var required) || required != bytes ||

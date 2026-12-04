@@ -25,7 +25,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     // Both captured allocator UAVs carrying this console resource bit resolve to private or mapped CPU backing.
     private const uint ObservedCpuUavAdditionalFlag = 0x20000;
     private const int WriteMaskWordBits = sizeof(ulong) * 8;
-    private static readonly ConditionalWeakTable<ComputeShaderContainer, HeapCompactionProgram> HeapCompactionPlans = new();
+    private static readonly ConditionalWeakTable<ComputeShaderContainer, HeapCompactionProgram> HeapCompactionPlans =
+        new();
 
     private static bool TryRecordHeapCompaction(nint list, RecordedCommandState state, ComputePipelineState pipeline,
         uint groupsX, uint groupsY, uint groupsZ, uint flags)
@@ -85,8 +86,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var operation = new HeapCompactionBoundary(program, heap, status, moves, constantHandle, backing);
         SealMemoryBoundary(list, state, null, null, new DeferredCopy(0, 0, 0, HeapCompaction: operation));
-        TraceGraphicsSuccess($"[graphics] IRX-HEAP-COMPACTION RECORDED: shader={pipeline.Hash}; heapBytes={heap.Bytes}; " +
-                             $"statusBytes={status.Bytes}; moveBytes={moves.Bytes}.");
+        TraceGraphicsSuccess(
+            $"[graphics] IRX-HEAP-COMPACTION RECORDED: shader={pipeline.Hash}; heapBytes={heap.Bytes}; " +
+            $"statusBytes={status.Bytes}; moveBytes={moves.Bytes}.");
+
         return true;
     }
 
@@ -103,6 +106,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         backing = new HeapCompactionBacking(heapStatus, heapMoves, statusMoves);
+
         return true;
     }
 
@@ -113,7 +117,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                status == operation.Status &&
                TryResolveCpuBufferView(operation.Moves.Handle, HeapCompactionProgram.MoveStride, 0, out var moves) &&
                moves == operation.Moves &&
-               TryProveCompactionBacking(operation.Heap, status, moves, out var backing) && operation.Backing.Matches(backing);
+               TryProveCompactionBacking(operation.Heap, status, moves, out var backing)
+               && operation.Backing.Matches(backing);
     }
 
     private static void ExecuteHeapCompaction(nint queue, HeapCompactionBoundary operation)
@@ -121,7 +126,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         var started = Stopwatch.GetTimestamp();
 
         if (queue == 0 || !IsCompactionBackingCurrent(operation) ||
-            !TryReadConstantDescriptor(operation.ConstantHandle, HeapCompactionProgram.ConstantBytes, out var constants) ||
+            !TryReadConstantDescriptor(operation.ConstantHandle, HeapCompactionProgram.ConstantBytes, out var constants)
+            ||
             constants.Size != HeapCompactionProgram.ConstantBytes)
         {
             throw new InvalidOperationException("Heap compaction bindings or backing changed before submission.");
@@ -164,7 +170,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                     throw new InvalidOperationException("Heap compaction backing changed before write publication.");
                 }
 
-                PublishCoalescedRecordRanges(heap.Address, heapWords, masks[..(layout.StatusStart / WriteMaskWordBits)]);
+                PublishCoalescedRecordRanges(heap.Address, heapWords,
+                    masks[..(layout.StatusStart / WriteMaskWordBits)]);
                 PublishCoalescedRecordRanges(status.Address, statusWords,
                     masks[(layout.StatusStart / WriteMaskWordBits)..(layout.MoveStart / WriteMaskWordBits)]);
                 PublishCoalescedRecordRanges(moves.Address, moveWords, masks[(layout.MoveStart / WriteMaskWordBits)..]);

@@ -7,8 +7,10 @@
 
 namespace IraRationis.Graphics.Commands.Models;
 
-internal readonly record struct HeapCompactionBacking(RawCoalescingBackingProof? HeapStatus,
-    RawCoalescingBackingProof? HeapMoves, RawCoalescingBackingProof? StatusMoves)
+internal readonly record struct HeapCompactionBacking(
+    RawCoalescingBackingProof? HeapStatus,
+    RawCoalescingBackingProof? HeapMoves,
+    RawCoalescingBackingProof? StatusMoves)
 {
     public bool Matches(in HeapCompactionBacking other)
     {

@@ -62,6 +62,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                                  $"status=0x{compaction.Status.Resource:X}; " +
                                  $"sameArgumentObject={compaction.Status.Resource == arguments}; " +
                                  $"sameCountObject={compaction.Status.Resource == count}.");
+
                 break;
             }
 
@@ -97,6 +98,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (!IsCommandSignature(signature))
         {
             report.WriteLine($"[graphics] IRX-INDIRECT signature: invalid object 0x{signature:X}.");
+
             return;
         }
 
@@ -119,11 +121,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (!IsResource(value))
         {
             report.WriteLine($"[graphics] IRX-INDIRECT {label}: object=0x{value:X}; offset={offset}.");
+
             return;
         }
 
         var resource = (ResourceObject*)value;
-        var isBuffer = resource->Description.Dimension == (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER;
+        var isBuffer = resource->Description.Dimension
+                       == (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER;
         report.WriteLine($"[graphics] IRX-INDIRECT {label}: object=0x{value:X}; generation={resource->Generation}; " +
                          $"offset={offset}; buffer={isBuffer}; width={resource->Description.Width}; " +
                          $"backing=0x{resource->Address:X}; host=0x{resource->HostResource:X}; " +

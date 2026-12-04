@@ -7,7 +7,6 @@
  */
 
 using System.Runtime.InteropServices;
-using IraRationis.Shaders.Containers;
 using IraRationis.Shaders.Native;
 using IraRationis.Shaders.Native.Models;
 using IraRationis.Shaders.Raster.SeparableFilter.Models;
@@ -96,7 +95,8 @@ public static class SeparableFilterCompiler
 
             if (!TryReadLoopSetup(prepare, out var stepOffset, out var samplerSet) ||
                 !TryGetVectorLoop(loop, samplerSet, out var vectorLoop) ||
-                SeparableFilterVectorLowering.Emit((int)program.VectorRegisters, prepare, vectorLoop, empty, tail) is not { } pixel)
+                SeparableFilterVectorLowering.Emit((int)program.VectorRegisters, prepare, vectorLoop, empty, tail) is
+                    not { } pixel)
             {
                 return null;
             }
@@ -104,7 +104,7 @@ public static class SeparableFilterCompiler
             return new SeparableFilterProgram(bindings[1], bindings[2], bindings[3], stepOffset, limit, pixel);
         }
         catch (Exception exception) when (exception is InvalidDataException or ArgumentException or
-                                          OverflowException or NotSupportedException)
+                                              OverflowException or NotSupportedException)
         {
             return null;
         }
@@ -205,12 +205,14 @@ public static class SeparableFilterCompiler
         }
 
         var prefix = body[..scalarCount];
-        var matches = samplerSet ? prefix is
+        var matches = samplerSet
+            ? prefix is
             [
                 { Word0: ScaleTapIndexInBufferRegister }, { Word0: IncrementTapIndex },
                 { Word0: LoadTapPair, Word1: 0x20000000 }, { Word0: CompareTapIndexAndCount },
                 { Word0: WaitForScalarLoads }
-            ] : prefix is
+            ]
+            : prefix is
             [
                 { Word0: ScaleTapIndexInSamplerRegister }, { Word0: IncrementTapIndex },
                 { Word0: LoadTapPair, Word1: 0 }, { Word0: SetSamplerClamp },

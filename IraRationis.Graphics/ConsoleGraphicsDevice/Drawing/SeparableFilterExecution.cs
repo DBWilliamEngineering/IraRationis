@@ -7,6 +7,7 @@
  */
 
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Commands.Models;
 using IraRationis.Graphics.Drawing;
@@ -31,7 +32,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const uint FilterUnorm = (uint)DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
     private const uint FilterReadState = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     private const int FilterMaximumExtent = 16_384;
-    private static readonly ConditionalWeakTable<GraphicsPipelineMetadata, StrongBox<SeparableFilterProgram?>> FilterPrograms = new();
+    private static readonly ConditionalWeakTable<GraphicsPipelineMetadata, StrongBox<SeparableFilterProgram?>>
+        FilterPrograms = new();
     private static readonly NativePipelineCache<GraphicsPipelineMetadata, SeparableFilterPipeline> FilterPipelines =
         new("separable-filter", static value => (value.Root, value.State));
 
@@ -65,10 +67,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             var pixelPrograms = NativeProgramReader.Read(ShaderContainer.Parse(pixel.Container.Bytes));
 
             return vertexPrograms is [var vertexProgram] && SeparableFilterCompiler.MatchesVertex(vertexProgram) &&
-                   pixelPrograms is [var pixelProgram] ? SeparableFilterCompiler.Translate(pixelProgram) : null;
+                   pixelPrograms is [var pixelProgram]
+                ? SeparableFilterCompiler.Translate(pixelProgram)
+                : null;
         }
         catch (Exception exception) when (exception is InvalidDataException or ArgumentException or
-                                          OverflowException or NotSupportedException)
+                                              OverflowException or NotSupportedException)
         {
             return null;
         }
@@ -94,15 +98,18 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         if (metadata is null || FilterPrograms.GetValue(metadata,
-                static value => new StrongBox<SeparableFilterProgram?>(PrepareSeparableFilter(value))).Value is not { } program)
+                    static value => new StrongBox<SeparableFilterProgram?>(PrepareSeparableFilter(value))).Value is not
+                { } program)
         {
             return false;
         }
 
-        if (_host == null || Host(list) == 0 || *(uint*)(list + 0x10) != 0 || metadata.Root != state.Graphics.Signature ||
+        if (_host == null || Host(list) == 0 || *(uint*)(list + 0x10) != 0 || metadata.Root != state.Graphics.Signature
+            ||
             state.Viewports is not [var viewport] || state.Scissors is not [var scissor] ||
             !HasFullFilterCoverage(viewport, scissor) || state.HostViews.Count > MaximumCommandHostViews - 4 ||
-            state.MemoryBoundaries.Count >= MaximumMemoryOperations || !TryReadSingleColorTargetFormat(metadata, out var format) ||
+            state.MemoryBoundaries.Count >= MaximumMemoryOperations
+            || !TryReadSingleColorTargetFormat(metadata, out var format) ||
             format is not (FilterSrgb or FilterUnorm) || !HasLightingLookupState(metadata, format))
         {
             return RefuseSeparableFilter("pipeline state or full mip coverage differs");
@@ -181,12 +188,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        var view = System.Runtime.InteropServices.MemoryMarshal.Read<D3D12_SHADER_RESOURCE_VIEW_DESC>(bytes);
+        var view = MemoryMarshal.Read<D3D12_SHADER_RESOURCE_VIEW_DESC>(bytes);
         mip = view.Anonymous.Texture2D.MostDetailedMip;
 
-        return view is { Format: DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM or DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+        return view is
+               {
+                   Format: DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM or DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
                    ViewDimension: D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2D,
-                   Shader4ComponentMapping: DefaultFilterComponentMapping } &&
+                   Shader4ComponentMapping: DefaultFilterComponentMapping
+               } &&
                view.Anonymous.Texture2D.MipLevels == 1 && view.Anonymous.Texture2D.PlaneSlice == 0 &&
                view.Anonymous.Texture2D.ResourceMinLODClamp == 0 && mip < resource->Description.MipLevels;
     }
@@ -194,8 +204,10 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool HasFullFilterCoverage(in D3D12_VIEWPORT viewport, in RECT scissor)
     {
         return viewport.TopLeftX == 0 && viewport.TopLeftY == 0 && viewport.MinDepth == 0 && viewport.MaxDepth == 1 &&
-               viewport.Width is >= 1 and <= FilterMaximumExtent && viewport.Height is >= 1 and <= FilterMaximumExtent &&
-               scissor.left == 0 && scissor.top == 0 && viewport.Width == scissor.right && viewport.Height == scissor.bottom;
+               viewport.Width is >= 1 and <= FilterMaximumExtent && viewport.Height is >= 1 and <= FilterMaximumExtent
+               &&
+               scissor.left == 0 && scissor.top == 0 && viewport.Width == scissor.right
+               && viewport.Height == scissor.bottom;
     }
 
     private static bool RefuseSeparableFilter(string reason)
@@ -245,7 +257,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             MaxLOD = 12,
             ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL
         };
-        var signature = new D3D12_VERSIONED_ROOT_SIGNATURE_DESC { Version = D3D_ROOT_SIGNATURE_VERSION.D3D_ROOT_SIGNATURE_VERSION_1_1 };
+        var signature = new D3D12_VERSIONED_ROOT_SIGNATURE_DESC
+            { Version = D3D_ROOT_SIGNATURE_VERSION.D3D_ROOT_SIGNATURE_VERSION_1_1 };
         signature.Anonymous.Desc_1_1 = new D3D12_ROOT_SIGNATURE_DESC1
         {
             NumParameters = 2, pParameters = parameters, NumStaticSamplers = 1, pStaticSamplers = &sampler
@@ -310,7 +323,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (!TryReadDecorationProducer(source.Resource, draw.SourceMip, queue, out var diagnostic) ||
             !CheckDecorationDestination(target.Resource, target.Subresource, queue, out _))
         {
-            throw new InvalidOperationException("Filter source mip is not ready on this queue or destination is unavailable.");
+            throw new InvalidOperationException(
+                "Filter source mip is not ready on this queue or destination is unavailable.");
         }
 
         Span<byte> upload = stackalloc byte[SeparableFilterProgram.HostUploadBytes];
@@ -340,7 +354,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         BindColorPassAttachments(utility.List, [target], null);
         commands->DrawInstanced(3, 1, 0, 0);
         commands->OMSetRenderTargets(0, null, false, null);
-        TransitionHostResource(utility.List, target.Host, ColorPassTargetState, ColorPassCommonState, target.Subresource);
+        TransitionHostResource(utility.List, target.Host, ColorPassTargetState, ColorPassCommonState,
+            target.Subresource);
         TransitionHostResource(utility.List, draw.Source.Host, FilterReadState, ColorPassCommonState, draw.SourceMip);
         utility.SubmitAndWait(queue);
 

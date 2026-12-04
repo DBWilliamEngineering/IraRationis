@@ -16,6 +16,14 @@ namespace IraRationis.Shaders.Compute;
 
 public static class RegionSampleCompiler
 {
+    public enum Operation
+    {
+        Unknown = 0,
+        Filtered = 1,
+        Load = 2,
+        LoadFlipY = 3
+    }
+
     public const string ContainerHash = "6BA1E5D9E5EB41449EA4E37DB029F75E700CAD50CC9A6CBC161158CCFB16CB9E";
     public const string NativeHash = "4E1CAAC8B623EE5D4CB6D135E50D74E2D49102C0A89462D9942CC709A99F7E8E";
     public const string LoadContainerHash = "9AD2F116A0E0A1B2F04279F4E648760EB5685B7049CF107C1611C430C948B46A";
@@ -24,14 +32,6 @@ public static class RegionSampleCompiler
     private const string FlipLoadNativeHash = "F7B16E3859F46C2CBA81FF39EB53F740861F3209FDA04889CF56759974E7507D";
     private const int DepthOffset = 8;
     private const int MipOffset = 12;
-
-    public enum Operation
-    {
-        Unknown = 0,
-        Filtered = 1,
-        Load = 2,
-        LoadFlipY = 3
-    }
     public const string RootHash = "6D7FD31D026631AB5C796B657D85159D02FA2ECB33A912BA8B2C1C88A1AD6159";
     public const int ConstantBytes = 64;
     public const uint ThreadsPerAxis = 8;
@@ -69,29 +69,29 @@ public static class RegionSampleCompiler
     // Both load variants use explicit integer coordinates and a CBV-selected mip.
     // The flipped variant computes ~y + declaredHeight, not a normalized UV inversion.
     private const string IntegerLoadSource = """
-        Texture2D<float4> SourceImage : register(t0);
-        RWTexture2D<float4> DestinationImage : register(u0);
-        cbuffer RegionParameters : register(b0)
-        {
-            uint4 Extent;
-            uint4 Origin;
-            uint4 Reserved0;
-            uint4 Reserved1;
-        };
-        [numthreads(8,8,1)]
-        void main(uint3 thread : SV_DispatchThreadID)
-        {
-            if (any(thread >= Extent.xyz))
-            {
-                return;
-            }
-            uint2 source = thread.xy;
-        #if IRX_FLIP_Y
-            source.y = Extent.y - 1u - source.y;
-        #endif
-            DestinationImage[Origin.xy + thread.xy] = SourceImage.Load(int3(source, Extent.w));
-        }
-        """;
+                                             Texture2D<float4> SourceImage : register(t0);
+                                             RWTexture2D<float4> DestinationImage : register(u0);
+                                             cbuffer RegionParameters : register(b0)
+                                             {
+                                                 uint4 Extent;
+                                                 uint4 Origin;
+                                                 uint4 Reserved0;
+                                                 uint4 Reserved1;
+                                             };
+                                             [numthreads(8,8,1)]
+                                             void main(uint3 thread : SV_DispatchThreadID)
+                                             {
+                                                 if (any(thread >= Extent.xyz))
+                                                 {
+                                                     return;
+                                                 }
+                                                 uint2 source = thread.xy;
+                                             #if IRX_FLIP_Y
+                                                 source.y = Extent.y - 1u - source.y;
+                                             #endif
+                                                 DestinationImage[Origin.xy + thread.xy] = SourceImage.Load(int3(source, Extent.w));
+                                             }
+                                             """;
 
     public static bool IsSupportedContainer(string identity)
     {

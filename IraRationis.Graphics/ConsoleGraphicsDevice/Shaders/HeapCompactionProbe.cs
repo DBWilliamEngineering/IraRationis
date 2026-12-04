@@ -7,6 +7,7 @@
 
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Shaders.Compute;
 using IraRationis.Shaders.Containers;
@@ -33,7 +34,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var shaderFile = new FileInfo(shaderPath);
-        var rootFile = new FileInfo(Path.Combine(shaderFile.DirectoryName!, $"root-{HeapCompactionProgram.RootHash}.bin"));
+        var rootFile =
+            new FileInfo(Path.Combine(shaderFile.DirectoryName!, $"root-{HeapCompactionProgram.RootHash}.bin"));
 
         if (!shaderFile.Exists || shaderFile.Length is <= 0 or > MaximumComputeShaderBytes ||
             !rootFile.Exists || rootFile.Length is <= 0 or > MaximumRootSignatureBytes)
@@ -75,9 +77,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             const uint FreeBlock = 0x12000010;
             const uint FirstLiveBlock = 0x80000005;
             const uint SecondLiveBlock = 0x80000004;
-            var heapAddress = ((Resources.Models.ResourceObject*)heap)->Address;
-            var statusAddress = ((Resources.Models.ResourceObject*)status)->Address;
-            var moveAddress = ((Resources.Models.ResourceObject*)moves)->Address;
+            var heapAddress = ((ResourceObject*)heap)->Address;
+            var statusAddress = ((ResourceObject*)status)->Address;
+            var moveAddress = ((ResourceObject*)moves)->Address;
             Span<uint> heapWords = stackalloc uint[64];
             Span<uint> statusWords = stackalloc uint[CompactionProbeStatusBytes / sizeof(uint)];
             Span<uint> moveWords = stackalloc uint[CompactionProbeMoveBytes / sizeof(uint)];
@@ -151,7 +153,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 !TryReadMappingRecord(statusAddress, out uint beforeStatus) ||
                 beforeHeap != FreeBlock || beforeStatus != CompactionProbeCanary)
             {
-                throw new InvalidOperationException("Heap compaction recording refused or published before submission.");
+                throw new InvalidOperationException(
+                    "Heap compaction recording refused or published before submission.");
             }
 
             delegate* unmanaged[Stdcall]<nint, int> close = &CloseList;
@@ -178,7 +181,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             RequireCompactionProbeOutput(statusAddress, statusWords, "status");
             RequireCompactionProbeOutput(moveAddress, moveWords, "move list");
 
-            Console.WriteLine($"[graphics-probe] Heap compaction {hash}: two moves, exact buffers and ordered writes passed.");
+            Console.WriteLine(
+                $"[graphics-probe] Heap compaction {hash}: two moves, exact buffers and ordered writes passed.");
             VerifyHeapRelocationReplay(queue, allocator, root, pipeline, program.Bindings, heap, status, moves);
         }
         finally

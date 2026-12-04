@@ -136,7 +136,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 heap[0] != (FreeFlags | 14) || heap[15] != (FreeFlags | 14) || heap[1] != 88 ||
                 !binWords.SequenceEqual<uint>([0, Empty, Empty, Empty, OutsideTheBinPrefix]))
             {
-                throw new InvalidOperationException("Raw coalescing guest replay did not publish the expected records and bins.");
+                throw new InvalidOperationException(
+                    "Raw coalescing guest replay did not publish the expected records and bins.");
             }
 
             Console.WriteLine("[graphics-probe] Raw-buffer coalescing captured root and ordered guest writes passed.");

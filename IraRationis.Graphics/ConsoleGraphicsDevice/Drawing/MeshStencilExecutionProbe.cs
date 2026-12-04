@@ -229,7 +229,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             VerifyMeshStencilProbeReadback(readback, bytes, footprints, writeMask, reference, initialStencil);
 
             Console.WriteLine(
-                $"[graphics-probe] Mesh stencil dispatch coverage, write mask, and depth preservation passed GPU readback; " +
+                $"[graphics-probe] Mesh stencil dispatch coverage, write mask, and depth preservation passed GPU readback; "
+                +
                 $"mask=0x{writeMask:X2}; reference=0x{reference:X2}.");
         }
         finally

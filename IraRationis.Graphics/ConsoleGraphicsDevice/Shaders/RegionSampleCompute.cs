@@ -34,6 +34,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         CreateRegionPipeline(RegionSampleCompiler.Operation.Load));
     private static readonly Lazy<(nint Root, nint Pipeline)> RegionFlipLoadPipeline = new(static () =>
         CreateRegionPipeline(RegionSampleCompiler.Operation.LoadFlipY));
+    // All accesses use TextureSubresourceWriterGate. A partial image has no normal writer.
+    private static readonly Dictionary<(nint Resource, long Generation), PendingRegionImage>
+        PendingRegionImages = new();
 
     private static (nint Root, nint Pipeline) CreateRegionPipeline(RegionSampleCompiler.Operation operation)
     {
@@ -59,9 +62,6 @@ public static unsafe partial class ConsoleGraphicsDevice
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         };
     }
-    // All accesses use TextureSubresourceWriterGate. A partial image has no normal writer.
-    private static readonly Dictionary<(nint Resource, long Generation), PendingRegionImage>
-        PendingRegionImages = new();
 
     private static bool RejectRegionSample(string reason)
     {
@@ -88,7 +88,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (classification == 0)
         {
             classification = RegionSampleCompiler.TryClassify(metadata.Shader.Bytes, out var classified)
-                ? (int)classified : -1;
+                ? (int)classified
+                : -1;
             Interlocked.CompareExchange(ref metadata.Shader.RegionSampleClassification, classification, 0);
         }
 
@@ -159,7 +160,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         if (!TryProveTextureTransferBacking(source, destination, out var proof, out var reason,
-                allowPrivateDestination: true))
+                true))
         {
             return RejectRegionSample($"physical backing: {reason}");
         }
@@ -199,7 +200,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (!TryRefreshTextureTransferBacking(source, destination, proof, out var refreshed))
             {
-                throw new InvalidOperationException("region sample backing unavailable or changed at ordered submission");
+                throw new InvalidOperationException(
+                    "region sample backing unavailable or changed at ordered submission");
             }
 
             currentBacking = refreshed;
@@ -296,7 +298,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         CheckHostResult(_host->GetDeviceRemovedReason(), "region sample device status");
 
         if (!IsTextureSourceCurrent(boundary.Input) || !IsTextureSourceCurrent(boundary.Output) ||
-            (currentBacking is { } completedProof && !IsTextureTransferBackingCurrent(source, destination, completedProof)))
+            (currentBacking is { } completedProof
+             && !IsTextureTransferBackingCurrent(source, destination, completedProof)))
         {
             throw new InvalidOperationException("region sample backing changed before completion publication");
         }
@@ -423,7 +426,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         // Unused transform data must not affect integer loads.
         BinaryPrimitives.WriteUInt32LittleEndian(bytes[32..], 0x7FC00000);
 
-        foreach (var operation in new[] { RegionSampleCompiler.Operation.Load, RegionSampleCompiler.Operation.LoadFlipY })
+        foreach (var operation in new[]
+                     { RegionSampleCompiler.Operation.Load, RegionSampleCompiler.Operation.LoadFlipY })
         {
             if (!RegionSampleCompiler.TryReadRegion(bytes, 384, 384, 8, 16, operation, 128, 128, out var region) ||
                 region != new RegionSampleCompiler.Region(128, 256, 64, 128) ||
@@ -433,16 +437,20 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             BinaryPrimitives.WriteUInt32LittleEndian(bytes[12..], 1);
+
             if (RegionSampleCompiler.TryReadRegion(bytes, 384, 384, 16, 16, operation, 128, 128, out _))
             {
                 throw new InvalidOperationException("region integer load admitted an unexposed mip");
             }
+
             BinaryPrimitives.WriteUInt32LittleEndian(bytes[12..], 0);
             BinaryPrimitives.WriteUInt32LittleEndian(bytes[8..], 0);
+
             if (RegionSampleCompiler.TryReadRegion(bytes, 384, 384, 16, 16, operation, 128, 128, out _))
             {
                 throw new InvalidOperationException("region integer load admitted zero depth");
             }
+
             BinaryPrimitives.WriteUInt32LittleEndian(bytes[8..], 1);
         }
     }
@@ -488,6 +496,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             using (var staging = AcquireUtilityContext(readbackBytes, 0))
             {
                 var sourceData = new byte[readbackBytes];
+
                 if (operation != RegionSampleCompiler.Operation.Filtered)
                 {
                     // BC6H mode 11: two identical unsigned 10-bit red endpoints, all indices zero.
@@ -495,6 +504,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     const ulong redBlock = 3UL | (256UL << 5) | (256UL << 35);
                     BinaryPrimitives.WriteUInt64LittleEndian(sourceData.AsSpan((int)rowPitch), redBlock);
                 }
+
                 MapPlanarColorUpload(staging.Upload, sourceData);
                 TransitionHostResource(staging.List, source, 0, CopyDestination);
                 RecordHostTextureTransfer(staging.List, source, staging.Upload, readbackBytes, sourceFootprint, true);
@@ -543,8 +553,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                         var pixel = new ReadOnlySpan<ushort>((byte*)mapped + y * rowPitch + x * 8, 4);
                         var inside = x is >= 3 and < 6 && y is >= 2 and < 7;
                         var alpha = inside ? 0x3C00 : 0;
-                        var red = inside && (operation == RegionSampleCompiler.Operation.Load && y == 6 ||
-                                             operation == RegionSampleCompiler.Operation.LoadFlipY && y == 2);
+                        var red = inside && ((operation == RegionSampleCompiler.Operation.Load && y == 6) ||
+                                             (operation == RegionSampleCompiler.Operation.LoadFlipY && y == 2));
                         var validRed = red ? pixel[0] != 0 && pixel[0] < 0x7C00 : pixel[0] == 0;
 
                         if (!validRed || pixel[1] != 0 || pixel[2] != 0 || pixel[3] != alpha)
@@ -568,12 +578,16 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private sealed class PendingRegionImage(nint host, nint queue, uint width, uint height,
+    private sealed class PendingRegionImage(
+        nint host,
+        nint queue,
+        uint width,
+        uint height,
         TextureTransferBackingProof? backing = null)
     {
+        internal readonly TextureTransferBackingProof? Backing = backing;
         internal readonly nint Host = host;
         internal readonly nint Queue = queue;
-        internal readonly TextureTransferBackingProof? Backing = backing;
         private readonly ulong[] _coverage = new ulong[checked((int)(((ulong)width * height + 63) / 64))];
         private readonly uint _height = height;
         private readonly uint _width = width;

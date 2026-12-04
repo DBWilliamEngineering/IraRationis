@@ -7,5 +7,10 @@
 
 namespace IraRationis.Graphics.Commands.Models;
 
-internal readonly record struct CpuBufferView(ulong Handle, ulong Token, nint Resource, long Generation,
-    ulong Address, int Bytes);
+internal readonly record struct CpuBufferView(
+    ulong Handle,
+    ulong Token,
+    nint Resource,
+    long Generation,
+    ulong Address,
+    int Bytes);

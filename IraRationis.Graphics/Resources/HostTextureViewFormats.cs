@@ -104,7 +104,8 @@ internal static class HostTextureViewFormats
 
     internal static bool IsSampledColorFormat(uint format)
     {
-        return format is 2 or 10 or 11 or 16 or 24 or Rgb11Float or 28 or 29 or 31 or 34 or 35 or 37 or 41 or 49 or 51 or
+        return format is 2 or 10 or 11 or 16 or 24 or Rgb11Float or 28 or 29 or 31 or 34 or 35 or 37 or 41 or 49 or 51
+            or
             54 or 56 or 58 or 61 or 63 or 65 or 71 or 72 or 74 or 75 or 77 or 78 or 80 or 81 or 83 or 84 or
             85 or 86 or 87 or 88 or 91 or 93 or 95 or 96 or 98 or 99 or 115;
     }

@@ -36,7 +36,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             !IsRootSignature(pipeline.Root) || state.Compute.Constants.Count != 0 || state.Compute.Views.Count != 0 ||
             state.MemoryBoundaries.Count >= MaximumMemoryOperations ||
             !state.Compute.Tables.TryGetValue(RawBufferCoalescingCompiler.TableSlot, out var table) ||
-            Convert.ToHexString(SHA256.HashData(RootSignatureBlob(pipeline.Root))) != RawBufferCoalescingCompiler.RootHash)
+            Convert.ToHexString(SHA256.HashData(RootSignatureBlob(pipeline.Root)))
+            != RawBufferCoalescingCompiler.RootHash)
         {
             return RejectColorLutDispatch("raw coalescing dispatch or root layout");
         }
@@ -51,7 +52,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             !TryRawCoalescingHandle(table, constantOffset, out var constantHandle) ||
             !TryResolveRawCoalescingView(recordHandle, out var records) ||
             !TryResolveRawCoalescingView(binHandle, out var bins) ||
-            !TryReadConstantDescriptor(constantHandle, RawBufferCoalescingParameters.ConstantBytes, out var constants) ||
+            !TryReadConstantDescriptor(constantHandle, RawBufferCoalescingParameters.ConstantBytes, out var constants)
+            ||
             constants.Size != RawBufferCoalescingParameters.ConstantBytes ||
             !TryProveRawCoalescingBacking(records, bins, out var backing))
         {
@@ -62,7 +64,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         state.RetainObject(bins.Resource);
         var operation = new RawBufferCoalescingBoundary(records, bins, constantHandle, backing);
         SealMemoryBoundary(list, state, null, null, new DeferredCopy(0, 0, 0, RawBufferCoalescing: operation));
-        TraceGraphicsSuccess($"[graphics] IRX-RAW-COALESCE RECORDED: heapBytes={records.Bytes}; binBytes={bins.Bytes}.");
+        TraceGraphicsSuccess(
+            $"[graphics] IRX-RAW-COALESCE RECORDED: heapBytes={records.Bytes}; binBytes={bins.Bytes}.");
 
         return true;
     }
@@ -105,8 +108,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             _ = DescriptorRecords.TryGetValue(token.Id, out metadata);
         }
 
-        if (metadata is not { Kind: RawCoalescingUavToken, Counter: 0,
-                Description: { Length: RawCoalescingViewBytes } bytes } || !IsResource(metadata.Resource))
+        if (metadata is not
+            {
+                Kind: RawCoalescingUavToken, Counter: 0,
+                Description: { Length: RawCoalescingViewBytes } bytes
+            } || !IsResource(metadata.Resource))
         {
             return false;
         }
@@ -135,7 +141,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             resourceDescription.Layout != (uint)D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_ROW_MAJOR ||
             (resourceDescription.Flags != UnorderedAccess &&
              resourceDescription.Flags != (UnorderedAccess | allowedAdditionalFlags)) ||
-            length > resourceDescription.Width || buffer.FirstElement > (resourceDescription.Width - length) / elementBytes)
+            length > resourceDescription.Width
+            || buffer.FirstElement > (resourceDescription.Width - length) / elementBytes)
         {
             return false;
         }
@@ -161,7 +168,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         proof = null;
 
         if (records.Resource == bins.Resource ||
-            (records.Address < bins.Address + (uint)bins.Bytes && bins.Address < records.Address + (uint)records.Bytes) ||
+            (records.Address < bins.Address + (uint)bins.Bytes && bins.Address < records.Address + (uint)records.Bytes)
+            ||
             !DescriptorRange(records.Address, (uint)records.Bytes, true) ||
             !DescriptorRange(bins.Address, (uint)bins.Bytes, true))
         {
@@ -290,7 +298,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                              $"heapBytes={records.Bytes}; CPU-backed ordered stores.");
     }
 
-    private static void PublishCoalescedRecordRanges(ulong address, ReadOnlySpan<uint> words, ReadOnlySpan<ulong> writes)
+    private static void PublishCoalescedRecordRanges(ulong address, ReadOnlySpan<uint> words,
+        ReadOnlySpan<ulong> writes)
     {
         var start = 0;
         var end = 0;

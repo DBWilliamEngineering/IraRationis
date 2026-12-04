@@ -7,5 +7,12 @@
 
 namespace IraRationis.Shaders.Compute.Models;
 
-internal readonly record struct HeapRelocationMove(int Source, int Destination, int CopyWords, int SourceHeader,
-    int SourceFooter, int DestinationHeader, int NextHeader, int Location);
+internal readonly record struct HeapRelocationMove(
+    int Source,
+    int Destination,
+    int CopyWords,
+    int SourceHeader,
+    int SourceFooter,
+    int DestinationHeader,
+    int NextHeader,
+    int Location);

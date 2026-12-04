@@ -147,17 +147,19 @@ public static unsafe partial class PhysicalPageModule
             var allocationBase = (ulong)region.AllocationBase;
             var regionBytes = (ulong)region.RegionSize;
             var currentKind = region.State == MemCommit && region.Type == PrivateMemoryType &&
-                              region.Protection == PageReadWrite ? "private-committed" :
-                region.State == ReservedMemoryState && region.Type is 0 or PrivateMemoryType
-                    ? "reserved-destination" : null;
+                              region.Protection == PageReadWrite
+                ? "private-committed"
+                : region.State == ReservedMemoryState && region.Type is 0 or PrivateMemoryType
+                    ? "reserved-destination"
+                    : null;
 
             if (currentKind == null || allocationBase == 0 || allocationBase > start ||
                 regionBase > address || address - regionBase >= regionBytes ||
                 (kind != null && (kind != currentKind || allocation != allocationBase)))
             {
                 return (default, $"destination-unavailable: address=0x{address:X}; state=0x{region.State:X}; " +
-                    $"type=0x{region.Type:X}; protection=0x{region.Protection:X}; " +
-                    $"allocation=0x{allocationBase:X}; region=0x{regionBase:X}+0x{regionBytes:X}");
+                                 $"type=0x{region.Type:X}; protection=0x{region.Protection:X}; " +
+                                 $"allocation=0x{allocationBase:X}; region=0x{regionBase:X}+0x{regionBytes:X}");
             }
 
             allocation = allocationBase;

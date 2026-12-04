@@ -390,10 +390,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             VerifyWorkbenchProbe("VerifyDecorationMaterialGpu", () => VerifyDecorationMaterialGpu(hostQueue));
             VerifyWorkbenchProbe("VerifyCapturedBlockEncoderGpu", () => VerifyCapturedBlockEncoderGpu(hostQueue));
             VerifyWorkbenchProbe("VerifyBlockMipCopyGpu", () => VerifyBlockMipCopyGpu(hostQueue, allocator));
-            VerifyWorkbenchProbe("VerifyRawBufferCoalescingReplay", () => VerifyRawBufferCoalescingReplay(hostQueue, allocator));
+            VerifyWorkbenchProbe("VerifyRawBufferCoalescingReplay",
+                () => VerifyRawBufferCoalescingReplay(hostQueue, allocator));
             VerifyWorkbenchProbe("VerifyHeapCompactionReplay", () => VerifyHeapCompactionReplay(hostQueue, allocator));
-            VerifyWorkbenchProbe("VerifyNativeBufferStoreReplay", () => VerifyNativeBufferStoreReplay(hostQueue, allocator));
-            VerifyWorkbenchProbe("VerifySeparableFilterReplay", () => VerifySeparableFilterReplay(hostQueue, allocator));
+            VerifyWorkbenchProbe("VerifyNativeBufferStoreReplay",
+                () => VerifyNativeBufferStoreReplay(hostQueue, allocator));
+            VerifyWorkbenchProbe("VerifySeparableFilterReplay",
+                () => VerifySeparableFilterReplay(hostQueue, allocator));
 
             if (Environment.GetEnvironmentVariable("IRX_MANAGED_PUBLICATION") == "1")
             {

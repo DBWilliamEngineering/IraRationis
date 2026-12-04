@@ -41,6 +41,7 @@ internal static partial class InstructionProfileCommand
             if (!match.Success)
             {
                 unmatched++;
+
                 continue;
             }
 
@@ -85,7 +86,8 @@ internal static partial class InstructionProfileCommand
         var handled = (UInt128)0;
 
         foreach (var (key, count) in instructionCounts.OrderByDescending(static pair => pair.Value)
-                     .ThenBy(static pair => pair.Key.Thread).ThenBy(static pair => pair.Key.Kind, StringComparer.Ordinal))
+                     .ThenBy(static pair => pair.Key.Thread)
+                     .ThenBy(static pair => pair.Key.Kind, StringComparer.Ordinal))
         {
             counts.WriteLine(FormattableString.Invariant($"0x{key.Thread:X}\t{key.Kind}\t{count}"));
 
@@ -100,7 +102,8 @@ internal static partial class InstructionProfileCommand
                      .ThenBy(static pair => pair.Key.ImageBase).ThenBy(static pair => pair.Key.Rva)
                      .ThenBy(static pair => pair.Key.Kind, StringComparer.Ordinal))
         {
-            sites.WriteLine(FormattableString.Invariant($"0x{site.ImageBase:X}\t0x{site.Rva:X}\t{site.Kind}\t{samples}"));
+            sites.WriteLine(
+                FormattableString.Invariant($"0x{site.ImageBase:X}\t0x{site.Rva:X}\t{site.Kind}\t{samples}"));
         }
 
         var instructionQueries = (UInt128)0;
@@ -128,14 +131,14 @@ internal static partial class InstructionProfileCommand
         return ulong.Parse(match.Groups[field].ValueSpan, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
     }
 
-    [GeneratedRegex("^" + @"\[performance\] IRX-R28-VEH: kind=(?<kind>[A-Z0-9_]{1,24}) tid=0x(?<thread>[0-9A-Fa-f]{1,16})" +
-                    @" handled=0x(?<handled>[0-9A-Fa-f]{1,16}) zeroedLines=0x(?<zeroedLines>[0-9A-Fa-f]{1,16})" +
-                    @" regionQueries=0x[0-9A-Fa-f]{1,16} instructionQueries=0x(?<instructionQueries>[0-9A-Fa-f]{1,16})" +
-                    @" destinationQueries=0x(?<destinationQueries>[0-9A-Fa-f]{1,16})" +
-                    @" (?:residentQueries|residentHits|batchRuns|batchedLines|adjacentBatchRuns)=0x[0-9A-Fa-f]{1,16}" +
-                    @"(?: (?:residentQueries|residentHits|batchRuns|batchedLines|adjacentBatchRuns)=0x[0-9A-Fa-f]{1,16}){0,4}" +
-                    @" rip=0x(?<rip>[0-9A-Fa-f]{1,16})(?: rva=0x(?<rva>[0-9A-Fa-f]{1,16}))?$",
+    [GeneratedRegex(
+        "^" + @"\[performance\] IRX-R28-VEH: kind=(?<kind>[A-Z0-9_]{1,24}) tid=0x(?<thread>[0-9A-Fa-f]{1,16})" +
+        @" handled=0x(?<handled>[0-9A-Fa-f]{1,16}) zeroedLines=0x(?<zeroedLines>[0-9A-Fa-f]{1,16})" +
+        @" regionQueries=0x[0-9A-Fa-f]{1,16} instructionQueries=0x(?<instructionQueries>[0-9A-Fa-f]{1,16})" +
+        @" destinationQueries=0x(?<destinationQueries>[0-9A-Fa-f]{1,16})" +
+        @" (?:residentQueries|residentHits|batchRuns|batchedLines|adjacentBatchRuns)=0x[0-9A-Fa-f]{1,16}" +
+        @"(?: (?:residentQueries|residentHits|batchRuns|batchedLines|adjacentBatchRuns)=0x[0-9A-Fa-f]{1,16}){0,4}" +
+        @" rip=0x(?<rip>[0-9A-Fa-f]{1,16})(?: rva=0x(?<rva>[0-9A-Fa-f]{1,16}))?$",
         RegexOptions.CultureInvariant)]
-
     private static partial Regex CheckpointPattern();
 }

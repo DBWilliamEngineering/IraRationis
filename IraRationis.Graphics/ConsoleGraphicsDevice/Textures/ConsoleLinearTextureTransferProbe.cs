@@ -172,7 +172,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
         }
 
-        Console.WriteLine("[graphics-probe] Scarlett explicit-linear 64x128 copy, deferred bytes, padded partial region, CPU readback and GPU visibility passed.");
+        Console.WriteLine(
+            "[graphics-probe] Scarlett explicit-linear 64x128 copy, deferred bytes, padded partial region, CPU readback and GPU visibility passed.");
     }
 
     private static nint CreateCleanConsoleLinearProbeResource(ResourceDescription description,
@@ -197,7 +198,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     if (_gpuWritableBackingHistoryIncomplete)
                     {
-                        throw new InvalidOperationException("Scarlett linear fixture: GPU-writable backing history is incomplete.");
+                        throw new InvalidOperationException(
+                            "Scarlett linear fixture: GPU-writable backing history is incomplete.");
                     }
 
                     overlaps = HasGpuWritableBackingOverlap(resource->Address, bytes);

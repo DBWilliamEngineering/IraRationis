@@ -23,7 +23,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int HeapRelocationViewCount = 4;
     private const int HeapRelocationPairCount = HeapRelocationViewCount * (HeapRelocationViewCount - 1) / 2;
-    private static readonly ConditionalWeakTable<ComputeShaderContainer, HeapRelocationProgram> HeapRelocationPlans = new();
+    private static readonly ConditionalWeakTable<ComputeShaderContainer, HeapRelocationProgram> HeapRelocationPlans =
+        new();
 
     private static bool TryRecordHeapRelocation(nint list, RecordedCommandState state, ComputePipelineState pipeline,
         uint groupsX, uint groupsY, uint groupsZ, uint flags, IndirectDispatchSource? indirect = null)
@@ -69,7 +70,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             !TryResolveCpuBufferView(locationHandle, 0, ObservedCpuUavAdditionalFlag, out var locations) ||
             !TryResolveCpuBufferView(moveHandle, HeapRelocationProgram.MoveStride, 0, out var moves) ||
             !TryReadConstantDescriptor(constantHandle, HeapRelocationProgram.ConstantBytes, out var constants) ||
-            constants.Size != HeapRelocationProgram.ConstantBytes || groupsX > moves.Bytes / HeapRelocationProgram.MoveStride)
+            constants.Size != HeapRelocationProgram.ConstantBytes
+            || groupsX > moves.Bytes / HeapRelocationProgram.MoveStride)
         {
             return RejectColorLutDispatch("heap relocation UAV or CBV view contract");
         }
@@ -92,10 +94,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             state.RetainObject(source.Resource);
         }
 
-        var operation = new HeapRelocationBoundary(program, heap, bins, locations, moves, constantHandle, groupsX, indirect, backing);
+        var operation = new HeapRelocationBoundary(program, heap, bins, locations, moves, constantHandle, groupsX,
+            indirect, backing);
         SealMemoryBoundary(list, state, null, null, new DeferredCopy(0, 0, 0, HeapRelocation: operation));
         TraceGraphicsSuccess($"[graphics] IRX-HEAP-RELOCATION RECORDED: shader={pipeline.Hash}; " +
                              $"indirect={indirect.HasValue}; heapBytes={heap.Bytes}; moveBytes={moves.Bytes}.");
+
         return true;
     }
 
@@ -144,6 +148,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         ReadOnlySpan<CpuBufferView> views = [operation.Heap, operation.Bins, operation.Locations, moves];
+
         return TryProveRelocationBacking(views, operation.Backing, true);
     }
 
@@ -193,13 +198,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             var locationWrites = writeMasks.AsSpan(heapMaskCount + binMaskCount, locationMaskCount);
             Span<uint> constants = stackalloc uint[HeapRelocationProgram.ConstantBytes / sizeof(uint)];
 
-            if (!TryReadConstantDescriptor(operation.ConstantHandle, HeapRelocationProgram.ConstantBytes, out var constant) ||
+            if (!TryReadConstantDescriptor(operation.ConstantHandle, HeapRelocationProgram.ConstantBytes,
+                    out var constant) ||
                 constant.Size != HeapRelocationProgram.ConstantBytes ||
                 !TryReadGuestMemory(constant.Address, MemoryMarshal.AsBytes(constants)) ||
                 !TryReadGuestMemory(operation.Heap.Address, MemoryMarshal.AsBytes(heap)) ||
                 !TryReadGuestMemory(operation.Bins.Address, MemoryMarshal.AsBytes(bins)) ||
                 !TryReadGuestMemory(operation.Moves.Address, MemoryMarshal.AsBytes(moves)) ||
-                !TryReadConstantDescriptor(operation.ConstantHandle, HeapRelocationProgram.ConstantBytes, out var current) ||
+                !TryReadConstantDescriptor(operation.ConstantHandle, HeapRelocationProgram.ConstantBytes,
+                    out var current) ||
                 !MatchesConstantDescriptor(constant, current))
             {
                 throw new InvalidOperationException("Heap relocation live memory snapshot is unavailable.");

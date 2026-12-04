@@ -94,6 +94,7 @@ internal ref struct IntegerWorkgroupWave
                 case BranchVectorNonzero when ReadPair(VccRegister) != 0:
                 case BranchExecZero when ReadPair(ExecRegister) == 0:
                     _programCounter = instruction.Target;
+
                     break;
 
                 case BranchScalarFalse or BranchScalarTrue or BranchVectorZero or BranchVectorNonzero or BranchExecZero:
@@ -121,22 +122,27 @@ internal ref struct IntegerWorkgroupWave
         {
             case Gfx10Encoding.Sop1 or Gfx10Encoding.Sop2 or Gfx10Encoding.Sopc:
                 ExecuteScalar(instruction);
+
                 break;
 
             case Gfx10Encoding.Smem:
                 ExecuteScalarMemory(instruction, memory);
+
                 break;
 
             case Gfx10Encoding.Vop1 or Gfx10Encoding.Vop2 or Gfx10Encoding.Vop3 or Gfx10Encoding.Vopc:
                 ExecuteVector(instruction);
+
                 break;
 
             case Gfx10Encoding.Ds:
                 ExecuteLocal(instruction, memory);
+
                 break;
 
             case Gfx10Encoding.Mubuf:
                 ExecuteBuffer(instruction, memory);
+
                 break;
 
             default:
@@ -156,16 +162,19 @@ internal ref struct IntegerWorkgroupWave
         {
             case MoveScalar:
                 WriteScalar(destination, ReadScalar(first, literal));
+
                 return;
 
             case MoveScalarPair:
                 WritePair(destination, ReadPair(first));
+
                 return;
 
             case PopulationCount:
                 var count = (uint)BitOperations.PopCount(ReadPair(first));
                 WriteScalar(destination, count);
                 _scalarCondition = count != 0;
+
                 return;
 
             case SaveAndExec:
@@ -174,6 +183,7 @@ internal ref struct IntegerWorkgroupWave
                 WritePair(destination, previousMask);
                 WritePair(ExecRegister, newMask);
                 _scalarCondition = newMask != 0;
+
                 return;
 
             case AndScalarPair or OrScalarPair or XorScalarPair or AndNotScalarPair:
@@ -188,16 +198,19 @@ internal ref struct IntegerWorkgroupWave
                 };
                 WritePair(destination, result);
                 _scalarCondition = result != 0;
+
                 return;
 
             case AddSignedScalar:
                 var sum = (long)(int)ReadScalar(first, literal) + (int)ReadScalar(second, literal);
                 WriteScalar(destination, (uint)sum);
                 _scalarCondition = sum is < int.MinValue or > int.MaxValue;
+
                 return;
 
             case CompareScalarEqual:
                 _scalarCondition = ReadScalar(first, literal) == ReadScalar(second, literal);
+
                 return;
         }
 
@@ -226,6 +239,7 @@ internal ref struct IntegerWorkgroupWave
             var descriptor = memory.ReadDescriptor(ReadPair(source), offset);
             _scalars.Slice(destination, 4).Clear();
             WriteScalar(destination, descriptor);
+
             return;
         }
 
@@ -244,8 +258,9 @@ internal ref struct IntegerWorkgroupWave
         var wide = native.Encoding == Gfx10Encoding.Vop3;
         var destination = wide ? (int)native.Word0 & RegisterMask : (int)(native.Word0 >> 17) & RegisterMask;
         var first = (int)(wide ? native.Word1 : native.Word0) & SourceMask;
-        var second = wide ? (int)(native.Word1 >> 9) & SourceMask :
-            VectorSelectorBase + ((int)(native.Word0 >> 9) & RegisterMask);
+        var second = wide
+            ? (int)(native.Word1 >> 9) & SourceMask
+            : VectorSelectorBase + ((int)(native.Word0 >> 9) & RegisterMask);
         var third = (int)(native.Word1 >> 18) & SourceMask;
         var active = ReadPair(ExecRegister);
 
@@ -254,17 +269,20 @@ internal ref struct IntegerWorkgroupWave
             case ReadFirstLane:
                 var firstLane = active == 0 ? 0 : BitOperations.TrailingZeroCount(active);
                 WriteScalar(destination, ReadOperand(first, firstLane, instruction.Literal));
+
                 return;
 
             case ReadLane:
                 var selectedLane = (int)ReadScalar(second, instruction.Literal) & (Lanes - 1);
                 WriteScalar(destination, ReadOperand(first, selectedLane, instruction.Literal));
+
                 return;
 
             case >= CompareSignedLess and <= CompareUnsignedGreaterOrEqual:
                 var compareExec = native.Encoding == Gfx10Encoding.Vopc && (native.Opcode & CompareExecBit) != 0;
                 var compareDestination = compareExec ? ExecRegister : wide ? destination : VccRegister;
                 WritePair(compareDestination, Compare(instruction, active, first, second));
+
                 return;
         }
 
@@ -336,7 +354,8 @@ internal ref struct IntegerWorkgroupWave
         var secondData = (int)(instruction.Native.Word1 >> 16) & RegisterMask;
         var destination = (int)(instruction.Native.Word1 >> 24);
         var offset = instruction.Native.Word0 & 0xFFFF;
-        var pair = instruction.Operation is ReadLocalPair or ReadLocalStridedPair or WriteLocalPair or WriteLocalStridedPair;
+        var pair = instruction.Operation is ReadLocalPair or ReadLocalStridedPair or WriteLocalPair
+            or WriteLocalStridedPair;
         var stride = instruction.Operation is ReadLocalStridedPair or WriteLocalStridedPair ? LocalPairStride : 1;
         var firstOffset = pair ? (offset & RegisterMask) * stride * sizeof(uint) : offset;
         var secondOffset = (offset >> 8) * stride * sizeof(uint);
@@ -351,26 +370,31 @@ internal ref struct IntegerWorkgroupWave
             {
                 case ReadLocal:
                     Vector(destination, lane) = memory.ReadLocal(firstAddress);
+
                     break;
 
                 case ReadLocalPair or ReadLocalStridedPair:
                     Vector(destination, lane) = memory.ReadLocal(firstAddress);
                     Vector(destination + 1, lane) = memory.ReadLocal(address + secondOffset);
+
                     break;
 
                 case WriteLocal:
                     memory.WriteLocal(firstAddress, Vector(firstData, lane));
+
                     break;
 
                 case WriteLocalPair or WriteLocalStridedPair:
                     memory.WriteLocal(firstAddress, Vector(firstData, lane));
                     memory.WriteLocal(address + secondOffset, Vector(secondData, lane));
+
                     break;
 
                 case AddLocalReturn:
                     var addOriginal = memory.ReadLocal(firstAddress);
                     memory.WriteLocal(firstAddress, addOriginal + Vector(firstData, lane));
                     Vector(destination, lane) = addOriginal;
+
                     break;
 
                 case CompareStoreLocalReturn:
@@ -382,6 +406,7 @@ internal ref struct IntegerWorkgroupWave
                     }
 
                     Vector(destination, lane) = compareOriginal;
+
                     break;
             }
         }
@@ -393,7 +418,7 @@ internal ref struct IntegerWorkgroupWave
         var secondWord = instruction.Native.Word1;
         var addressRegister = (int)secondWord & RegisterMask;
         var dataRegister = (int)(secondWord >> 8) & RegisterMask;
-        var descriptor = _scalars[(int)(secondWord >> 16 & 0x1F) * 4];
+        var descriptor = _scalars[(int)((secondWord >> 16) & 0x1F) * 4];
         var constantOffset = (ulong)ReadScalar((int)(secondWord >> 24), instruction.Literal) +
                              (firstWord & BufferOffsetMask);
         var indexed = (firstWord & BufferIndexEnabled) != 0;
@@ -429,7 +454,9 @@ internal ref struct IntegerWorkgroupWave
 
     private uint ReadOperand(int selector, int lane, uint literal)
     {
-        return selector < VectorSelectorBase ? ReadScalar(selector, literal) : Vector(selector - VectorSelectorBase, lane);
+        return selector < VectorSelectorBase
+            ? ReadScalar(selector, literal)
+            : Vector(selector - VectorSelectorBase, lane);
     }
 
     private uint ReadScalar(int selector, uint literal)
@@ -454,7 +481,7 @@ internal ref struct IntegerWorkgroupWave
     {
         return selector < ScalarRegisters - 1
             ? _scalars[selector] | ((ulong)_scalars[selector + 1] << 32)
-            : (ulong)(long)(int)ReadScalar(selector, 0);
+            : (ulong)(int)ReadScalar(selector, 0);
     }
 
     private void WritePair(int register, ulong value)

@@ -40,7 +40,10 @@ public sealed class HeapCompactionProgram
         _workgroup = workgroup;
     }
 
-    public HeapCompactionBindings Bindings { get; }
+    public HeapCompactionBindings Bindings
+    {
+        get;
+    }
 
     public static bool IsSupportedContainer(string hash)
     {
@@ -49,9 +52,11 @@ public sealed class HeapCompactionProgram
 
     public static HeapCompactionProgram? Translate(NativeProgram program)
     {
-        if (program.Stage != NativeShaderStage.Compute || !program.Wave64 || program.LocalBytes != LocalWords * sizeof(uint) ||
-            program.Threads is not [2 * IntegerWorkgroupWave.Lanes, 1, 1] || program.VectorRegisters != 26 ||
-            program.ScalarRegisters != 34)
+        if (program.Stage != NativeShaderStage.Compute || !program.Wave64
+                                                       || program.LocalBytes != LocalWords * sizeof(uint) ||
+                                                       program.Threads is not [2 * IntegerWorkgroupWave.Lanes, 1, 1]
+                                                       || program.VectorRegisters != 26 ||
+                                                       program.ScalarRegisters != 34)
         {
             return null;
         }
@@ -85,7 +90,9 @@ public sealed class HeapCompactionProgram
         }
 
         var bindings = new HeapCompactionBindings(heap, status, moves, constants);
-        var workgroup = IntegerWorkgroupProgram.Compile(program.Code, (int)program.VectorRegisters, (int)program.LocalBytes);
+        var workgroup =
+            IntegerWorkgroupProgram.Compile(program.Code, (int)program.VectorRegisters, (int)program.LocalBytes);
+
         return new HeapCompactionProgram(bindings, workgroup);
     }
 

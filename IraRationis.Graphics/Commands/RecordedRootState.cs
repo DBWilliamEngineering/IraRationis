@@ -13,12 +13,12 @@ internal sealed class RecordedRootState
     public const uint MaximumParameters = 64;
     public const uint MaximumConstantWords = 64;
 
-    private ulong _slotsWithFirstConstant;
-    private readonly Dictionary<uint, uint[]> _constants = new();
-
     public readonly Dictionary<uint, ulong> Tables = new();
     public readonly Dictionary<uint, (uint Kind, ulong Address)> Views = new();
+    private readonly Dictionary<uint, uint[]> _constants = new();
     public nint Signature;
+
+    private ulong _slotsWithFirstConstant;
 
     public IReadOnlyDictionary<uint, uint[]> Constants
     {

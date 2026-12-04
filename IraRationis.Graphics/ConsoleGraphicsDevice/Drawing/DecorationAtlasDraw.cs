@@ -600,7 +600,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                                         $"descriptor={source.Token}; generation={source.Generation}; " +
                                         $"address=0x{resource->Address:X}; bytes={extent.Size}; " +
                                         $"format={format}; layout=0x{resource->Description.Layout:X}; " +
-                                        $"flags=0x{resource->Description.Flags:X}; firstMip={firstMip}; mips={count}; " +
+                                        $"flags=0x{resource->Description.Flags:X}; firstMip={firstMip}; mips={count}; "
+                                        +
                                         $"extent={resource->Description.Width}x{resource->Description.Height}; " +
                                         $"readiness={readiness}; historyIncomplete={historyIncomplete}; " +
                                         $"historyOverlap={historyOverlap}; conflictingRange={overlap}.");
@@ -823,8 +824,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var firstLayerSlot = blend ? DecorationBlendCompiler.LayerDescriptorStart : 1;
         var compactBindings = family || blend ? new Dictionary<(uint Texture, uint Sampler), int>() : null;
-        var compactStart = blend ? DecorationBlendCompiler.LayerDescriptorStart :
-            DecorationPackedChannelsCompiler.LayerDescriptorStart;
+        var compactStart = blend
+            ? DecorationBlendCompiler.LayerDescriptorStart
+            : DecorationPackedChannelsCompiler.LayerDescriptorStart;
 
         void RemapLayerTexture(Span<byte> layer, int textureOffset, int samplerOffset,
             Dictionary<(uint Texture, uint Sampler), int> bindings)

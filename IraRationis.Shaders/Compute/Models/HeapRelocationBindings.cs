@@ -7,5 +7,9 @@
 
 namespace IraRationis.Shaders.Compute.Models;
 
-public readonly record struct HeapRelocationBindings(ulong Heap, ulong Bins, ulong Locations, ulong Moves,
+public readonly record struct HeapRelocationBindings(
+    ulong Heap,
+    ulong Bins,
+    ulong Locations,
+    ulong Moves,
     ulong Constants);

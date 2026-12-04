@@ -46,7 +46,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 allowPrivateDestination, allowPrivateDestination))
         {
             var physicalMatch = to.Status == MappedTransferBacking
-                ? CompareMappedBacking(from.Runs, to.Runs).ToString() : "not-comparable";
+                ? CompareMappedBacking(from.Runs, to.Runs).ToString()
+                : "not-comparable";
             reason = $"source={from.Status}; destination={to.Status}; physicalMatch={physicalMatch}; " +
                      $"owned={HasOwnedTextureBacking(source)}/{HasOwnedTextureBacking(destination)}";
 
@@ -95,6 +96,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         // This record is a virtual allocation range, not a mapped section range.
         var allocation = destination[0];
+
         return allocation.SectionId != 0 && allocation.SectionId <= destinationAddress &&
                allocation.ByteOffset == destinationAddress - allocation.SectionId &&
                allocation.ByteLength == destinationBytes;
@@ -232,6 +234,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         Console.WriteLine("[graphics-probe] R19 disjoint physical texture backing contracts passed (CPU only).");
-        Console.WriteLine("[graphics-probe] Mixed texture backing and deferred destination contracts passed (CPU only).");
+        Console.WriteLine(
+            "[graphics-probe] Mixed texture backing and deferred destination contracts passed (CPU only).");
     }
 }

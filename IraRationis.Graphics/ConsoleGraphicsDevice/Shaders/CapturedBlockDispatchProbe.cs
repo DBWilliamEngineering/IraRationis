@@ -99,8 +99,10 @@ public static unsafe partial class ConsoleGraphicsDevice
                 CheckHostResult(createRoot(0, 0, rootBytes, (nuint)fixture.Root.Length, &rootId, &root),
                     "BC7 replay guest root");
                 RequireHostObject(root, "BC7 replay guest root");
-                var compute = new ComputeDescription { Root = root, Code = shaderBytes, Size = (nuint)fixture.Shader.Length };
-                CheckHostResult(CreateComputePipelineCore(&compute, 0, &pipelineId, &pipeline), "BC7 replay guest pipeline");
+                var compute = new ComputeDescription
+                    { Root = root, Code = shaderBytes, Size = (nuint)fixture.Shader.Length };
+                CheckHostResult(CreateComputePipelineCore(&compute, 0, &pipelineId, &pipeline),
+                    "BC7 replay guest pipeline");
                 RequireHostObject(pipeline, "BC7 replay guest pipeline");
             }
 
@@ -129,11 +131,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             RecordDescriptor(BlockEncoderUavKind, 0, table + layout.OutputOffset, output, 0,
                 (uint*)&uav, BlockEncoderViewBytes / sizeof(uint));
 
-            var constants = new Span<byte>(data + BlockEncoderProbeTableBytes, CapturedBlockEncoderCompiler.ConstantBytes);
+            var constants = new Span<byte>(data + BlockEncoderProbeTableBytes,
+                CapturedBlockEncoderCompiler.ConstantBytes);
             constants.Clear();
             BinaryPrimitives.WriteSingleLittleEndian(constants, 1f / width);
             var address = table + BlockEncoderProbeTableBytes;
-            var cbv = stackalloc uint[3] { (uint)address, (uint)(address >> 32), CapturedBlockEncoderCompiler.ConstantBytes };
+            var cbv = stackalloc uint[3]
+                { (uint)address, (uint)(address >> 32), CapturedBlockEncoderCompiler.ConstantBytes };
             delegate* unmanaged[Stdcall]<nint, uint*, ulong, void> createCbv = &CreateCbv;
             createCbv(0, cbv, table + layout.ConstantsOffset);
 

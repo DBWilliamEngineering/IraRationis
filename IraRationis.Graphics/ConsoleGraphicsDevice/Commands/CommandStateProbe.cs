@@ -25,7 +25,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         VerifyCommandStateBindings(_listOld);
         VerifyCommandStateBindings(_listNew);
 
-        Console.WriteLine("[graphics-probe] Command-list state ABI passed for both layouts, including independent graphics and compute CBVs.");
+        Console.WriteLine(
+            "[graphics-probe] Command-list state ABI passed for both layouts, including independent graphics and compute CBVs.");
     }
 
     private static void VerifyCommandStateBindings(nint tableAddress)
@@ -81,11 +82,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             var recordedConstants = state.Compute.Constants[ConstantParameter];
 
             if (recordedConstants[ConstantOffset] != 7 || recordedConstants[ConstantOffset + 1] != 11 ||
-                !state.Compute.Views.TryGetValue(ViewParameter, out var computeView) || computeView != (RootCbvKind, ComputeAddress) ||
-                !state.Graphics.Views.TryGetValue(ViewParameter, out var graphicsView) || graphicsView != (RootCbvKind, GraphicsAddress) ||
+                !state.Compute.Views.TryGetValue(ViewParameter, out var computeView)
+                || computeView != (RootCbvKind, ComputeAddress) ||
+                !state.Graphics.Views.TryGetValue(ViewParameter, out var graphicsView)
+                || graphicsView != (RootCbvKind, GraphicsAddress) ||
                 state.Targets is not [FirstTargetHandle, SecondTargetHandle])
             {
-                throw new InvalidOperationException("Command list did not snapshot its stage arguments and target range correctly.");
+                throw new InvalidOperationException(
+                    "Command list did not snapshot its stage arguments and target range correctly.");
             }
 
             ReleaseCommandState(list);

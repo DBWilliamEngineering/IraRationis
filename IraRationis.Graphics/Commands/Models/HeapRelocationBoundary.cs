@@ -9,7 +9,13 @@ using IraRationis.Shaders.Compute;
 
 namespace IraRationis.Graphics.Commands.Models;
 
-internal sealed record HeapRelocationBoundary(HeapRelocationProgram Program, CpuBufferView Heap,
+internal sealed record HeapRelocationBoundary(
+    HeapRelocationProgram Program,
+    CpuBufferView Heap,
     CpuBufferView Bins,
-    CpuBufferView Locations, CpuBufferView Moves, ulong ConstantHandle, uint DirectGroupCount,
-    IndirectDispatchSource? Indirect, RawCoalescingBackingProof?[] Backing);
+    CpuBufferView Locations,
+    CpuBufferView Moves,
+    ulong ConstantHandle,
+    uint DirectGroupCount,
+    IndirectDispatchSource? Indirect,
+    RawCoalescingBackingProof?[] Backing);

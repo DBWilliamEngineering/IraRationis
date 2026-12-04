@@ -167,10 +167,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         // The explicit Scarlett linear path instead requires CPU authority and a
         // separately retained allocation proof; host texture mirrors are not writers.
         if (resource->Address == 0 || resource->Address > (ulong)nint.MaxValue ||
-            (consoleLinear ? !IsGuestLinearCpuResource(location, resource) :
-                resource->OwnedMemory == 0 || resource->FreeHook != 0 || resource->OwningHeap != 0 ||
-                resource->Address != (nuint)resource->OwnedMemory || resource->HostResource != 0 ||
-                description.Flags != 0))
+            (consoleLinear
+                ? !IsGuestLinearCpuResource(location, resource)
+                : resource->OwnedMemory == 0 || resource->FreeHook != 0 || resource->OwningHeap != 0 ||
+                  resource->Address != (nuint)resource->OwnedMemory || resource->HostResource != 0 ||
+                  description.Flags != 0))
         {
             return false;
         }

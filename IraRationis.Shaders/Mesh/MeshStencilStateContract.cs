@@ -91,7 +91,7 @@ public static class MeshStencilStateContract
             var admitted = TryReadWriteMask(state, out var resolved);
 
             if (admitted != expected || TryGetPipelineIndex(mask, out var index) != expected ||
-                (admitted && (resolved != mask || index >= BitCount || (1U << index) != mask)))
+                (admitted && (resolved != mask || index >= BitCount || 1U << index != mask)))
             {
                 throw new InvalidOperationException($"Mesh stencil mask 0x{mask:X2} admission contract failed.");
             }

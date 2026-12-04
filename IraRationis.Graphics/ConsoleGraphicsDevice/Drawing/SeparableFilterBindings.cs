@@ -28,9 +28,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         var program = draw.Pipeline.Program;
         Span<byte> scalar = stackalloc byte[SeparableFilterProgram.MinimumGuestParameterBytes];
 
-        if (!TryReadConstantDescriptor(draw.Parameters, SeparableFilterProgram.MinimumGuestParameterBytes, out var cbv) ||
+        if (!TryReadConstantDescriptor(draw.Parameters, SeparableFilterProgram.MinimumGuestParameterBytes, out var cbv)
+            ||
             !TryReadGuestMemory(cbv.Address, scalar) ||
-            !TryReadConstantDescriptor(draw.Parameters, SeparableFilterProgram.MinimumGuestParameterBytes, out var liveCbv) ||
+            !TryReadConstantDescriptor(draw.Parameters, SeparableFilterProgram.MinimumGuestParameterBytes,
+                out var liveCbv) ||
             !MatchesConstantDescriptor(cbv, liveCbv))
         {
             return false;
@@ -42,7 +44,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var lod = BinaryPrimitives.ReadSingleLittleEndian(scalar[SeparableFilterProgram.GuestLodOffset..]);
 
         if (count != 0 && (!float.IsFinite(step) || !float.IsFinite(lod) ||
-                          !TryReadFilterTapView(draw.Taps, count, upload[SeparableFilterProgram.HostHeaderBytes..])))
+                           !TryReadFilterTapView(draw.Taps, count, upload[SeparableFilterProgram.HostHeaderBytes..])))
         {
             return false;
         }
@@ -69,8 +71,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             _ = DescriptorRecords.TryGetValue(token.Id, out metadata);
         }
 
-        if (metadata is not { Kind: PlacedFilterSrvKind, Resource: 0, Counter: 0,
-                Description: { Length: 64 } description, Extra: { Length: 56 } backing })
+        if (metadata is not
+            {
+                Kind: PlacedFilterSrvKind, Resource: 0, Counter: 0,
+                Description: { Length: 64 } description, Extra: { Length: 56 } backing
+            })
         {
             return false;
         }
@@ -81,9 +86,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         var address = BinaryPrimitives.ReadUInt64LittleEndian(description.AsSpan(PlacedViewAddressOffset));
         var byteCount = count * SeparableFilterProgram.TapBytes;
 
-        if (view is not { Format: DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
+        if (view is not
+            {
+                Format: DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
                 ViewDimension: D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_BUFFER,
-                Shader4ComponentMapping: DefaultFilterComponentMapping } ||
+                Shader4ComponentMapping: DefaultFilterComponentMapping
+            } ||
             buffer.Flags != D3D12_BUFFER_SRV_FLAGS.D3D12_BUFFER_SRV_FLAG_NONE ||
             buffer.StructureByteStride != SeparableFilterProgram.TapBytes || buffer.NumElements < (uint)count ||
             resource.Dimension != (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER ||

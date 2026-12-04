@@ -119,7 +119,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             foreach (var mip in new uint[] { 3, 10, 11 })
             {
-                VerifyBlockMipCopyExtentGpu(queue, allocator, 2048, mip, true, DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM, capture);
+                VerifyBlockMipCopyExtentGpu(queue, allocator, 2048, mip, true, DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM,
+                    capture);
             }
         }
     }
@@ -129,7 +130,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         (byte[] Shader, byte[] Root)? capture = null)
     {
         var encodeBc7 = encode &&
-            destinationFormat is DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM or DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM_SRGB;
+                        destinationFormat is DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM
+                            or DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM_SRGB;
         var inputFormat = destinationFormat == DXGI_FORMAT.DXGI_FORMAT_BC7_UNORM
             ? HostTextureViewFormats.Rgba8Unorm
             : HostTextureViewFormats.Rgba8Srgb;
@@ -168,11 +170,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             var direct = (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT;
             CheckHostResult(NewList(0, direct, allocator, 0, &listId, &guestList), "IRX BC copy probe list");
             RequireHostObject(guestList, "IRX BC copy probe list");
-            var dispatchData = stackalloc byte[BlockEncoderProbeTableBytes + CapturedBlockEncoderCompiler.ConstantBytes];
+            var dispatchData =
+                stackalloc byte[BlockEncoderProbeTableBytes + CapturedBlockEncoderCompiler.ConstantBytes];
 
             if (capture is { } fixture)
             {
-                RecordBlockEncoderReplay(queue, guestList, source, baseWidth, targetMip, inputFormat, dispatchData, fixture);
+                RecordBlockEncoderReplay(queue, guestList, source, baseWidth, targetMip, inputFormat, dispatchData,
+                    fixture);
 
                 if (GetResourceWriterQueue(source) != 0)
                 {

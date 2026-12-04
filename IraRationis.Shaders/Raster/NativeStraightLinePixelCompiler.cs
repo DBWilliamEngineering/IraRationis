@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Independent arithmetic subset, verified structurally against LLVM 19 GFX1030 disassembly.
+
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -18,14 +19,44 @@ public static partial class NativeStraightLinePixelCompiler
     private const int MaximumCodeBytes = 16384;
     private const int RegisterCount = 256;
     private const int MaximumCachedPrograms = 256;
-    private static readonly Lock Gate = new();
-    private static readonly Dictionary<string, LightingLookupProgram?> Cache = new(StringComparer.Ordinal);
     private const string InputContract = "266C45A4E8166DE10AFA50D9F757063AC41506C9F8D34998301507DCB7652F1B";
     private const string OutputContract = "9A65CD58506B46274C45F4E9BBD444EA8099319E84AAAED168C1F6F6085E1A6E";
     private const string StageContract = "3B8DFF98D0F734EB23B5D350F6A273D035C830B3DE16D22F9896399B9913E299";
 
     private const string RgOutputContract = "33A41C95E0E60262DF996D7A9B7B55C85D5AF286863B3D8ADAD920610BB88147";
     private const string RgStageContract = "C9C36E8D4BB10EF9F34176C1E6982F4886E4CEB8984C696F4C300B73DCB3F965";
+
+    private const string Helpers = """
+                                   float LegacyMul(float a, float b)
+                                   {
+                                       return (a == 0.0f || b == 0.0f) ? 0.0f : a * b;
+                                   }
+                                   uint HalfRtzBits(float value)
+                                   {
+                                       uint bits = asuint(value);
+                                       uint sign = (bits >> 16) & 0x8000u;
+                                       uint exponent = (bits >> 23) & 255u;
+                                       uint mantissa = bits & 0x7fffffu;
+
+                                       // All intermediate expressions are defined for every FP32 bit pattern,
+                                       // including when FXC speculatively evaluates an unselected path.
+                                       uint normalExponent = min(max(exponent, 113u), 142u) - 112u;
+                                       uint normal = (normalExponent << 10) | (mantissa >> 13);
+                                       uint shift = 126u - min(max(exponent, 103u), 112u);
+                                       uint subnormal = (mantissa | 0x800000u) >> shift;
+                                       uint special = 0x7c00u | (mantissa == 0u ? 0u : ((mantissa >> 13) | 0x200u));
+
+                                       uint magnitude = 0u;
+                                       magnitude = exponent >= 103u ? subnormal : magnitude;
+                                       magnitude = exponent >= 113u ? normal : magnitude;
+                                       magnitude = exponent >= 143u ? 0x7bffu : magnitude;
+                                       magnitude = exponent == 255u ? special : magnitude;
+
+                                       return sign | magnitude;
+                                   }
+                                   """;
+    private static readonly Lock Gate = new();
+    private static readonly Dictionary<string, LightingLookupProgram?> Cache = new(StringComparer.Ordinal);
 
     public static LightingLookupProgram? FindOrTranslate(string identity, ReadOnlyMemory<byte> containerBytes)
     {
@@ -67,7 +98,8 @@ public static partial class NativeStraightLinePixelCompiler
                 return null;
             }
 
-            if (!string.Equals(identity, Convert.ToHexString(SHA256.HashData(containerBytes.Span)), StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(identity, Convert.ToHexString(SHA256.HashData(containerBytes.Span)),
+                    StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("Native pixel identity mismatch.");
             }
@@ -83,19 +115,25 @@ public static partial class NativeStraightLinePixelCompiler
             var program = programs[0];
 
             if (program.Stage != NativeShaderStage.Pixel || !program.Wave64 || program.LocalBytes != 0 ||
-                program.UsedResources.Length != 0 || !Matches(program.StageMetadata, rgb ? StageContract : RgStageContract))
+                program.UsedResources.Length != 0
+                || !Matches(program.StageMetadata, rgb ? StageContract : RgStageContract))
             {
                 throw new NotSupportedException("Native pixel hardware metadata or resource interface not admitted.");
             }
 
             using var operation = ShaderWork.Begin("native-pixel-lowering", identity, "ps_5_1", program.Code.Length);
-            var source = rgb ? Lower(program.Code) : LowerForwardBranches(program.Code, checked((int)program.VectorRegisters));
+            var source = rgb
+                ? Lower(program.Code)
+                : LowerForwardBranches(program.Code, checked((int)program.VectorRegisters));
             result = new LightingLookupProgram(identity,
-                rgb ? "Native arithmetic RGB (experimental)" : "Native forward EXEC RG (experimental)", source, rgb ? 3 : 2);
+                rgb ? "Native arithmetic RGB (experimental)" : "Native forward EXEC RG (experimental)", source,
+                rgb ? 3 : 2);
             operation?.Complete();
-            Console.Error.WriteLine($"[graphics] native pixel arithmetic lowered {identity}; codeBytes={program.Code.Length}; GPU validation required.");
+            Console.Error.WriteLine(
+                $"[graphics] native pixel arithmetic lowered {identity}; codeBytes={program.Code.Length}; GPU validation required.");
         }
-        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or EndOfStreamException)
+        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException
+                                              or EndOfStreamException)
         {
             if (admitted)
             {
@@ -174,6 +212,7 @@ public static partial class NativeStraightLinePixelCompiler
                 }
 
                 source.AppendLine("}");
+
                 return source.ToString();
             }
 
@@ -193,13 +232,15 @@ public static partial class NativeStraightLinePixelCompiler
                 var a = ReadRegister(registers, (int)(sources & 255), offset, word);
                 var b = ReadRegister(registers, (int)((sources >> 8) & 255), offset, word);
 
-                if ((sources >> 16) != 0 || !packed[(int)(sources & 255)] || !packed[(int)((sources >> 8) & 255)])
+                if (sources >> 16 != 0 || !packed[(int)(sources & 255)] || !packed[(int)((sources >> 8) & 255)])
                 {
                     throw Refuse(offset, word, "unsupported compressed export source fields or non-packed VGPR");
                 }
 
-                source.AppendLine($"return float3(f16tof32({a} & 65535u), f16tof32({a} >> 16), f16tof32({b} & 65535u));");
+                source.AppendLine(
+                    $"return float3(f16tof32({a} & 65535u), f16tof32({a} >> 16), f16tof32({b} & 65535u));");
                 exported = true;
+
                 continue;
             }
 
@@ -221,6 +262,7 @@ public static partial class NativeStraightLinePixelCompiler
                 var z = FloatOperand(registers, c, literal, (operands & 0x80000000U) != 0, offset, word);
                 packed[(int)(word & 255)] = false;
                 Define(source, registers, ref next, (int)(word & 255), $"asuint(mad({x}, {y}, {z}))");
+
                 continue;
             }
 
@@ -245,6 +287,7 @@ public static partial class NativeStraightLinePixelCompiler
                 var destination = (int)((word >> 17) & 255);
                 packed[destination] = op == 1 && src >= 256 && packed[src - 256];
                 Define(source, registers, ref next, destination, expression);
+
                 continue;
             }
 
@@ -268,6 +311,7 @@ public static partial class NativeStraightLinePixelCompiler
                 };
                 packed[dest] = op == 0x2F;
                 Define(source, registers, ref next, dest, expression);
+
                 continue;
             }
 
@@ -277,9 +321,11 @@ public static partial class NativeStraightLinePixelCompiler
         throw new InvalidDataException("Native pixel program has no S_ENDPGM.");
     }
 
-    private static string FloatOperand(ReadOnlySpan<int> registers, int selector, uint literal, bool negate, int offset, uint word)
+    private static string FloatOperand(ReadOnlySpan<int> registers, int selector, uint literal, bool negate, int offset,
+        uint word)
     {
         var operand = Operand(registers, selector, literal, offset, word);
+
         return negate ? $"-asfloat({operand})" : $"asfloat({operand})";
     }
 
@@ -306,6 +352,7 @@ public static partial class NativeStraightLinePixelCompiler
             255 => literal,
             _ => throw Refuse(offset, word, $"operand selector {selector}")
         };
+
         return $"0x{bits:X8}u";
     }
 
@@ -319,11 +366,13 @@ public static partial class NativeStraightLinePixelCompiler
         return "r" + registers[register].ToString(CultureInfo.InvariantCulture);
     }
 
-    private static void Define(StringBuilder source, Span<int> registers, ref int next, int destination, string expression)
+    private static void Define(StringBuilder source, Span<int> registers, ref int next, int destination,
+        string expression)
     {
         var id = next++;
         registers[destination] = id;
-        source.Append("uint r").Append(id.ToString(CultureInfo.InvariantCulture)).Append(" = ").Append(expression).AppendLine(";");
+        source.Append("uint r").Append(id.ToString(CultureInfo.InvariantCulture)).Append(" = ").Append(expression)
+            .AppendLine(";");
     }
 
     private static uint Take(ReadOnlySpan<byte> code, ref int pc)
@@ -335,6 +384,7 @@ public static partial class NativeStraightLinePixelCompiler
 
         var word = BinaryPrimitives.ReadUInt32LittleEndian(code[pc..]);
         pc += sizeof(uint);
+
         return word;
     }
 
@@ -353,34 +403,4 @@ public static partial class NativeStraightLinePixelCompiler
     {
         return new NotSupportedException($"Native pixel 0x{offset:X}: 0x{word:X8}; {reason}.");
     }
-
-    private const string Helpers = """
-        float LegacyMul(float a, float b)
-        {
-            return (a == 0.0f || b == 0.0f) ? 0.0f : a * b;
-        }
-        uint HalfRtzBits(float value)
-        {
-            uint bits = asuint(value);
-            uint sign = (bits >> 16) & 0x8000u;
-            uint exponent = (bits >> 23) & 255u;
-            uint mantissa = bits & 0x7fffffu;
-
-            // All intermediate expressions are defined for every FP32 bit pattern,
-            // including when FXC speculatively evaluates an unselected path.
-            uint normalExponent = min(max(exponent, 113u), 142u) - 112u;
-            uint normal = (normalExponent << 10) | (mantissa >> 13);
-            uint shift = 126u - min(max(exponent, 103u), 112u);
-            uint subnormal = (mantissa | 0x800000u) >> shift;
-            uint special = 0x7c00u | (mantissa == 0u ? 0u : ((mantissa >> 13) | 0x200u));
-
-            uint magnitude = 0u;
-            magnitude = exponent >= 103u ? subnormal : magnitude;
-            magnitude = exponent >= 113u ? normal : magnitude;
-            magnitude = exponent >= 143u ? 0x7bffu : magnitude;
-            magnitude = exponent == 255u ? special : magnitude;
-
-            return sign | magnitude;
-        }
-        """;
 }

@@ -101,7 +101,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             MapPlanarColorUpload(utility.Upload,
-                normal ? PackDecorationNormalProbeMaterial(texturedNormal) : PackDecorationBlendProbeMaterials(sampledSecondary));
+                normal
+                    ? PackDecorationNormalProbeMaterial(texturedNormal)
+                    : PackDecorationBlendProbeMaterials(sampledSecondary));
             WriteDecorationBlendProbeInputs(utility.Heap, samplers, white, normal, texturedNormal);
 
             var whiteColor = stackalloc float[] { 1, 1, 1, 1 };
@@ -236,7 +238,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 DecorationBlendCompiler.MaterialBytes);
             var primaryColor = index == 0 ? red : green;
 
-            BinaryPrimitives.WriteUInt32LittleEndian(layer[DecorationBlendCompiler.PrimaryTextureOffset..],
+            BinaryPrimitives.WriteUInt32LittleEndian(layer[..],
                 (uint)(DecorationBlendCompiler.LayerDescriptorStart + index));
             BinaryPrimitives.WriteUInt32LittleEndian(layer[DecorationBlendCompiler.SecondaryTextureOffset..],
                 DecorationBlendCompiler.LayerDescriptorStart + 1);

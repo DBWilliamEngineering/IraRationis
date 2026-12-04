@@ -450,7 +450,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
             catch (Exception exception)
             {
-                Environment.FailFast($"[graphics] IRX-SEPARABLE-FILTER submission refused: {exception.Message}", exception);
+                Environment.FailFast($"[graphics] IRX-SEPARABLE-FILTER submission refused: {exception.Message}",
+                    exception);
             }
 
             return;
@@ -478,7 +479,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
             catch (Exception exception)
             {
-                Environment.FailFast($"[graphics] IRX-HEAP-RELOCATION submission refused: {exception.Message}", exception);
+                Environment.FailFast($"[graphics] IRX-HEAP-RELOCATION submission refused: {exception.Message}",
+                    exception);
             }
 
             return;
@@ -492,7 +494,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
             catch (Exception exception)
             {
-                Environment.FailFast($"[graphics] IRX-HEAP-COMPACTION submission refused: {exception.Message}", exception);
+                Environment.FailFast($"[graphics] IRX-HEAP-COMPACTION submission refused: {exception.Message}",
+                    exception);
             }
 
             return;
@@ -534,7 +537,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
             catch (Exception exception)
             {
-                Environment.FailFast($"[graphics] IRX-LIGHTING-LOOKUP submission refused: {exception.Message}", exception);
+                Environment.FailFast($"[graphics] IRX-LIGHTING-LOOKUP submission refused: {exception.Message}",
+                    exception);
             }
 
             return;
@@ -1181,7 +1185,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             rtv(device, guest, viewFormat == 0 ? null : view, (ulong)descriptor);
 
             var target = (ulong)descriptor;
-            var bind = (delegate* unmanaged[Stdcall]<nint, uint, ulong*, int, ulong*, void>)Slot(list, RenderTargetsSlot);
+            var bind = (delegate* unmanaged[Stdcall]<nint, uint, ulong*, int, ulong*, void>)Slot(list,
+                RenderTargetsSlot);
             bind(list, 1, &target, 0, null);
 
             if (!state.Owned.Contains(guest) || ((ResourceObject*)guest)->HostResource != 0)

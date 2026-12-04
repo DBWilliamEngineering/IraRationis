@@ -53,7 +53,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectConsoleLinearCopy("source box unreadable");
         }
 
-        return TryRecordLinearTransfer(self, from, to, region, x, y, box == 0, false, consoleLinear: true) ||
+        return TryRecordLinearTransfer(self, from, to, region, x, y, box == 0, false, true) ||
                RejectConsoleLinearCopy("unsupported location, format, layout, extent or CPU ownership");
     }
 
@@ -122,8 +122,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         // Borrowed buffers promise their logical length, not allocator rounding.
         var sourceBytes = source->Description.Dimension == 1 ? source->Description.Width : sourceFootprint.Size;
-        var destinationBytes = destination->Description.Dimension == 1 ? destination->Description.Width :
-            destinationFootprint.Size;
+        var destinationBytes = destination->Description.Dimension == 1
+            ? destination->Description.Width
+            : destinationFootprint.Size;
+
         return TryCaptureGuestLinearBacking(source, sourceBytes, destination, destinationBytes, out proof);
     }
 

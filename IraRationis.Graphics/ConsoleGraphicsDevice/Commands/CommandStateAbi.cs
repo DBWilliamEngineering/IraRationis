@@ -48,10 +48,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         (GraphicsRootSignatureSlot, (nint)(delegate* unmanaged[Stdcall]<nint, nint, void>)&SetGuestGraphicsRoot),
         (ComputeRootTableSlot, (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&SetGuestComputeTable),
         (GraphicsRootTableSlot, (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&SetGuestGraphicsTable),
-        (ComputeRootConstantSlot, (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, uint, void>)&SetGuestComputeConstant),
-        (GraphicsRootConstantSlot, (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, uint, void>)&SetGuestGraphicsConstant),
-        (ComputeRootConstantsSlot, (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, uint*, uint, void>)&SetGuestComputeConstants),
-        (GraphicsRootConstantsSlot, (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, uint*, uint, void>)&SetGuestGraphicsConstants),
+        (ComputeRootConstantSlot,
+            (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, uint, void>)&SetGuestComputeConstant),
+        (GraphicsRootConstantSlot,
+            (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, uint, void>)&SetGuestGraphicsConstant),
+        (ComputeRootConstantsSlot,
+            (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, uint*, uint, void>)&SetGuestComputeConstants),
+        (GraphicsRootConstantsSlot,
+            (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, uint*, uint, void>)&SetGuestGraphicsConstants),
         (ComputeRootCbvSlot, (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&SetGuestComputeCbv),
         (GraphicsRootCbvSlot, (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&SetGuestGraphicsCbv),
         (ComputeRootSrvSlot, (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&SetGuestComputeSrv),
@@ -59,8 +63,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         (ComputeRootUavSlot, (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&SetGuestComputeUav),
         (GraphicsRootUavSlot, (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, void>)&SetGuestGraphicsUav),
         (IndexBufferSlot, (nint)(delegate* unmanaged[Stdcall]<nint, RecordedBufferView*, void>)&SetGuestIndexBuffer),
-        (VertexBuffersSlot, (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, RecordedBufferView*, void>)&SetGuestVertexBuffers),
-        (RenderTargetsSlot, (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong*, int, ulong*, void>)&SetGuestRenderTargets)
+        (VertexBuffersSlot,
+            (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, RecordedBufferView*, void>)&SetGuestVertexBuffers),
+        (RenderTargetsSlot,
+            (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong*, int, ulong*, void>)&SetGuestRenderTargets)
     ];
 
     private static nint AllocationCallbackAddress
@@ -93,7 +99,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (((nint*)_listOld)[entry.Slot] != entry.Address || ((nint*)_listNew)[entry.Slot] != entry.Address)
             {
-                throw new InvalidOperationException($"Command state ABI registration failed at slot 0x{entry.Slot * IntPtr.Size:X}.");
+                throw new InvalidOperationException(
+                    $"Command state ABI registration failed at slot 0x{entry.Slot * IntPtr.Size:X}.");
             }
         }
     }
@@ -145,85 +152,85 @@ public static unsafe partial class ConsoleGraphicsDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestComputeRoot(nint list, nint root)
     {
-        BindRootCore(list, root, compute: true);
+        BindRootCore(list, root, true);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestGraphicsRoot(nint list, nint root)
     {
-        BindRootCore(list, root, compute: false);
+        BindRootCore(list, root, false);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestComputeTable(nint list, uint slot, ulong handle)
     {
-        BindTableCore(list, slot, handle, compute: true);
+        BindTableCore(list, slot, handle, true);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestGraphicsTable(nint list, uint slot, ulong handle)
     {
-        BindTableCore(list, slot, handle, compute: false);
+        BindTableCore(list, slot, handle, false);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestComputeConstant(nint list, uint slot, uint value, uint offset)
     {
-        BindConstantsCore(list, slot, 1, &value, offset, compute: true);
+        BindConstantsCore(list, slot, 1, &value, offset, true);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestGraphicsConstant(nint list, uint slot, uint value, uint offset)
     {
-        BindConstantsCore(list, slot, 1, &value, offset, compute: false);
+        BindConstantsCore(list, slot, 1, &value, offset, false);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestComputeConstants(nint list, uint slot, uint count, uint* values, uint offset)
     {
-        BindConstantsCore(list, slot, count, values, offset, compute: true);
+        BindConstantsCore(list, slot, count, values, offset, true);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestGraphicsConstants(nint list, uint slot, uint count, uint* values, uint offset)
     {
-        BindConstantsCore(list, slot, count, values, offset, compute: false);
+        BindConstantsCore(list, slot, count, values, offset, false);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestComputeCbv(nint list, uint slot, ulong address)
     {
-        BindViewCore(list, slot, address, compute: true, RootCbvKind);
+        BindViewCore(list, slot, address, true, RootCbvKind);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestGraphicsCbv(nint list, uint slot, ulong address)
     {
-        BindViewCore(list, slot, address, compute: false, RootCbvKind);
+        BindViewCore(list, slot, address, false, RootCbvKind);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestComputeSrv(nint list, uint slot, ulong address)
     {
-        BindViewCore(list, slot, address, compute: true, RootSrvKind);
+        BindViewCore(list, slot, address, true, RootSrvKind);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestGraphicsSrv(nint list, uint slot, ulong address)
     {
-        BindViewCore(list, slot, address, compute: false, RootSrvKind);
+        BindViewCore(list, slot, address, false, RootSrvKind);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestComputeUav(nint list, uint slot, ulong address)
     {
-        BindViewCore(list, slot, address, compute: true, RootUavKind);
+        BindViewCore(list, slot, address, true, RootUavKind);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void SetGuestGraphicsUav(nint list, uint slot, ulong address)
     {
-        BindViewCore(list, slot, address, compute: false, RootUavKind);
+        BindViewCore(list, slot, address, false, RootUavKind);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

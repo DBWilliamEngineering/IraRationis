@@ -75,7 +75,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             var handle = (ulong)(nuint)token;
             var view = RenderTargetClearView.SingleTexture with { Mip = sourceMip };
             var copyFormat = storageFormat == HostTextureViewFormats.Rgba8Srgb
-                ? HostTextureViewFormats.Rgba8Unorm : storageFormat;
+                ? HostTextureViewFormats.Rgba8Unorm
+                : storageFormat;
             var descriptor = view.CreateHostView(copyFormat);
             var color = stackalloc float[] { 1, 0, 0, 1 };
 

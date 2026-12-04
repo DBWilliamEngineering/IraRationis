@@ -706,9 +706,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             14 => BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) == (rectangle ? 19U : 3U),
             15 when depthOnly => bytes.Length == 40 && !bytes[4..40].ContainsAnyExcept((byte)0),
-            15 when colorFormat is (HostTextureViewFormats.Rgba8Srgb or LightingLookupRg or LightingLookupRgUnorm or
-                         LightingLookupRgb or LightingLookupRgba) &&
-                         allowDepthless && !rectangle =>
+            15 when colorFormat is HostTextureViewFormats.Rgba8Srgb or LightingLookupRg or LightingLookupRgUnorm or
+                        LightingLookupRgb or LightingLookupRgba &&
+                    allowDepthless && !rectangle =>
                 BinaryPrimitives.ReadUInt32LittleEndian(bytes[4..]) == colorFormat &&
                 !bytes[8..36].ContainsAnyExcept((byte)0) && BinaryPrimitives.ReadUInt32LittleEndian(bytes[36..]) == 1,
             15 => colorFormat is HostTextureViewFormats.Rgba8Unorm or HostTextureViewFormats.A8Unorm &&

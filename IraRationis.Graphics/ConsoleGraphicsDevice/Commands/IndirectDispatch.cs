@@ -25,9 +25,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var layout = (CommandSignatureObject*)signature;
+
         if (layout->Count != 1 || layout->Stride < IndirectDispatchSource.Bytes ||
             layout->Stride % sizeof(uint) != 0 || layout->Root != 0 || layout->Nodes != 0 ||
-            *(D3D12_INDIRECT_ARGUMENT_TYPE*)(layout + 1) != D3D12_INDIRECT_ARGUMENT_TYPE.D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH)
+            *(D3D12_INDIRECT_ARGUMENT_TYPE*)(layout + 1)
+            != D3D12_INDIRECT_ARGUMENT_TYPE.D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH)
         {
             return false;
         }
@@ -70,6 +72,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         source = new IndirectDispatchSource(value, resource->Generation, offset, address);
+
         return true;
     }
 

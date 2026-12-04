@@ -74,7 +74,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             fixed (byte* code = shader)
             {
                 var compute = new ComputeDescription { Root = root, Code = code, Size = (nuint)shader.Length };
-                CheckHostResult(CreateComputePipelineCore(&compute, 0, &resultId, &pipeline), "relocation probe pipeline");
+                CheckHostResult(CreateComputePipelineCore(&compute, 0, &resultId, &pipeline),
+                    "relocation probe pipeline");
                 RequireHostObject(pipeline, "relocation probe pipeline");
             }
 
@@ -91,7 +92,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             };
             delegate* unmanaged[Stdcall]<nint, CommandSignatureDescription*, nint, Guid*, nint*, int> createSignature =
                 &CreateCommandSignature;
-            CheckHostResult(createSignature(0, &layout, 0, &signatureId, &signature), "relocation probe command signature");
+            CheckHostResult(createSignature(0, &layout, 0, &signatureId, &signature),
+                "relocation probe command signature");
 
             const int FirstLength = 5;
             const int SecondLength = 4;
@@ -131,7 +133,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             var relocationTable = (ulong)(nuint)relocationTableBytes;
             var bindings = relocation.Bindings;
             RecordRawCoalescingProbeView(heap, compactionTable + compactionBindings.Heap, CompactionProbeHeapBytes);
-            RecordRawCoalescingProbeView(status, compactionTable + compactionBindings.Status, CompactionProbeStatusBytes);
+            RecordRawCoalescingProbeView(status, compactionTable + compactionBindings.Status,
+                CompactionProbeStatusBytes);
             RecordRelocationProbeMoves(moves, compactionTable + compactionBindings.Moves);
             RecordRawCoalescingProbeView(heap, relocationTable + bindings.Heap, CompactionProbeHeapBytes);
             RecordRawCoalescingProbeView(bins, relocationTable + bindings.Bins, RelocationProbeSlabBytes);
@@ -139,15 +142,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             RecordRelocationProbeMoves(moves, relocationTable + bindings.Moves);
 
             const int ScanEnd = RelocationProbeSecondSource + (SecondLength << RelocationProbeUnitShift);
-            const int SplitBias = 2 * RelocationProbeHeaderBytes >> RelocationProbeUnitShift;
+            const int SplitBias = (2 * RelocationProbeHeaderBytes) >> RelocationProbeUnitShift;
             var constants = stackalloc uint[HeapRelocationProgram.ConstantBytes / sizeof(uint)]
             {
                 0, 0, 0, RelocationProbeUnitShift, SplitBias, RelocationProbeHeaderBytes, RelocationProbeArenaStart,
-                ScanEnd, CompactionProbeMoveBytes / HeapRelocationProgram.MoveStride, RelocationProbeSlabBytes / sizeof(uint),
+                ScanEnd, CompactionProbeMoveBytes / HeapRelocationProgram.MoveStride,
+                RelocationProbeSlabBytes / sizeof(uint),
                 RelocationProbeSlabBytes, 0
             };
             var constantAddress = (ulong)(nuint)constants;
-            var cbv = stackalloc uint[3] { (uint)constantAddress, (uint)(constantAddress >> 32), HeapRelocationProgram.ConstantBytes };
+            var cbv = stackalloc uint[3]
+                { (uint)constantAddress, (uint)(constantAddress >> 32), HeapRelocationProgram.ConstantBytes };
             delegate* unmanaged[Stdcall]<nint, uint*, ulong, void> createCbv = &CreateCbv;
             createCbv(0, cbv, compactionTable + compactionBindings.Constants);
             createCbv(0, cbv, relocationTable + bindings.Constants);
@@ -184,8 +189,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             binsWords[4] = 400;
             binsWords[5] = 496;
             var locationUnit = hash == HeapRelocationProgram.VfxStartIndexContainerHash ? sizeof(ushort) : sizeof(byte);
-            locationWords[RelocationProbeFirstLocation / sizeof(uint)] = (uint)(RelocationProbeSecondTarget / locationUnit);
-            locationWords[RelocationProbeSecondLocation / sizeof(uint)] = (uint)(RelocationProbeFirstTarget / locationUnit);
+            locationWords[RelocationProbeFirstLocation / sizeof(uint)] =
+                (uint)(RelocationProbeSecondTarget / locationUnit);
+            locationWords[RelocationProbeSecondLocation / sizeof(uint)] =
+                (uint)(RelocationProbeFirstTarget / locationUnit);
             statusWords[0] = 2;
             statusWords[1] = statusWords[2] = 1;
             movesWords[0] = RelocationProbeSecondSource;
@@ -198,7 +205,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             RequireCompactionProbeOutput(locationAddress, locationWords, "allocation locations");
             RequireCompactionProbeOutput(statusAddress, statusWords, "indirect arguments");
             RequireCompactionProbeOutput(moveAddress, movesWords, "relocation input list");
-            Console.WriteLine($"[graphics-probe] Heap relocation {hash}: indirect dispatch and two exact allocation moves passed.");
+            Console.WriteLine(
+                $"[graphics-probe] Heap relocation {hash}: indirect dispatch and two exact allocation moves passed.");
         }
         finally
         {
@@ -223,7 +231,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             RawCoalescingViewBytes / sizeof(uint));
     }
 
-    private static void PrepareRelocationProbeAllocation(Span<uint> heap, int source, int length, uint tag, int location)
+    private static void PrepareRelocationProbeAllocation(Span<uint> heap, int source, int length, uint tag,
+        int location)
     {
         var header = (source - RelocationProbeHeaderBytes) / sizeof(uint);
         var footer = (source + (length << RelocationProbeUnitShift)) / sizeof(uint);
@@ -251,9 +260,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         expected[304 / sizeof(uint)] = expected[392 / sizeof(uint)] = RemainingTag;
         expected[400 / sizeof(uint)] = expected[488 / sizeof(uint)] = 0x01000005;
         expected[496 / sizeof(uint)] = expected[568 / sizeof(uint)] = 0x02000004;
-        expected.Slice(RelocationProbeSecondSource / sizeof(uint), (secondLength << RelocationProbeUnitShift) / sizeof(uint))
+        expected.Slice(RelocationProbeSecondSource / sizeof(uint),
+                (secondLength << RelocationProbeUnitShift) / sizeof(uint))
             .CopyTo(expected[(RelocationProbeFirstTarget / sizeof(uint))..]);
-        expected.Slice(RelocationProbeFirstSource / sizeof(uint), (firstLength << RelocationProbeUnitShift) / sizeof(uint))
+        expected.Slice(RelocationProbeFirstSource / sizeof(uint),
+                (firstLength << RelocationProbeUnitShift) / sizeof(uint))
             .CopyTo(expected[(RelocationProbeSecondTarget / sizeof(uint))..]);
     }
 }

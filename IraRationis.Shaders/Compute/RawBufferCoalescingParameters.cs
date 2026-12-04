@@ -9,8 +9,13 @@ using System.Buffers.Binary;
 
 namespace IraRationis.Shaders.Compute;
 
-public readonly record struct RawBufferCoalescingParameters(int SizeShift, uint MergeSizeBias, uint HeaderBytes,
-    uint BinOrigin, int BinCount, uint BinBytes)
+public readonly record struct RawBufferCoalescingParameters(
+    int SizeShift,
+    uint MergeSizeBias,
+    uint HeaderBytes,
+    uint BinOrigin,
+    int BinCount,
+    uint BinBytes)
 {
     public const int ConstantBytes = 48;
     public const int MaximumBins = 1024;

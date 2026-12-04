@@ -269,7 +269,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("Invalid block descriptor length admitted.");
         }
 
-        Console.WriteLine("[graphics-probe] Block encoder typed views, storage compatibility, and rejection contracts passed.");
+        Console.WriteLine(
+            "[graphics-probe] Block encoder typed views, storage compatibility, and rejection contracts passed.");
     }
 
     private static void VerifyCapturedBlockEncoderExtentGpu(nint queue, uint width, uint inputMip, uint outputMip,
@@ -570,14 +571,16 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var first = (ExtractBc7Bits(packed, firstPosition, EndpointBits) << 1) | firstParity;
                 var second = (ExtractBc7Bits(packed, firstPosition + EndpointBits, EndpointBits) << 1) | secondParity;
                 var decoded = ((64 - weight) * first + weight * second + 32) >> 6;
-                var expected = component < expectedRgb.Length ? expectedRgb[component] : component switch
-                {
-                    0 => mode == 0 ? 0 : 255,
-                    1 => mode == 0 ? 255 : 0,
-                    2 => 0,
-                    _ when alphaRamp => (mode == 0 ? TexelsPerBlock - 1 - texel : texel) * 17,
-                    _ => 255
-                };
+                var expected = component < expectedRgb.Length
+                    ? expectedRgb[component]
+                    : component switch
+                    {
+                        0 => mode == 0 ? 0 : 255,
+                        1 => mode == 0 ? 255 : 0,
+                        2 => 0,
+                        _ when alphaRamp => (mode == 0 ? TexelsPerBlock - 1 - texel : texel) * 17,
+                        _ => 255
+                    };
                 var tolerance = alphaRamp && component == 3 ? MaximumRampError : MaximumColorError;
 
                 if (Math.Abs(decoded - expected) > tolerance)

@@ -31,7 +31,8 @@ internal readonly ref struct IntegerWorkgroupMemory
 
     public uint ReadDescriptor(ulong table, uint offset)
     {
-        if (table != DescriptorTable || offset % DescriptorSpacing != 0 || offset / DescriptorSpacing >= _buffers.Length)
+        if (table != DescriptorTable || offset % DescriptorSpacing != 0
+                                     || offset / DescriptorSpacing >= _buffers.Length)
         {
             throw new InvalidDataException($"Workgroup descriptor table access at 0x{table:X}+0x{offset:X}.");
         }
@@ -58,7 +59,8 @@ internal readonly ref struct IntegerWorkgroupMemory
         if ((write && !buffer.Writable) || (indexed && buffer.Stride == 0) || offset % sizeof(uint) != 0 ||
             first + (uint)count > (uint)buffer.Words)
         {
-            throw new InvalidDataException($"Workgroup descriptor {descriptor} rejected {count} dwords at 0x{offset:X}.");
+            throw new InvalidDataException(
+                $"Workgroup descriptor {descriptor} rejected {count} dwords at 0x{offset:X}.");
         }
 
         return buffer.Start + (int)first;

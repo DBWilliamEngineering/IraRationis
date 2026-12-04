@@ -9,5 +9,8 @@ using IraRationis.Shaders.Native;
 
 namespace IraRationis.Shaders.Compute.Workgroups;
 
-internal readonly record struct IntegerWorkgroupInstruction(IntegerWorkgroupOperation Operation,
-    Gfx10Instruction Native, uint Literal, int Target);
+internal readonly record struct IntegerWorkgroupInstruction(
+    IntegerWorkgroupOperation Operation,
+    Gfx10Instruction Native,
+    uint Literal,
+    int Target);

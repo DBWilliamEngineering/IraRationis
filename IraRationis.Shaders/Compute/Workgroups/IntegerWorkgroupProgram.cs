@@ -12,7 +12,9 @@ using static IraRationis.Shaders.Compute.Workgroups.IntegerWorkgroupOperation;
 
 namespace IraRationis.Shaders.Compute.Workgroups;
 
-internal sealed class IntegerWorkgroupProgram(IntegerWorkgroupInstruction[] instructions, int vectorRegisters,
+internal sealed class IntegerWorkgroupProgram(
+    IntegerWorkgroupInstruction[] instructions,
+    int vectorRegisters,
     int localWords)
 {
     private const int MaximumCodeBytes = 16 * 1024;
@@ -111,7 +113,7 @@ internal sealed class IntegerWorkgroupProgram(IntegerWorkgroupInstruction[] inst
         {
             Gfx10Encoding.Vop3 when instruction.Opcode != 0x180 =>
                 (instruction.Word0 & 0x0000FF00) == 0 && (instruction.Word1 & 0xF8000000) == 0,
-            Gfx10Encoding.Smem => (instruction.Word1 >> 25) == IntegerWorkgroupWave.NullScalarRegister,
+            Gfx10Encoding.Smem => instruction.Word1 >> 25 == IntegerWorkgroupWave.NullScalarRegister,
             Gfx10Encoding.Ds => (instruction.Word0 & 0x00010000) == 0,
             Gfx10Encoding.Mubuf => (instruction.Word1 & 0x00E00000) == 0,
             _ => true

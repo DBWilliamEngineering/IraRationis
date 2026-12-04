@@ -11,6 +11,13 @@ using TerraFX.Interop.Windows;
 
 namespace IraRationis.Graphics.Drawing.Models;
 
-internal sealed record SeparableFilterDraw(SeparableFilterPipeline Pipeline, PlanarColorTextureBinding Source,
-    uint SourceMip, ColorPassAttachment Target, ulong Taps, ulong Parameters, TextureTransferBackingProof? Backing,
-    D3D12_VIEWPORT Viewport, RECT Scissor);
+internal sealed record SeparableFilterDraw(
+    SeparableFilterPipeline Pipeline,
+    PlanarColorTextureBinding Source,
+    uint SourceMip,
+    ColorPassAttachment Target,
+    ulong Taps,
+    ulong Parameters,
+    TextureTransferBackingProof? Backing,
+    D3D12_VIEWPORT Viewport,
+    RECT Scissor);
