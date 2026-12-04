@@ -31,6 +31,20 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if (args is ["--buffer-store-corpus", var archivePath])
+        {
+            BufferUavLayoutContracts.Run();
+
+            return BufferStoreCorpus.Run(archivePath);
+        }
+
+        if (args is ["--native-compute-graph", var graphArchive, var graphReport])
+        {
+            NativeComputeGraphContracts.Run();
+
+            return NativeComputeGraphCorpus.Run(graphArchive, graphReport);
+        }
+
         if (args is ["--native-pixel-capture", var nativePixelPath])
         {
             const int maximumContainerBytes = 16 * 1024 * 1024;
@@ -100,10 +114,15 @@ internal static class Program
         if (args.Length != 0)
         {
             Console.Error.WriteLine("Usage: IraRationis.Runtime.Tests [--runtime-bridge-only | --planar-color-only | " +
-                                    "--native-pixel-capture <path>]");
+                                    "--native-pixel-capture <path> | --buffer-store-corpus <launch.zip> | " +
+                                    "--native-compute-graph <launch.zip> <report.tsv>]");
 
             return 2;
         }
+
+        BufferUavLayoutContracts.Run();
+
+        NativeComputeGraphContracts.Run();
 
         TestInstructions();
 

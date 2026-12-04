@@ -13,6 +13,7 @@ using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Commands.Models;
 using IraRationis.Graphics.Descriptors.Models;
 using IraRationis.Graphics.Diagnostics.Models;
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Shaders.Compute;
@@ -91,7 +92,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static bool TryResolveCpuBufferView(ulong handle, uint structureStride, uint allowedAdditionalFlags,
-        out CpuBufferView view, DXGI_FORMAT? typedFormat = null)
+        out CpuBufferView view, DXGI_FORMAT? typedFormat = null, uint firstRecordBytes = 0)
     {
         view = default;
 
@@ -118,46 +119,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var description = MemoryMarshal.Read<D3D12_UNORDERED_ACCESS_VIEW_DESC>(bytes);
-        var buffer = description.Anonymous.Buffer;
         var resource = (ResourceObject*)metadata.Resource;
-        var resourceDescription = resource->Description;
-        var raw = structureStride == 0 && !typedFormat.HasValue;
-        var elementBytes = structureStride == 0 ? sizeof(uint) : structureStride;
-        var length = (ulong)buffer.NumElements * elementBytes;
-        var viewFormat = typedFormat ?? (raw ? DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT.DXGI_FORMAT_UNKNOWN);
-        var viewFlags = raw
-            ? D3D12_BUFFER_UAV_FLAGS.D3D12_BUFFER_UAV_FLAG_RAW
-            : D3D12_BUFFER_UAV_FLAGS.D3D12_BUFFER_UAV_FLAG_NONE;
-        const uint UnorderedAccess = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 
-        if (description.Format != viewFormat ||
-            description.ViewDimension != D3D12_UAV_DIMENSION.D3D12_UAV_DIMENSION_BUFFER ||
-            buffer.Flags != viewFlags || buffer.StructureByteStride != structureStride ||
-            buffer.CounterOffsetInBytes != 0 || length is 0 or > MaximumCpuBufferViewBytes ||
-            resource->Generation != metadata.ResourceGeneration || resource->Address == 0 ||
-            resource->HostResource != 0 || resource->HostWriterQueue != 0 ||
-            resourceDescription.Dimension != (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER ||
-            resourceDescription.Format != (uint)DXGI_FORMAT.DXGI_FORMAT_UNKNOWN ||
-            resourceDescription.Layout != (uint)D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_ROW_MAJOR ||
-            (resourceDescription.Flags != UnorderedAccess &&
-             resourceDescription.Flags != (UnorderedAccess | allowedAdditionalFlags)) ||
-            length > resourceDescription.Width
-            || buffer.FirstElement > (resourceDescription.Width - length) / elementBytes)
+        if (resource->Generation != metadata.ResourceGeneration || resource->HostResource != 0 ||
+            resource->HostWriterQueue != 0 ||
+            !CpuBufferUavLayout.TryNormalize(description, resource->Description, resource->Address,
+                structureStride, typedFormat, allowedAdditionalFlags, firstRecordBytes, out var start, out var length))
         {
             return false;
         }
 
-        var offset = buffer.FirstElement * elementBytes;
-
-        if (resource->Address > (ulong)nint.MaxValue - length ||
-            offset > (ulong)nint.MaxValue - length - resource->Address ||
-            (resource->Address & (sizeof(uint) - 1)) != 0)
-        {
-            return false;
-        }
-
-        view = new CpuBufferView(handle, token.Id, metadata.Resource, metadata.ResourceGeneration,
-            resource->Address + offset, (int)length);
+        view = new CpuBufferView(handle, token.Id, metadata.Resource, metadata.ResourceGeneration, start, length);
 
         return true;
     }

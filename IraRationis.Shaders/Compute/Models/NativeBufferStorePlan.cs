@@ -30,13 +30,23 @@ public readonly record struct NativeBufferStorePlan(
         init;
     }
 
+    // Fixed displacement for a single unformatted store. The extent includes the offset;
+    // publication writes only WordsPerStore at this displacement.
+    public uint ByteOffset
+    {
+        get;
+        init;
+    }
+
     public bool TryGetWriteWords(uint groupsX, uint groupsY, uint groupsZ, uint elementCount,
         int viewWords, out int writeWords)
     {
         writeWords = 0;
 
         if (groupsX > MaximumDispatchGroups || groupsY != 1 || groupsZ != 1 ||
-            (!Indexed && groupsX > 1) || viewWords < WordsPerStore)
+            (!Indexed && groupsX > 1) || WordsPerStore is < 1 or > 4 || viewWords < WordsPerStore ||
+            ByteOffset > 4092 || (ByteOffset & (sizeof(uint) - 1)) != 0 ||
+            (ByteOffset != 0 && (Indexed || Typed || Strided)))
         {
             return false;
         }
@@ -68,7 +78,8 @@ public readonly record struct NativeBufferStorePlan(
             return true;
         }
 
-        var words = Indexed ? Math.Min(groupsX * IndexedGroupWidth, elementCount) : (uint)WordsPerStore;
+        var words = Indexed ? Math.Min(groupsX * IndexedGroupWidth, elementCount) :
+            (uint)WordsPerStore + ByteOffset / sizeof(uint);
 
         if (words > viewWords)
         {

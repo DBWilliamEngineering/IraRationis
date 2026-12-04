@@ -48,6 +48,8 @@ public static class NativeBufferStoreCompiler
     private const uint BufferInstruction = 0xE0000000;
     private const uint BufferIndexEnabled = 0x2000;
     private const uint BufferOffsetEnabled = 0x1000;
+    private const uint BufferImmediateOffsetMask = 0xFFF;
+    private const uint MaximumStructureStride = 2048;
     private const uint ScalarMoveRegisterMask = 0x007F0000;
     private const uint MoveInlineCount = 0xBE800305;
     private const int MultiplyLowU32 = 0x169;
@@ -148,7 +150,10 @@ public static class NativeBufferStoreCompiler
 
         plan = new NativeBufferStorePlan(output, indexed, typed, typed ? 1 : words, values[0],
             !typed && words > 1 ? values[1] : 0, !typed && words > 2 ? values[2] : 0,
-            !typed && words > 3 ? values[3] : 0);
+            !typed && words > 3 ? values[3] : 0)
+        {
+            ByteOffset = instructions[^2].Word0 & BufferImmediateOffsetMask
+        };
 
         return true;
     }
@@ -176,8 +181,11 @@ public static class NativeBufferStoreCompiler
             if (output is not
                 {
                     Kind: UnorderedAccessKind, RootKind: BufferTableKind, TableDword: 0, DescriptorDwords: 4,
-                    UserData: TableUserDataRegister, Slot: TableRootSlot, ShapeOrStride: 1 or sizeof(uint)
+                    UserData: TableUserDataRegister, Slot: TableRootSlot
                 } ||
+                (indexed && output.ShapeOrStride is not (1 or sizeof(uint))) ||
+                (output.ShapeOrStride != 1 && (output.ShapeOrStride is < sizeof(uint) or > MaximumStructureStride ||
+                                               (output.ShapeOrStride & (sizeof(uint) - 1)) != 0)) ||
                 !MatchesRoot(output, roots[0]))
             {
                 return false;
@@ -423,6 +431,7 @@ public static class NativeBufferStoreCompiler
 
         var store = instructions[^1];
         var expectedAddressFlags = indexed ? BufferIndexEnabled : 0U;
+        var byteOffset = store.Word0 & BufferImmediateOffsetMask;
 
         firstRegister = (int)((store.Word1 >> 8) & VectorRegisterMask);
         typed = store.Opcode == FormattedStoreFour && output.ShapeOrStride == sizeof(uint);
@@ -439,10 +448,13 @@ public static class NativeBufferStoreCompiler
             };
 
         if (!descriptorReady || store is not { Encoding: Gfx10Encoding.Mubuf, Bytes: 8 } ||
-            store.Word0 != (BufferInstruction | ((uint)store.Opcode << BufferOpcodeShift) | expectedAddressFlags) ||
+            (store.Word0 & ~BufferImmediateOffsetMask) !=
+            (BufferInstruction | ((uint)store.Opcode << BufferOpcodeShift) | expectedAddressFlags) ||
             (store.Word1 & VectorRegisterMask) != indexRegister || store.Word1 >> 24 != InlineZero ||
-            ((store.Word1 >> 16) & VectorRegisterMask) * 4 != descriptorRegister ||
-            (!typed && (indexed || output.ShapeOrStride != 1)) || words == 0 ||
+            ((store.Word1 >> 16) & VectorRegisterMask) * 4 != descriptorRegister || words == 0 ||
+            (byteOffset & (sizeof(uint) - 1)) != 0 || ((typed || indexed) && byteOffset != 0) ||
+            (!typed && (indexed || (output.ShapeOrStride != 1 &&
+                                    byteOffset + (uint)words * sizeof(uint) > output.ShapeOrStride))) ||
             firstRegister + words > registers.Length)
         {
             return false;

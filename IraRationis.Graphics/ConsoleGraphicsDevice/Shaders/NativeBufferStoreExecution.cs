@@ -12,6 +12,7 @@ using System.Runtime.InteropServices;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Commands.Models;
 using IraRationis.Graphics.Descriptors.Models;
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.RootSignatures;
 using IraRationis.Graphics.Shaders.Models;
@@ -97,7 +98,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!TryResolveNativeBufferStoreTarget(handle, plan, out var view))
         {
-            return RejectColorLutDispatch("native buffer store UAV format, extent, resource or placed view");
+            return RejectColorLutDispatch($"native buffer store UAV refused: shader={pipeline.Hash}; " +
+                                          $"typed={plan.Typed}; indexed={plan.Indexed}; strided={plan.Strided}; " +
+                                          $"nativeStride={plan.Output.ShapeOrStride}; offset={plan.ByteOffset}; " +
+                                          $"{DescribeBufferStoreUav(handle)}");
         }
 
         if (!plan.TryGetWriteWords(groupsX, groupsY, groupsZ, count, view.Bytes / sizeof(uint), out var words))
@@ -151,9 +155,43 @@ public static unsafe partial class ConsoleGraphicsDevice
         out CpuBufferView view)
     {
         var typedFormat = plan.Typed ? DXGI_FORMAT.DXGI_FORMAT_R32_UINT : (DXGI_FORMAT?)null;
+        var scalarRaw = !plan.Typed && !plan.Indexed && !plan.Strided;
+        var structureStride = scalarRaw && plan.Output.ShapeOrStride != 1 ? plan.Output.ShapeOrStride : 0U;
+        var firstRecordBytes = scalarRaw ? plan.ByteOffset + (uint)plan.WordsPerStore * sizeof(uint) : 0U;
 
-        return TryResolveCpuBufferView(handle, 0, ObservedCpuUavAdditionalFlag, out view, typedFormat) ||
-               TryResolvePlacedBufferStoreTarget(handle, plan.Typed, out view);
+        return TryResolveCpuBufferView(handle, structureStride, ObservedCpuUavAdditionalFlag, out view,
+                   typedFormat, firstRecordBytes) ||
+               TryResolvePlacedBufferStoreTarget(handle, plan.Typed, out view, structureStride, firstRecordBytes);
+    }
+
+    // Refusal-only diagnostics: preserve the live token and view shape for every failed dispatch,
+    // including concurrent failures after the first full capture has already been taken.
+    private static string DescribeBufferStoreUav(ulong handle)
+    {
+        if (!TryReadMappingRecord(handle, out DescriptorToken token) || token.Tag != DescriptorTag)
+        {
+            return $"handle=0x{handle:X}; invalid token";
+        }
+
+        DescriptorMetadata? metadata;
+
+        lock (DescriptorGate)
+        {
+            _ = DescriptorRecords.TryGetValue(token.Id, out metadata);
+        }
+
+        if (metadata is not { Description: { Length: >= RawCoalescingViewBytes } bytes })
+        {
+            return $"handle=0x{handle:X}; token={token.Id}; kind={token.Kind}; metadata unavailable";
+        }
+
+        var descriptor = MemoryMarshal.Read<D3D12_UNORDERED_ACCESS_VIEW_DESC>(bytes);
+        var buffer = descriptor.Anonymous.Buffer;
+
+        return $"handle=0x{handle:X}; token={token.Id}; kind={token.Kind}; resource=0x{metadata.Resource:X}; " +
+               $"generation={metadata.ResourceGeneration}; format={descriptor.Format}; dimension={descriptor.ViewDimension}; " +
+               $"first={buffer.FirstElement}; elements={buffer.NumElements}; stride={buffer.StructureByteStride}; " +
+               $"flags={buffer.Flags}; counterOffset={buffer.CounterOffsetInBytes}; counter=0x{metadata.Counter:X}";
     }
 
     private static bool IsBufferStoreCommandList(uint listType)
@@ -162,7 +200,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                listType == (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_COMPUTE;
     }
 
-    private static bool TryResolvePlacedBufferStoreTarget(ulong handle, bool typed, out CpuBufferView view)
+    private static bool TryResolvePlacedBufferStoreTarget(ulong handle, bool typed, out CpuBufferView view,
+        uint structureStride = 0, uint firstRecordBytes = 0)
     {
         view = default;
 
@@ -190,34 +229,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var uav = MemoryMarshal.Read<D3D12_UNORDERED_ACCESS_VIEW_DESC>(description);
-        var buffer = uav.Anonymous.Buffer;
         var resource = MemoryMarshal.Read<ResourceDescription>(backing);
         var address = BinaryPrimitives.ReadUInt64LittleEndian(description.AsSpan(PlacedBufferStoreAddressOffset));
-        var length = (ulong)buffer.NumElements * sizeof(uint);
-        var expectedFormat = typed ? DXGI_FORMAT.DXGI_FORMAT_R32_UINT : DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS;
-        var expectedFlags = typed
-            ? D3D12_BUFFER_UAV_FLAGS.D3D12_BUFFER_UAV_FLAG_NONE
-            : D3D12_BUFFER_UAV_FLAGS.D3D12_BUFFER_UAV_FLAG_RAW;
-        const uint unorderedAccess = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        var format = typed ? DXGI_FORMAT.DXGI_FORMAT_R32_UINT : (DXGI_FORMAT?)null;
 
-        if (uav.Format != expectedFormat || uav.ViewDimension != D3D12_UAV_DIMENSION.D3D12_UAV_DIMENSION_BUFFER ||
-            buffer.Flags != expectedFlags || buffer.StructureByteStride != 0 || buffer.CounterOffsetInBytes != 0 ||
-            length is 0 or > MaximumCpuBufferViewBytes ||
-            resource.Dimension != (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER ||
-            resource.Format != (uint)DXGI_FORMAT.DXGI_FORMAT_UNKNOWN ||
-            resource.Layout != (uint)D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_ROW_MAJOR ||
-            resource.Height != 1 || resource.DepthOrArraySize != 1 || resource.MipLevels != 1 ||
-            resource.SampleCount != 1 || resource.SampleQuality != 0 ||
-            (resource.Flags != unorderedAccess && resource.Flags != (unorderedAccess | ObservedCpuUavAdditionalFlag)) ||
-            length > resource.Width || buffer.FirstElement > (resource.Width - length) / sizeof(uint) ||
-            address == 0 || (address & (sizeof(uint) - 1)) != 0 || address > (ulong)nint.MaxValue ||
-            resource.Width > (ulong)nint.MaxValue - address)
+        if (!CpuBufferUavLayout.TryNormalize(uav, resource, address, structureStride, format,
+                ObservedCpuUavAdditionalFlag, firstRecordBytes, out var start, out var length))
         {
             return false;
         }
 
-        var offset = buffer.FirstElement * sizeof(uint);
-        view = new CpuBufferView(handle, token.Id, 0, 0, address + offset, (int)length);
+        view = new CpuBufferView(handle, token.Id, 0, 0, start, length);
 
         return true;
     }
@@ -349,7 +371,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
             else
             {
-                WriteGuestBufferWords(view.Address, words[..operation.WordCount]);
+                // WordCount covers the proved prefix extent, including an untouched offset.
+                // Only the actual store words are published; no padding or intervening bytes change.
+                WriteGuestBufferWords(view.Address + plan.ByteOffset, words[..plan.WordsPerStore]);
             }
 
             return;

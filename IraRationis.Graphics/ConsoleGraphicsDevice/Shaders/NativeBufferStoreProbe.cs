@@ -89,6 +89,24 @@ public static unsafe partial class ConsoleGraphicsDevice
             1, null, [0, 0, 0, 0]);
         VerifyNativeBufferStoreFixture(queue, allocator, scalarRoot, dispatchArgs, DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS,
             1, null, [0, 1, 1]);
+        VerifyNativeBufferStoreFixture(queue, allocator, scalarRoot, dispatchArgs, DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
+            1, null, [0, 1, 1], structureStride: 32);
+        VerifyNativeBufferStoreFixture(queue, allocator, scalarRoot, dispatchArgs, DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
+            1, null, [0, 1, 1], structureStride: 56);
+
+        VerifyOptionalOffsetStore("F5E65C068570E1E961786221F37D966C4E9C26A8F601DEB4FBE0DEFF603BA4E5.cdxil", 64);
+        VerifyOptionalOffsetStore("558A02972F49A3BFE3957EA68F8E5E423DCA5785E9B8A50EBA6F032864418668.cdxil", 56);
+
+        void VerifyOptionalOffsetStore(string name, uint stride)
+        {
+            if (File.Exists(Path.Combine(fixtureDirectory, name)))
+            {
+                var shader = ReadBufferStoreProbeFile(fixtureDirectory, name,
+                    NativeBufferStoreCompiler.MaximumContainerBytes);
+                VerifyNativeBufferStoreFixture(queue, allocator, scalarRoot, shader, DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
+                    1, null, [1], structureStride: stride, byteOffset: 12);
+            }
+        }
 
         // Optional local inventory fixture; no captured shader data is distributed with IRX.
         const string stridedName = "3BE4277983981CFD5B4FDD05505CF44E3A91B7149BE735FC2F0243E4CB212926.cdxil";
@@ -197,7 +215,31 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("Placed UAV structural resolution contract failed.");
         }
 
-        Console.WriteLine("[graphics-probe] Placed buffer UAV structural contract passed (no backing publication).");
+        foreach (var stride in new uint[] { 16, 32, 56, 64, 128 })
+        {
+            descriptor.Format = DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
+            descriptor.Anonymous.Buffer.StructureByteStride = stride;
+            descriptor.Anonymous.Buffer.FirstElement = 1;
+            descriptor.Anonymous.Buffer.NumElements = 2;
+            MemoryMarshal.Write(bytes, in descriptor);
+
+            fixed (byte* placedView = bytes)
+            {
+                RecordDescriptor(PlacedBufferStoreUavKind, 0, handle, 0, 0, (uint*)placedView,
+                    PlacedBufferStoreViewBytes / sizeof(uint), (uint*)&resource,
+                    PlacedBufferStoreResourceBytes / sizeof(uint));
+            }
+
+            if (!TryResolvePlacedBufferStoreTarget(handle, false, out resolved, firstRecordBytes: 12) ||
+                resolved.Address != address + stride || resolved.Bytes != 2 * stride ||
+                TryResolvePlacedBufferStoreTarget(handle, false, out _) ||
+                TryResolvePlacedBufferStoreTarget(handle, false, out _, stride, stride + sizeof(uint)))
+            {
+                throw new InvalidOperationException("Placed structured UAV range contract failed.");
+            }
+        }
+
+        Console.WriteLine("[graphics-probe] Placed typed and structured UAV contracts passed (no backing publication).");
     }
 
     private static byte[] ReadBufferStoreProbeFile(string directory, string name, int maximumBytes)
@@ -263,7 +305,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void VerifyNativeBufferStoreFixture(nint queue, nint allocator, byte[] rootBytes, byte[] shader,
-        DXGI_FORMAT format, uint groups, uint? count, ReadOnlySpan<uint> literalWords, bool strided = false)
+        DXGI_FORMAT format, uint groups, uint? count, ReadOnlySpan<uint> literalWords, bool strided = false,
+        uint structureStride = 0, uint byteOffset = 0)
     {
         nint resource = 0, root = 0, pipeline = 0, list = 0;
 
@@ -309,7 +352,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             };
 
             view.Anonymous.Buffer.FirstElement = BufferStoreProbeFirstElement;
-            view.Anonymous.Buffer.NumElements = strided
+            view.Anonymous.Buffer.StructureByteStride = structureStride;
+            view.Anonymous.Buffer.NumElements = structureStride != 0 ? 1 : strided
                 ? (groups * NativeBufferStorePlan.IndexedGroupWidth - 1) * (count!.Value / sizeof(uint)) +
                   (uint)literalWords.Length + 1
                 : count.HasValue
@@ -375,7 +419,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
             else
             {
-                literalWords.CopyTo(expected[BufferStoreProbeFirstElement..]);
+                var elementWords = structureStride == 0 ? 1 : (int)(structureStride / sizeof(uint));
+                var offset = BufferStoreProbeFirstElement * elementWords + (int)(byteOffset / sizeof(uint));
+                literalWords.CopyTo(expected[offset..]);
             }
 
             delegate* unmanaged[Stdcall]<nint, int> close = &CloseList;

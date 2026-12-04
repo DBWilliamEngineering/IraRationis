@@ -9,7 +9,7 @@ namespace IraRationis.Shaders.Native;
 
 public static class Gfx10ControlFlow
 {
-    public const int DecoderVersion = 2;
+    public const int DecoderVersion = 3;
     private const int MaxCodeBytes = 16 * 1024 * 1024;
     private const int MaxInstructions = 262144;
 
@@ -354,7 +354,7 @@ public static class Gfx10ControlFlow
     }
 
     // RDNA2 getpc yields the next instruction address. Only accept a complete, adjacent
-    // 64-bit PC + signed literal addition using the carry from the low dword. No guessed
+    // 64-bit PC-relative arithmetic using the carry or borrow from the low dword. No guessed
     // targets, no unresolved call/return pairs, and no alternate entry into the sequence.
     private static bool TryResolvePcRelativeJump(Gfx10Instruction jump,
         IReadOnlyDictionary<int, Gfx10Instruction> byEnd, int codeBytes, HashSet<int> protectedEntries, out int target)
@@ -368,18 +368,36 @@ public static class Gfx10ControlFlow
             !byEnd.TryGetValue(low.Offset, out var getpc) ||
             getpc.Encoding != Gfx10Encoding.Sop1 || getpc.Opcode != 0x1f || getpc.Bytes != 4 ||
             ((getpc.Word0 >> 16) & 127U) != pair || getpc.Flow != Gfx10Flow.Next ||
-            low.Encoding != Gfx10Encoding.Sop2 || low.Opcode != 0 || low.Bytes != 8 || low.Flow != Gfx10Flow.Next ||
+            low.Encoding != Gfx10Encoding.Sop2 || low.Bytes != 8 || low.Flow != Gfx10Flow.Next ||
             ((low.Word0 >> 16) & 127U) != pair || (low.Word0 & 255U) != pair || ((low.Word0 >> 8) & 255U) != 255 ||
-            high.Encoding != Gfx10Encoding.Sop2 || high.Opcode != 4 || high.Bytes != 4 || high.Flow != Gfx10Flow.Next ||
+            high.Encoding != Gfx10Encoding.Sop2 || high.Bytes != 4 || high.Flow != Gfx10Flow.Next ||
             ((high.Word0 >> 16) & 127U) != pair + 1 || (high.Word0 & 255U) != pair + 1)
         {
             return false;
         }
 
-        var delta = unchecked((int)low.Word1);
-        var expectedHigh = delta < 0 ? 193U : 128U;
+        const uint InlineZero = 128;
+        const uint InlineMinusOne = 193;
+        var highSource = (high.Word0 >> 8) & 255U;
+        long delta;
 
-        if (((high.Word0 >> 8) & 255U) != expectedHigh)
+        if (low.Opcode == 0 && high.Opcode == 4)
+        {
+            // S_ADD_U32 / S_ADDC_U32: signed 32-bit displacement, sign-extended.
+            delta = unchecked((int)low.Word1);
+
+            if (highSource != (delta < 0 ? InlineMinusOne : InlineZero))
+            {
+                return false;
+            }
+        }
+        else if (low.Opcode == 1 && high.Opcode == 5 && highSource == InlineZero)
+        {
+            // S_SUB_U32 / S_SUBB_U32: unsigned literal magnitude, full 64-bit borrow.
+            // Widen before negating; 0x80000000 and larger are not positive jumps.
+            delta = -(long)low.Word1;
+        }
+        else
         {
             return false;
         }
