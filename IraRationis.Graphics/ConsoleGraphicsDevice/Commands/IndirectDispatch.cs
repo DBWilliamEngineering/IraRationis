@@ -1,0 +1,105 @@
+/*
+ * @file IndirectDispatch.cs
+ * @description Resolves supported indirect dispatch packets against CPU-backed argument resources.
+ * @author Damon William
+ * @date 2026-12-03
+ */
+
+using System.Runtime.InteropServices;
+using IraRationis.Graphics.Commands.Models;
+using IraRationis.Graphics.Resources.Models;
+using IraRationis.Graphics.Shaders.Models;
+using IraRationis.Shaders.Compute;
+using TerraFX.Interop.DirectX;
+
+namespace IraRationis.Graphics.ConsoleGraphicsDevice;
+
+public static unsafe partial class ConsoleGraphicsDevice
+{
+    private static bool TryRecordIndirectDispatch(nint list, nint signature, uint max, nint arguments, ulong offset,
+        nint count, ulong countOffset)
+    {
+        if (max != 1 || count != 0 || countOffset != 0 || !IsCommandSignature(signature))
+        {
+            return false;
+        }
+
+        var layout = (CommandSignatureObject*)signature;
+        if (layout->Count != 1 || layout->Stride < IndirectDispatchSource.Bytes ||
+            layout->Stride % sizeof(uint) != 0 || layout->Root != 0 || layout->Nodes != 0 ||
+            *(D3D12_INDIRECT_ARGUMENT_TYPE*)(layout + 1) != D3D12_INDIRECT_ARGUMENT_TYPE.D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH)
+        {
+            return false;
+        }
+
+        var state = StateFor(list);
+        ComputePipelineState? pipeline;
+
+        lock (PipelineGate)
+        {
+            _ = ComputePipelines.TryGetValue(state.Pipeline, out pipeline);
+        }
+
+        if (pipeline is null || !HeapRelocationProgram.IsSupportedContainer(pipeline.Hash) ||
+            !TryResolveIndirectDispatchSource(arguments, offset, layout->Stride, out var source))
+        {
+            return false;
+        }
+
+        return TryRecordHeapRelocation(list, state, pipeline, 0, 1, 1, 0, source);
+    }
+
+    private static bool TryResolveIndirectDispatchSource(nint value, ulong offset, uint bytes,
+        out IndirectDispatchSource source)
+    {
+        source = default;
+
+        if (offset % sizeof(uint) != 0 || !BufferAddress(value, offset, bytes, out var address) ||
+            address > (ulong)nint.MaxValue - bytes || address % sizeof(uint) != 0 ||
+            !DescriptorRange(address, bytes, false))
+        {
+            return false;
+        }
+
+        var resource = (ResourceObject*)value;
+
+        if (resource->Description.Layout != (uint)D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_ROW_MAJOR ||
+            resource->HostWriterQueue != 0)
+        {
+            return false;
+        }
+
+        source = new IndirectDispatchSource(value, resource->Generation, offset, address);
+        return true;
+    }
+
+    private static uint ReadRelocationGroupCount(HeapRelocationBoundary operation)
+    {
+        if (operation.Indirect is not { } source)
+        {
+            return operation.DirectGroupCount;
+        }
+
+        Span<uint> dimensions = stackalloc uint[IndirectDispatchSource.Bytes / sizeof(uint)];
+
+        if (!TryResolveIndirectDispatchSource(source.Resource, source.Offset, IndirectDispatchSource.Bytes,
+                out var current) || current != source ||
+            !TryReadGuestMemory(source.Address, MemoryMarshal.AsBytes(dimensions)))
+        {
+            throw new InvalidOperationException("Indirect dispatch argument backing changed before submission.");
+        }
+
+        if (dimensions.Contains(0U))
+        {
+            return 0;
+        }
+
+        if (dimensions[1] != 1 || dimensions[2] != 1)
+        {
+            throw new InvalidDataException(
+                $"Heap relocation requires a one-dimensional dispatch. Read {dimensions[0]}x{dimensions[1]}x{dimensions[2]}.");
+        }
+
+        return dimensions[0];
+    }
+}

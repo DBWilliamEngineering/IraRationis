@@ -43,7 +43,7 @@ The December 2 diagnostic run completed the mesh submissions, three chained wave
 
 An earlier December 3 capture completed the atlas and chained mip work, then reached a fullscreen lighting lookup. IRX now translates that lookup and supports its packed floating-point render target, shader view, and same-format copy. [Lighting lookup investigation](docs/architecture.md#procedural-lighting-lookup)
 
-The later December 3 launch stopped at a BC7 compute dispatch that requested a linear RGBA8 view. The development build accepts compatible linear and sRGB views for the verified encoder. GPU readback passed for the captured mip 3 geometry and for ordered dispatch and compressed copies through the final 1×1 mip. Title progression is pending replay. [BC7 validation](docs/architecture.md#bc7-input-views-and-block-copies)
+The December 3 22:12 launch recorded raw-buffer coalescing and reached the following heap compaction dispatch. IRX now executes both captured compaction variants through a bounded C# wave64 workgroup and publishes the heap tags, relocation list and status in submission order. The Native AOT graphics probe verified those outputs with authored buffers. [Heap compaction](docs/architecture.md#heap-compaction)
 
 The validated playback baseline is 27.58 FPS during the 30 FPS logo and about 192 kB/s of accepted PCM. The next milestone is an interactive main menu with continuous intro audio, correct textures and a reproducible transition from the initial settings. The prototype now includes an opt-in EntityMask color-clear and depth-copy path. Its captured pipeline match and authored GPU readbacks are the next validation targets.
 

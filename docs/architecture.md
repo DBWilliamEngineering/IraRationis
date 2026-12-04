@@ -108,6 +108,20 @@ The next validation run showed that a persisted driver pipeline blob could load 
 
 Point `IRX_BC7_PROBE_SHADER` at the local captured container and run `irx graphics-probe`. Midrange RGB and alpha checks cover both input formats and both shader output modes. When the matching `root-<sha256>.bin` is beside the shader, the probe also records the normal guest dispatch and copy on one list. It checks the completed writer and decodes the copied BC7 blocks from GPU readback. The fixture uses authored textures and owned allocations. A title capture is still required to evaluate mapped backing, scene pixels, and frame timing.
 
+### Raw-buffer coalescing
+
+The December 3 21:34 capture reached a workgroup of sixteen 64-lane waves that reads a bin table, scans adjacent records, and merges records across bin boundaries. Each merge updates the packed header and footer. The live constants supply the header size, payload shift, bin origin, bin width, and active bin count. The inventory contains two verified variants with different binding registers and equivalent instructions. [AMD RDNA 2 instruction reference](https://gpuopen.com/download/rdna2-shader-instruction-set-architecture.pdf)
+
+IRX resolves the two raw UAV views and revalidates their resource generations and backing through ordered submission. The records remain CPU-authoritative for this path. The C# implementation stages the writes, checks that lanes in the same phase can execute independently, and publishes only the written record ranges and active bin prefix. The captured root and shader can be replayed against authored buffers by setting `IRX_RAW_COALESCING_PROBE_SHADER` and placing the matching `root-<sha256>.bin` beside the container.
+
+### Heap compaction
+
+The captured compaction dispatch finds free spans and live allocations, claims space through LDS atomics, writes allocation tags, then emits source and destination offsets to a structured UAV. Its status UAV contains the move count followed by two control dwords. The 22:12 trace binds a raw heap UAV, a raw status UAV, an eight-byte structured move UAV and a 48-byte CBV. Two programs in the inventory share the algorithm and table offsets while using different resource registers.
+
+`HeapCompactionProgram` verifies the native instruction and binding metadata. The workgroup backend decodes scalar and vector operations once and advances two wave64 states through the same group barriers. It resolves scalar descriptor loads to staged ranges and serializes contested LDS atomics in ascending lane order. Running time scales with the instructions executed, active lane operations and number of dirty words. CPU-backed execution is admitted for these verified kernels after checking buffer extents, resource generations and physical aliasing. The submission path snapshots live data and publishes dirty ranges in guest queue order. [AMD RDNA 2 instruction reference](https://gpuopen.com/download/rdna2-shader-instruction-set-architecture.pdf)
+
+Set `IRX_HEAP_COMPACTION_PROBE_SHADER` to a captured container with the matching `root-<sha256>.bin` beside it and run `irx graphics-probe`. The probe compares authored heap metadata, status and relocation records byte for byte. In a title run, `IRX-HEAP-COMPACTION RECORDED` confirms descriptor admission and `IRX-HEAP-COMPACTION COMPLETED` confirms publication. Assess the frames that follow to establish visible progress.
+
 Mandy's shader study provides a reference for pairing native programs with their pipeline records and for handling stage inputs that require signature evidence. Verify IRX's corresponding stages with GPU execution and readback after host compilation, then measure frame times in the title. [Mandy shader library study](https://github.com/ProjectLeonida/mandy/blob/main/docs/shader_library.md)
 
 ### Color atlas material admission

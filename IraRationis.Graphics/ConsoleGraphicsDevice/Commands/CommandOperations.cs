@@ -442,6 +442,62 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void ExecuteDeferredCopy(DeferredCopy copy, nint queue = 0)
     {
+        if (copy.HeapRelocation is { } relocation)
+        {
+            try
+            {
+                ExecuteHeapRelocation(queue, relocation);
+            }
+            catch (Exception exception)
+            {
+                Environment.FailFast($"[graphics] IRX-HEAP-RELOCATION submission refused: {exception.Message}", exception);
+            }
+
+            return;
+        }
+
+        if (copy.HeapCompaction is { } compaction)
+        {
+            try
+            {
+                ExecuteHeapCompaction(queue, compaction);
+            }
+            catch (Exception exception)
+            {
+                Environment.FailFast($"[graphics] IRX-HEAP-COMPACTION submission refused: {exception.Message}", exception);
+            }
+
+            return;
+        }
+
+        if (copy.RawBufferCoalescing is { } coalescing)
+        {
+            try
+            {
+                ExecuteRawBufferCoalescing(queue, coalescing);
+            }
+            catch (Exception exception)
+            {
+                Environment.FailFast($"[graphics] IRX-RAW-COALESCE submission refused: {exception.Message}", exception);
+            }
+
+            return;
+        }
+
+        if (copy.BufferInitialization is { } initialization)
+        {
+            try
+            {
+                ExecuteNativeBufferInitialization(queue, initialization);
+            }
+            catch (Exception exception)
+            {
+                Environment.FailFast($"[graphics] IRX-BUFFER-INIT submission refused: {exception.Message}", exception);
+            }
+
+            return;
+        }
+
         if (copy.LightingLookup is { } lighting)
         {
             try
@@ -837,6 +893,12 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void IndirectGuest(nint self, nint signature, uint max, nint arguments, ulong offset, nint count,
         ulong countOffset)
     {
+        if (TryRecordIndirectDispatch(self, signature, max, arguments, offset, count, countOffset))
+        {
+            return;
+        }
+
+        CaptureIndirectCommand(self, signature, max, arguments, offset, count, countOffset);
         IncompleteOperation(self, "ExecuteIndirect", "translated command signatures and pipeline execution");
     }
 

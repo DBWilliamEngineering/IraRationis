@@ -366,8 +366,28 @@ public static unsafe partial class ConsoleGraphicsDevice
             return TryRecordCurveLutCompute(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
         }
 
+        if (RawBufferCoalescingCompiler.IsSupportedContainer(metadata.Hash))
+        {
+            return TryRecordRawBufferCoalescing(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
+        }
+
+        if (HeapCompactionProgram.IsSupportedContainer(metadata.Hash))
+        {
+            return TryRecordHeapCompaction(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
+        }
+
+        if (HeapRelocationProgram.IsSupportedContainer(metadata.Hash))
+        {
+            return TryRecordHeapRelocation(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags);
+        }
+
         if (metadata.Hash != Rdna2ColorLutCompiler.ContainerHash)
         {
+            if (TryRecordNativeBufferInitialization(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags))
+            {
+                return true;
+            }
+
             return RejectColorLutDispatch(
                 $"unsupported compute SHA256={metadata.Hash}; groups={coordinateX}x{coordinateY}x{coordinateZ}; flags=0x{flags:X}");
         }

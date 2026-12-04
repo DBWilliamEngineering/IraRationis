@@ -18,4 +18,8 @@ internal readonly record struct DeferredCopy(
     DecorationAtlasDraw? DecorationAtlas = null,
     CapturedBlockEncoderBoundary? BlockEncoder = null,
     RegionSampleBoundary? RegionSample = null,
-    LightingLookupDraw? LightingLookup = null);
+    LightingLookupDraw? LightingLookup = null,
+    NativeBufferInitializationBoundary? BufferInitialization = null,
+    RawBufferCoalescingBoundary? RawBufferCoalescing = null,
+    HeapCompactionBoundary? HeapCompaction = null,
+    HeapRelocationBoundary? HeapRelocation = null);

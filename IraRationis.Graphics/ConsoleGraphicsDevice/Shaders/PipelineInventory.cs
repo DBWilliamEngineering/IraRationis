@@ -130,6 +130,21 @@ public static partial class ConsoleGraphicsDevice
     {
         if (kind == "compute")
         {
+            if (rootHash == HeapRelocationProgram.RootHash && HeapRelocationProgram.IsSupportedContainer(hash))
+            {
+                return "heap-relocation-workgroup";
+            }
+
+            if (rootHash == HeapCompactionProgram.RootHash && HeapCompactionProgram.IsSupportedContainer(hash))
+            {
+                return "heap-compaction-workgroup";
+            }
+
+            if (RawBufferCoalescingCompiler.IsSupportedContainer(hash) && rootHash == RawBufferCoalescingCompiler.RootHash)
+            {
+                return "raw-buffer-coalescing";
+            }
+
             if (rootHash == CapturedBlockEncoderCompiler.RootHash)
             {
                 switch (hash)

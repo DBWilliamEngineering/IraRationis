@@ -32,7 +32,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     // Capture the first unsupported dispatch, before FailFast. No guest buffer
     // contents are read. Optional captures contain retained shader/root blobs
     // and descriptor metadata, never the buffers or textures they reference.
-    private static void CaptureCompute(nint self, uint coordinateX, uint coordinateY, uint coordinateZ,
+    private static void CaptureCompute(nint self, uint? coordinateX, uint? coordinateY, uint? coordinateZ,
         uint? flags = null)
     {
         if (Interlocked.CompareExchange(ref _computeEvidenceCaptured, 1, 0) != 0)
@@ -46,10 +46,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             var state = StateFor(self);
+            var groups = coordinateX.HasValue ? $"{coordinateX},{coordinateY},{coordinateZ}" : "indirect";
 
             report.WriteLine(
                 $"[graphics] IRX-GFX-COMPUTE-R16.1: "
-                + $"groups={coordinateX},{coordinateY},{coordinateZ}; flags={flags?.ToString("X") ?? "none"}; "
+                + $"groups={groups}; flags={flags?.ToString("X") ?? "none"}; "
                 + $"listType={*(uint*)(self + 0x10)}; priorBoundaries={state.MemoryBoundaries.Count}.");
 
             ComputePipelineState? pipeline;

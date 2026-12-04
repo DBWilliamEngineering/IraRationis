@@ -159,6 +159,7 @@ internal static class Program
         Rdna2EntryPreludeTests.Run();
         StencilMaskedDilationTests.Run();
         WaveMipReductionTests.Run();
+        RawBufferCoalescingContracts.Run();
         SparseColorOutputLayoutTests.Run();
         DecorationMaterialFamilyContracts.Run();
         DecorationBlendContracts.Run();
