@@ -118,11 +118,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void ReserveGpuWritableBacking(ResourceObject* resource, ulong bytes, bool force = false)
     {
         // A successful GPU copy may write a texture without RTV/UAV/DSV creation flags.
-        if (!force && ((resource->Description.Flags & 7U) == 0 || IsColorLutCpuTextureShape(resource->Description)))
-        {
-            return;
-        }
-
+        var reserveVirtual = force || ((resource->Description.Flags & 7U) != 0 &&
+                                       !IsColorLutCpuTextureShape(resource->Description));
         var address = resource->Address;
         var added = false;
 
@@ -130,6 +127,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             try
             {
+                // A host allocation can later be a copy destination even without write flags.
+                // The new placed-buffer exclusion is deliberately broader than the old CPU-upload policy.
+                ObserveMappedGpuReservation(address, bytes);
+
+                if (!reserveVirtual)
+                {
+                    return;
+                }
+
                 added = GpuWritableBackings.TryAdd(address, bytes);
 
                 if (!added)
@@ -140,6 +146,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             catch (OutOfMemoryException)
             {
                 _gpuWritableBackingHistoryIncomplete = true;
+                _mappedGpuReservationHistoryIncomplete = true;
             }
         }
 
@@ -1246,23 +1253,19 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        if (BlockCopyPolicy.IsCompressed(description.Format))
+        var compressed = BlockCopyPolicy.IsCompressed(description.Format);
+
+        if (compressed)
         {
-            if (!ResourceFootprint(description, out var footprint))
+            var authority = AssessCpuTextureFallbackAuthority(resource, out var bytes, out var overlap);
+
+            if (authority != CpuTextureAuthority.Available)
             {
+                Console.Error.WriteLine($"[graphics] compressed CPU upload refused: authority={authority}; " +
+                                        $"generation={resource->Generation}; address=0x{resource->Address:X}; " +
+                                        $"bytes={bytes}; historicalRange=[0x{overlap.Start:X},0x{overlap.End:X}).");
+
                 return false;
-            }
-
-            lock (GpuWritableBackingGate)
-            {
-                if (_gpuWritableBackingHistoryIncomplete
-                    || HasGpuWritableBackingOverlap(resource->Address, footprint.Size))
-                {
-                    Console.Error.WriteLine(
-                        "[graphics] compressed CPU upload refused: GPU-writable backing history overlaps.");
-
-                    return false;
-                }
             }
         }
 
@@ -1288,6 +1291,16 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (!PrepareGuestTextureUpload(utility, plan, resource, allowUnorderedAccess, out var direct, selection))
             {
+                return false;
+            }
+
+            // Whole-allocation reads and the direct linear path also need the post-snapshot
+            // authority check; previously only the active-page fallback rechecked it.
+            if (compressed && !VerifyCpuTextureFallbackAuthority(resource))
+            {
+                Console.Error.WriteLine($"[graphics] compressed CPU authority changed during snapshot; " +
+                                        $"generation={resource->Generation}; address=0x{resource->Address:X}.");
+
                 return false;
             }
 

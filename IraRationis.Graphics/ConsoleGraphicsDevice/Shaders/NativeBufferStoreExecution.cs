@@ -254,21 +254,23 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        // A placed descriptor carries no retained resource object or generation. Until the physical
-        // ownership index can prove alias coherence, admit only private committed backing outside
-        // the known GPU-writable history. Never infer safety from a nonzero guest address alone.
+        // Placed descriptors have no retained resource object. Require both virtual and
+        // physical exclusion proofs for mapped stores; private backing retains its existing contract.
         if (view.Resource == 0)
         {
             lock (GpuWritableBackingGate)
             {
                 var overlapsGpuHistory = HasGpuWritableBackingOverlap(view.Address, size);
+                var physicalAllowed = source.Status == PrivateTransferBacking ||
+                                      (!_gpuWritableBackingHistoryIncomplete && !overlapsGpuHistory &&
+                                       TryUseMappedBufferAuthority(view.Address, size, source.Runs));
 
-                if (source.Status != PrivateTransferBacking || _gpuWritableBackingHistoryIncomplete
-                                                            || overlapsGpuHistory)
+                if (_gpuWritableBackingHistoryIncomplete || overlapsGpuHistory || !physicalAllowed)
                 {
-                    Console.Error.WriteLine($"[graphics] Placed buffer store backing refused: status={source.Status}; "
-                                            +
-                                            $"historyIncomplete={_gpuWritableBackingHistoryIncomplete}; overlap={overlapsGpuHistory}.");
+                    Console.Error.WriteLine($"[graphics] Placed buffer store backing refused: status={source.Status}; " +
+                                            $"address=0x{view.Address:X}; bytes={size}; " +
+                                            $"historyIncomplete={_gpuWritableBackingHistoryIncomplete}; overlap={overlapsGpuHistory}; " +
+                                            $"physicalAllowed={physicalAllowed}; physicalHistoryIncomplete={_mappedGpuReservationHistoryIncomplete}.");
 
                     return false;
                 }
@@ -296,18 +298,31 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (view.Resource == 0)
             {
-                // Serialize against new GPU-writable reservations through publication. The guest
-                // still owns the lifetime of this private range and must obey queue synchronization.
+                // Lock order: HostResourceGate -> GpuWritableBackingGate -> HLE ViewGate.
+                // Guest synchronization remains mandatory for concurrent CPU stores.
                 lock (GpuWritableBackingGate)
                 {
-                    if (_gpuWritableBackingHistoryIncomplete ||
-                        HasGpuWritableBackingOverlap(view.Address, (ulong)operation.WordCount * sizeof(uint)))
+                    var size = (ulong)operation.WordCount * sizeof(uint);
+
+                    if (_gpuWritableBackingHistoryIncomplete || HasGpuWritableBackingOverlap(view.Address, size))
                     {
                         throw new InvalidOperationException(
                             "Placed buffer store overlaps GPU-writable backing history.");
                     }
 
-                    PublishNativeBufferStore(view, operation);
+                    if (backingKind == MappedTransferBacking)
+                    {
+                        // Recheck physical identity and hold the mapping lease through all writes.
+                        if (!TryUseMappedBufferAuthority(view.Address, size, backing,
+                                () => PublishNativeBufferStore(view, operation)))
+                        {
+                            throw new InvalidOperationException("Placed buffer store physical authority changed.");
+                        }
+                    }
+                    else
+                    {
+                        PublishNativeBufferStore(view, operation);
+                    }
                 }
             }
             else

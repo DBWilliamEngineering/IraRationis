@@ -2,6 +2,7 @@
 // Tests adapted from upstream console_insn_decode.rs, registry.rs and runtime.rs.
 
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using IraRationis.Graphics.Device;
 using IraRationis.HLE.Audio;
 using IraRationis.HLE.Audio.Movie;
@@ -30,6 +31,45 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if (args is ["--native-pixel-capture", var nativePixelPath])
+        {
+            const int maximumContainerBytes = 16 * 1024 * 1024;
+            const string loweringFlag = "IRX_ENABLE_EXPERIMENTAL_NATIVE_PIXEL_LOWERING";
+            using var input = new FileStream(nativePixelPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+            if (input.Length is <= 0 or > maximumContainerBytes)
+            {
+                throw new InvalidDataException("Native pixel capture exceeds the replay budget.");
+            }
+
+            var bytes = new byte[(int)input.Length];
+            input.ReadExactly(bytes);
+            var identity = Convert.ToHexString(SHA256.HashData(bytes));
+            var previous = Environment.GetEnvironmentVariable(loweringFlag);
+
+            try
+            {
+                Environment.SetEnvironmentVariable(loweringFlag, "1");
+                var translated = NativeStraightLinePixelCompiler.FindOrTranslate(identity, bytes);
+
+                if (translated is null)
+                {
+                    Console.Error.WriteLine($"Native pixel capture refused: {identity}.");
+
+                    return 1;
+                }
+
+                Console.WriteLine($"Native pixel capture lowered: {identity}; channels={translated.ColorChannels}; " +
+                                  $"HLSL characters={translated.PixelSource.Length}; CPU only; GPU equivalence unverified.");
+
+                return 0;
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(loweringFlag, previous);
+            }
+        }
+
         if (args is ["--srgb-texture-strip-capture", var vertex, var pixel, var root])
         {
             var translated = SrgbTextureStripCompiler.Translate(File.ReadAllBytes(vertex), File.ReadAllBytes(pixel),
@@ -59,7 +99,8 @@ internal static class Program
 
         if (args.Length != 0)
         {
-            Console.Error.WriteLine("Usage: IraRationis.Runtime.Tests [--runtime-bridge-only | --planar-color-only]");
+            Console.Error.WriteLine("Usage: IraRationis.Runtime.Tests [--runtime-bridge-only | --planar-color-only | " +
+                                    "--native-pixel-capture <path>]");
 
             return 2;
         }

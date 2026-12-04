@@ -170,6 +170,8 @@ internal static class RunCommand
 
         CachedComputeArchivePreparation.Prepare(titleDirectory, Console.Error);
         EntityMaskArchivePreparation.Prepare(titleDirectory, Console.Error);
+        ConsoleGraphicsDevice.ConfigureMappedBufferAuthority(PhysicalPageModule.RegisterGpuWritablePhysicalBacking,
+            PhysicalPageModule.TryUseMappedBufferBacking);
         ConsoleGraphicsDevice.SetTextureBackingTraceImage(main.BaseAddress, main.Info.SizeOfImage,
             PhysicalPageModule.CaptureMappedBacking, PhysicalPageModule.DescribeMappedBacking,
             PhysicalPageModule.DescribeTransferBackingPair);

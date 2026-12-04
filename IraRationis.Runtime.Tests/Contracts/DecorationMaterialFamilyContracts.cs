@@ -38,6 +38,7 @@ internal static class DecorationMaterialFamilyContracts
         VerifyProgramMasks();
         VerifyCombinedMaterialInputs();
         VerifySharedMaterialEffects();
+        VerifySparseSampledMask();
 
         Console.WriteLine("Decoration material-family identity, output and input contracts passed (CPU only).");
     }
@@ -139,6 +140,69 @@ internal static class DecorationMaterialFamilyContracts
                 out _, out _, out _, out _))
         {
             throw new InvalidOperationException("Decoration normal validation failed to follow the selected output.");
+        }
+    }
+
+    private static void VerifySparseSampledMask()
+    {
+        const byte colorAndSecond = 0x05;
+        const uint packedSecond = 0x00400000;
+        const uint inactiveNormal = 0x00200000;
+        const uint unconsumedFlag = 0x00000200;
+        const uint maskMetadata = 0x18;
+        const uint dither = 0x20000000;
+        const int flags = 0x50;
+        const int opacity = 0xAC;
+        const int saturation = 0xBC;
+        const int denominator = 0xC8;
+        const int endOffset = 0x7C;
+        const int headerBytes = 16;
+        var stride = DecorationAtlasCompiler.MaterialBytes;
+        var constants = new byte[DecorationAtlasCompiler.ConstantBytes];
+        var materials = new byte[2 * stride];
+        var upload = new byte[DecorationPackedChannelsCompiler.UploadBytes];
+        var primary = materials.AsSpan(0, stride);
+        var mask = materials.AsSpan(stride);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(constants, 2);
+        BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(0x10), 128);
+        BinaryPrimitives.WriteUInt32LittleEndian(primary, 113);
+        BinaryPrimitives.WriteUInt32LittleEndian(mask, 227);
+        BinaryPrimitives.WriteUInt32LittleEndian(primary[flags..], packedSecond | inactiveNormal | unconsumedFlag);
+        BinaryPrimitives.WriteUInt32LittleEndian(mask[flags..], DecorationAtlasCompiler.FollowingMask | maskMetadata);
+        BinaryPrimitives.WriteSingleLittleEndian(primary[opacity..], 0.8f);
+        BinaryPrimitives.WriteSingleLittleEndian(mask[opacity..], 0.6f);
+        BinaryPrimitives.WriteSingleLittleEndian(primary[saturation..], 1.0f);
+        BinaryPrimitives.WriteSingleLittleEndian(primary[denominator..], 1.0f);
+        BinaryPrimitives.WriteSingleLittleEndian(mask[denominator..], 1.0f);
+
+        // No palette midpoint has alpha. The primary must remain texture-backed.
+        // Exercise both an in-range dependent mask and a retained trailing mask.
+        for (var end = 1U; end <= 2; end++)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(endOffset), end);
+
+            if (!DecorationPackedChannelsCompiler.TryPack(constants, materials, upload, colorAndSecond,
+                    out var begin, out var actualEnd, out var readsBase, out var reason) ||
+                begin != 0 || actualEnd != end || readsBase ||
+                DecorationAtlasCompiler.GetRetainedLayerCount(upload) != 2 ||
+                !DecorationAtlasCompiler.IsUploadedMask(upload, 1) ||
+                !DecorationAtlasCompiler.NeedsUploadedTexture(upload, 1, mask) ||
+                !DecorationPackedChannelsCompiler.NeedsLayerTexture(primary, 0) ||
+                DecorationPackedChannelsCompiler.NeedsLayerTexture(primary, 2) ||
+                !materials.AsSpan().SequenceEqual(upload.AsSpan(headerBytes, materials.Length)))
+            {
+                throw new InvalidOperationException($"Sparse sampled-mask family contract failed: {reason}.");
+            }
+        }
+
+        BinaryPrimitives.WriteUInt32LittleEndian(primary[flags..], packedSecond | dither);
+        upload.AsSpan().Fill(byte.MaxValue);
+
+        if (DecorationPackedChannelsCompiler.TryPack(constants, materials, upload, colorAndSecond,
+                out _, out _, out _, out _) || upload.AsSpan().IndexOfAnyExcept(byte.MaxValue) >= 0)
+        {
+            throw new InvalidOperationException("Sparse family admitted unsupported dither or modified a refused upload.");
         }
     }
 

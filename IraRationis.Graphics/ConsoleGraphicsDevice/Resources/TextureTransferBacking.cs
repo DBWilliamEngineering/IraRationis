@@ -187,6 +187,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void VerifyTextureTransferBackingContracts()
     {
+        PhysicalBackingEpochContracts.Verify();
+
         ImmutableArray<MappedBackingRun> first = [(1UL, 0UL, 64UL)];
         ImmutableArray<MappedBackingRun> separate = [(1UL, 64UL, 64UL)];
         ImmutableArray<MappedBackingRun> overlap = [(1UL, 32UL, 64UL)];

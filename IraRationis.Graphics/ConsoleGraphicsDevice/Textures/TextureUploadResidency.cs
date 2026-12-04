@@ -177,19 +177,118 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
+    private enum CpuTextureAuthority : byte
+    {
+        Available,
+        WritableResource,
+        InvalidExtent,
+        HistoryIncomplete,
+        HistoricalOverlap
+    }
+
     private static bool VerifyCpuTextureFallbackAuthority(ResourceObject* resource)
     {
-        if ((resource->Description.Flags & 7U) != 0 ||
-            !ResourceFootprint(resource->Description, out var extent))
+        return AssessCpuTextureFallbackAuthority(resource, out _, out _) == CpuTextureAuthority.Available;
+    }
+
+    private static CpuTextureAuthority AssessCpuTextureFallbackAuthority(ResourceObject* resource,
+        out ulong bytes, out (ulong Start, ulong End) overlap)
+    {
+        bytes = 0;
+        overlap = default;
+
+        if ((resource->Description.Flags & 7U) != 0)
         {
-            return false;
+            return CpuTextureAuthority.WritableResource;
         }
+
+        if (!ResourceFootprint(resource->Description, out var extent) || extent.Size == 0 ||
+            resource->Address == 0 || extent.Size > ulong.MaxValue - resource->Address)
+        {
+            return CpuTextureAuthority.InvalidExtent;
+        }
+
+        bytes = extent.Size;
 
         lock (GpuWritableBackingGate)
         {
-            return !_gpuWritableBackingHistoryIncomplete
-                   && !HasGpuWritableBackingOverlap(resource->Address, extent.Size);
+            return AssessCpuTextureRange(GpuWritableBackings, _gpuWritableBackingHistoryIncomplete,
+                resource->Address, bytes, out overlap);
         }
+    }
+
+    // A virtual reservation is a conservative exclusion, not a completed GPU producer.
+    // Never clear it based on an unrelated destination's disjoint backing proof.
+    private static CpuTextureAuthority AssessCpuTextureRange(
+        IraRationis.Graphics.Resources.GpuWriteRangeHistory history, bool incomplete,
+        ulong address, ulong bytes, out (ulong Start, ulong End) overlap)
+    {
+        overlap = default;
+
+        if (address == 0 || bytes == 0 || bytes > ulong.MaxValue - address)
+        {
+            return CpuTextureAuthority.InvalidExtent;
+        }
+
+        if (incomplete)
+        {
+            return CpuTextureAuthority.HistoryIncomplete;
+        }
+
+        return history.TryGetOverlap(address, bytes, out overlap)
+            ? CpuTextureAuthority.HistoricalOverlap
+            : CpuTextureAuthority.Available;
+    }
+
+    // Synchronous consumers may use this contract after their preceding command boundary.
+    // CPU uploads remain snapshots, not permanent GPU-writer publications.
+    private static bool TryPrepareOrderedSampledTextureSource(nint queue, PlanarColorTextureBinding binding,
+        out string reason)
+    {
+        reason = string.Empty;
+
+        if (queue == 0 || !IsTextureSourceCurrent(binding.Source))
+        {
+            reason = "stale descriptor or invalid queue";
+
+            return false;
+        }
+
+        var readiness = GetSampledTextureReadiness(binding, queue);
+
+        if (readiness == SampledTextureReadiness.Ready)
+        {
+            return true;
+        }
+
+        if (readiness != SampledTextureReadiness.Missing || binding.DepthPlaneSubresource.HasValue)
+        {
+            reason = $"GPU readiness={readiness}; CPU fallback not applicable";
+
+            return false;
+        }
+
+        var resource = (ResourceObject*)binding.Source.Resource;
+        var authority = AssessCpuTextureFallbackAuthority(resource, out var bytes, out var overlap);
+
+        if (authority != CpuTextureAuthority.Available)
+        {
+            reason = $"GPU readiness={readiness}; CPU authority={authority}; " +
+                     $"address=0x{resource->Address:X}; bytes={bytes}; " +
+                     $"historicalRange=[0x{overlap.Start:X},0x{overlap.End:X})";
+
+            return false;
+        }
+
+        if (!UploadSampledTextureView(queue, binding))
+        {
+            reason = $"CPU upload refused after admission; descriptorCurrent={IsTextureSourceCurrent(binding.Source)}; " +
+                     $"GPU readiness={GetSampledTextureReadiness(binding, queue)}";
+
+            return false;
+        }
+
+        return true;
     }
 
     private static bool UploadSampledTextureView(nint queue, PlanarColorTextureBinding binding,
@@ -280,8 +379,27 @@ public static unsafe partial class ConsoleGraphicsDevice
         return false;
     }
 
+    private static void VerifyCpuTextureAuthorityRanges()
+    {
+        var history = new IraRationis.Graphics.Resources.GpuWriteRangeHistory(2);
+
+        if (!history.TryAdd(0x1000, 0x100) ||
+            AssessCpuTextureRange(history, false, 0x1100, 0x100, out _) != CpuTextureAuthority.Available ||
+            AssessCpuTextureRange(history, false, 0x1080, 0x100, out var overlap) !=
+            CpuTextureAuthority.HistoricalOverlap || overlap != (0x1000UL, 0x1100UL) ||
+            AssessCpuTextureRange(history, true, 0x2000, 0x100, out _) != CpuTextureAuthority.HistoryIncomplete ||
+            AssessCpuTextureRange(history, false, 0, 0x100, out _) != CpuTextureAuthority.InvalidExtent ||
+            AssessCpuTextureRange(history, false, ulong.MaxValue, 2, out _) != CpuTextureAuthority.InvalidExtent)
+        {
+            throw new InvalidOperationException("CPU texture authority range contract failed.");
+        }
+
+        Console.WriteLine("[graphics-probe] CPU texture authority range and refusal contracts passed.");
+    }
+
     private static void VerifyViewScopedTextureUpload()
     {
+        VerifyCpuTextureAuthorityRanges();
         var description = new ResourceDescription
         {
             Dimension = 3, Width = 128, Height = 128, DepthOrArraySize = 2,

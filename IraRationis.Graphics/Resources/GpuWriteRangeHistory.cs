@@ -8,6 +8,14 @@ internal sealed class GpuWriteRangeHistory
     private readonly int _capacity;
     private readonly List<(ulong Start, ulong End)> _ranges = new();
 
+    internal int Count
+    {
+        get
+        {
+            return _ranges.Count;
+        }
+    }
+
     internal GpuWriteRangeHistory(int capacity)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);

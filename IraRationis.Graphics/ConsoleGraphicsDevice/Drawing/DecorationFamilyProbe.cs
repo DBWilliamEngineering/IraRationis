@@ -17,6 +17,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int FamilyProbeTargets = 3;
     private const byte FamilyProbeMask = (1 << FamilyProbeTargets) - 1;
+    private const byte SparseFamilyProbeMask = 0x05;
 
     private static void VerifyDecorationFamilyGpu(nint queue)
     {
@@ -24,16 +25,18 @@ public static unsafe partial class ConsoleGraphicsDevice
         VerifyDecorationFamilyGpu(queue, 0.5f, 0xFF0000FF, 188, false);
         VerifyDecorationFamilyGpu(queue, 1.5f, 0xFF8080FF, 137, false);
         VerifyDecorationFamilyGpu(queue, 1.0f, 0xFF0000FF, 0, true);
+        VerifyDecorationFamilyGpu(queue, 1.0f, 0xFF0000FF, 0, true, SparseFamilyProbeMask, true);
     }
 
     private static void VerifyDecorationFamilyGpu(nint queue, float saturationMultiplier, uint primaryColor,
-        byte expectedGreenBlue, bool trailingMask)
+        byte expectedGreenBlue, bool trailingMask, byte outputMask = FamilyProbeMask, bool sampledPrimary = false)
     {
         const D3D12_DESCRIPTOR_HEAP_TYPE rtvHeap = D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
         const uint readbackHeap = (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK;
         nint views = 0;
         nint samplers = 0;
         nint readback = 0;
+        nint sample = 0;
         Span<nint> textures = stackalloc nint[FamilyProbeTargets];
         Span<ColorPassAttachment> attachments = stackalloc ColorPassAttachment[FamilyProbeTargets];
         var footprints = stackalloc D3D12_PLACED_SUBRESOURCE_FOOTPRINT[FamilyProbeTargets * BlendProbeMipCount];
@@ -41,7 +44,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            views = CreateEntityMaskProbeHeap(rtvHeap, FamilyProbeTargets * BlendProbeMipCount);
+            views = CreateEntityMaskProbeHeap(rtvHeap, FamilyProbeTargets * BlendProbeMipCount + 1);
+
+            if (sampledPrimary)
+            {
+                sample = CreateDecorationBlendProbeTexture(1, 1, BlendProbeLinearFormat);
+            }
 
             using var utility = AcquireUtilityContext(DecorationPackedChannelsCompiler.UploadBytes,
                 DecorationPackedChannelsCompiler.DescriptorCount);
@@ -53,8 +61,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             MapPlanarColorUpload(utility.Upload,
-                PackDecorationFamilyProbeMaterial(saturationMultiplier, primaryColor, trailingMask));
-            WriteDecorationFamilyProbeInputs(utility.Heap, samplers);
+                PackDecorationFamilyProbeMaterial(saturationMultiplier, primaryColor, trailingMask,
+                    outputMask, sampledPrimary));
+            WriteDecorationFamilyProbeInputs(utility.Heap, samplers, sample);
 
             var descriptor = ((ID3D12DescriptorHeap*)views)->GetCPUDescriptorHandleForHeapStart();
             var stride = _host->GetDescriptorHandleIncrementSize(rtvHeap);
@@ -70,16 +79,30 @@ public static unsafe partial class ConsoleGraphicsDevice
                 ClearDecorationBlendProbeTarget(utility.List, texture, descriptor, 0, sentinel, ColorPassCommonState);
                 descriptor.ptr += stride;
                 WriteDecorationBlendProbeTarget(texture, format, BlendProbeTargetMip, descriptor);
+
+                if ((outputMask & (1 << slot)) == 0)
+                {
+                    ClearDecorationBlendProbeTarget(utility.List, texture, descriptor, BlendProbeTargetMip,
+                        sentinel, ColorPassCommonState);
+                }
+
                 attachments[slot] = new ColorPassAttachment(0, texture, descriptor.ptr, BlendProbeTargetMip, false);
                 descriptor.ptr += stride;
                 bytes = PlanDecorationBlendProbeReadback(texture, bytes, footprints + slot * BlendProbeMipCount);
+            }
+
+            if (sampledPrimary)
+            {
+                var red = stackalloc float[] { 1, 0, 0, 1 };
+                WriteDecorationBlendProbeTarget(sample, BlendProbeLinearFormat, 0, descriptor);
+                ClearDecorationBlendProbeTarget(utility.List, sample, descriptor, 0, red, AtlasShaderRead);
             }
 
             var viewport = new D3D12_VIEWPORT
                 { Width = BlendProbeDrawExtent, Height = BlendProbeDrawExtent, MaxDepth = 1 };
             var scissor = new RECT { right = BlendProbeDrawExtent, bottom = BlendProbeDrawExtent };
             RecordDecorationMaterialDraw(utility, (ID3D12DescriptorHeap*)samplers, attachments, viewport, scissor,
-                DecorationMaterialPass.MaterialFamily, FamilyProbeMask);
+                DecorationMaterialPass.MaterialFamily, outputMask);
 
             CheckHostResult(CreateHostResource(HostBufferDescription(bytes), readbackHeap, CopyDestination, &readback),
                 "decoration family probe readback");
@@ -98,16 +121,19 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             utility.SubmitAndWait(queue);
-            VerifyDecorationFamilyProbeReadback(readback, bytes, footprints, expectedGreenBlue, trailingMask);
+            VerifyDecorationFamilyProbeReadback(readback, bytes, footprints, expectedGreenBlue, trailingMask,
+                outputMask, sampledPrimary);
             Console.WriteLine(
                 $"[graphics-probe] Decoration material family color, normal, and channel mip readback passed; " +
-                $"saturation={saturationMultiplier}; trailingMask={trailingMask}.");
+                $"saturation={saturationMultiplier}; trailingMask={trailingMask}; " +
+                $"outputMask=0x{outputMask:X}; sampledPrimary={sampledPrimary}.");
         }
         finally
         {
             ReleaseHostObject(readback);
             ReleaseHostObject(samplers);
             ReleaseHostObject(views);
+            ReleaseHostObject(sample);
 
             foreach (var texture in textures)
             {
@@ -117,7 +143,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static byte[] PackDecorationFamilyProbeMaterial(float saturationMultiplier, uint primaryColor,
-        bool trailingMask)
+        bool trailingMask, byte outputMask, bool sampledPrimary)
     {
         const int rangeEnd = 0x7C;
         const int flags = 0x50;
@@ -137,7 +163,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         var upload = new byte[DecorationPackedChannelsCompiler.UploadBytes];
 
         BinaryPrimitives.WriteUInt32LittleEndian(constants, trailingMask ? 2U : 1U);
-        BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(rangeEnd), 1);
+        var end = sampledPrimary && trailingMask ? 2U : 1U;
+        BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(rangeEnd), end);
         BinaryPrimitives.WriteUInt32LittleEndian(material.AsSpan(flags),
             constantColor | constantNormal | constantSecond | bypassProjection);
         BinaryPrimitives.WriteUInt32LittleEndian(material.AsSpan(packedColor), primaryColor);
@@ -146,6 +173,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         BinaryPrimitives.WriteSingleLittleEndian(material.AsSpan(opacity), 1);
         BinaryPrimitives.WriteSingleLittleEndian(material.AsSpan(saturation), saturationMultiplier);
 
+        if (sampledPrimary)
+        {
+            const uint inactiveFlag = 0x00000200;
+            BinaryPrimitives.WriteUInt32LittleEndian(material.AsSpan(flags),
+                constantNormal | constantSecond | bypassProjection | inactiveFlag);
+            BinaryPrimitives.WriteUInt32LittleEndian(material,
+                DecorationPackedChannelsCompiler.LayerDescriptorStart);
+        }
+
         if (trailingMask)
         {
             // Null SRVs are deliberately installed by this probe; their alpha is zero.
@@ -153,11 +189,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             var mask = material.AsSpan(DecorationAtlasCompiler.MaterialBytes);
             BinaryPrimitives.WriteUInt32LittleEndian(mask[flags..],
                 DecorationAtlasCompiler.FollowingMask | bypassProjection);
-            BinaryPrimitives.WriteSingleLittleEndian(mask[opacity..], 1.0f);
+            BinaryPrimitives.WriteUInt32LittleEndian(mask,
+                DecorationPackedChannelsCompiler.LayerDescriptorStart + 1);
+            BinaryPrimitives.WriteSingleLittleEndian(mask[opacity..], sampledPrimary ? 0.5f : 1.0f);
         }
 
-        if (!DecorationPackedChannelsCompiler.TryPack(constants, material, upload, FamilyProbeMask, out var begin,
-                out var end, out var readsBase, out var reason) || begin != 0 || end != 1 || readsBase)
+        if (!DecorationPackedChannelsCompiler.TryPack(constants, material, upload, outputMask, out var begin,
+                out var actualEnd, out var readsBase, out var reason) || begin != 0 || actualEnd != end || readsBase)
         {
             throw new InvalidOperationException($"Decoration family probe material refused: {reason}.");
         }
@@ -165,7 +203,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         return upload;
     }
 
-    private static void WriteDecorationFamilyProbeInputs(nint views, nint samplers)
+    private static void WriteDecorationFamilyProbeInputs(nint views, nint samplers, nint sample)
     {
         var texture = ((ID3D12DescriptorHeap*)views)->GetCPUDescriptorHandleForHeapStart();
         var filter = ((ID3D12DescriptorHeap*)samplers)->GetCPUDescriptorHandleForHeapStart();
@@ -184,7 +222,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         for (var slot = 0; slot < DecorationPackedChannelsCompiler.DescriptorCount; slot++)
         {
-            _host->CreateShaderResourceView(null, &description, texture);
+            var input = slot == DecorationPackedChannelsCompiler.LayerDescriptorStart ? sample : 0;
+            _host->CreateShaderResourceView((ID3D12Resource*)input, &description, texture);
             _host->CreateSampler(&sampler, filter);
             texture.ptr += viewStride;
             filter.ptr += filterStride;
@@ -192,7 +231,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void VerifyDecorationFamilyProbeReadback(nint readback, ulong bytes,
-        D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprints, byte expectedGreenBlue, bool trailingMask)
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprints, byte expectedGreenBlue, bool trailingMask,
+        byte outputMask, bool sampledPrimary)
     {
         var resource = (ID3D12Resource*)readback;
         var range = new D3D12_RANGE { End = checked((nuint)bytes) };
@@ -210,6 +250,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 ReadOnlySpan<byte> expected = slot switch
                 {
+                    1 when (outputMask & 2) == 0 => [0, 0, 0, 255],
+                    0 when sampledPrimary => [188, 0, 0, 128],
                     0 when trailingMask => [0, 0, 0, 0],
                     0 => [255, expectedGreenBlue, expectedGreenBlue, 255],
                     1 => [128, 128, 255, 255],

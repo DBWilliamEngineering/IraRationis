@@ -17,4 +17,5 @@ internal readonly record struct LightingLookupDraw(
     RECT Scissor,
     nint Root,
     nint Pipeline,
-    string ProgramName);
+    string ProgramName,
+    bool Diagnostic = false);

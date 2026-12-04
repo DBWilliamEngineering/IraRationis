@@ -372,6 +372,9 @@ public static unsafe partial class PhysicalPageModule
         }
 
         Views.Add(address, size, new PhysicalPageView(size, slice));
+        // Preserve exclusions when a GPU-reserved virtual range acquires new physical backing.
+        // An incomplete history disables mapped CPU publication, not guest mapping itself.
+        _ = ObserveGpuMapping(address, size, slice);
 
         return true;
     }

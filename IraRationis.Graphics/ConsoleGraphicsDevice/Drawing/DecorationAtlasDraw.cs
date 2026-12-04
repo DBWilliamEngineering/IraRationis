@@ -46,9 +46,13 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static long _decorationNormalCompleted;
     private static long _decorationFamilyCompleted;
     private static readonly Lock AtlasBindingGate = new();
+    // A verified family member has one identity per output mask. Never reuse
+    // another member's decoded native binding coordinates by pass alone.
+    private const int FamilyBindingPlanStart = (int)DecorationMaterialPass.MaterialFamily;
+    private const int FamilyBindingPlanCount = (DecorationMaterialFamily.MaximumOutputMask >> 1) + 1;
     private static readonly DecorationBindingPlan?[] AtlasBindingPlans =
-        new DecorationBindingPlan?[(int)DecorationMaterialPass.MaterialFamily + 1];
-    private static readonly int[] AtlasSnapshotCounts = new int[AtlasBindingPlans.Length];
+        new DecorationBindingPlan?[FamilyBindingPlanStart + FamilyBindingPlanCount];
+    private static readonly int[] AtlasSnapshotCounts = new int[FamilyBindingPlanStart + 1];
 
     private static uint GetDecorationWritableSlots(DecorationMaterialPass pass, byte familyMask = 0)
     {
@@ -157,12 +161,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        var pass = pixel.Hash switch
-        {
-            DecorationBlendCompiler.PixelHash => DecorationMaterialPass.SparseBlend,
-            DecorationAtlasCompiler.PixelHash => DecorationMaterialPass.Atlas,
-            _ => DecorationMaterialPass.MaterialFamily
-        };
+        // The sparse color/secondary program is a verified family member.
+        // Its full material semantics require the shared packer and renderer.
+        // Retain the old sparse implementation only for its isolated probes.
+        var pass = pixel.Hash == DecorationAtlasCompiler.PixelHash
+            ? DecorationMaterialPass.Atlas
+            : DecorationMaterialPass.MaterialFamily;
         byte familyMask = 0;
 
         if (pass == DecorationMaterialPass.MaterialFamily
@@ -188,7 +192,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectAtlas("fixed pipeline, root, full mip coverage or draw arguments differ");
         }
 
-        if (!TryGetAtlasBindingPlan(pixel, pass, out var bindingPlan) || bindingPlan == null ||
+        if (!TryGetAtlasBindingPlan(pixel, pass, familyMask, out var bindingPlan) || bindingPlan == null ||
             !state.Graphics.Tables.TryGetValue(bindingPlan.Slot, out var table) ||
             bindingPlan.MaterialOffset > ulong.MaxValue - table || bindingPlan.ConstantOffset > ulong.MaxValue - table)
         {
@@ -304,11 +308,16 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static bool TryGetAtlasBindingPlan(PipelineShader pixel, DecorationMaterialPass pass,
-        out DecorationBindingPlan? plan)
+        byte familyMask, out DecorationBindingPlan? plan)
     {
+        // The caller already verified the family identity and output signature.
+        var index = pass == DecorationMaterialPass.MaterialFamily
+            ? FamilyBindingPlanStart + (familyMask >> 1)
+            : (int)pass;
+
         lock (AtlasBindingGate)
         {
-            plan = AtlasBindingPlans[(int)pass];
+            plan = AtlasBindingPlans[index];
 
             if (plan != null)
             {
@@ -322,7 +331,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     return false;
                 }
 
-                AtlasBindingPlans[(int)pass] = plan;
+                AtlasBindingPlans[index] = plan;
 
                 return true;
             }

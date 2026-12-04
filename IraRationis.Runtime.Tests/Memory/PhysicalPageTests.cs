@@ -17,6 +17,8 @@ internal static unsafe partial class PhysicalPageTests
 
     public static void Run()
     {
+        MappedGpuReservationContracts.Run();
+
         if (!OperatingSystem.IsWindows())
         {
             return;
@@ -137,6 +139,7 @@ internal static unsafe partial class PhysicalPageTests
                 "Alias source containing an unmapped gap is rejected");
             Require(*(int*)(reservation + 4 * PageSize) == 21 && *(int*)(reservation + 5 * PageSize) == 30,
                 "Invalid alias source leaves destination mappings unchanged");
+            MappedGpuReservationContracts.VerifyLiveMapping(address);
             completed = true;
         }
         finally

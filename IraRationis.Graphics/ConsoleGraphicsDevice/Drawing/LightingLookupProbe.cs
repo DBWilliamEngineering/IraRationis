@@ -124,7 +124,22 @@ public static unsafe partial class ConsoleGraphicsDevice
             TransitionHostResource(utility.List, draw.Target.Host, CopySource, ColorPassCommonState, 0);
             utility.SubmitAndWait(queue);
             VerifyLightingLookupPixels(readback, bytes, rowPitch, program, format);
-            PublishCompleteColorMip(queue, draw.Target.Resource, draw.Target.Subresource);
+            PublishLightingLookupCompletion(queue, draw);
+            VerifyLightingLookupPublication(queue, draw);
+
+            // Exercise the actual publication policy without changing the validated pixels.
+            var diagnostic = draw with { Diagnostic = true };
+            PublishLightingLookupCompletion(queue, diagnostic);
+            var source = new TextureSource(0, 0, 18, draw.Target.Resource, draw.Target.ResourceGeneration, null);
+            var binding = new PlanarColorTextureBinding(source, draw.Target.Host);
+
+            if (GetSampledTextureReadiness(binding, queue) != SampledTextureReadiness.Diagnostic ||
+                GetResourceWriterQueue(draw.Target.Resource) != 0)
+            {
+                throw new InvalidOperationException("Experimental lighting output escaped diagnostic publication.");
+            }
+
+            PublishLightingLookupCompletion(queue, draw);
             VerifyLightingLookupPublication(queue, draw);
 
             Console.WriteLine($"[graphics-probe] Lighting lookup {program.Name}: {extent}x{extent} " +

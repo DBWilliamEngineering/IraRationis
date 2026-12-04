@@ -48,11 +48,33 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (metadata is null || metadata.Shaders.Count != 2 ||
             !metadata.Shaders.Any(static shader =>
                 shader.Stage == 1 && shader.Hash == LightingLookupCompiler.VertexHash) ||
-            metadata.Shaders.Find(static shader => shader.Stage == 2) is not { } pixel ||
-            (LightingLookupCompiler.FindPixelProgram(pixel.Hash) ??
-             (Environment.GetEnvironmentVariable("IRX_ENABLE_EXPERIMENTAL_NATIVE_PIXEL_EXECUTION") == "1"
-                 ? NativeStraightLinePixelCompiler.FindOrTranslate(pixel.Hash, pixel.Container.Bytes)
-                 : null)) is not { } program)
+            metadata.Shaders.Find(static shader => shader.Stage == 2) is not { } pixel)
+        {
+            return false;
+        }
+
+        var program = LightingLookupCompiler.FindPixelProgram(pixel.Hash);
+        var diagnostic = program is null;
+
+        if (diagnostic)
+        {
+            if (Environment.GetEnvironmentVariable("IRX_ENABLE_EXPERIMENTAL_NATIVE_PIXEL_EXECUTION") != "1" ||
+                Environment.GetEnvironmentVariable("IRX_ENABLE_EXPERIMENTAL_NATIVE_PIXEL_LOWERING") != "1")
+            {
+                return RejectLightingLookup("native pixel lowering/execution opt-ins absent; " +
+                                            $"pixel={pixel.Hash}");
+            }
+
+            program = NativeStraightLinePixelCompiler.FindOrTranslate(pixel.Hash, pixel.Container.Bytes);
+
+            if (program is null)
+            {
+                return RejectLightingLookup($"native pixel interface or instruction contract refused; pixel={pixel.Hash}");
+            }
+        }
+
+        // Nullability is checked independently of the diagnostic flag.
+        if (program is null)
         {
             return false;
         }
@@ -111,10 +133,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         state.RetainObject(targets[0].Resource);
         var draw = new LightingLookupDraw(targets[0], descriptor, viewport, scissor, pipeline.Root, pipeline.Pipeline,
-            program.Name);
+            program.Name, diagnostic);
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, LightingLookup: draw));
         TraceGraphicsSuccess($"[graphics] IRX-LIGHTING-LOOKUP RECORDED: {program.Name}; " +
-                             $"{viewport.Width}x{viewport.Height}; format={(DXGI_FORMAT)format}.");
+                             $"{viewport.Width}x{viewport.Height}; format={(DXGI_FORMAT)format}; diagnostic={diagnostic}.");
 
         return true;
     }
@@ -425,10 +447,23 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("Lighting lookup target changed before completion.");
         }
 
-        PublishCompleteColorMip(queue, target.Resource, target.Subresource);
+        PublishLightingLookupCompletion(queue, draw);
         Interlocked.Increment(ref _draws);
         Console.Error.WriteLine($"[graphics] IRX-LIGHTING-LOOKUP GPU COMPLETED: {draw.ProgramName}; " +
-                                $"generation={target.ResourceGeneration}; authoritative=True.");
+                                $"generation={target.ResourceGeneration}; authoritative={!draw.Diagnostic}; " +
+                                $"diagnostic={draw.Diagnostic}.");
+    }
+
+    private static void PublishLightingLookupCompletion(nint queue, in LightingLookupDraw draw)
+    {
+        if (draw.Diagnostic)
+        {
+            MarkDecorationDiagnosticWrite(queue, draw.Target.Resource, draw.Target.Subresource);
+        }
+        else
+        {
+            PublishCompleteColorMip(queue, draw.Target.Resource, draw.Target.Subresource);
+        }
     }
 
     private static void RecordLightingLookupPass(nint list, in LightingLookupDraw draw, uint destinationState)

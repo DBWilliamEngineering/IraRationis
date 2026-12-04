@@ -166,7 +166,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         TraceGraphicsSuccess($"[graphics] IRX-REGION-SAMPLE backing admission: {reason}; " +
-                             $"generation={destination->Generation}; address=0x{destination->Address:X}.");
+                             $"operation={operation}; inputGeneration={source->Generation}; " +
+                             $"inputDescriptor={input.Token}; inputAddress=0x{source->Address:X}; " +
+                             $"inputExtent={from.Width}x{from.Height}; generation={destination->Generation}; " +
+                             $"address=0x{destination->Address:X}.");
         _ = GetRegionPipeline(operation);
         var output = new TextureSource(outputHandle, token.Id, token.Kind, record.Resource, record.ResourceGeneration,
             record.Description);
@@ -240,13 +243,21 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var binding = new PlanarColorTextureBinding(boundary.Input, inputHost);
-        var readiness = GetSampledTextureReadiness(binding, queue);
 
-        if (readiness != SampledTextureReadiness.Ready &&
-            (readiness != SampledTextureReadiness.Missing || !VerifyCpuTextureFallbackAuthority(source) ||
-             !UploadSampledTextureView(queue, binding)))
+        if (!TryPrepareOrderedSampledTextureSource(queue, binding, out var sourceReason))
         {
-            throw new InvalidOperationException($"region sample source authority refused: {readiness}");
+            Console.Error.WriteLine($"[graphics] DGTE SOURCE AUTHORITY: operation={boundary.Operation}; " +
+                                    $"descriptor={boundary.Input.Token}; generation={boundary.Input.Generation}; " +
+                                    $"address=0x{source->Address:X}; format={source->Description.Format}; " +
+                                    $"layout=0x{source->Description.Layout:X}; flags=0x{source->Description.Flags:X}; " +
+                                    $"extent={source->Description.Width}x{source->Description.Height}; " +
+                                    $"queue=0x{queue:X}; outputGeneration={boundary.Output.Generation}; " +
+                                    $"outputAddress=0x{destination->Address:X}; " +
+                                    $"groups={boundary.GroupsX}x{boundary.GroupsY}; " +
+                                    $"reason={sourceReason}.");
+            ReportTextureBackingFailure(queue, [binding]);
+
+            throw new InvalidOperationException($"region sample source authority refused: {sourceReason}");
         }
 
         var key = (boundary.Output.Resource, boundary.Output.Generation);
