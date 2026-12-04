@@ -47,6 +47,10 @@ public static class NativeBufferStoreCompiler
     private const uint ScalarByteOffsetMask = 0x1FFFFF;
     private const uint BufferInstruction = 0xE0000000;
     private const uint BufferIndexEnabled = 0x2000;
+    private const uint BufferOffsetEnabled = 0x1000;
+    private const uint ScalarMoveRegisterMask = 0x007F0000;
+    private const uint MoveInlineCount = 0xBE800305;
+    private const int MultiplyLowU32 = 0x169;
     private const int BufferOpcodeShift = 18;
     private const int FormattedStoreFour = 0x07;
     private const int StoreDword = 0x1C;
@@ -67,6 +71,7 @@ public static class NativeBufferStoreCompiler
         try
         {
             var programs = NativeProgramReader.Read(ShaderContainer.Parse(container));
+
             return programs is [var program] && TryDecode(program, out var plan) ? plan : null;
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or ArgumentException or
@@ -120,7 +125,7 @@ public static class NativeBufferStoreCompiler
         {
             if (!TryReadIndexGuard(instructions, out indexRegister) || indexRegister >= program.VectorRegisters)
             {
-                return false;
+                return TryReadStridedStore(program, instructions, body, output, out plan);
             }
 
             begin = 3;
@@ -180,15 +185,15 @@ public static class NativeBufferStoreCompiler
 
             return !indexed ||
                    (resources[1] is
-                   {
-                       Kind: ConstantKind,
-                       RootKind: InlineConstantRootKind,
-                       TableDword: 0,
-                       ShapeOrStride: 0,
-                       DescriptorDwords: 4,
-                       UserData: CountUserDataRegister,
-                       Slot: NativeBufferStorePlan.CountRootSlot
-                   }
+                    {
+                        Kind: ConstantKind,
+                        RootKind: InlineConstantRootKind,
+                        TableDword: 0,
+                        ShapeOrStride: 0,
+                        DescriptorDwords: 4,
+                        UserData: CountUserDataRegister,
+                        Slot: NativeBufferStorePlan.CountRootSlot
+                    }
                     && MatchesRoot(resources[1], roots[1]));
         }
         catch (InvalidDataException)
@@ -212,7 +217,8 @@ public static class NativeBufferStoreCompiler
 
         indexRegister = index.Word0 & VectorRegisterMask;
 
-        const uint indexOperands = ThreadGroupXRegister | ((InlineZero + GroupWidthShift) << 9) | (ThreadIdRegister << 18);
+        const uint indexOperands =
+            ThreadGroupXRegister | ((InlineZero + GroupWidthShift) << 9) | (ThreadIdRegister << 18);
 
         return index is { Encoding: Gfx10Encoding.Vop3, Opcode: ShiftAddU32, Bytes: 8 } &&
                (index.Word0 & 0xFF00U) == 0 && index.Word1 == indexOperands &&
@@ -220,6 +226,134 @@ public static class NativeBufferStoreCompiler
                (compare.Word0 & 0x1FFFFU) == ((indexRegister << 9) | CountUserDataRegister) &&
                branch is { Encoding: Gfx10Encoding.Sopp, Opcode: BranchExecZero } &&
                branch.Target == instructions[^1].Offset;
+    }
+
+    // A straight-line, lane-indexed raw store with a proven scalar stride and constant data.
+    // The program is selected by instruction semantics and bindings, never a container hash.
+    // All arithmetic, descriptor bounds and overlap restrictions are validated before execution.
+    private static bool TryReadStridedStore(NativeProgram program, ReadOnlySpan<Gfx10Instruction> instructions,
+        ReadOnlySpan<byte> body, NativeResourceBinding output, out NativeBufferStorePlan plan)
+    {
+        plan = default;
+
+        if (output.ShapeOrStride != 1 || instructions.Length < 8)
+        {
+            return false;
+        }
+
+        var strideCopy = instructions[0];
+        var tableHigh = instructions[1];
+        var index = instructions[2];
+        var load = instructions[3];
+        var strideRegister = (strideCopy.Word0 >> 16) & ScalarRegisterMask;
+        var indexRegister = index.Word0 & VectorRegisterMask;
+        var descriptorRegister = (load.Word0 >> 6) & ScalarRegisterMask;
+        const uint indexOperands =
+            ThreadGroupXRegister | ((InlineZero + GroupWidthShift) << 9) | (ThreadIdRegister << 18);
+
+        if (strideCopy is not { Encoding: Gfx10Encoding.Sop1, Bytes: 4 } ||
+            (strideCopy.Word0 & ~ScalarMoveRegisterMask) != MoveInlineCount ||
+            strideRegister >= program.ScalarRegisters || strideRegister > 100 ||
+            strideRegister is TableUserDataRegister or CountUserDataRegister or ThreadGroupXRegister ||
+            tableHigh is not { Word0: MoveTableHighZero, Bytes: 4 } ||
+            index is not { Encoding: Gfx10Encoding.Vop3, Opcode: ShiftAddU32, Bytes: 8 } ||
+            (index.Word0 & 0xFF00U) != 0 || index.Word1 != indexOperands || indexRegister >= program.VectorRegisters ||
+            load is not { Encoding: Gfx10Encoding.Smem, Opcode: 2, Bytes: 8 } ||
+            (load.Word0 & ~ScalarMemoryOperandMask) != LoadDescriptor ||
+            (load.Word0 & 0x3FU) * 2 != TableUserDataRegister ||
+            load.Word1 >> 25 != NullScalarRegister || (load.Word1 & 0x1E00000U) != 0 ||
+            (load.Word1 & ScalarByteOffsetMask) != output.TableDword * sizeof(uint) ||
+            descriptorRegister > 100 || (descriptorRegister & 3U) != 0 ||
+            descriptorRegister + 4 > program.ScalarRegisters ||
+            (strideRegister >= descriptorRegister && strideRegister < descriptorRegister + 4))
+        {
+            return false;
+        }
+
+        Span<uint> registers = stackalloc uint[(int)program.VectorRegisters];
+        var initialized = 0U;
+        var offsetRegister = uint.MaxValue;
+        var descriptorReady = false;
+
+        foreach (var instruction in instructions[4..^2])
+        {
+            if (instruction is { Encoding: Gfx10Encoding.Vop3, Opcode: MultiplyLowU32, Bytes: 8 })
+            {
+                var destination = instruction.Word0 & VectorRegisterMask;
+                var vectorSource = ThreadIdRegister + indexRegister;
+                var operands = strideRegister | (vectorSource << 9);
+                var reversedOperands = vectorSource | (strideRegister << 9);
+
+                if (offsetRegister != uint.MaxValue || destination >= program.VectorRegisters ||
+                    (instruction.Word0 & 0xFF00U) != 0 ||
+                    (instruction.Word1 != operands && instruction.Word1 != reversedOperands) ||
+                    (initialized & (1U << (int)indexRegister)) != 0)
+                {
+                    return false;
+                }
+
+                offsetRegister = destination;
+                initialized &= ~(1U << (int)destination);
+
+                continue;
+            }
+
+            if (instruction is { Word0: WaitForScalarMemory, Bytes: 4 } && !descriptorReady)
+            {
+                descriptorReady = true;
+
+                continue;
+            }
+
+            var register = (instruction.Word0 >> 17) & VectorRegisterMask;
+
+            if (instruction is not { Encoding: Gfx10Encoding.Vop1, Opcode: 1 } ||
+                register >= program.VectorRegisters || register == offsetRegister ||
+                (offsetRegister == uint.MaxValue && register == indexRegister) ||
+                !TryReadInlineWord(instruction, body, out var value))
+            {
+                return false;
+            }
+
+            registers[(int)register] = value;
+            initialized |= 1U << (int)register;
+        }
+
+        var store = instructions[^2];
+        var first = (int)((store.Word1 >> 8) & VectorRegisterMask);
+        var words = store.Opcode switch
+        {
+            StoreDword => 1,
+            StoreDwordPair => 2,
+            StoreDwordTriple => 3,
+            StoreDwordQuad => 4,
+            _ => 0
+        };
+
+        if (!descriptorReady || offsetRegister == uint.MaxValue || words == 0 ||
+            store is not { Encoding: Gfx10Encoding.Mubuf, Bytes: 8 } ||
+            store.Word0 != (BufferInstruction | ((uint)store.Opcode << BufferOpcodeShift) | BufferOffsetEnabled) ||
+            (store.Word1 & VectorRegisterMask) != offsetRegister || store.Word1 >> 24 != InlineZero ||
+            ((store.Word1 >> 16) & VectorRegisterMask) * 4 != descriptorRegister || first + words > registers.Length)
+        {
+            return false;
+        }
+
+        var required = ((1U << words) - 1) << first;
+
+        if ((initialized & required) != required)
+        {
+            return false;
+        }
+
+        var values = registers.Slice(first, words);
+        plan = new NativeBufferStorePlan(output, true, false, words, values[0], words > 1 ? values[1] : 0,
+            words > 2 ? values[2] : 0, words > 3 ? values[3] : 0)
+        {
+            Strided = true
+        };
+
+        return true;
     }
 
     private static bool TryReadStore(ReadOnlySpan<Gfx10Instruction> instructions, ReadOnlySpan<byte> body,
@@ -247,7 +381,7 @@ public static class NativeBufferStoreCompiler
                 case { Encoding: Gfx10Encoding.Smem, Opcode: 2, Bytes: 8 } when tableReady && descriptorRegister < 0:
                     if ((instruction.Word0 & ~ScalarMemoryOperandMask) != LoadDescriptor ||
                         (instruction.Word0 & 0x3FU) * 2 != TableUserDataRegister ||
-                        (instruction.Word1 >> 25) != NullScalarRegister ||
+                        instruction.Word1 >> 25 != NullScalarRegister ||
                         (instruction.Word1 & ScalarByteOffsetMask) != output.TableDword * sizeof(uint) ||
                         (instruction.Word1 & 0x1E00000U) != 0)
                     {
@@ -279,6 +413,7 @@ public static class NativeBufferStoreCompiler
 
                 case { Word0: WaitForScalarMemory, Bytes: 4 } when descriptorRegister >= 0:
                     descriptorReady = true;
+
                     break;
 
                 default:
@@ -292,18 +427,20 @@ public static class NativeBufferStoreCompiler
         firstRegister = (int)((store.Word1 >> 8) & VectorRegisterMask);
         typed = store.Opcode == FormattedStoreFour && output.ShapeOrStride == sizeof(uint);
 
-        words = typed ? 4 : store.Opcode switch
-        {
-            StoreDword => 1,
-            StoreDwordPair => 2,
-            StoreDwordTriple => 3,
-            StoreDwordQuad => 4,
-            _ => 0
-        };
+        words = typed
+            ? 4
+            : store.Opcode switch
+            {
+                StoreDword => 1,
+                StoreDwordPair => 2,
+                StoreDwordTriple => 3,
+                StoreDwordQuad => 4,
+                _ => 0
+            };
 
         if (!descriptorReady || store is not { Encoding: Gfx10Encoding.Mubuf, Bytes: 8 } ||
             store.Word0 != (BufferInstruction | ((uint)store.Opcode << BufferOpcodeShift) | expectedAddressFlags) ||
-            (store.Word1 & VectorRegisterMask) != indexRegister || (store.Word1 >> 24) != InlineZero ||
+            (store.Word1 & VectorRegisterMask) != indexRegister || store.Word1 >> 24 != InlineZero ||
             ((store.Word1 >> 16) & VectorRegisterMask) * 4 != descriptorRegister ||
             (!typed && (indexed || output.ShapeOrStride != 1)) || words == 0 ||
             firstRegister + words > registers.Length)

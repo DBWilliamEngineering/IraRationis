@@ -11,5 +11,11 @@ using MappedBackingRun = (ulong SectionId, ulong ByteOffset, ulong ByteLength);
 
 namespace IraRationis.Graphics.Commands.Models;
 
-internal sealed record NativeBufferStoreBoundary(CpuBufferView Target, NativeBufferStorePlan Plan, int WordCount,
-    string BackingKind, ImmutableArray<MappedBackingRun> Backing);
+internal sealed record NativeBufferStoreBoundary(
+    CpuBufferView Target,
+    NativeBufferStorePlan Plan,
+    int WordCount,
+    string BackingKind,
+    ImmutableArray<MappedBackingRun> Backing,
+    uint StoreCount = 0,
+    uint StrideWords = 0);

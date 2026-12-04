@@ -6,32 +6,43 @@
  * @details Checks the whole buffer before and after normal guest command submission, including words outside the UAV view.
  */
 
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.RootSignatures;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Shaders.Compute;
 using IraRationis.Shaders.Compute.Models;
+using IraRationis.Shaders.Native;
+using IraRationis.Shaders.Native.Models;
 using TerraFX.Interop.DirectX;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private const string ScalarStoreProbeRoot = "6D7FD31D026631AB5C796B657D85159D02FA2ECB33A912BA8B2C1C88A1AD6159.root.bin";
-    private const string IndexedStoreProbeRoot = "16A3165714A35EEA5D1771E8F422D254FE331DD9B8A262FAF6D70C5B1134849D.root.bin";
-    private const string ScalarStoreProbeShader = "DAD88F4FE4DBD9D62C55DACFDEC03EB1030B46801492DDB6EA7639967C90930A.cdxil";
-    private const string IndexedStoreProbeShader = "A483B272C6437729BC7A21586282A756697DB28A7AA17819A23CAC1749ED99DD.cdxil";
+    private const string ScalarStoreProbeRoot =
+        "6D7FD31D026631AB5C796B657D85159D02FA2ECB33A912BA8B2C1C88A1AD6159.root.bin";
+    private const string IndexedStoreProbeRoot =
+        "16A3165714A35EEA5D1771E8F422D254FE331DD9B8A262FAF6D70C5B1134849D.root.bin";
+    private const string ScalarStoreProbeShader =
+        "DAD88F4FE4DBD9D62C55DACFDEC03EB1030B46801492DDB6EA7639967C90930A.cdxil";
+    private const string IndexedStoreProbeShader =
+        "A483B272C6437729BC7A21586282A756697DB28A7AA17819A23CAC1749ED99DD.cdxil";
     private const string ZeroArgsProbeShader = "B9E54B4503810B68EC14AF53EA0E523129F24951EB26055C660209CA21AD601C.cdxil";
-    private const string DispatchArgsProbeShader = "CBCAC8D4E1C0E11B7542C66A3D51E4B3287F09AEA031BFE6DB9360D2C6ECACB4.cdxil";
+    private const string DispatchArgsProbeShader =
+        "CBCAC8D4E1C0E11B7542C66A3D51E4B3287F09AEA031BFE6DB9360D2C6ECACB4.cdxil";
     private const uint BufferStoreProbeCanary = 0xA5B6C7D8;
-    private const int BufferStoreProbeWords = 128;
+    private const int BufferStoreProbeWords = 512;
     private const int BufferStoreProbeFirstElement = 3;
     private const uint BufferStoreProbeElementCount = 77;
     private const uint BufferStoreProbeGroups = 2;
 
     private static void VerifyNativeBufferStoreReplay(nint queue, nint allocator)
     {
+        VerifyStridedBufferStoreContracts();
+        VerifyPlacedBufferStoreDescriptorContract();
+
         var fixtureDirectory = Environment.GetEnvironmentVariable("IRX_BUFFER_STORE_PROBE_DIR");
 
         if (string.IsNullOrWhiteSpace(fixtureDirectory))
@@ -79,7 +90,114 @@ public static unsafe partial class ConsoleGraphicsDevice
         VerifyNativeBufferStoreFixture(queue, allocator, scalarRoot, dispatchArgs, DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS,
             1, null, [0, 1, 1]);
 
-        Console.WriteLine("[graphics-probe] Native buffer stores: two captured meshlet clears, two argument seeds, alternate root layout, and exact submission output passed (CPU-backed).");
+        // Optional local inventory fixture; no captured shader data is distributed with IRX.
+        const string stridedName = "3BE4277983981CFD5B4FDD05505CF44E3A91B7149BE735FC2F0243E4CB212926.cdxil";
+
+        if (File.Exists(Path.Combine(fixtureDirectory, stridedName)))
+        {
+            var strided = ReadBufferStoreProbeFile(fixtureDirectory, stridedName,
+                NativeBufferStoreCompiler.MaximumContainerBytes);
+            VerifyNativeBufferStoreFixture(queue, allocator, indexedRoot, strided, DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS,
+                1, 16, [0, 1, 1, 0], true);
+            VerifyNativeBufferStoreFixture(queue, allocator, indexedRoot, strided, DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS,
+                1, 20, [0, 1, 1, 0], true);
+            Console.WriteLine(
+                "[graphics-probe] Native strided store: contiguous and sparse exact output passed (CPU-backed).");
+        }
+
+        Console.WriteLine(
+            "[graphics-probe] Native buffer stores: two captured meshlet clears, two argument seeds, alternate root layout, and exact submission output passed (CPU-backed).");
+    }
+
+    private static void VerifyStridedBufferStoreContracts()
+    {
+        // Authored instruction fixture: different register allocation, binding coordinates and literals
+        // from the observed program. No commercial shader container is needed for this semantic test.
+        uint[] code =
+        [
+            0xBE830305, 0xBE850380, 0xD7460002, 0x04010C06,
+            0xF4080202, 0xFA000000, 0x7E000287, 0x7E020288, 0x7E060289,
+            0xD5690004, 0x00020403, 0x7E04028A, 0xBF8CC07F,
+            0xE0781000, 0x80020004, 0xBF810000
+        ];
+        uint[] roots = [3, 0, 1, 17, 4, 0, 0, 1, 31, 0x105];
+        uint[] resources = [0x303, 0, 17, 1, 0x404, 2, 0, 31, 0, 0x10504];
+        var program = new NativeProgram(NativeShaderStage.Compute, true, 5, 14, 0,
+            MemoryMarshal.AsBytes(roots.AsSpan()).ToArray(), MemoryMarshal.AsBytes(resources.AsSpan()).ToArray(),
+            [64, 1, 1], MemoryMarshal.AsBytes(code.AsSpan()).ToArray());
+
+        if (!NativeBufferStoreCompiler.TryDecode(program, out var plan) || !plan.Strided || plan.Typed ||
+            plan.WordsPerStore != 4 || plan.First != 7 || plan.Second != 8 || plan.Third != 10 || plan.Fourth != 9 ||
+            !plan.TryGetWriteWords(1, 1, 1, 16, 256, out var contiguous) || contiguous != 256 ||
+            !plan.TryGetWriteWords(1, 1, 1, 20, 320, out var sparse) || sparse != 319 ||
+            plan.TryGetWriteWords(1, 1, 1, 12, 512, out _) ||
+            plan.TryGetWriteWords(1, 1, 1, 18, 512, out _) ||
+            plan.TryGetWriteWords(2, 1, 1, 16, 256, out _) ||
+            plan.TryGetWriteWords(1, 1, 1, uint.MaxValue - 3, int.MaxValue, out _) ||
+            plan.TryGetWriteWords(1, 2, 1, 16, 512, out _) ||
+            !IsBufferStoreCommandList((uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT) ||
+            !IsBufferStoreCommandList((uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_COMPUTE) ||
+            IsBufferStoreCommandList((uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_COPY))
+        {
+            throw new InvalidOperationException("Native strided buffer-store semantic or extent contract failed.");
+        }
+
+        // Reject a changed address data dependency and an unproved store encoding.
+        code[10] = 0x00020203;
+
+        if (NativeBufferStoreCompiler.TryDecode(program with { Code = MemoryMarshal.AsBytes(code.AsSpan()).ToArray() },
+                out _))
+        {
+            throw new InvalidOperationException("Strided store accepted an unproved lane address.");
+        }
+
+        code[10] = 0x00020403;
+        code[13] = 0xE0782000;
+
+        if (NativeBufferStoreCompiler.TryDecode(program with { Code = MemoryMarshal.AsBytes(code.AsSpan()).ToArray() },
+                out _))
+        {
+            throw new InvalidOperationException("Strided store accepted a different addressing mode.");
+        }
+
+        Console.WriteLine("[graphics-probe] Native strided store semantic, bounds and command-list contracts passed.");
+    }
+
+    private static void VerifyPlacedBufferStoreDescriptorContract()
+    {
+        var storage = stackalloc uint[128];
+        var address = (ulong)(nuint)storage;
+        var descriptor = new D3D12_UNORDERED_ACCESS_VIEW_DESC
+        {
+            Format = DXGI_FORMAT.DXGI_FORMAT_R32_UINT,
+            ViewDimension = D3D12_UAV_DIMENSION.D3D12_UAV_DIMENSION_BUFFER
+        };
+        descriptor.Anonymous.Buffer.FirstElement = 3;
+        descriptor.Anonymous.Buffer.NumElements = 65;
+        var resource = HostBufferDescription(128 * sizeof(uint));
+        resource.Flags = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        Span<byte> bytes = stackalloc byte[PlacedBufferStoreViewBytes];
+        bytes.Clear();
+        MemoryMarshal.Write(bytes, in descriptor);
+        BinaryPrimitives.WriteUInt64LittleEndian(bytes[PlacedBufferStoreAddressOffset..], address);
+        var tableStorage = stackalloc byte[PlacedBufferStoreViewBytes];
+        var handle = (ulong)(nuint)tableStorage;
+
+        fixed (byte* view = bytes)
+        {
+            RecordDescriptor(PlacedBufferStoreUavKind, 0, handle, 0, 0, (uint*)view,
+                PlacedBufferStoreViewBytes / sizeof(uint), (uint*)&resource,
+                PlacedBufferStoreResourceBytes / sizeof(uint));
+        }
+
+        if (!TryResolvePlacedBufferStoreTarget(handle, true, out var resolved) || resolved.Resource != 0 ||
+            resolved.Address != address + 3 * sizeof(uint) || resolved.Bytes != 65 * sizeof(uint) ||
+            TryResolvePlacedBufferStoreTarget(handle, false, out _))
+        {
+            throw new InvalidOperationException("Placed UAV structural resolution contract failed.");
+        }
+
+        Console.WriteLine("[graphics-probe] Placed buffer UAV structural contract passed (no backing publication).");
     }
 
     private static byte[] ReadBufferStoreProbeFile(string directory, string name, int maximumBytes)
@@ -131,7 +249,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            CheckHostResult(SerializeWorkbenchRoot(&description, &blob, &errors), "buffer store probe root serialization");
+            CheckHostResult(SerializeWorkbenchRoot(&description, &blob, &errors),
+                "buffer store probe root serialization");
             RequireHostObject(blob, "buffer store probe root blob");
 
             return ReadShaderBlob(blob, MaximumRootSignatureBytes);
@@ -144,7 +263,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void VerifyNativeBufferStoreFixture(nint queue, nint allocator, byte[] rootBytes, byte[] shader,
-        DXGI_FORMAT format, uint groups, uint? count, ReadOnlySpan<uint> literalWords)
+        DXGI_FORMAT format, uint groups, uint? count, ReadOnlySpan<uint> literalWords, bool strided = false)
     {
         nint resource = 0, root = 0, pipeline = 0, list = 0;
 
@@ -190,9 +309,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             };
 
             view.Anonymous.Buffer.FirstElement = BufferStoreProbeFirstElement;
-            view.Anonymous.Buffer.NumElements = count.HasValue
-                ? BufferStoreProbeElementCount + 1
-                : (uint)literalWords.Length;
+            view.Anonymous.Buffer.NumElements = strided
+                ? (groups * NativeBufferStorePlan.IndexedGroupWidth - 1) * (count!.Value / sizeof(uint)) +
+                  (uint)literalWords.Length + 1
+                : count.HasValue
+                    ? BufferStoreProbeElementCount + 1
+                    : (uint)literalWords.Length;
 
             view.Anonymous.Buffer.Flags = format == DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS
                 ? D3D12_BUFFER_UAV_FLAGS.D3D12_BUFFER_UAV_FLAG_RAW
@@ -236,7 +358,20 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 BindConstantsCore(list, NativeBufferStorePlan.CountRootSlot, 1, &laterCount, 0, true);
 
-                expected.Slice(BufferStoreProbeFirstElement, (int)count.Value).Clear();
+                if (strided)
+                {
+                    var stride = (int)count.Value / sizeof(uint);
+                    var records = (int)(groups * NativeBufferStorePlan.IndexedGroupWidth);
+
+                    for (var record = 0; record < records; record++)
+                    {
+                        literalWords.CopyTo(expected[(BufferStoreProbeFirstElement + record * stride)..]);
+                    }
+                }
+                else
+                {
+                    expected.Slice(BufferStoreProbeFirstElement, (int)count.Value).Clear();
+                }
             }
             else
             {

@@ -11,7 +11,6 @@ using System.Security.Cryptography;
 using IraRationis.Shaders.Compute;
 using IraRationis.Shaders.Containers;
 using IraRationis.Shaders.Native;
-using IraRationis.Shaders.Native.Models;
 using IraRationis.Shaders.Raster;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
@@ -145,6 +144,11 @@ public static partial class ConsoleGraphicsDevice
             if (programs is [var program] && NativeBufferStoreCompiler.TryDecode(program, out var store) &&
                 MatchesBufferStoreRoot(store, root))
             {
+                if (store.Strided)
+                {
+                    return "native-strided-buffer-store";
+                }
+
                 return store.Typed ? "native-typed-buffer-store" : "native-raw-buffer-store";
             }
 
@@ -154,13 +158,15 @@ public static partial class ConsoleGraphicsDevice
                     when HeapRelocationProgram.IsSupportedContainer(hash):
 
                     return "heap-relocation-workgroup";
+
                 case HeapCompactionProgram.RootHash
                     when HeapCompactionProgram.IsSupportedContainer(hash):
 
                     return "heap-compaction-workgroup";
             }
 
-            if (RawBufferCoalescingCompiler.IsSupportedContainer(hash) && rootHash == RawBufferCoalescingCompiler.RootHash)
+            if (RawBufferCoalescingCompiler.IsSupportedContainer(hash)
+                && rootHash == RawBufferCoalescingCompiler.RootHash)
             {
                 return "raw-buffer-coalescing";
             }

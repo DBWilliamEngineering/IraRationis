@@ -383,8 +383,20 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (metadata.Hash != Rdna2ColorLutCompiler.ContainerHash)
         {
-            if (TryRecordNativeBufferStore(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags) ||
-                TryRecordNativeBufferInitialization(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags))
+            if (TryRecordNativeBufferStore(self, state, metadata, coordinateX, coordinateY, coordinateZ, flags,
+                    out var recognizedStore))
+            {
+                return true;
+            }
+
+            if (recognizedStore)
+            {
+                // A known program with invalid live state is not an unknown shader.
+                return false;
+            }
+
+            if (TryRecordNativeBufferInitialization(self, state, metadata, coordinateX, coordinateY, coordinateZ,
+                    flags))
             {
                 return true;
             }
