@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Buffers;
+using System.Collections.Immutable;
 using System.Numerics;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Commands.Models;
@@ -9,6 +10,7 @@ using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Textures;
 using IraRationis.Graphics.Textures.Models;
 using TerraFX.Interop.DirectX;
+using Run = (ulong SectionId, ulong ByteOffset, ulong ByteLength);
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
@@ -34,14 +36,26 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static bool PrepareGuestTextureUpload(UtilityContext utility, HostTextureCopy plan,
-        ResourceObject* resource, bool allowUnorderedAccess, out bool direct, TextureUploadSelection? selection = null)
+        ResourceObject* resource, bool allowUnorderedAccess, out bool direct, out string failure,
+        TextureUploadSelection? selection = null, ImmutableArray<Run> expectedBacking = default,
+        bool allowRetiredPrivate = false)
     {
-        direct = selection is null && DirectLinearTextureUploadEnabled && !utility.Versioned && !allowUnorderedAccess &&
-                 TryPrepareDirectLinearTextureUpload(utility, plan, resource->Address);
+        direct = false;
+        failure = string.Empty;
+        var address = resource->Address;
 
-        if (direct)
+        if (selection is null && DirectLinearTextureUploadEnabled && !utility.Versioned && !allowUnorderedAccess &&
+            TryGetDirectLinearUploadRange(plan, out var offset) && offset <= ulong.MaxValue - address &&
+            plan.Bytes <= utility.UploadBytes && plan.Bytes <= int.MaxValue)
         {
-            return true;
+            var status = CaptureDirectLinearTextureUpload(utility, plan, address, offset, expectedBacking, out failure,
+                allowRetiredPrivate);
+            direct = status == MappedTextureSnapshotStatus.Captured;
+
+            if (direct || status != MappedTextureSnapshotStatus.ReadFailed)
+            {
+                return direct;
+            }
         }
 
         var rented = ArrayPool<byte>.Shared.Rent((int)plan.Layout.Size);
@@ -49,41 +63,58 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             var source = rented.AsSpan(0, (int)plan.Layout.Size);
-            var readSource = selection is null && (allowUnorderedAccess
-                ? TryReadColorLutInputBacking(resource, source)
-                : TryReadGuestMemory(resource->Address, source));
 
-            if (!readSource)
+            if (allowUnorderedAccess)
             {
-                var failure = "CPU fallback authority unavailable";
-
-                if (allowUnorderedAccess || !VerifyCpuTextureFallbackAuthority(resource) ||
-                    !TryGatherTexturePages(plan, selection, resource->Address, source, Environment.SystemPageSize,
-                        TryReadGuestMemory, out failure))
+                if (!TryReadColorLutInputBacking(resource, source))
                 {
-                    Console.Error.WriteLine(
-                        $"[graphics] Texture upload refused: {failure}; generation={resource->Generation}; " +
-                        $"address=0x{resource->Address:X}; format={resource->Description.Format}; " +
-                        $"layout=0x{resource->Description.Layout:X}; view={selection}; allocationBytes={plan.Layout.Size}.");
-
-                    return false;
-                }
-
-                if (!VerifyCpuTextureFallbackAuthority(resource))
-                {
-                    Console.Error.WriteLine(
-                        "[graphics] Texture CPU authority changed during the active-page snapshot.");
+                    failure = "CPU LUT backing unavailable";
 
                     return false;
                 }
             }
+            else if (!TryReadGuestTextureSnapshot(plan, address, rented, selection, expectedBacking, allowRetiredPrivate,
+                         out failure))
+            {
+                return false;
+            }
 
-            return PrepareHostTextureUpload(utility, plan, source, selection);
+            if (!PrepareHostTextureUpload(utility, plan, source, selection))
+            {
+                failure = "host texture layout refused";
+
+                return false;
+            }
+
+            failure = string.Empty;
+
+            return true;
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(rented);
         }
+    }
+
+    private static bool TryReadGuestTextureSnapshot(HostTextureCopy plan, ulong address, byte[] snapshot,
+        TextureUploadSelection? selection, ImmutableArray<Run> expectedBacking, bool allowRetiredPrivate,
+        out string failure)
+    {
+        if (selection is null)
+        {
+            var status = CaptureCpuTextureBytes(address, plan.Layout.Size, expectedBacking,
+                () => TryReadGuestMemory(address, snapshot.AsSpan(0, (int)plan.Layout.Size)), out failure,
+                allowRetiredPrivate: allowRetiredPrivate);
+
+            if (status != MappedTextureSnapshotStatus.ReadFailed &&
+                (status != MappedTextureSnapshotStatus.MappingUnavailable || !expectedBacking.IsDefaultOrEmpty))
+            {
+                return status == MappedTextureSnapshotStatus.Captured;
+            }
+        }
+
+        return TryGatherTexturePages(plan, selection, address, snapshot, Environment.SystemPageSize,
+            TryReadGuestMemory, out failure, verifyAuthority: true, expectedBacking: expectedBacking);
     }
 
     private static bool TryGetDirectLinearUploadRange(HostTextureCopy plan, out ulong sourceOffset)
@@ -110,37 +141,42 @@ public static unsafe partial class ConsoleGraphicsDevice
         return plan.Bytes <= plan.Layout.Size - sourceOffset;
     }
 
-    private static bool TryPrepareDirectLinearTextureUpload(UtilityContext utility, HostTextureCopy plan, ulong address)
+    private static MappedTextureSnapshotStatus CaptureDirectLinearTextureUpload(UtilityContext utility,
+        HostTextureCopy plan, ulong address, ulong offset, ImmutableArray<Run> expectedBacking, out string failure,
+        bool allowRetiredPrivate = false)
     {
-        if (address == 0 || !TryGetDirectLinearUploadRange(plan, out var offset) || offset > ulong.MaxValue - address ||
-            plan.Bytes > utility.UploadBytes || plan.Bytes > int.MaxValue)
-        {
-            return false;
-        }
-
         var staging = (ID3D12Resource*)utility.Upload;
         var noCpuReads = default(D3D12_RANGE);
         void* mapped = null;
 
         CheckHostResult(staging->Map(0, &noCpuReads, &mapped), "Map direct linear texture upload");
 
-        var written = new D3D12_RANGE();
+        var readAttempted = false;
 
         try
         {
             if (mapped == null)
             {
-                return false;
+                failure = "direct upload staging map unavailable";
+
+                return MappedTextureSnapshotStatus.ReadFailed;
             }
 
-            // The guarded read writes active rows directly into the upload resource. Keep the
-            // full attempted range for Unmap even when the OS reports a partial copy.
-            written.End = (nuint)plan.Bytes;
+            var destination = (nint)mapped;
 
-            return TryReadGuestMemory(address + offset, new Span<byte>(mapped, (int)plan.Bytes));
+            bool ReadIntoUpload()
+            {
+                readAttempted = true;
+
+                return TryReadGuestMemory(address + offset, new Span<byte>((void*)destination, (int)plan.Bytes));
+            }
+
+            return CaptureCpuTextureBytes(address, plan.Layout.Size, expectedBacking, ReadIntoUpload, out failure,
+                allowRetiredPrivate: allowRetiredPrivate);
         }
         finally
         {
+            var written = new D3D12_RANGE { End = readAttempted ? (nuint)plan.Bytes : 0 };
             staging->Unmap(0, &written);
         }
     }

@@ -16,6 +16,7 @@ using IraRationis.Graphics.ConsoleGraphicsDevice;
 using IraRationis.Graphics.Device;
 using IraRationis.Graphics.Diagnostics;
 using IraRationis.Graphics.Presentation;
+using IraRationis.HLE.Memory;
 using IraRationis.Loader.Imports.Models;
 using IraRationis.Loader.Instructions;
 
@@ -93,6 +94,9 @@ internal static class Program
 
             if (args is ["graphics-probe"])
             {
+                ConsoleGraphicsDevice.ConfigureSampledTextureAuthority(PhysicalPageModule.ReserveTextureGpuBacking,
+                    PhysicalPageModule.RetireTextureGpuBacking, PhysicalPageModule.CaptureSampledTextureBacking);
+
                 return DeviceProbe.Execute(Console.Out);
             }
 
@@ -290,7 +294,7 @@ internal static class Program
         writer.WriteLine("       irx shader-precompile <archive-or-directory> <cache-root> <report.tsv>");
         writer.WriteLine("       irx shader-warm <cache-directory> [trusted-host-request-directory]");
         writer.WriteLine("       irx shader-replay <shaders.rpf> <programs.tsv> <report.tsv>");
-        writer.WriteLine("       irx shader-bindings <pipeline-inventory-directory> <report-directory>");
+        writer.WriteLine("       irx shader-bindings [--compute-routes] <pipeline-inventory-directory> <report-directory>");
 
         writer.WriteLine(
             "Omit the run path to open the Windows executable picker. Run only trusted title files; this is not a sandbox.");

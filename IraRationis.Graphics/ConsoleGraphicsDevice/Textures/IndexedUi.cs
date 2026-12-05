@@ -416,15 +416,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         handle = 0;
         token = default;
 
-        if (!state.Graphics.Constants.TryGetValue(1, out var words) || words.Length == 0)
+        const uint samplerRootSlot = 1;
+
+        if (!state.Graphics.TryGetFirstConstant(samplerRootSlot, out var samplerIndex))
         {
             return false;
         }
 
-        if (!TryReadNativeSampler(state.Heaps, words[0], out sampler, out handle, out token))
+        if (!TryReadNativeSampler(state.Heaps, samplerIndex, out sampler, out handle, out token))
         {
             Console.Error.WriteLine(
-                $"[graphics] indexed-ui sampler rejected: index={words[0]}; native heap or descriptor contract.");
+                $"[graphics] indexed-ui sampler rejected: index={samplerIndex}; native heap or descriptor contract.");
 
             return false;
         }

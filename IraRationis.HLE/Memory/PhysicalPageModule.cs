@@ -375,6 +375,7 @@ public static unsafe partial class PhysicalPageModule
         // Preserve exclusions when a GPU-reserved virtual range acquires new physical backing.
         // An incomplete history disables mapped CPU publication, not guest mapping itself.
         _ = ObserveGpuMapping(address, size, slice);
+        ObserveTextureGpuMapping(address, size, slice);
 
         return true;
     }

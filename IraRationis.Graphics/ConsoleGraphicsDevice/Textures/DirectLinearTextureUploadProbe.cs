@@ -6,6 +6,7 @@
  */
 
 using IraRationis.Graphics.Resources;
+using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Textures.Models;
 using TerraFX.Interop.DirectX;
 
@@ -47,9 +48,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         fixed (byte* address = guest)
         {
-            if (!TryPrepareDirectLinearTextureUpload(utility, plan, (nuint)address))
+            if (CaptureDirectLinearTextureUpload(utility, plan, (nuint)address, offset, default, out var failure) !=
+                MappedTextureSnapshotStatus.Captured)
             {
-                throw new InvalidOperationException("Direct linear texture upload could not read owned pixels.");
+                throw new InvalidOperationException($"Direct linear texture upload could not read owned pixels. {failure}");
             }
         }
 

@@ -223,13 +223,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             var resource = (ResourceObject*)binding.Source.Resource;
+            var sourceFailure = string.Empty;
 
             // Only a wholly CPU-owned texture is eligible for upload. A missing or partial GPU
             // producer cannot be repaired by reading potentially stale console pages.
             if (readiness == SampledTextureReadiness.Missing && !binding.DepthPlaneSubresource.HasValue &&
-                textureIndex != 3 && (resource->Description.Flags & 7U) == 0 &&
+                textureIndex != 3 && (resource->Description.Flags & TextureGpuWriteFlags) == 0 &&
                 (HasUploadedSampledView(textures, textureIndex, uploadedMask) ||
-                 UploadSampledTextureView(queue, binding, ordered)))
+                 UploadSampledTextureView(queue, binding, out sourceFailure, ordered)))
             {
                 uploadedMask |= 1U << textureIndex;
 
@@ -239,7 +240,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReportTextureBackingFailure(queue, textures);
             Environment.FailFast($"[graphics] sampled texture {textureIndex} refused: {readiness}; " +
                                  $"descriptor={binding.Source.Token}; generation={binding.Source.Generation}; " +
-                                 $"flags=0x{resource->Description.Flags:X}; GPU producer or validated CPU layout required.");
+                                 $"flags=0x{resource->Description.Flags:X}; CPU upload failure={sourceFailure}.");
         }
     }
 }

@@ -88,6 +88,25 @@ internal static class PipelineCorpusEvidence
         {
             writer.WriteLine($"{key.Stage}\t{key.Root}\t{key.Capability}\t{count}");
         }
+
+        using var shared = new StreamWriter(Path.Combine(output, "root-coverage.tsv"), false);
+        shared.WriteLine("rootSha256\tshaderEntries\tstages");
+
+        var roots = groups.Where(static entry => entry.Key.Root.Length == 64)
+            .GroupBy(static entry => entry.Key.Root, StringComparer.Ordinal)
+            .Select(static group =>
+            {
+                var stages = group.Select(static entry => entry.Key.Stage).Distinct().Order(StringComparer.Ordinal);
+
+                return (Root: group.Key, Entries: group.Sum(static entry => entry.Value), Stages: string.Join(',', stages));
+            })
+            .OrderByDescending(static root => root.Entries)
+            .ThenBy(static root => root.Root, StringComparer.Ordinal);
+
+        foreach (var root in roots)
+        {
+            shared.WriteLine($"{root.Root}\t{root.Entries}\t{root.Stages}");
+        }
     }
 
     private static void WritePipelineCombinations(string cache, string output)
@@ -187,6 +206,16 @@ internal static class PipelineCorpusEvidence
 
     private static string ClassifyEvent(string line)
     {
+        if (line.StartsWith("[graphics] DGTE SOURCE AUTHORITY:", StringComparison.Ordinal))
+        {
+            return "texture-authority-refusal";
+        }
+
+        if (line.StartsWith("[graphics] DGTE TEXTURE SNAPSHOT:", StringComparison.Ordinal))
+        {
+            return "texture-authority-snapshot";
+        }
+
         if (line.StartsWith("[graphics] ", StringComparison.Ordinal) &&
             line.Contains(" refused:", StringComparison.OrdinalIgnoreCase))
         {

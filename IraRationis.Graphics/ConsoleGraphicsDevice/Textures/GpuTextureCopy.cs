@@ -184,22 +184,25 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var sourceSubresource = transfer.Subresources?.Source ?? allSubresources;
         var destinationSubresource = transfer.Subresources?.Destination ?? allSubresources;
+        var to = (ResourceObject*)transfer.Destination;
+
+        if (!ResourceFootprint(to->Description, out var footprint))
+        {
+            throw new InvalidOperationException("GPU texture transfer destination footprint unavailable.");
+        }
+
+        ReserveGpuWritableBacking(to, footprint.Size, true);
 
         if (transfer.BlockCopy is { } block)
         {
             var from = (ResourceObject*)transfer.Source;
-            var to = (ResourceObject*)transfer.Destination;
 
             if (!BlockCopyPolicy.TryPlan(from->Description, sourceSubresource, to->Description,
-                    destinationSubresource, out var current) || current != block ||
-                !ResourceFootprint(to->Description, out var footprint))
+                    destinationSubresource, out var current) || current != block)
             {
                 throw new InvalidOperationException("IRX block copy shape changed before submission.");
             }
 
-            // COPY_DEST is a GPU writer even for a resource without RTV/UAV flags. Prevent
-            // a later CPU upload from being mistaken for authoritative guest backing.
-            ReserveGpuWritableBacking(to, footprint.Size, true);
             ExecuteBlockMipCopy(queue, source, destination, block);
         }
         else

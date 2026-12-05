@@ -8,11 +8,9 @@
 
 using System.Collections.Immutable;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using IraRationis.Graphics.Resources;
 using IraRationis.HLE.Memory.Models;
-using Microsoft.Win32.SafeHandles;
 using Run = (ulong SectionId, ulong ByteOffset, ulong ByteLength);
 
 namespace IraRationis.HLE.Memory;
@@ -69,9 +67,7 @@ public static unsafe partial class PhysicalPageModule
 
         try
         {
-            // Same stable section identity table as ReadMappedBacking. Never use the OS handle value as identity.
-            var ids = _backingTraceSectionIds ??= new ConditionalWeakTable<SafeFileHandle, StrongBox<ulong>>();
-            var section = ids.GetValue(slice.Section, static _ => new StrongBox<ulong>(++_nextBackingTraceSectionId)).Value;
+            var section = GetBackingSectionIdentity(slice.Section);
             var offset = checked(slice.Index * PageSize + delta);
 
             return PhysicalGpuReservations.ObserveMapping(address, bytes, section, offset);
@@ -81,6 +77,19 @@ public static unsafe partial class PhysicalPageModule
             PhysicalGpuReservations.MarkIncomplete();
 
             return false;
+        }
+    }
+
+    private static void ObserveTextureGpuMapping(ulong address, ulong bytes, PhysicalPageSlice slice)
+    {
+        try
+        {
+            TextureGpuReservations.ObserveMapping(address, bytes, GetBackingSectionIdentity(slice.Section),
+                checked(slice.Index * PageSize));
+        }
+        catch (Exception exception) when (exception is OutOfMemoryException or OverflowException)
+        {
+            TextureGpuReservations.MarkIncomplete();
         }
     }
 

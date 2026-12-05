@@ -10,11 +10,17 @@ internal static class RootDescriptorResolver
 {
     private const uint MaximumParameters = 64;
     private const uint MaximumRanges = 4096;
+    private const uint MaximumRootConstantWords = 64;
     private const ulong MaximumDescriptors = 1UL << 32;
     private const uint AllShaderVisibility = 0;
     private const uint DescriptorTableParameter = 0;
     private const uint ConstantWordsParameter = 1;
     private const uint UavRange = 1;
+    private const uint StaticSamplerBytes = 52;
+    private const uint MaximumStaticSamplers = 2048;
+    private const int StaticSamplerRegisterOffset = 40;
+    private const int StaticSamplerSpaceOffset = 44;
+    private const int StaticSamplerVisibilityOffset = 48;
 
     private static uint Word(ReadOnlySpan<byte> bytes, int offset)
     {
@@ -96,18 +102,31 @@ internal static class RootDescriptorResolver
     internal static bool TryResolve(ReadOnlySpan<byte> blob, uint kind, uint register, uint space,
         uint visibility, out RootTableBinding binding)
     {
+        return TryResolve(blob, kind, register, register, register, space, visibility, out binding);
+    }
+
+    internal static bool TryResolveComputeRange(ReadOnlySpan<byte> blob, uint kind, uint register,
+        uint firstRegister, uint lastRegister, uint space, out RootTableBinding binding)
+    {
+        return TryResolve(blob, kind, register, firstRegister, lastRegister, space, AllShaderVisibility, out binding);
+    }
+
+    private static bool TryResolve(ReadOnlySpan<byte> blob, uint kind, uint register,
+        uint declarationFirst, uint declarationLast, uint space, uint visibility, out RootTableBinding binding)
+    {
         binding = default;
 
-        if (kind > 3 || visibility > 7 || !TryGetRoot(blob, out var root) || !AllowsStage(root, visibility))
+        if (kind > 3 || visibility > 7 || register < declarationFirst || register > declarationLast ||
+            !TryGetRoot(blob, out var root) || !AllowsStage(root, visibility))
         {
             return false;
         }
 
-        return TryResolveTable(root, kind, register, space, visibility, out binding);
+        return TryResolveTable(root, kind, register, declarationFirst, declarationLast, space, visibility, out binding);
     }
 
-    private static bool TryResolveTable(ReadOnlySpan<byte> root, uint kind, uint register, uint space,
-        uint visibility, out RootTableBinding binding)
+    private static bool TryResolveTable(ReadOnlySpan<byte> root, uint kind, uint register,
+        uint declarationFirst, uint declarationLast, uint space, uint visibility, out RootTableBinding binding)
     {
         binding = default;
 
@@ -210,7 +229,7 @@ internal static class RootDescriptorResolver
                     continue;
                 }
 
-                if (matched)
+                if (matched || declarationFirst < firstRegister || (ulong)declarationLast - firstRegister >= length)
                 {
                     binding = default;
 
@@ -268,8 +287,52 @@ internal static class RootDescriptorResolver
             uav = range;
         }
 
-        return !uav.IsEmpty && TryResolveTable(root, UavRange, Word(uav, 8), Word(uav, 12), AllShaderVisibility,
+        if (uav.IsEmpty)
+        {
+            return false;
+        }
+
+        var register = Word(uav, 8);
+
+        return TryResolveTable(root, UavRange, register, register, register, Word(uav, 12), AllShaderVisibility,
             out var binding) && binding.Parameter == tableSlot;
+    }
+
+    internal static bool HasComputeConstants(ReadOnlySpan<byte> blob, uint slot, uint register, uint space,
+        uint words)
+    {
+        return words is > 0 and <= MaximumRootConstantWords && TryGetRoot(blob, out var root) &&
+               AllowsStage(root, AllShaderVisibility) &&
+               TryReadComputeParameter(root, slot, ConstantWordsParameter, 3 * sizeof(uint), out var parameter) &&
+               Word(parameter, 0) == register && Word(parameter, sizeof(uint)) == space &&
+               Word(parameter, 2 * sizeof(uint)) == words;
+    }
+
+    internal static bool HasComputeRootView(ReadOnlySpan<byte> blob, uint slot, uint rangeKind, uint register,
+        uint space)
+    {
+        if (rangeKind > 2 || !TryGetRoot(blob, out var root) || !AllowsStage(root, AllShaderVisibility))
+        {
+            return false;
+        }
+
+        var descriptorParameter = rangeKind == 2 ? 2U : 3 + rangeKind;
+        var descriptorBytes = Word(root, 0) == 1 ? 2U * sizeof(uint) : 3U * sizeof(uint);
+
+        return TryReadComputeParameter(root, slot, descriptorParameter, descriptorBytes, out var parameter) &&
+               Word(parameter, 0) == register && Word(parameter, sizeof(uint)) == space;
+    }
+
+    internal static bool IsComputeRoot(ReadOnlySpan<byte> blob)
+    {
+        return TryGetRoot(blob, out var root) && AllowsStage(root, AllShaderVisibility) &&
+               Word(root, 4) <= MaximumParameters && Fits(root, Word(root, 8), Word(root, 4) * 12UL);
+    }
+
+    internal static bool HasComputeStaticSampler(ReadOnlySpan<byte> blob, uint register, uint space)
+    {
+        return TryGetRoot(blob, out var root) && AllowsStage(root, AllShaderVisibility) &&
+               TryGetStaticSampler(root, register, space, AllShaderVisibility, out _);
     }
 
     private static bool TryReadComputeParameter(ReadOnlySpan<byte> root, uint slot, uint type, uint length,
@@ -317,46 +380,50 @@ internal static class RootDescriptorResolver
         return true;
     }
 
-    // Only the exact point/clamp static sampler contract used by the current depth kernel.
     internal static bool HasPointClampSampler(ReadOnlySpan<byte> blob, uint register, uint space, uint visibility)
     {
-        if (!TryGetRoot(blob, out var root) || !AllowsStage(root, visibility))
-        {
-            return false;
-        }
+        return TryGetRoot(blob, out var root) && AllowsStage(root, visibility) &&
+               TryGetStaticSampler(root, register, space, visibility, out var sampler) &&
+               Word(sampler, 0) == 0 && Word(sampler, 4) == 3 && Word(sampler, 8) == 3 &&
+               Word(sampler, 12) == 3 && Word(sampler, 16) == 0 && Word(sampler, 32) == 0 &&
+               float.IsFinite(BitConverter.UInt32BitsToSingle(Word(sampler, 36))) &&
+               BitConverter.UInt32BitsToSingle(Word(sampler, 36)) >= 0;
+    }
 
+    private static bool TryGetStaticSampler(ReadOnlySpan<byte> root, uint register, uint space, uint visibility,
+        out ReadOnlySpan<byte> match)
+    {
+        match = default;
         var count = Word(root, 12);
         var offset = Word(root, 16);
 
-        if (count > 2048 || !Fits(root, offset, count * 52UL))
+        if (count > MaximumStaticSamplers || !Fits(root, offset, (ulong)count * StaticSamplerBytes))
         {
             return false;
         }
 
-        var matched = false;
-
-        for (var i = 0U; i < count; i++)
+        for (var index = 0U; index < count; index++)
         {
-            var sampler = root[(int)(offset + i * 52)..];
-            var stage = Word(sampler, 48);
+            var sampler = root.Slice((int)(offset + index * StaticSamplerBytes), (int)StaticSamplerBytes);
+            var stage = Word(sampler, StaticSamplerVisibilityOffset);
 
-            if (Word(sampler, 40) != register || Word(sampler, 44) != space || (stage != 0 && stage != visibility))
+            if (Word(sampler, StaticSamplerRegisterOffset) != register || Word(sampler, StaticSamplerSpaceOffset) != space ||
+                (stage != AllShaderVisibility && stage != visibility))
             {
                 continue;
             }
 
-            if (matched || Word(sampler, 0) != 0 || Word(sampler, 4) != 3 || Word(sampler, 8) != 3 ||
-                Word(sampler, 12) != 3 || Word(sampler, 16) != 0 || Word(sampler, 32) != 0 ||
-                !float.IsFinite(BitConverter.UInt32BitsToSingle(Word(sampler, 36))) ||
-                BitConverter.UInt32BitsToSingle(Word(sampler, 36)) < 0)
+            if (!match.IsEmpty)
             {
+                match = default;
+
                 return false;
             }
 
-            matched = true;
+            match = sampler;
         }
 
-        return matched;
+        return !match.IsEmpty;
     }
 
     internal static void Verify()

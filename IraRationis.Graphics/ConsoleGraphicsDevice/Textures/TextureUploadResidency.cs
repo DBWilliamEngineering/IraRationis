@@ -9,9 +9,13 @@
  */
 
 using System.Buffers;
+using System.Collections.Immutable;
 using IraRationis.Graphics.Commands;
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Textures.Models;
+using Run = (ulong SectionId, ulong ByteOffset, ulong ByteLength);
+using SnapshotRange = (ulong Address, ulong Bytes);
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
@@ -109,20 +113,23 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static bool TryGatherTexturePages(HostTextureCopy plan, TextureUploadSelection? selection,
-        ulong address, Span<byte> source, int pageSize, TexturePageReader reader, out string failure)
+        ulong address, byte[] source, int pageSize, TexturePageReader reader, out string failure,
+        bool verifyAuthority = false, ImmutableArray<Run> expectedBacking = default)
     {
         failure = "invalid snapshot extent or view";
 
-        if (address == 0 || source.IsEmpty || (ulong)source.Length != plan.Layout.Size ||
-            (ulong)source.Length > ulong.MaxValue - address || pageSize is <= 0 or > 65536 ||
+        if (address == 0 || plan.Layout.Size == 0 || plan.Layout.Size > (ulong)source.Length ||
+            plan.Layout.Size > ulong.MaxValue - address || pageSize is <= 0 or > 65536 ||
             (selection is { } range && !range.Valid(plan)))
         {
             return false;
         }
 
+        var sourceBytes = (int)plan.Layout.Size;
         var leading = (int)(address % (ulong)pageSize);
-        var count = checked((source.Length + leading + pageSize - 1) / pageSize);
+        var count = checked((sourceBytes + leading + pageSize - 1) / pageSize);
         var rented = ArrayPool<byte>.Shared.Rent(count);
+        SnapshotRange[]? rentedRanges = null;
 
         try
         {
@@ -130,97 +137,106 @@ public static unsafe partial class ConsoleGraphicsDevice
             pages.Clear();
             failure = "active source footprint out of bounds";
 
-            if (!MarkActiveTexturePages(plan, selection, pages, source.Length, pageSize, leading))
+            if (!MarkActiveTexturePages(plan, selection, pages, sourceBytes, pageSize, leading))
             {
                 return false;
             }
 
-            var readAny = false;
+            var ranges = ArrayPool<SnapshotRange>.Shared.Rent((count + 1) / 2);
+            rentedRanges = ranges;
+            var rangeCount = CollectActiveTextureRanges(address, sourceBytes, pages, pageSize, leading, ranges);
 
-            for (var page = 0; page < count;)
+            if (rangeCount == 0)
             {
-                if (pages[page] == 0)
-                {
-                    page++;
+                failure = "no active pages";
 
-                    continue;
-                }
-
-                var first = page++;
-
-                while (page < count && pages[page] != 0)
-                {
-                    page++;
-                }
-
-                var start = Math.Max(0, first * pageSize - leading);
-                var end = Math.Min(source.Length, page * pageSize - leading);
-
-                if (end <= start || !reader(address + (ulong)start, source.Slice(start, end - start)))
-                {
-                    failure =
-                        $"unreadable active pages: address=0x{address + (ulong)start:X}; offset=0x{start:X}; bytes={end - start}";
-
-                    return false;
-                }
-
-                readAny = true;
+                return false;
             }
 
-            failure = readAny ? string.Empty : "no active pages";
+            if (!verifyAuthority)
+            {
+                return TryReadActiveTextureRanges(address, source.AsSpan(0, sourceBytes), ranges.AsSpan(0, rangeCount),
+                    reader, out failure);
+            }
 
-            return readAny;
+            var readFailure = string.Empty;
+
+            bool ReadPages()
+            {
+                return TryReadActiveTextureRanges(address, source.AsSpan(0, sourceBytes), ranges.AsSpan(0, rangeCount),
+                    reader, out readFailure);
+            }
+
+            var status = CaptureCpuTextureBytes(address, plan.Layout.Size, expectedBacking, ReadPages, out failure,
+                ranges.AsSpan(0, rangeCount));
+
+            if (readFailure.Length != 0)
+            {
+                failure = $"{failure}; {readFailure}";
+            }
+
+            return status == MappedTextureSnapshotStatus.Captured;
         }
         finally
         {
+            if (rentedRanges is not null)
+            {
+                ArrayPool<SnapshotRange>.Shared.Return(rentedRanges);
+            }
+
             ArrayPool<byte>.Shared.Return(rented);
         }
     }
 
-    private enum CpuTextureAuthority : byte
+    private static int CollectActiveTextureRanges(ulong address, int sourceBytes, ReadOnlySpan<byte> pages,
+        int pageSize, int leading, Span<SnapshotRange> ranges)
     {
-        Available,
-        WritableResource,
-        InvalidExtent,
-        HistoryIncomplete,
-        HistoricalOverlap
-    }
+        var count = 0;
 
-    private static bool VerifyCpuTextureFallbackAuthority(ResourceObject* resource)
-    {
-        return AssessCpuTextureFallbackAuthority(resource, out _, out _) == CpuTextureAuthority.Available;
-    }
-
-    private static CpuTextureAuthority AssessCpuTextureFallbackAuthority(ResourceObject* resource,
-        out ulong bytes, out (ulong Start, ulong End) overlap)
-    {
-        bytes = 0;
-        overlap = default;
-
-        if ((resource->Description.Flags & 7U) != 0)
+        for (var page = 0; page < pages.Length;)
         {
-            return CpuTextureAuthority.WritableResource;
+            if (pages[page] == 0)
+            {
+                page++;
+                continue;
+            }
+
+            var firstPage = page++;
+
+            while (page < pages.Length && pages[page] != 0)
+            {
+                page++;
+            }
+
+            var start = Math.Max(0, firstPage * pageSize - leading);
+            var end = Math.Min(sourceBytes, page * pageSize - leading);
+            ranges[count++] = (address + (ulong)start, (ulong)(end - start));
         }
 
-        if (!ResourceFootprint(resource->Description, out var extent) || extent.Size == 0 ||
-            resource->Address == 0 || extent.Size > ulong.MaxValue - resource->Address)
-        {
-            return CpuTextureAuthority.InvalidExtent;
-        }
-
-        bytes = extent.Size;
-
-        lock (GpuWritableBackingGate)
-        {
-            return AssessCpuTextureRange(GpuWritableBackings, _gpuWritableBackingHistoryIncomplete,
-                resource->Address, bytes, out overlap);
-        }
+        return count;
     }
 
-    // A virtual reservation is a conservative exclusion, not a completed GPU producer.
-    // Never clear it based on an unrelated destination's disjoint backing proof.
-    private static CpuTextureAuthority AssessCpuTextureRange(
-        IraRationis.Graphics.Resources.GpuWriteRangeHistory history, bool incomplete,
+    private static bool TryReadActiveTextureRanges(ulong address, Span<byte> source, ReadOnlySpan<SnapshotRange> ranges,
+        TexturePageReader reader, out string failure)
+    {
+        foreach (var range in ranges)
+        {
+            var offset = (int)(range.Address - address);
+
+            if (!reader(range.Address, source.Slice(offset, (int)range.Bytes)))
+            {
+                failure = $"unreadable active pages at 0x{range.Address:X}, offset 0x{offset:X}, bytes {range.Bytes}";
+
+                return false;
+            }
+        }
+
+        failure = string.Empty;
+
+        return true;
+    }
+
+    private static CpuTextureAuthority AssessCpuTextureRange(GpuWriteRangeHistory history, bool incomplete,
         ulong address, ulong bytes, out (ulong Start, ulong End) overlap)
     {
         overlap = default;
@@ -243,7 +259,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     // Synchronous consumers may use this contract after their preceding command boundary.
     // CPU uploads remain snapshots, not permanent GPU-writer publications.
     private static bool TryPrepareOrderedSampledTextureSource(nint queue, PlanarColorTextureBinding binding,
-        out string reason)
+        out string reason, ImmutableArray<Run> expectedBacking = default)
     {
         reason = string.Empty;
 
@@ -268,22 +284,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        var resource = (ResourceObject*)binding.Source.Resource;
-        var authority = AssessCpuTextureFallbackAuthority(resource, out var bytes, out var overlap);
-
-        if (authority != CpuTextureAuthority.Available)
+        if (!UploadSampledTextureView(queue, binding, out var failure, expectedBacking: expectedBacking,
+                requireBackingIdentity: true))
         {
-            reason = $"GPU readiness={readiness}; CPU authority={authority}; " +
-                     $"address=0x{resource->Address:X}; bytes={bytes}; " +
-                     $"historicalRange=[0x{overlap.Start:X},0x{overlap.End:X})";
-
-            return false;
-        }
-
-        if (!UploadSampledTextureView(queue, binding))
-        {
-            reason = $"CPU upload refused after admission; descriptorCurrent={IsTextureSourceCurrent(binding.Source)}; " +
-                     $"GPU readiness={GetSampledTextureReadiness(binding, queue)}";
+            reason = $"GPU readiness={readiness}; {failure}";
 
             return false;
         }
@@ -291,9 +295,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private static bool UploadSampledTextureView(nint queue, PlanarColorTextureBinding binding,
-        OrderedTextureUploads? ordered = null)
+    private static bool UploadSampledTextureView(nint queue, PlanarColorTextureBinding binding, out string failure,
+        OrderedTextureUploads? ordered = null, ImmutableArray<Run> expectedBacking = default,
+        bool requireBackingIdentity = false)
     {
+        failure = "stale or unsupported sampled view";
         var source = binding.Source;
 
         if (binding.DepthPlaneSubresource.HasValue || !IsTextureSourceCurrent(source) ||
@@ -305,7 +311,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var resource = (ResourceObject*)source.Resource;
         var description = resource->Description;
 
-        if (description.Dimension != 3 || (description.Flags & 7U) != 0)
+        if (description.Dimension != 3 || (description.Flags & TextureGpuWriteFlags) != 0)
         {
             return false;
         }
@@ -343,8 +349,20 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var selection = new TextureUploadSelection(firstMip, mips, firstSlice, slices);
 
-        return UploadTextureTexture(queue, source.Resource, binding.Host, ordered, selection: selection) &&
-               IsTextureSourceCurrent(source);
+        if (!UploadTextureTexture(queue, source.Resource, binding.Host, out failure, ordered,
+                selection: selection, expectedBacking: expectedBacking, requireBackingIdentity: requireBackingIdentity))
+        {
+            return false;
+        }
+
+        if (!IsTextureSourceCurrent(source))
+        {
+            failure = "sampled descriptor changed during upload";
+
+            return false;
+        }
+
+        return true;
     }
 
     private static bool HasUploadedSampledView(PlanarColorTextureBinding[] textures, int index, uint uploadedMask)
@@ -381,7 +399,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void VerifyCpuTextureAuthorityRanges()
     {
-        var history = new IraRationis.Graphics.Resources.GpuWriteRangeHistory(2);
+        var history = new GpuWriteRangeHistory(2);
 
         if (!history.TryAdd(0x1000, 0x100) ||
             AssessCpuTextureRange(history, false, 0x1100, 0x100, out _) != CpuTextureAuthority.Available ||

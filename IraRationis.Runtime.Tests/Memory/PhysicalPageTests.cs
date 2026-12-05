@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System.Runtime.InteropServices;
+using IraRationis.Graphics.Resources.Models;
 using IraRationis.HLE.Memory;
 using IraRationis.HLE.Memory.Models;
 using IraRationis.HLE.Runtime;
@@ -18,6 +19,7 @@ internal static unsafe partial class PhysicalPageTests
     public static void Run()
     {
         MappedGpuReservationContracts.Run();
+        TextureGpuReservationContracts.Run();
 
         if (!OperatingSystem.IsWindows())
         {
@@ -140,6 +142,7 @@ internal static unsafe partial class PhysicalPageTests
             Require(*(int*)(reservation + 4 * PageSize) == 21 && *(int*)(reservation + 5 * PageSize) == 30,
                 "Invalid alias source leaves destination mappings unchanged");
             MappedGpuReservationContracts.VerifyLiveMapping(address);
+            TextureGpuReservationContracts.VerifyLiveMapping(address);
             completed = true;
         }
         finally
@@ -238,6 +241,10 @@ internal static unsafe partial class PhysicalPageTests
 
     private static void VerifySnapshotRejectsReadOnlyAlias(nint alias, ulong slice)
     {
+        var expected = PhysicalPageModule.CaptureMappedBacking(slice, BackingSnapshotLength);
+        var expectedFirstByte = *(byte*)(nuint)slice;
+        var expectedSecondWord = *(int*)(alias + PageSize);
+
         Require(VirtualProtect(alias, PageSize, ReadOnlyPageProtection, out var previous) != 0,
             "Protect the first page of a physical alias as read-only");
 
@@ -245,6 +252,12 @@ internal static unsafe partial class PhysicalPageTests
         {
             Require(PhysicalPageModule.CaptureMappedBacking(slice, BackingSnapshotLength).IsDefault,
                 "Mapped backing is unavailable when a view loses its writable protection");
+            Require(!expected.IsDefaultOrEmpty &&
+                    PhysicalPageModule.CaptureSampledTextureBacking(slice, BackingSnapshotLength, expected, false, () =>
+                    {
+                        return *(byte*)(nuint)slice == expectedFirstByte && *(int*)(alias + PageSize) == expectedSecondWord;
+                    }) == MappedTextureSnapshotStatus.Captured,
+                "Sampled texture bytes remain readable across the read-only protection split");
         }
         finally
         {

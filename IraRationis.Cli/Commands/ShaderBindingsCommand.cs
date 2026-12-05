@@ -10,9 +10,16 @@ internal static class ShaderBindingsCommand
 {
     internal static int Execute(string[] args, TextWriter output)
     {
+        var computeRoutes = args is ["--compute-routes", _, _];
+
+        if (computeRoutes)
+        {
+            args = args[1..];
+        }
+
         if (args.Length != 2)
         {
-            output.WriteLine("Usage: irx shader-bindings <pipeline-inventory-directory> <report-directory>");
+            output.WriteLine("Usage: irx shader-bindings [--compute-routes] <pipeline-inventory-directory> <report-directory>");
 
             return 2;
         }
@@ -31,6 +38,12 @@ internal static class ShaderBindingsCommand
         }
 
         Directory.CreateDirectory(destination);
+
+        if (computeRoutes)
+        {
+            return ComputeBindingAudit.Run(input, destination, output);
+        }
+
         using var rows = new StreamWriter(Path.Combine(destination, "bindings.tsv"), false);
         using var errors = new StreamWriter(Path.Combine(destination, "errors.tsv"), false);
         rows.WriteLine(

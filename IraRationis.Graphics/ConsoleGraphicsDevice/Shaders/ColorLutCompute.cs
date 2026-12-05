@@ -643,7 +643,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 : "invalid input view";
             var allowUnorderedAccess = cpuInputRejection == null;
 
-            if (!UploadTextureTexture(queue, boundary.Input.Resource, boundary.InputHost,
+            if (!UploadTextureTexture(queue, boundary.Input.Resource, boundary.InputHost, out _,
                     allowUnorderedAccess: allowUnorderedAccess))
             {
                 var address = ((ResourceObject*)boundary.Input.Resource)->Address;

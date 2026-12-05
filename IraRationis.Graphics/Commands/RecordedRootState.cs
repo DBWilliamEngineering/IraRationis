@@ -3,8 +3,10 @@
  * @description Records managed root arguments for a guest command list.
  * @author Damon William
  * @date 2026-12-04
- * @details Tracks explicit writes to the first constant word so an unset argument cannot supply an execution value.
+ * @details Tracks explicit writes to each constant word so unset arguments cannot supply execution values.
  */
+
+using System.Runtime.InteropServices;
 
 namespace IraRationis.Graphics.Commands;
 
@@ -15,12 +17,10 @@ internal sealed class RecordedRootState
 
     public readonly Dictionary<uint, ulong> Tables = new();
     public readonly Dictionary<uint, (uint Kind, ulong Address)> Views = new();
-    private readonly Dictionary<uint, uint[]> _constants = new();
+    private readonly Dictionary<uint, (uint[] Words, ulong WrittenMask)> _constants = new();
     public nint Signature;
 
-    private ulong _slotsWithFirstConstant;
-
-    public IReadOnlyDictionary<uint, uint[]> Constants
+    public IReadOnlyDictionary<uint, (uint[] Words, ulong WrittenMask)> Constants
     {
         get
         {
@@ -30,33 +30,56 @@ internal sealed class RecordedRootState
 
     public void SetConstants(uint slot, int offset, ReadOnlySpan<uint> values)
     {
-        if (!_constants.TryGetValue(slot, out var words))
+        if (values.IsEmpty)
         {
-            words = new uint[MaximumConstantWords];
-
-            _constants.Add(slot, words);
+            return;
         }
 
-        values.CopyTo(words.AsSpan(offset));
-
-        if (offset == 0 && !values.IsEmpty)
-        {
-            _slotsWithFirstConstant |= 1UL << (int)slot;
-        }
+        ref var constants = ref CollectionsMarshal.GetValueRefOrAddDefault(_constants, slot, out _);
+        constants.Words ??= new uint[MaximumConstantWords];
+        values.CopyTo(constants.Words.AsSpan(offset));
+        constants.WrittenMask |= WordMask(offset, values.Length);
     }
 
     public bool TryGetFirstConstant(uint slot, out uint value)
     {
         value = 0;
 
-        if (slot >= MaximumParameters || (_slotsWithFirstConstant & (1UL << (int)slot)) == 0)
+        if (!TryGetConstants(slot, 0, 1, out var words))
         {
             return false;
         }
 
-        value = _constants[slot][0];
+        value = words[0];
 
         return true;
+    }
+
+    public bool TryGetConstants(uint slot, int offset, int count, out ReadOnlySpan<uint> words)
+    {
+        words = default;
+
+        if (slot >= MaximumParameters || offset < 0 || count <= 0 || count > (int)MaximumConstantWords - offset ||
+            !_constants.TryGetValue(slot, out var constants))
+        {
+            return false;
+        }
+
+        var required = WordMask(offset, count);
+
+        if ((constants.WrittenMask & required) != required)
+        {
+            return false;
+        }
+
+        words = constants.Words.AsSpan(offset, count);
+
+        return true;
+    }
+
+    private static ulong WordMask(int offset, int count)
+    {
+        return (ulong.MaxValue >> ((int)MaximumConstantWords - count)) << offset;
     }
 
     public void ClearArguments()
@@ -64,8 +87,6 @@ internal sealed class RecordedRootState
         Tables.Clear();
 
         _constants.Clear();
-
-        _slotsWithFirstConstant = 0;
 
         Views.Clear();
     }

@@ -150,6 +150,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReleaseHostObject(readback);
             ReleaseHostObject(output);
         }
+
+        VerifyLogicalVccGpu(queue);
     }
 
     private static byte[] CreateDescriptorProbeUploadData()

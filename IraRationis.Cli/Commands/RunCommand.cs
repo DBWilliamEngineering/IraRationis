@@ -57,6 +57,12 @@ internal static class RunCommand
 
         ConsoleConfiguration.Current = console;
 
+        if (!bindOnly)
+        {
+            ConsoleGraphicsDevice.ConfigureSampledTextureAuthority(PhysicalPageModule.ReserveTextureGpuBacking,
+                PhysicalPageModule.RetireTextureGpuBacking, PhysicalPageModule.CaptureSampledTextureBacking);
+        }
+
         var main = LoadMain(path, cache, config);
 
         startup?.Mark(StartupPhase.ImageLoaded);

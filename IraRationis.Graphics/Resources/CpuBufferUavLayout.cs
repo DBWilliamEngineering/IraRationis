@@ -29,8 +29,7 @@ internal static class CpuBufferUavLayout
             resource.Height != 1 || resource.DepthOrArraySize != 1 || resource.MipLevels != 1 ||
             resource.SampleCount != 1 || resource.SampleQuality != 0 ||
             (resource.Flags != unorderedAccess && resource.Flags != (unorderedAccess | allowedAdditionalFlags)) ||
-            address == 0 || (address & (sizeof(uint) - 1)) != 0 || address > (ulong)nint.MaxValue ||
-            resource.Width > (ulong)nint.MaxValue - address ||
+            (address & (sizeof(uint) - 1)) != 0 ||
             (firstRecordBytes & (sizeof(uint) - 1)) != 0 ||
             (typedFormat.HasValue && (structureStride != 0 || firstRecordBytes != 0 ||
                                        typedFormat != DXGI_FORMAT.DXGI_FORMAT_R32_UINT)))
@@ -63,18 +62,16 @@ internal static class CpuBufferUavLayout
         var expectedFormat = typedFormat ?? (raw ? DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT.DXGI_FORMAT_UNKNOWN);
         var expectedFlags = raw ? D3D12_BUFFER_UAV_FLAGS.D3D12_BUFFER_UAV_FLAG_RAW :
             D3D12_BUFFER_UAV_FLAGS.D3D12_BUFFER_UAV_FLAG_NONE;
-        var length = (ulong)buffer.NumElements * elementBytes;
-
         if (view.Format != expectedFormat || buffer.Flags != expectedFlags ||
             buffer.StructureByteStride != structureStride || buffer.CounterOffsetInBytes != 0 ||
-            length is 0 or > MaximumViewBytes || length < firstRecordBytes || length > resource.Width ||
-            buffer.FirstElement > (resource.Width - length) / elementBytes)
+            !GuestBufferRange.TryCreate(address, resource.Width, buffer.FirstElement, buffer.NumElements,
+                elementBytes, out var range) || range.Bytes > MaximumViewBytes || range.Bytes < firstRecordBytes)
         {
             return false;
         }
 
-        start = address + buffer.FirstElement * elementBytes;
-        bytes = (int)length;
+        start = range.Start;
+        bytes = (int)range.Bytes;
 
         return true;
     }

@@ -145,7 +145,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             CheckHostResult(MaterializeHostResource(guest, out var texture), "color LUT input texture");
             RequireHostObject(texture, "color LUT input texture");
 
-            if (!UploadTextureTexture(queue, guest, texture, allowUnorderedAccess: true))
+            if (!UploadTextureTexture(queue, guest, texture, out _, allowUnorderedAccess: true))
             {
                 throw new InvalidOperationException("Color LUT input probe upload failed.");
             }

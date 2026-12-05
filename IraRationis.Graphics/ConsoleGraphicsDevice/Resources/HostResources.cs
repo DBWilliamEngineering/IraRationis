@@ -29,11 +29,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int HostMapResourceSlot = 8;
     private const int HostUnmapResourceSlot = 9;
     private const uint PrimaryNodeMask = 1;
-    private const uint HostTextureResourceFlags = (uint)(D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
-                                                         D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL |
-                                                         D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS
-                                                         |
-                                                         D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE);
+    private const uint HostTextureResourceFlags = TextureGpuWriteFlags |
+                                                  (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE;
 
     //TODO: Damon William -> Replace the fixed budget with measured DXGI headroom after alias coherence and fence-safe eviction exist.
     internal const uint CopyDestination = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST;
@@ -205,6 +202,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             _ = HostRelease(resource->HostResource);
+            RetireTextureGpuReservation(resource->Generation);
 
             _hostResourceBytes -= resource->HostCharge;
 
@@ -380,6 +378,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             VerifyHostTextureTransfers(hostQueue);
             VerifyHostTextureTransfers(hostQueue, true);
             VerifyConsoleLinearTextureTransfer(hostQueue);
+            VerifyRetiredPrivateTextureUpload(hostQueue);
             VerifyTextureUploadBatch(hostQueue);
             VerifyGpuTextureCopy(hostQueue);
             VerifyWorkbenchProbe("VerifyGpuTextureMipCopy", () => VerifyGpuTextureMipCopy(hostQueue, allocator));

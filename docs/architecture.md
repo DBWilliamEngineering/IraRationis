@@ -144,6 +144,16 @@ Run `irx instruction-profile <title-log> <report-directory>` on a capture made w
 
 The December 4 09:21 baseline records at least 65,536 emulations each of `MONITORX` and `MWAITX` on one thread. For ANEE, examine the guest loop around those two sites and identify how it rechecks its predicate, times out and handles wakeups. Compare the same startup or loading phase across runs before selecting a replacement. [AMD64 instruction reference](https://docs.amd.com/v/u/en-US/24594_3.37)
 
+### Sampled texture backing authority
+
+IRX reserves a virtual write range while a GPU resource is live. The physical mapping owner records the section and byte ranges covered at reservation and when a mapping appears during the resource's lifetime. Final resource release retires the live virtual reservation. The physical exclusions remain, including for aliases at other virtual addresses.
+
+For a sampled view with no ready GPU producer, the CPU upload path can use a tracked replacement mapping if its bytes are outside the live reservations and historical physical exclusions. The mapping owner validates and reads the active ranges in one transaction. A recorded physical contract must match at submission.
+
+An ordinary complete uncompressed CPU upload can use untracked committed private memory inside a retired virtual range. The allocation must be readable before and after the guarded read and have no live GPU reservation. The private rule applies to both direct staging and the full staged snapshot. Compressed sources, partial reads, and callers that require proof of backing identity still use the stricter path. [Windows virtual memory queries](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualquery)
+
+The texture plan identifies active pages before taking the mapping lock. Detiling and GPU submission also run outside that lock. The `TextureSnapshot` timing stage measures the inclusive CPU duration of authority checks and reads. Treat GPU producer readiness, subresource coverage and synchronization as separate proofs. [D3D12 multi-engine synchronization](https://learn.microsoft.com/en-us/windows/win32/direct3d12/user-mode-heap-synchronization)
+
 ### Color atlas material admission
 
 The December 3 capture completed BC7 encoding and the compressed mip copy before a color atlas draw rejected `0x18` in its final material record. To investigate a rejection like this, pair `constants.bin` and `materials.bin` from the atlas capture with the pixel program in the pipeline inventory. Trace each use of the material flag word in that program. For this shader, `0x18` has no effect. The translator keeps the original bits, validates the fields used by active effects, and reports an unsupported effect by name or bit mask.

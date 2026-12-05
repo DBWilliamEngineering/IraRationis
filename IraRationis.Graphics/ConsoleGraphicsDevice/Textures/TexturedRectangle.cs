@@ -2,6 +2,7 @@
 
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -118,7 +119,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void ReserveGpuWritableBacking(ResourceObject* resource, ulong bytes, bool force = false)
     {
         // A successful GPU copy may write a texture without RTV/UAV/DSV creation flags.
-        var reserveVirtual = force || ((resource->Description.Flags & 7U) != 0 &&
+        var reserveVirtual = force || ((resource->Description.Flags & TextureGpuWriteFlags) != 0 &&
                                        !IsColorLutCpuTextureShape(resource->Description));
         var address = resource->Address;
         var added = false;
@@ -136,6 +137,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     return;
                 }
 
+                TrackTextureGpuReservation(resource->Generation, address, bytes);
                 added = GpuWritableBackings.TryAdd(address, bytes);
 
                 if (!added)
@@ -147,6 +149,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 _gpuWritableBackingHistoryIncomplete = true;
                 _mappedGpuReservationHistoryIncomplete = true;
+                _textureReservationHistoryIncomplete = true;
             }
         }
 
@@ -979,7 +982,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (writer == 0)
         {
-            if (!UploadTextureTexture(queue, upload.Texture.Resource, upload.TextureHost, ordered))
+            if (!UploadTextureTexture(queue, upload.Texture.Resource, upload.TextureHost, out _, ordered))
             {
                 Environment.FailFast("[graphics] R16 texture upload refused; inspect layout/source diagnostic.");
             }
@@ -1233,46 +1236,35 @@ public static unsafe partial class ConsoleGraphicsDevice
         return HostTextureViewFormats.IsSampledColorFormat(format);
     }
 
-    private static bool UploadTextureTexture(nint queue, nint guest, nint host, OrderedTextureUploads? ordered = null,
-        bool allowUnorderedAccess = false, TextureUploadSelection? selection = null)
+    private static bool UploadTextureTexture(nint queue, nint guest, nint host, out string failure,
+        OrderedTextureUploads? ordered = null, bool allowUnorderedAccess = false, TextureUploadSelection? selection = null,
+        ImmutableArray<(ulong SectionId, ulong ByteOffset, ulong ByteLength)> expectedBacking = default,
+        bool requireBackingIdentity = false)
     {
         using var stageTiming = BeginTiming(GraphicsStage.UploadTexture);
 
         var resource = (ResourceObject*)guest;
         var description = resource->Description;
-        var gpuWriteFlags = allowUnorderedAccess ? 3U : 7U;
+        var gpuWriteFlags = allowUnorderedAccess ? TextureAttachmentFlags : TextureGpuWriteFlags;
 
         if ((description.Flags & gpuWriteFlags) != 0 || resource->Address == 0
                                                      || !HostTextureViewFormats.TryGetColorCopyFormat(
                                                          description.Format, out var copyFormat) ||
                                                      !TryPlanTextureTexture(description, out var plan) || plan == null)
         {
+            failure = "CPU texture description or format refused";
             Console.Error.WriteLine(
                 $"[graphics] R16 CPU texture refused: flags=0x{description.Flags:X}, layout=0x{description.Layout:X}, format={description.Format}, mips={description.MipLevels}.");
 
             return false;
         }
 
-        var compressed = BlockCopyPolicy.IsCompressed(description.Format);
-
-        if (compressed)
-        {
-            var authority = AssessCpuTextureFallbackAuthority(resource, out var bytes, out var overlap);
-
-            if (authority != CpuTextureAuthority.Available)
-            {
-                Console.Error.WriteLine($"[graphics] compressed CPU upload refused: authority={authority}; " +
-                                        $"generation={resource->Generation}; address=0x{resource->Address:X}; " +
-                                        $"bytes={bytes}; historicalRange=[0x{overlap.Start:X},0x{overlap.End:X}).");
-
-                return false;
-            }
-        }
-
         if (selection is { } selected)
         {
             if (!selected.Valid(plan) || allowUnorderedAccess)
             {
+                failure = "CPU texture view selection refused";
+
                 return false;
             }
 
@@ -1284,22 +1276,18 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var versioned = selection is null && VersionedTextureUploadsEnabled
                                           && plan.Bytes <= MaximumBucketedTextureUploadBytes;
+        var allowRetiredPrivate = !requireBackingIdentity && !BlockCopyPolicy.IsCompressed(description.Format);
         var utility = AcquireTextureUploadContext(plan.Bytes, versioned);
         var transferred = false;
 
         try
         {
-            if (!PrepareGuestTextureUpload(utility, plan, resource, allowUnorderedAccess, out var direct, selection))
+            if (!PrepareGuestTextureUpload(utility, plan, resource, allowUnorderedAccess, out var direct, out failure,
+                    selection, expectedBacking, allowRetiredPrivate))
             {
-                return false;
-            }
-
-            // Whole-allocation reads and the direct linear path also need the post-snapshot
-            // authority check; previously only the active-page fallback rechecked it.
-            if (compressed && !VerifyCpuTextureFallbackAuthority(resource))
-            {
-                Console.Error.WriteLine($"[graphics] compressed CPU authority changed during snapshot; " +
-                                        $"generation={resource->Generation}; address=0x{resource->Address:X}.");
+                Console.Error.WriteLine($"[graphics] Texture upload refused: {failure}; " +
+                                        $"generation={resource->Generation}; address=0x{resource->Address:X}; " +
+                                        $"format={description.Format}; layout=0x{description.Layout:X}; view={selection}.");
 
                 return false;
             }

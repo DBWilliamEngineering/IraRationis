@@ -15,8 +15,8 @@ namespace IraRationis.Shaders.Native;
 /// <summary>
 ///     A bounded compute adapter for lane-wise GFX10 ALU semantics. Uniform scalar registers and
 ///     the initial EXEC mask are supplied by the caller. Each lane preserves inactive VGPRs.
-///     Selected EXEC mutations are lowered; general VCC, LDS, memory and stage IO remain refused.
-///     Lane reads/writes use a whole logical workgroup, including both halves of wave64.
+///     VCC starts at zero in this authored test ABI; supported compares and mask operations are lowered.
+///     LDS, guest memory and stage IO remain refused. Lane exchange is independent of host warp width.
 ///     This is a differential-test backend, not a translated title-stage binding contract.
 /// </summary>
 public static class WaveRegisterCompiler
@@ -52,17 +52,21 @@ public static class WaveRegisterCompiler
         source.AppendLine($"[numthreads({lanes},1,1)] void main(uint3 groupThreadId:SV_GroupThreadID) {{");
         source.AppendLine($"uint lane=groupThreadId.x; uint scalarRegisters[102]; uint vectorRegisters[{vgprs}];");
         source.AppendLine(
-            "[unroll] for(uint scalarIndex=0;scalarIndex<102;scalarIndex++) scalarRegisters[scalarIndex]=Input[scalarIndex];");
+            "[unroll] for(uint inputScalarIndex=0;inputScalarIndex<102;inputScalarIndex++) scalarRegisters[inputScalarIndex]=Input[inputScalarIndex];");
         source.AppendLine(
-            $"[loop] for(uint vectorIndex=0;vectorIndex<{vgprs};vectorIndex++) vectorRegisters[vectorIndex]=Input[{InputHeaderWords}+lane*{vgprs}+vectorIndex];");
+            $"[unroll] for(uint inputVectorIndex=0;inputVectorIndex<{vgprs};inputVectorIndex++) vectorRegisters[inputVectorIndex]=Input[{InputHeaderWords}+lane*{vgprs}+inputVectorIndex];");
         source.AppendLine(
-            $"uint scc=Input[102]!=0?1u:0u; uint2 execMask=uint2(Input[103],{(wave64 ? "Input[104]" : "0u")}); bool active=(execMask[lane>>5]&(1u<<(lane&31)))!=0u;");
-        source.AppendLine("uint pc=0; bool done=false;");
-        source.AppendLine($"[loop] for(uint step=0;step<{MaximumSteps};step++) {{ switch(pc) {{");
+            $"uint scc=Input[102]!=0?1u:0u; uint2 execMask=uint2(Input[103],{(wave64 ? "Input[104]" : "0u")}); bool active=((lane<32u?execMask.x:execMask.y)&(1u<<(lane&31)))!=0u;");
+        source.AppendLine("uint2 vccMask=uint2(0u,0u); uint pc=0; bool done=false;");
+        // The register oracle uses a uniform PC. Avoid FXC switch-case lowering with
+        // groupshared barriers and scoped temporaries. Exactly one arm runs per step.
+        source.AppendLine($"[loop] for(uint step=0;step<{MaximumSteps};step++) {{");
+        var firstArm = true;
 
         foreach (var instruction in instructions)
         {
-            source.AppendLine($"case {instruction.Offset}u: {{");
+            source.AppendLine($"{(firstArm ? "if" : "else if")}(pc=={instruction.Offset}u) {{");
+            firstArm = false;
 
             if (instruction.Offset < preludeBytes && instruction.Encoding == Gfx10Encoding.Vop3
                                                   && instruction.Opcode == 0x180)
@@ -101,16 +105,16 @@ public static class WaveRegisterCompiler
                 }
             }
 
-            source.AppendLine("break; }");
+            source.AppendLine("}");
         }
 
-        source.AppendLine($"default: {{ step={MaximumSteps}; break; }} }} if(done) break; }}");
+        source.AppendLine("else { break; } if(done) break; }");
         source.AppendLine(
-            "if(lane==0){ [unroll] for(uint scalarIndex=0;scalarIndex<102;scalarIndex++) Output[scalarIndex]=done?scalarRegisters[scalarIndex]:0u; "
+            "if(lane==0){ [unroll] for(uint outputScalarIndex=0;outputScalarIndex<102;outputScalarIndex++) Output[outputScalarIndex]=done?scalarRegisters[outputScalarIndex]:0u; "
             +
             "Output[102]=done?scc:0u; Output[103]=done?1u:0u; }");
         source.AppendLine(
-            $"[loop] for(uint vectorIndex=0;vectorIndex<{vgprs};vectorIndex++) Output[{OutputHeaderWords}+lane*{vgprs}+vectorIndex]=done?vectorRegisters[vectorIndex]:0u; }}");
+            $"[unroll] for(uint outputVectorIndex=0;outputVectorIndex<{vgprs};outputVectorIndex++) Output[{OutputHeaderWords}+lane*{vgprs}+outputVectorIndex]=done?vectorRegisters[outputVectorIndex]:0u; }}");
 
         return source.ToString();
     }

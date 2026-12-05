@@ -26,6 +26,8 @@ public static unsafe partial class PhysicalPageModule
     private const uint MappedMemoryType = 0x40000;
     private const uint PrivateMemoryType = 0x20000;
     private const uint ReservedMemoryState = 0x2000;
+    private const uint PageReadOnly = 2;
+    private const string CommittedPrivateBackingStatus = "private-committed";
 
     private static ConditionalWeakTable<SafeFileHandle, StrongBox<ulong>>? _backingTraceSectionIds;
     private static ulong _nextBackingTraceSectionId;
@@ -116,7 +118,7 @@ public static unsafe partial class PhysicalPageModule
     // Never compare its first field to a physical section ID. The kind is mandatory.
     // VirtualQuery is a point-in-time check, not an allocation lifetime lease.
     private static (ImmutableArray<MappedBackingRun> Runs, string Status) ReadUnmappedTransferDestination(
-        ulong address, ulong size)
+        ulong address, ulong size, bool requireWritable = true)
     {
         Debug.Assert(Monitor.IsEntered(ViewGate));
 
@@ -147,8 +149,9 @@ public static unsafe partial class PhysicalPageModule
             var allocationBase = (ulong)region.AllocationBase;
             var regionBytes = (ulong)region.RegionSize;
             var currentKind = region.State == MemCommit && region.Type == PrivateMemoryType &&
-                              region.Protection == PageReadWrite
-                ? "private-committed"
+                              (region.Protection == PageReadWrite ||
+                               (!requireWritable && region.Protection == PageReadOnly))
+                ? CommittedPrivateBackingStatus
                 : region.State == ReservedMemoryState && region.Type is 0 or PrivateMemoryType
                     ? "reserved-destination"
                     : null;
@@ -210,7 +213,7 @@ public static unsafe partial class PhysicalPageModule
     }
 
     private static (ImmutableArray<MappedBackingRun> Runs, string Status) ReadMappedBacking(ulong address,
-        ulong size, int maximumViews, int maximumRuns = MaximumBackingSnapshotRuns)
+        ulong size, int maximumViews, int maximumRuns = MaximumBackingSnapshotRuns, bool requireWritable = true)
     {
         Debug.Assert(Monitor.IsEntered(ViewGate));
         Span<MappedBackingRun> runs = stackalloc MappedBackingRun[maximumRuns];
@@ -234,14 +237,12 @@ public static unsafe partial class PhysicalPageModule
             var viewOffset = address - entry.Key;
             var length = Math.Min(view.Size - viewOffset, end - address);
 
-            if (!IsCurrentWritableView(address, entry.Key, length))
+            if (!IsCurrentMappedView(address, entry.Key, length, requireWritable))
             {
                 return (default, "host-view-validation-failed");
             }
 
-            var sectionIds = _backingTraceSectionIds ??= new ConditionalWeakTable<SafeFileHandle, StrongBox<ulong>>();
-            var sectionId = sectionIds.GetValue(view.Slice.Section,
-                static _ => new StrongBox<ulong>(++_nextBackingTraceSectionId)).Value;
+            var sectionId = GetBackingSectionIdentity(view.Slice.Section);
             var sectionOffset = view.Slice.Index * PageSize + viewOffset;
 
             if (!AppendMappedBackingRun(runs, ref runCount, sectionId, sectionOffset, length))
@@ -253,6 +254,14 @@ public static unsafe partial class PhysicalPageModule
         }
 
         return (ImmutableArray.Create(runs[..runCount]), "complete");
+    }
+
+    private static ulong GetBackingSectionIdentity(SafeFileHandle section)
+    {
+        Debug.Assert(Monitor.IsEntered(ViewGate));
+        var identities = _backingTraceSectionIds ??= new ConditionalWeakTable<SafeFileHandle, StrongBox<ulong>>();
+
+        return identities.GetValue(section, static _ => new StrongBox<ulong>(++_nextBackingTraceSectionId)).Value;
     }
 
     private static bool AppendMappedBackingRun(Span<MappedBackingRun> runs, ref int count, ulong sectionId,
@@ -280,18 +289,32 @@ public static unsafe partial class PhysicalPageModule
         return true;
     }
 
-    private static bool IsCurrentWritableView(ulong address, ulong viewBase, ulong size)
+    private static bool IsCurrentMappedView(ulong address, ulong viewBase, ulong size, bool requireWritable)
     {
-        if (VirtualQueryBacking((nuint)address, out var region, (nuint)sizeof(XMemMemoryInformation)) !=
-            (nuint)sizeof(XMemMemoryInformation) || region.State != MemCommit || region.Type != MappedMemoryType ||
-            region.Protection != PageReadWrite || region.AllocationBase != viewBase || region.BaseAddress > address)
+        var end = address + size;
+
+        for (var regions = 0; address < end; regions++)
         {
-            return false;
+            if (regions == MaximumTransferSnapshotViews ||
+                VirtualQueryBacking((nuint)address, out var region, (nuint)sizeof(XMemMemoryInformation)) !=
+                (nuint)sizeof(XMemMemoryInformation) || region.State != MemCommit || region.Type != MappedMemoryType ||
+                (region.Protection != PageReadWrite && (requireWritable || region.Protection != PageReadOnly)) ||
+                region.AllocationBase != viewBase || region.BaseAddress > address)
+            {
+                return false;
+            }
+
+            var offset = address - region.BaseAddress;
+
+            if (offset >= region.RegionSize)
+            {
+                return false;
+            }
+
+            address += Math.Min(end - address, region.RegionSize - offset);
         }
 
-        var offset = address - region.BaseAddress;
-
-        return offset < region.RegionSize && size <= region.RegionSize - offset;
+        return true;
     }
 
     [LibraryImport("kernel32.dll", EntryPoint = "VirtualQuery")]

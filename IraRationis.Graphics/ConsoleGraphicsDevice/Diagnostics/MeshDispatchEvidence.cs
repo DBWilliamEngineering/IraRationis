@@ -42,10 +42,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         report.WriteLine($"[graphics] Mesh contract recognized (not executable): stencilRef={state.Stencil}; " +
                          "recording-time input snapshots are not proof of submission-time contents.");
 
-        foreach (var (slot, values) in state.Graphics.Constants.OrderBy(static item => item.Key))
+        foreach (var (slot, constants) in state.Graphics.Constants.OrderBy(static item => item.Key))
         {
             report.WriteLine(
-                $"[graphics] Mesh root constants slot={slot}: {string.Join(",", values.Take(64).Select(static value => $"0x{value:X8}"))}");
+                $"[graphics] Mesh root constants slot={slot}; writtenMask=0x{constants.WrittenMask:X16}: " +
+                string.Join(",", constants.Words.Select(static value => $"0x{value:X8}")));
         }
 
         if (state.Viewports is { } viewports)

@@ -244,7 +244,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var binding = new PlanarColorTextureBinding(boundary.Input, inputHost);
 
-        if (!TryPrepareOrderedSampledTextureSource(queue, binding, out var sourceReason))
+        if (!TryPrepareOrderedSampledTextureSource(queue, binding, out var sourceReason,
+                currentBacking?.SourceRuns ?? default))
         {
             Console.Error.WriteLine($"[graphics] DGTE SOURCE AUTHORITY: operation={boundary.Operation}; " +
                                     $"descriptor={boundary.Input.Token}; generation={boundary.Input.Generation}; " +

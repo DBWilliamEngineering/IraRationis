@@ -145,6 +145,8 @@ internal static class ShaderNextContracts
                 "Logical EXEC floating comparisons lost literal or unordered semantics.");
         }
 
+        LogicalVccProbe.Verify();
+
         Console.WriteLine(
             "Shader control flow, scalar arithmetic, register comparison, and EXEC contracts passed (CPU only).");
     }

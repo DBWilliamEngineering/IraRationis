@@ -14,16 +14,14 @@ namespace IraRationis.Graphics.Resources;
 public sealed class MappedGpuReservationHistory
 {
     private readonly GpuWriteRangeHistory _virtual;
-    private readonly Dictionary<ulong, GpuWriteRangeHistory> _physical = new();
-    private readonly int _capacity;
-    private int _intervals;
+    private readonly PhysicalGpuWriteHistory _physical;
     private bool _complete = true;
 
     public MappedGpuReservationHistory(int capacity)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
-        _capacity = capacity;
         _virtual = new GpuWriteRangeHistory(capacity);
+        _physical = new PhysicalGpuWriteHistory(capacity);
     }
 
     public void MarkIncomplete()
@@ -67,33 +65,7 @@ public sealed class MappedGpuReservationHistory
         {
             var start = Math.Max(cursor, reservation.Start);
             var stop = Math.Min(end, reservation.End);
-            var physicalStart = offset + (start - address) + 1;
-
-            if (!_physical.TryGetValue(section, out var history))
-            {
-                if (_physical.Count >= _capacity)
-                {
-                    MarkIncomplete();
-
-                    return false;
-                }
-
-                history = new GpuWriteRangeHistory(_capacity);
-                _physical.Add(section, history);
-            }
-
-            var before = history.Count;
-
-            if (!history.TryAdd(physicalStart, stop - start))
-            {
-                MarkIncomplete();
-
-                return false;
-            }
-
-            _intervals += history.Count - before;
-
-            if (_intervals > _capacity)
+            if (!_physical.TryAdd(section, offset + (start - address), stop - start))
             {
                 MarkIncomplete();
 
@@ -110,21 +82,7 @@ public sealed class MappedGpuReservationHistory
     // History survives unmap/free; no eviction or inferred ownership transfer.
     public bool AllowsWrite(ulong address, ulong bytes, ImmutableArray<Run> runs)
     {
-        if (!_complete || _virtual.Overlaps(address, bytes) || !PhysicalBackingRanges.Covers(runs, bytes))
-        {
-            return false;
-        }
-
-        foreach (var run in runs)
-        {
-            if (run.ByteOffset == ulong.MaxValue || run.ByteLength > ulong.MaxValue - run.ByteOffset - 1 ||
-                (_physical.TryGetValue(run.SectionId, out var history) &&
-                 history.Overlaps(run.ByteOffset + 1, run.ByteLength)))
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return _complete && !_virtual.Overlaps(address, bytes) && PhysicalBackingRanges.Covers(runs, bytes) &&
+               !_physical.HasOverlap(runs);
     }
 }

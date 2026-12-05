@@ -79,9 +79,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             renderTargets(list, 2, &firstTarget, 1, null);
 
             var state = StateFor(list);
-            var recordedConstants = state.Compute.Constants[ConstantParameter];
-
-            if (recordedConstants[ConstantOffset] != 7 || recordedConstants[ConstantOffset + 1] != 11 ||
+            if (state.Compute.TryGetFirstConstant(ConstantParameter, out _) ||
+                !state.Compute.TryGetConstants(ConstantParameter, (int)ConstantOffset, 2, out var recordedConstants) ||
+                !recordedConstants.SequenceEqual([7U, 11U]) ||
                 !state.Compute.Views.TryGetValue(ViewParameter, out var computeView)
                 || computeView != (RootCbvKind, ComputeAddress) ||
                 !state.Graphics.Views.TryGetValue(ViewParameter, out var graphicsView)

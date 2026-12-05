@@ -122,9 +122,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             Environment.FailFast("[graphics] Dual-mask textures have an unverified cross-queue writer.");
         }
 
-        if ((firstWriter == 0 && !UploadTextureTexture(queue, bindings.First.Resource, bindings.FirstHost, ordered)) ||
+        if ((firstWriter == 0 && !UploadTextureTexture(queue, bindings.First.Resource, bindings.FirstHost, out _, ordered)) ||
             (bindings.SecondHost != bindings.FirstHost && secondWriter == 0 &&
-             !UploadTextureTexture(queue, bindings.Second.Resource, bindings.SecondHost, ordered)))
+             !UploadTextureTexture(queue, bindings.Second.Resource, bindings.SecondHost, out _, ordered)))
         {
             Environment.FailFast("[graphics] Dual-mask texture upload refused; inspect layout and source diagnostics.");
         }

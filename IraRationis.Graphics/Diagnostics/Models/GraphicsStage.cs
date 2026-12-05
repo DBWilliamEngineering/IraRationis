@@ -40,5 +40,6 @@ internal enum GraphicsStage
     StateOnlyMemoryFenceWait,
     LutDispatchFenceWait,
     AllocateUtilityContext,
+    TextureSnapshot,
     Count
 }

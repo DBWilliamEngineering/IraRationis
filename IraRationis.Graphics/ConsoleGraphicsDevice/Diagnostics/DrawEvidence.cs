@@ -405,7 +405,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (root != null)
                 {
-                    WriteResourceLayout(report, root, program, directory != null);
+                    WriteResourceLayout(report, root, program, [], directory != null);
                 }
 
                 if (directory != null && shader.Stage is 24 or 2 && program.Code.Length <= 1024 * 1024)

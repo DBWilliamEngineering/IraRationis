@@ -9,15 +9,22 @@
  */
 
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Descriptors.Models;
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
+using IraRationis.Graphics.RootSignatures;
+using IraRationis.Graphics.RootSignatures.Models;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Shaders.Containers;
+using IraRationis.Shaders.Containers.Models;
 using IraRationis.Shaders.Native;
 using IraRationis.Shaders.Native.Models;
+using TerraFX.Interop.DirectX;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
@@ -27,7 +34,15 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int MaximumComputeEvidenceCodeBytes = 16384;
     private const int MaximumComputeCaptureBytes = 8 * 1024 * 1024;
     private const int MaximumComputeDescriptorEvidenceBytes = 128;
-    private static int _computeEvidenceCaptured;
+    private const int MaximumComputeOverlapReports = 64;
+    private const uint BufferSrvDescriptorKind = 18;
+    private const uint BufferUavDescriptorKind = 19;
+    private const uint PlacedComputeSrvDescriptorKind = 70;
+    private const uint PlacedComputeUavDescriptorKind = 71;
+    private const int PlacedComputeViewBytes = 64;
+    private const int PlacedComputeAddressOffset = 40;
+    private static int _directComputeEvidenceCaptured;
+    private static int _indirectComputeEvidenceCaptured;
 
     // Capture the first unsupported dispatch, before FailFast. No guest buffer
     // contents are read. Optional captures contain retained shader/root blobs
@@ -35,7 +50,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void CaptureCompute(nint self, uint? coordinateX, uint? coordinateY, uint? coordinateZ,
         uint? flags = null)
     {
-        if (Interlocked.CompareExchange(ref _computeEvidenceCaptured, 1, 0) != 0)
+        ref var captured = ref (coordinateX.HasValue ? ref _directComputeEvidenceCaptured : ref _indirectComputeEvidenceCaptured);
+
+        if (Interlocked.Exchange(ref captured, 1) != 0)
         {
             return;
         }
@@ -113,10 +130,10 @@ public static unsafe partial class ConsoleGraphicsDevice
                     $"[graphics] R16.1 root view slot={slot}, kind={view.Kind}, address=0x{view.Address:X}.");
             }
 
-            foreach (var (slot, values) in state.Compute.Constants.OrderBy(static entry => entry.Key)
+            foreach (var (slot, constants) in state.Compute.Constants.OrderBy(static entry => entry.Key)
                          .Take(MaximumComputeEvidenceTableEntries))
             {
-                report.WriteLine($"[graphics] R16.1 constants slot={slot}, dwords={values.Length}.");
+                report.WriteLine($"[graphics] R16.1 constants slot={slot}, writtenMask=0x{constants.WrittenMask:X16}.");
             }
 
             var container = ShaderContainer.Parse(pipeline.Shader.Bytes);
@@ -137,7 +154,10 @@ public static unsafe partial class ConsoleGraphicsDevice
                     + $"local={program.LocalBytes}, "
                     + $"threads={(threads == null ? "unknown" : string.Join(",", threads))}, codeBytes={program.Code.Length}.");
 
-                WriteResourceLayout(report, state.Compute, program, captureDirectory != null);
+                var routes = WriteComputeBindingPlan(report, container, program, rootBlob, state.Compute,
+                    state.Compute.Signature == pipeline.Root);
+
+                WriteResourceLayout(report, state.Compute, program, routes, captureDirectory != null);
 
                 // The instruction dump is opt-in and bounded. The default report
                 // contains only the dispatch and resource ABI metadata.
@@ -191,6 +211,44 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
+    private static ImmutableArray<ComputeResourceRoute> WriteComputeBindingPlan(TextWriter report,
+        ShaderContainer container, NativeProgram program,
+        ReadOnlySpan<byte> root, RecordedRootState recorded, bool signatureMatches)
+    {
+        try
+        {
+            var routes = ComputeBindingPlan.Read(container, program, root);
+
+            report.WriteLine($"[graphics] DGTE compute binding layout: routes={routes.Length}; " +
+                             $"capturedHostBindings={routes.Count(static route => route.HasCapturedHostBinding)}; " +
+                             $"rootMatches={signatureMatches}.");
+
+            foreach (var route in routes)
+            {
+                var guest = route.Guest;
+                var declaration = route.Declaration;
+                var guestBytes = guest.TryGetTableByteOffset(out var offset) ? offset.ToString() : "-";
+                var constantStatus = route.Form == ComputeBindingForm.Constants && signatureMatches
+                    ? recorded.TryGetConstants(guest.Slot, 0, (int)route.ConstantWords, out _) ? "complete" : "partial-or-unset"
+                    : "-";
+
+                report.WriteLine(
+                    $"[graphics] DGTE compute route: form={route.Form}; type={declaration.Type}; shape={declaration.Shape}; " +
+                    $"register={guest.Register}; space={declaration.Space}; guestSlot={guest.Slot}; guestByteOffset={guestBytes}; " +
+                    $"hostBinding={route.HasCapturedHostBinding}; hostParameter={route.HostParameter}; hostIndex={route.HostDescriptorIndex}; " +
+                    $"constantWords={route.ConstantWords}; recordedConstants={constantStatus}.");
+            }
+
+            return routes;
+        }
+        catch (InvalidDataException exception)
+        {
+            report.WriteLine($"[graphics] DGTE compute binding layout refused: {exception.Message}");
+
+            return [];
+        }
+    }
+
     private static void WriteBoundedComputeBlob(TextWriter report, string directory, string label, string extension,
         ReadOnlySpan<byte> bytes)
     {
@@ -208,7 +266,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void WriteResourceLayout(TextWriter report, RecordedRootState root, NativeProgram program,
-        bool includeDescriptorBytes = false)
+        ImmutableArray<ComputeResourceRoute> routes, bool includeDescriptorBytes)
     {
         const int entrySize = 20;
 
@@ -238,7 +296,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                 + $"userData={entry.UserData}, slot={entry.Slot}.");
         }
 
-        for (var index = 0; index < Math.Min(resources.Length / entrySize, MaximumComputeEvidenceTableEntries); index++)
+        var resourceCount = Math.Min(resources.Length / entrySize, MaximumComputeEvidenceTableEntries);
+        var includeBufferLayout = includeDescriptorBytes && program.Stage == NativeShaderStage.Compute;
+        var bufferViews = includeBufferLayout ? new ComputeBufferView?[resourceCount] : [];
+
+        for (var index = 0; index < resourceCount; index++)
         {
             var entry = resources.Slice(index * entrySize, entrySize);
             var offset = ReadComputeEvidenceUInt32(entry, 4);
@@ -272,7 +334,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                         if (includeDescriptorBytes)
                         {
-                            WriteComputeDescriptorEvidence(report, index, token);
+                            var bufferView = WriteComputeDescriptorEvidence(report, index, token);
+
+                            if (includeBufferLayout)
+                            {
+                                bufferViews[index] = bufferView;
+                            }
                         }
 
                         break;
@@ -295,9 +362,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                 report.WriteLine($"[graphics] R16.1 descriptor[{index}]: unreadable at recording time.");
             }
         }
+
+        WriteComputeBufferRelations(report, bufferViews, routes);
     }
 
-    private static void WriteComputeDescriptorEvidence(TextWriter report, int index, DescriptorToken token)
+    private static ComputeBufferView? WriteComputeDescriptorEvidence(TextWriter report, int index, DescriptorToken token)
     {
         DescriptorMetadata? metadata;
 
@@ -310,8 +379,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             report.WriteLine($"[graphics] R16.1 descriptor[{index}]: retained metadata unavailable.");
 
-            return;
+            return null;
         }
+
+        var backing = default(ResourceDescription);
+        var address = 0UL;
 
         report.WriteLine(
             $"[graphics] R16.1 descriptor[{index}]: resource=0x{(nuint)metadata.Resource:X}; generation={metadata.ResourceGeneration}; counter=0x{(nuint)metadata.Counter:X}.");
@@ -323,6 +395,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                 snapshot.Header.Table == _resourceTable && snapshot.Generation == metadata.ResourceGeneration)
             {
                 var description = snapshot.Description;
+                backing = description;
+                address = snapshot.Address;
+
                 report.WriteLine($"[graphics] R16.1 descriptor[{index}] resource: format={description.Format}; " +
                                  $"dimension={description.Dimension}; extent={description.Width}x{description.Height}x{description.DepthOrArraySize}; "
                                  +
@@ -340,8 +415,91 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
         }
 
+        if (metadata is
+            {
+                Kind: PlacedComputeSrvDescriptorKind or PlacedComputeUavDescriptorKind,
+                Resource: 0, ResourceGeneration: 0,
+                Description: { Length: PlacedComputeViewBytes } placed,
+                Extra: { } resource
+            } && resource.Length == sizeof(ResourceDescription))
+        {
+            backing = MemoryMarshal.Read<ResourceDescription>(resource);
+            address = BinaryPrimitives.ReadUInt64LittleEndian(placed.AsSpan(PlacedComputeAddressOffset));
+        }
+
         WriteComputeDescriptorBytes(report, index, "view", metadata.Description);
         WriteComputeDescriptorBytes(report, index, "extra", metadata.Extra);
+
+        return ReadComputeBufferView(metadata, backing, address);
+    }
+
+    private static ComputeBufferView? ReadComputeBufferView(DescriptorMetadata metadata, in ResourceDescription backing,
+        ulong address)
+    {
+        if (address == 0 || metadata.Description is not { } bytes || metadata.Counter != 0)
+        {
+            return null;
+        }
+
+        switch (metadata.Kind)
+        {
+            case BufferSrvDescriptorKind or PlacedComputeSrvDescriptorKind when bytes.Length >= sizeof(D3D12_SHADER_RESOURCE_VIEW_DESC):
+                var srv = MemoryMarshal.Read<D3D12_SHADER_RESOURCE_VIEW_DESC>(bytes);
+
+                return ComputeBufferViewLayout.TryRead(backing, address, srv, out var read) ? read : null;
+            case BufferUavDescriptorKind or PlacedComputeUavDescriptorKind when bytes.Length >= sizeof(D3D12_UNORDERED_ACCESS_VIEW_DESC):
+                var uav = MemoryMarshal.Read<D3D12_UNORDERED_ACCESS_VIEW_DESC>(bytes);
+
+                return ComputeBufferViewLayout.TryRead(backing, address, uav, out var write) ? write : null;
+            default:
+                return null;
+        }
+    }
+
+    private static void WriteComputeBufferRelations(TextWriter report, ReadOnlySpan<ComputeBufferView?> views,
+        ImmutableArray<ComputeResourceRoute> routes)
+    {
+        for (var index = 0; index < views.Length; index++)
+        {
+            if (views[index] is not { } view)
+            {
+                continue;
+            }
+
+            var declared = index < routes.Length ? routes[index].Declaration.Shape : PipelineResourceShape.Unspecified;
+
+            report.WriteLine($"[graphics] DGTE compute buffer[{index}]: descriptorShape={view.Shape}; declaredShape={declared}; " +
+                             $"address=0x{view.Range.Start:X}; bytes={view.Range.Bytes}; elementBytes={view.ElementBytes}; write={view.Writable}.");
+        }
+
+        // O(n²) over at most 128 captured descriptors, on the first refusal for each dispatch form.
+        var reports = 0;
+
+        for (var first = 0; first < views.Length; first++)
+        {
+            if (views[first] is not { } left)
+            {
+                continue;
+            }
+
+            for (var second = first + 1; second < views.Length; second++)
+            {
+                if (views[second] is not { } right || !(left.Writable || right.Writable) || !left.Range.Overlaps(right.Range))
+                {
+                    continue;
+                }
+
+                report.WriteLine($"[graphics] DGTE compute virtual overlap: descriptors={first},{second}; " +
+                                 $"identicalRange={left.Range == right.Range}; requires backing and queue validation.");
+
+                if (++reports == MaximumComputeOverlapReports)
+                {
+                    report.WriteLine("[graphics] DGTE compute overlap report budget reached.");
+
+                    return;
+                }
+            }
+        }
     }
 
     private static void WriteComputeDescriptorBytes(TextWriter report, int index, string label, byte[]? bytes)

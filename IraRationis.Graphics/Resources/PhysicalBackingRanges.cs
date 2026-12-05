@@ -10,7 +10,19 @@ internal static class PhysicalBackingRanges
 {
     internal static bool Covers(ImmutableArray<Run> runs, ulong bytes)
     {
-        return bytes != 0 && TrySort(runs, out _, out var total) && total == bytes;
+        if (bytes == 0 || runs.IsDefaultOrEmpty)
+        {
+            return false;
+        }
+
+        if (runs.Length == 1)
+        {
+            var run = runs[0];
+
+            return run.SectionId != 0 && run.ByteLength == bytes && bytes <= ulong.MaxValue - run.ByteOffset;
+        }
+
+        return TrySort(runs, out _, out var total) && total == bytes;
     }
 
     internal static TextureBackingMatch Compare(ImmutableArray<Run> first, ImmutableArray<Run> second)

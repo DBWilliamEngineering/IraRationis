@@ -10,6 +10,7 @@ using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using IraRationis.Graphics.Descriptors.Models;
 using IraRationis.Graphics.Diagnostics.Models;
 using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
@@ -257,6 +258,18 @@ public static unsafe partial class ConsoleGraphicsDevice
                                       $"format={description.Format}; flags=0x{description.Flags:X}; " +
                                       $"writerQueue=0x{GetResourceWriterQueue(source.Resource):X}; " +
                                       $"mappingStatus={mappingStatus}; mappedBacking={FormatMappedBacking(mappedBacking)}.");
+
+                var memory = default(DescriptorMemoryInformation);
+                var memoryInfoBytes = (nuint)sizeof(DescriptorMemoryInformation);
+
+                if (resource->Address <= (ulong)nint.MaxValue &&
+                    QueryDescriptorMemory((nint)resource->Address, &memory, memoryInfoBytes) == memoryInfoBytes)
+                {
+                    _ = report.AppendLine($"[graphics] Texture backing memory: slot={slot}; " +
+                                          $"type=0x{memory.Type:X}; state=0x{memory.State:X}; protect=0x{memory.Protect:X}; " +
+                                          $"allocation=0x{memory.AllocationBase:X}; " +
+                                          $"region=0x{memory.BaseAddress:X}+0x{memory.RegionSize:X}.");
+                }
 
                 AppendTextureBackingMatches(report, events, firstRetained, resource->Generation, resource->Address,
                     size, mappedBacking);

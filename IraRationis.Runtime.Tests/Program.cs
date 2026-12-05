@@ -122,6 +122,8 @@ internal static class Program
 
         BufferUavLayoutContracts.Run();
 
+        ComputeBindingContracts.Run();
+
         NativeComputeGraphContracts.Run();
 
         TestInstructions();

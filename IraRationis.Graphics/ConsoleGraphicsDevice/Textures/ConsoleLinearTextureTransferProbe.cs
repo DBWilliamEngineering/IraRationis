@@ -142,7 +142,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             using var utility = AcquireTextureUploadContext(activeBytes);
 
-            if (!PrepareGuestTextureUpload(utility, plan, (ResourceObject*)texture, false, out _))
+            if (!PrepareGuestTextureUpload(utility, plan, (ResourceObject*)texture, false, out _, out _))
             {
                 throw new InvalidOperationException("Scarlett copied texture could not prepare a host upload.");
             }
