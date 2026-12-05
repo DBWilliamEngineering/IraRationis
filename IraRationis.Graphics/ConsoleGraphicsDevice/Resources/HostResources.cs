@@ -18,8 +18,10 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private const ulong MaximumHostResourceBytes = 256UL << 20;
-    private const ulong HostResourceBudget = 512UL << 20;
+    private static readonly ulong HostResourceBudget = ReadHostBudgetMiB("IRX_HOST_RESOURCE_BUDGET_MIB", 512, 16384);
+    private static readonly ulong MaximumHostResourceBytes = Math.Min(HostResourceBudget,
+        ReadHostBudgetMiB("IRX_HOST_MAX_RESOURCE_MIB", 256, 4096));
+    private static long _hostBudgetRefusals;
     private const int HostCreateCommittedResourceSlot = 27;
     private const int HostResourceBarrierSlot = 26;
     private const int HostCreateCommandListSlot = 12;
@@ -38,6 +40,26 @@ public static unsafe partial class ConsoleGraphicsDevice
     internal const uint GenericRead = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ;
     private static readonly Lock HostResourceGate = new();
     private static ulong _hostResourceBytes;
+
+    private static ulong ReadHostBudgetMiB(string setting, ulong fallback, ulong maximum)
+    {
+        var text = Environment.GetEnvironmentVariable(setting);
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return fallback << 20;
+        }
+
+        if (!ulong.TryParse(text, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var value) || value == 0 || value > maximum)
+        {
+            throw new InvalidOperationException($"{setting} must be an integer from 1 to {maximum} MiB.");
+        }
+
+        Console.Error.WriteLine($"[graphics] {setting}={value} MiB (explicit logical allocation cap).");
+
+        return value << 20;
+    }
 
     internal static ResourceDescription HostBufferDescription(ulong bytes)
     {
@@ -126,9 +148,22 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             var hostCharge = footprint.Size;
 
-            if ((description.SampleCount > 1 && !TryGetHostMultisampleCharge(description, out hostCharge)) ||
-                hostCharge > MaximumHostResourceBytes || hostCharge > HostResourceBudget - _hostResourceBytes)
+            if (description.SampleCount > 1 && !TryGetHostMultisampleCharge(description, out hostCharge))
             {
+                return NotImplemented;
+            }
+
+            if (hostCharge > MaximumHostResourceBytes || _hostResourceBytes > HostResourceBudget ||
+                hostCharge > HostResourceBudget - _hostResourceBytes)
+            {
+                var count = Interlocked.Increment(ref _hostBudgetRefusals);
+
+                if (count <= 4 || (count & (count - 1)) == 0)
+                {
+                    Console.Error.WriteLine($"[graphics] IRX-HOST-BUDGET #{count}: charge={hostCharge}; " +
+                                            $"used={_hostResourceBytes}; cap={HostResourceBudget}; singleCap={MaximumHostResourceBytes}.");
+                }
+
                 return NotImplemented;
             }
 

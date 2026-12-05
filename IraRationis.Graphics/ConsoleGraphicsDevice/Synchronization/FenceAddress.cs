@@ -129,6 +129,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static uint ReleaseAddressableFence(nint self)
     {
+        return ReleaseAddressableFenceCore(self);
+    }
+
+    private static uint ReleaseAddressableFenceCore(nint self)
+    {
         lock (FenceAddressGate)
         {
             if (!IsLiveFence(self))
@@ -415,5 +420,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         Console.WriteLine(
             "[graphics-probe] Fence address, delayed native queue completion, deferred publication and rewind passed.");
+
+        VerifyAsyncQueueDependencyProbe(device);
     }
 }

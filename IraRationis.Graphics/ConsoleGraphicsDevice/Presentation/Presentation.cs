@@ -80,13 +80,25 @@ public static unsafe partial class ConsoleGraphicsDevice
             return InvalidArgument;
         }
 
-        var sample = request <= 4 || (request & (request - 1)) == 0;
-        var queue = Host(self);
-
-        if (queue != 0 && *(uint*)(self + 0x10) == 0)
+        // Window configuration stays on the caller. The decoded plane is a value;
+        // no guest pointer arrays are retained by the queued presentation.
+        if (Host(self) != 0 && *(uint*)(self + 0x10) == 0)
         {
             ConfigureWindow();
         }
+
+        if (AsyncQueueSchedulingEnabled)
+        {
+            return RunQueuedPresentation(self, resource, () => PresentDecoded(self, planes, plane, resource, request));
+        }
+
+        return PresentDecoded(self, planes, plane, resource, request);
+    }
+
+    private static int PresentDecoded(nint self, uint planes, PresentPlanePrefix plane, nint resource, long request)
+    {
+        var sample = request <= 4 || (request & (request - 1)) == 0;
+        var queue = Host(self);
 
         if (sample)
         {

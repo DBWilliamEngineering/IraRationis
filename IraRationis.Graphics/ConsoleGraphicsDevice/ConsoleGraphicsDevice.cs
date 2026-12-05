@@ -710,6 +710,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int AllocatorReset(nint self)
     {
+        if (AsyncQueueSchedulingEnabled)
+        {
+            AwaitQueuedObject(self);
+        }
+
         var host = Host(self);
 
         return ((delegate* unmanaged[Stdcall]<nint, int>)Slot(host, 8))(host);
@@ -789,11 +794,23 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static int QueueFence(nint self, nint fence, ulong value, int slot)
     {
-        if (!IsFence(fence))
+        if (!IsQueue(self) || !IsFence(fence))
         {
             return InvalidArgument;
         }
 
+        if (AsyncQueueSchedulingEnabled)
+        {
+            EnqueueQueueFence(self, fence, value, slot);
+
+            return 0; // Admission only. Worker checks the actual native result.
+        }
+
+        return QueueFenceCore(self, fence, value, slot);
+    }
+
+    private static int QueueFenceCore(nint self, nint fence, ulong value, int slot)
+    {
         var host = Host(self);
 
         return
@@ -915,6 +932,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static int ResetListCore(nint self, nint allocator, nint pipeline)
     {
+        if (AsyncQueueSchedulingEnabled)
+        {
+            AwaitQueuedObject(self);
+        }
+
         if (!IsAllocator(allocator)
             || *(uint*)(allocator + 0x10) != *(uint*)(self + 0x10)
             || (pipeline != 0 && !IsPipeline(pipeline)))
@@ -964,6 +986,18 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void Submit(nint self, uint count, nint* lists)
+    {
+        if (AsyncQueueSchedulingEnabled && count != 0)
+        {
+            EnqueueQueueSubmission(self, count, lists);
+
+            return;
+        }
+
+        SubmitCore(self, count, lists);
+    }
+
+    private static void SubmitCore(nint self, uint count, nint* lists)
     {
         if (count == 0)
         {

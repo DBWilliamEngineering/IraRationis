@@ -26,15 +26,40 @@ public static unsafe partial class ConsoleGraphicsDevice
         var output = (ResourceObject*)to.Resource;
 
         if (!BlockRegionCopyPolicy.TryPlan(input->Description, from.SubresourceIndex, output->Description,
-                to.SubresourceIndex, x, y, region, out var plan) ||
-            !TryProveTextureTransferBacking(input, output, out var proof, out _))
+                to.SubresourceIndex, x, y, region, out var plan))
         {
             return false;
         }
 
-        return TryRecordGpuTextureTransfer(self, output, input,
-            subresources: new GpuTextureSubresourceCopy(from.SubresourceIndex, to.SubresourceIndex),
-            backingProof: proof, blockRegion: plan);
+        if (!TryProveTextureTransferBacking(input, output, out var proof, out var reason))
+        {
+            ReportBlockRegionAdmissionFailure($"backing: {reason}");
+
+            return false;
+        }
+
+        if (!TryRecordGpuTextureTransfer(self, output, input,
+                subresources: new GpuTextureSubresourceCopy(from.SubresourceIndex, to.SubresourceIndex),
+                backingProof: proof, blockRegion: plan))
+        {
+            ReportBlockRegionAdmissionFailure($"ordered transfer: listType={*(uint*)(self + 0x10)}");
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private static long _blockRegionAdmissionFailures;
+
+    private static void ReportBlockRegionAdmissionFailure(string reason)
+    {
+        var count = Interlocked.Increment(ref _blockRegionAdmissionFailures);
+
+        if (count <= 4 || (count & (count - 1)) == 0)
+        {
+            Console.Error.WriteLine($"[graphics] IRX-BC-REGION admission #{count}: {reason}.");
+        }
     }
 
     private static bool IsCurrentBlockRegionBacking(ResourceObject* source, ResourceObject* destination,
