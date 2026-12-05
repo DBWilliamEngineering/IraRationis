@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using IraRationis.Graphics.Drawing.Models;
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
@@ -126,9 +127,19 @@ public static unsafe partial class ConsoleGraphicsDevice
                 return false;
             }
 
+            var wholeWriter = Volatile.Read(ref backing->HostWriterQueue);
             var writer = ColorSubresourceWriters.TryGetValue(key, out var writers)
                 ? writers.Queues.GetValueOrDefault(subresource, writers.PreviousWholeWriter)
-                : Volatile.Read(ref backing->HostWriterQueue);
+                : wholeWriter;
+
+            // For the single-mip, single-slice depth/stencil contract, subresource 1
+            // is the stencil plane, not a color mip. A depth-only write must not
+            // authorize it. Preserve explicit plane ownership across consumers.
+            if (IsDecorationDepthStencilPlane(backing->Description, subresource) && wholeWriter == 0)
+            {
+                var planeWriters = subresource == 0 ? CompletedDepthPlanes : CompletedStencilPlanes;
+                writer = planeWriters.GetValueOrDefault(key);
+            }
 
             if (writer != 0 && writer != queue)
             {
@@ -146,5 +157,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             return !requireProducer || (writer == queue && backing->HostResource != 0);
         }
+    }
+
+    private static bool IsDecorationDepthStencilPlane(in ResourceDescription description, uint subresource)
+    {
+        return subresource <= 1 && description.Dimension == 3 &&
+               description.Format == HostTextureViewFormats.DepthStencilTypeless &&
+               description.MipLevels == 1 && description.DepthOrArraySize == 1 &&
+               description.SampleCount == 1 && (description.Flags & 2U) != 0;
     }
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using TerraFX.Interop.Windows;
 
@@ -141,6 +142,31 @@ public static unsafe partial class ConsoleGraphicsDevice
             ResolvePlaneWriter(2, 1, false) != 0 || ResolvePlaneWriter(0, 1, true) != 1)
         {
             throw new InvalidOperationException("Depth/stencil plane writer regression failed.");
+        }
+
+        var planeStorage = new ResourceDescription
+        {
+            Dimension = 3, Format = HostTextureViewFormats.DepthStencilTypeless, MipLevels = 1,
+            DepthOrArraySize = 1, SampleCount = 1, Flags = 2
+        };
+
+        if (!IsDecorationDepthStencilPlane(planeStorage, 0) ||
+            !IsDecorationDepthStencilPlane(planeStorage, 1) || IsDecorationDepthStencilPlane(planeStorage, 2))
+        {
+            throw new InvalidOperationException("Decoration depth/stencil plane classification failed.");
+        }
+
+        planeStorage.MipLevels = 2;
+        if (IsDecorationDepthStencilPlane(planeStorage, 1))
+        {
+            throw new InvalidOperationException("Decoration plane classification accepted a multi-mip resource.");
+        }
+
+        planeStorage.MipLevels = 1;
+        planeStorage.Flags = 4;
+        if (IsDecorationDepthStencilPlane(planeStorage, 1))
+        {
+            throw new InvalidOperationException("Decoration plane classification accepted non-depth storage.");
         }
 
         Console.WriteLine(

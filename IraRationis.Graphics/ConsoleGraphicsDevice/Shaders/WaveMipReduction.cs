@@ -203,15 +203,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             !MatchesConstantDescriptor(cbv, check)
             || !WaveMipReductionCompiler.TryReadParameters(bytes, width, height, mip))
         {
-            Environment.FailFast($"[graphics] R23 wave mip CBV mismatch: sourceMip={mip}; extent={width}x{height}; " +
-                                 $"first16={Convert.ToHexString(bytes[..16])}.");
+            RefuseUnavailableProducer("WaveMipReduction", $"R23 wave mip CBV mismatch: sourceMip={mip}; extent={width}x{height}; " +
+                                      $"first16={Convert.ToHexString(bytes[..16])}.");
+
+            return;
         }
 
         if (resource->HostResource == 0
             || !TryReadDecorationProducer(boundary.Input.Resource, mip, queue, out var diagnostic))
         {
-            Environment.FailFast(
-                $"[graphics] R23 wave mip source coherence refused; mip={mip}; writer=0x{GetColorSubresourceWriter(boundary.Input.Resource, mip):X}; queue=0x{queue:X}.");
+            RefuseUnavailableProducer("WaveMipReduction",
+                $"R23 wave mip source coherence refused; mip={mip}; writer=0x{GetColorSubresourceWriter(boundary.Input.Resource, mip):X}; queue=0x{queue:X}.");
 
             return;
         }
@@ -220,7 +222,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (!CheckDecorationDestination(boundary.Input.Resource, mip + level, queue, out _))
             {
-                Environment.FailFast($"[graphics] R23 wave mip destination coherence refused; mip={mip + level}.");
+                RefuseUnavailableProducer("WaveMipReduction", $"R23 wave mip destination coherence refused; mip={mip + level}.");
+
+                return;
             }
         }
 

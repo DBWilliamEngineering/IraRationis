@@ -633,7 +633,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (readsTexture && writer != 0 && writer != queue)
         {
-            throw new InvalidOperationException("R17 input texture was GPU-written on another queue.");
+            RefuseUnavailableProducer("ColorLut", "R17 input texture was GPU-written on another queue.");
+
+            return;
         }
 
         if (readsTexture && writer == 0)
@@ -648,10 +650,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 var address = ((ResourceObject*)boundary.Input.Resource)->Address;
 
-                throw new InvalidOperationException(
+                RefuseUnavailableProducer("ColorLut",
                     $"R17 input texture coherence unavailable for descriptor {boundary.Input.Token}; " +
                     $"kind={boundary.Input.Kind}; address=0x{address:X}; " +
                     $"cpuLutInput={cpuInputRejection ?? "eligible before upload"}.");
+
+                return;
             }
 
             if (allowUnorderedAccess)
@@ -664,7 +668,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (outputWriter != 0 && outputWriter != queue)
         {
-            throw new InvalidOperationException("R17 output was GPU-written on another queue.");
+            RefuseUnavailableProducer("ColorLut", "R17 output was GPU-written on another queue.");
+
+            return;
         }
 
         if (outputWriter != queue || (writer != 0 && writer != queue))

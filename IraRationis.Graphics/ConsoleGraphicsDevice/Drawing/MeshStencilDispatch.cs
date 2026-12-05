@@ -331,6 +331,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
+    private sealed class MeshInputUnavailable(string reason) : Exception(reason)
+    {
+    }
+
     private static void PrepareMeshStencil(nint queue, MeshStencilPreparation preparation)
     {
         if (!IsResource(preparation.TargetResource) ||
@@ -375,14 +379,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!TryReadMeshStencilBindings(preparation.Table, preparation.NativeBindings, out var bindings))
         {
-            Environment.FailFast(
-                "[graphics] Mesh submission refused: material, geometry or constant descriptor unavailable.");
+            throw new MeshInputUnavailable(
+                "Mesh submission refused: material, geometry or constant descriptor unavailable.");
         }
 
         if (!preparation.Layout.CanFitGeometry(bindings.Geometry.Length))
         {
-            Environment.FailFast($"[graphics] Mesh submission refused: geometry length={bindings.Geometry.Length}; " +
-                                 $"retained capacity={preparation.Layout.GeometryBytes}; groups={preparation.Groups}.");
+            throw new MeshInputUnavailable($"Mesh submission refused: geometry length={bindings.Geometry.Length}; " +
+                                           $"retained capacity={preparation.Layout.GeometryBytes}; groups={preparation.Groups}.");
         }
 
         var layout = preparation.Layout;
@@ -395,13 +399,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (!TryFillMeshStencilUpload(preparation, bindings, snapshot, materials, out var reason))
             {
-                Environment.FailFast($"[graphics] Mesh submission refused: {reason}; " +
-                                     $"color={preparation.ColorTargets != null}; groups={preparation.Groups}; " +
-                                     $"table=0x{preparation.Table:X}; root=0x{preparation.RootAddress:X}; " +
-                                     $"geometryBytes={bindings.Geometry.Length}; materialBytes={bindings.Materials.Length}; "
-                                     +
-                                     $"recordedGeometry={layout.GeometryLength}; recordedUv={layout.UvLength}; " +
-                                     $"geometryCapacity={layout.GeometryBytes}; uvCapacity={layout.UvBytes}.");
+                throw new MeshInputUnavailable($"Mesh submission refused: {reason}; " +
+                                               $"color={preparation.ColorTargets != null}; groups={preparation.Groups}; " +
+                                               $"table=0x{preparation.Table:X}; root=0x{preparation.RootAddress:X}; " +
+                                               $"geometryBytes={bindings.Geometry.Length}; materialBytes={bindings.Materials.Length}; " +
+                                               $"recordedGeometry={layout.GeometryLength}; recordedUv={layout.UvLength}; " +
+                                               $"geometryCapacity={layout.GeometryBytes}; uvCapacity={layout.UvBytes}.");
             }
 
             MapPlanarColorUpload(preparation.Upload, snapshot);

@@ -544,7 +544,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 if (!TryReadDecorationProducer(source.Resource, mip, queue, out var diagnosticMip))
                 {
-                    throw new InvalidOperationException(
+                    throw new AtlasInputUnavailable(
                         $"IRX-ATLAS diagnostic input mip {mip} has no ordered producer.");
                 }
 
@@ -577,9 +577,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!gpuInput)
         {
+            if (readiness == SampledTextureReadiness.Invalid)
+            {
+                throw new InvalidOperationException($"IRX-ATLAS texture {index} has invalid resource identity.");
+            }
+
             if (readiness != SampledTextureReadiness.Missing || (resource->Description.Flags & TextureGpuWriteFlags) != 0)
             {
-                throw new InvalidOperationException($"IRX-ATLAS texture {index} not ready: {readiness}.");
+                throw new AtlasInputUnavailable($"IRX-ATLAS texture {index} not ready: {readiness}.");
             }
 
             var binding = new PlanarColorTextureBinding(source, host);
@@ -592,7 +597,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                                         $"flags=0x{resource->Description.Flags:X}; layout=0x{resource->Description.Layout:X}.");
                 ReportTextureBackingFailure(queue, [binding]);
 
-                throw new InvalidOperationException($"IRX-ATLAS texture {index} CPU upload refused: {failure}.");
+                throw new AtlasInputUnavailable($"IRX-ATLAS texture {index} CPU upload refused: {failure}.");
             }
         }
 
@@ -605,6 +610,10 @@ public static unsafe partial class ConsoleGraphicsDevice
                ResourceFootprint(second->Description, out var secondFootprint) &&
                MaximumDepthDisjointVirtualRanges(first->Address, firstFootprint.Size, second->Address,
                    secondFootprint.Size);
+    }
+
+    private sealed class AtlasInputUnavailable(string reason) : Exception(reason)
+    {
     }
 
     private static void ExecuteDecorationMaterialDraw(nint queue, DecorationAtlasDraw draw)
@@ -631,6 +640,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             Span<byte> upload = stackalloc byte[DecorationAtlasCompiler.UploadBytes];
 
             ExecuteAtlasSnapshot(queue, draw, constants, snapshot, upload);
+        }
+        catch (AtlasInputUnavailable unavailable)
+        {
+            // Only emitted by input admission before the target draw is submitted.
+            RefuseUnavailableProducer("DecorationAtlasInput", unavailable.Message);
         }
         finally
         {
@@ -736,7 +750,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!packed)
         {
-            throw new InvalidOperationException($"{passName} material admission: {reason}.");
+            RefuseUnavailableProducer("DecorationAtlasInput", $"{passName} material admission: {reason}.");
+
+            return;
         }
 
         if (blend)

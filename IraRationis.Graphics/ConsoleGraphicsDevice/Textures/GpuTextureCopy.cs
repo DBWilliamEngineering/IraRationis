@@ -164,14 +164,15 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (source == 0 || !validSource || !validDestination)
         {
-            Environment.FailFast($"[graphics] {operation} coherence refused at submission: " +
-                                 $"sourceGeneration={transfer.SourceGeneration}; sourceHost=0x{source:X}; " +
-                                 $"sourceMip={transfer.Subresources?.Source.ToString() ?? "all"}; sourceWriter=0x{sourceWriter:X}; "
-                                 +
-                                 $"destinationGeneration={transfer.DestinationGeneration}; " +
-                                 $"destinationMip={transfer.Subresources?.Destination.ToString() ?? "all"}; " +
-                                 $"destinationWriter=0x{destinationWriter:X}; queue=0x{queue:X}. " +
-                                 "A host allocation or diagnostic mesh dispatch does not prove valid source contents.");
+            RefuseUnavailableProducer("GpuTextureTransfer", $"{operation} coherence refused at submission: " +
+                                      $"sourceGeneration={transfer.SourceGeneration}; sourceHost=0x{source:X}; " +
+                                      $"sourceMip={transfer.Subresources?.Source.ToString() ?? "all"}; sourceWriter=0x{sourceWriter:X}; " +
+                                      $"destinationGeneration={transfer.DestinationGeneration}; " +
+                                      $"destinationMip={transfer.Subresources?.Destination.ToString() ?? "all"}; " +
+                                      $"destinationWriter=0x{destinationWriter:X}; queue=0x{queue:X}. " +
+                                      "A host allocation or diagnostic mesh dispatch does not prove valid source contents.");
+
+            return;
         }
 
         var result = MaterializeHostResource(transfer.Destination, out var destination);

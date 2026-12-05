@@ -29,6 +29,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         throw new DeferredDrawRefusal(reason);
     }
 
+    private static void RefuseUnavailableProducer(string family, string reason)
+    {
+        if (!TryOmitUnavailableProducer(family, reason))
+        {
+            Environment.FailFast($"[graphics] {reason}");
+        }
+    }
+
     private static bool TryOmitUnavailableProducer(string family, string reason)
     {
         if (!AllowIncompleteOperations)

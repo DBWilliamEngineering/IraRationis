@@ -140,7 +140,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (!TryReadConstantDescriptor(boundary.ConstantHandle, StencilMaskedDilationCompiler.GuestConstantBytes,
                 out var constants) || constants.Size != StencilMaskedDilationCompiler.GuestConstantBytes)
         {
-            Environment.FailFast("[graphics] R22 dilation CBV unavailable at submission.");
+            RefuseUnavailableProducer("DecorationDilation", "R22 dilation CBV unavailable at submission.");
+
+            return;
         }
 
         Span<byte> guest = stackalloc byte[StencilMaskedDilationCompiler.GuestConstantBytes];
@@ -154,8 +156,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             !StencilMaskedDilationCompiler.TryReadParameters(guest, width, height,
                 boundary.GroupsX, boundary.GroupsY, boundary.GroupsZ, out var extent, out var bit))
         {
-            Environment.FailFast($"[graphics] R22 dilation parameter contract failed: extent={width}x{height}; " +
-                                 $"bound={BinaryPrimitives.ReadUInt32LittleEndian(guest[0x10..])}; bit={BinaryPrimitives.ReadUInt32LittleEndian(guest[0x74..])}.");
+            RefuseUnavailableProducer("DecorationDilation", $"R22 dilation parameter contract failed: extent={width}x{height}; " +
+                                      $"bound={BinaryPrimitives.ReadUInt32LittleEndian(guest[0x10..])}; bit={BinaryPrimitives.ReadUInt32LittleEndian(guest[0x74..])}.");
 
             return;
         }
@@ -165,17 +167,20 @@ public static unsafe partial class ConsoleGraphicsDevice
         var colorReady =
             TryReadDecorationProducer(boundary.Color.Resource, boundary.Mip, queue, out var colorDiagnostic);
 
-        if (!stencilReady || !colorReady || depth->HostResource == 0 || color->HostResource == 0 ||
-            depth->HostResource == color->HostResource)
+        if (depth->HostResource != 0 && depth->HostResource == color->HostResource)
         {
-            Environment.FailFast($"[graphics] R22 dilation producer coherence refused: stencilReady={stencilReady}; " +
-                                 $"colorReady={colorReady}; stencilDiagnostic={stencilDiagnostic}; colorDiagnostic={colorDiagnostic}; "
-                                 +
-                                 $"queue=0x{queue:X}; stencilWriter=0x{GetResourceWriterQueue(boundary.Stencil.Resource):X}; "
-                                 +
-                                 $"colorWriter=0x{GetColorSubresourceWriter(boundary.Color.Resource, boundary.Mip):X}. "
-                                 +
-                                 "IRX_DECORATION_DIAGNOSTICS=1 permits only completed same-queue diagnostic mesh/copy producers.");
+            Environment.FailFast("[graphics] R22 dilation source and destination host resources alias.");
+        }
+
+        if (!stencilReady || !colorReady || depth->HostResource == 0 || color->HostResource == 0)
+        {
+            RefuseUnavailableProducer("DecorationDilation", $"R22 dilation producer coherence refused: stencilReady={stencilReady}; " +
+                                      $"colorReady={colorReady}; stencilDiagnostic={stencilDiagnostic}; colorDiagnostic={colorDiagnostic}; " +
+                                      $"queue=0x{queue:X}; stencilWriter=0x{GetResourceWriterQueue(boundary.Stencil.Resource):X}; " +
+                                      $"colorWriter=0x{GetColorSubresourceWriter(boundary.Color.Resource, boundary.Mip):X}. " +
+                                      "IRX_DECORATION_DIAGNOSTICS=1 permits only completed same-queue diagnostic mesh/copy producers.");
+
+            return;
         }
 
         var diagnostic = stencilDiagnostic || colorDiagnostic;

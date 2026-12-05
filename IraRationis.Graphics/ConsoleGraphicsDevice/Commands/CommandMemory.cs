@@ -422,11 +422,28 @@ public static unsafe partial class ConsoleGraphicsDevice
                 : null;
 
             MeshStencilPreparation? pendingDiagnosticMesh = null;
+            var omitPendingMesh = false;
 
             foreach (var boundary in state.MemoryBoundaries)
             {
                 ordered?.SubmitBeforeConsumer();
                 var segment = boundary.Host;
+
+                if (omitPendingMesh)
+                {
+                    if (!boundary.MeshComplete || segment == 0 || segmentIndex == 0 ||
+                        state.MemoryBoundaries[segmentIndex - 1].MeshPreparation is null ||
+                        boundary.MeshPreparation != null || HasDeferredDraw(boundary) ||
+                        boundary.Write.HasValue || boundary.Wait.HasValue || boundary.Copy.HasValue ||
+                        boundary.Compute != null || boundary.EntityMaskInput != null ||
+                        (attachmentWrites != null && nextAttachmentWrite < attachmentWrites.Count &&
+                         attachmentWrites[nextAttachmentWrite].SegmentIndex <= segmentIndex))
+                    {
+                        Environment.FailFast("[graphics] Cannot omit a non-isolated mesh segment.");
+                    }
+
+                    segment = 0;
+                }
 
                 if (IsSkippedDeferredDrawCompletion(boundary))
                 {
@@ -515,6 +532,16 @@ public static unsafe partial class ConsoleGraphicsDevice
                         PrepareMeshStencil(queue, meshPreparation);
                         pendingDiagnosticMesh = meshPreparation;
                     }
+                    catch (MeshInputUnavailable unavailable)
+                    {
+                        if (!TryOmitUnavailableProducer("MeshStencilPreparation", unavailable.Message))
+                        {
+                            Environment.FailFast($"[graphics] Mesh stencil preparation failed: {unavailable.Message}", unavailable);
+                        }
+
+                        pendingDiagnosticMesh = null;
+                        omitPendingMesh = true;
+                    }
                     catch (Exception exception)
                     {
                         Environment.FailFast($"[graphics] Mesh stencil preparation failed: {exception.Message}",
@@ -524,6 +551,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (boundary.MeshComplete)
                 {
+                    if (omitPendingMesh)
+                    {
+                        omitPendingMesh = false;
+
+                        continue;
+                    }
+
                     if (pendingDiagnosticMesh is { } mesh)
                     {
                         MarkCompletedDiagnosticMesh(queue, mesh);
@@ -534,6 +568,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
 
                 // No deferred draw is submitted outside the shared isolated-draw router.
+            }
+
+            if (omitPendingMesh)
+            {
+                Environment.FailFast("[graphics] Omitted mesh preparation has no completion boundary.");
             }
         }
 
