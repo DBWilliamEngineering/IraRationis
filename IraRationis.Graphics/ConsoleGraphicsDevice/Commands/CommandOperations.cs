@@ -286,6 +286,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             return;
         }
 
+        // The guest integer clear ABI may carry raw words instead of numeric floats.
+        // Positive zero is identical in both interpretations. Do not silently lose
+        // nonzero integer bit patterns through the desktop float clear API.
+        if (HostTextureViewFormats.IsIntegerClearFormat(format) &&
+            !HostTextureViewFormats.IsUnambiguousIntegerClear(new ReadOnlySpan<float>(color, 4)))
+        {
+            IncompleteOperation(self, "ClearRenderTargetView", "bit-exact nonzero integer clear translation");
+
+            return;
+        }
+
         var description = ((ResourceObject*)guestResource)->Description;
         var coversResource = colorView.CoversAllSubresources(description);
         var list = Host(self);
@@ -995,6 +1006,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         nint source, nint box)
     {
         return TryRecordBlockMipCopy(self, destination, x, y, z, source, box) ||
+               TryRecordBlockRegionCopy(self, destination, x, y, z, source, box) ||
                TryRecordGpuMipCopy(self, destination, x, y, z, source, box) ||
                TryRecordConsoleLinearTextureTransfer(self, destination, x, y, z, source, box) ||
                (LinearTextureTransferEnabled

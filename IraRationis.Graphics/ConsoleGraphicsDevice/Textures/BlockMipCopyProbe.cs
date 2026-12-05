@@ -13,6 +13,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private static void VerifyBlockCopyContracts()
     {
+        VerifyBlockRegionContracts();
+
         var source = RasterTexture(64, 64, 4);
         source.Format = 3;
         var destination = RasterTexture(2048, 2048, 0);

@@ -43,6 +43,7 @@ internal static class HostTextureViewFormatTests
         Require(!HostTextureViewFormats.TryResolveTargetView(captured, true, linear, out _),
             "color target is not a DSV");
         VerifyExpandedRenderTargetClear(captured);
+        VerifyIntegerRenderTargetClear(captured);
 
         var typed = captured;
         typed.Format = 28;
@@ -114,6 +115,25 @@ internal static class HostTextureViewFormatTests
                 !HostTextureViewFormats.IsComponentMapping(0x1FFF), "reject depth, integer and malformed mappings");
         Console.WriteLine("Host RGBA8 backing and typed view contracts passed (CPU only).");
         Console.WriteLine("R77 sampled alpha and typeless color storage contracts passed (CPU only).");
+    }
+
+    private static void VerifyIntegerRenderTargetClear(ResourceDescription texture)
+    {
+        foreach (var format in new uint[] { 3, 17, 42, 62 })
+        {
+            texture.Format = format;
+            Require(HostTextureViewFormats.TryResolveRenderTargetClear(texture, View(format), out var resolved,
+                        out var view) && resolved == format && view.CoversAllSubresources(texture),
+                "typed integer zero-clear view admitted");
+            Require(!HostTextureViewFormats.TryResolveTargetView(texture, false, View(format), out _) &&
+                    !HostTextureViewFormats.IsSampledColorFormat(format), "integer clear does not broaden sampling/draw");
+        }
+
+        Require(HostTextureViewFormats.IsUnambiguousIntegerClear([0f, 0f, 0f, 0f]) &&
+                !HostTextureViewFormats.IsUnambiguousIntegerClear([0f, 0f, 0f, 1f]) &&
+                !HostTextureViewFormats.IsUnambiguousIntegerClear([0f, 0f, 0f, float.NaN]) &&
+                !HostTextureViewFormats.IsUnambiguousIntegerClear([0f, 0f, 0f, BitConverter.UInt32BitsToSingle(0x80000000)]),
+            "integer clear only admits bit-exact positive zero");
     }
 
     private static void VerifyExpandedRenderTargetClear(ResourceDescription texture)

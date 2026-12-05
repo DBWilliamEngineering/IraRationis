@@ -142,6 +142,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         SealMemoryBoundary(self, state, new MemoryWrite(address, value, bytes, flags), null);
+        TraceCommandDependency(CommandDependencyEvent.WriteRecorded, 0, self, state.MemoryBoundaries.Count - 1,
+            address, value, bytes, flags);
     }
 
     private static void RecordMemoryWait(nint self, ulong address, uint comparison, ulong reference, int bytes)
@@ -155,6 +157,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         SealMemoryBoundary(self, state, null, new MemoryWait(address, comparison, reference, bytes));
+        TraceCommandDependency(CommandDependencyEvent.WaitRecorded, 0, self, state.MemoryBoundaries.Count - 1,
+            address, reference, bytes, comparison);
     }
 
     // Close the preceding packet range before opening the next. The guest list remains open.
@@ -367,10 +371,12 @@ public static unsafe partial class ConsoleGraphicsDevice
                state.MemoryBoundaries.Count != 0;
     }
 
-    private static void AwaitCommandMemory(MemoryWait wait)
+    private static void AwaitCommandMemory(MemoryWait wait, nint queue = 0, nint list = 0, int segmentIndex = -1)
     {
         using var stageTiming = BeginTiming(GraphicsStage.GuestWait);
 
+        TraceCommandDependency(CommandDependencyEvent.WaitEntered, queue, list, segmentIndex,
+            wait.Address, wait.Reference, wait.Bytes, wait.Comparison);
         var started = Stopwatch.GetTimestamp();
 
         for (;;)
@@ -383,12 +389,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (CompareMemory(value, wait.Reference, wait.Comparison, wait.Bytes))
             {
                 RecordGuestWait(Stopwatch.GetTimestamp() - started);
+                TraceCommandDependency(CommandDependencyEvent.WaitSatisfied, queue, list, segmentIndex,
+                    wait.Address, value, wait.Bytes, wait.Comparison);
 
                 return;
             }
 
             if (Stopwatch.GetElapsedTime(started).TotalMilliseconds >= MemoryWaitTimeoutMilliseconds)
             {
+                ReportCommandDependencyFailure(wait, queue, list, segmentIndex, value);
                 Environment.FailFast(
                     $"[graphics] Command memory wait timed out: address=0x{wait.Address:X}, comparison={wait.Comparison}, reference=0x{wait.Reference:X}, current=0x{value:X}. Segmented asynchronous queue scheduling may be required.");
             }
@@ -487,7 +496,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (boundary.Write is { } write)
                 {
-                    PublishCommandWrite(queue, write);
+                    PublishCommandWrite(queue, write, list, segmentIndex - 1);
                 }
 
                 if (boundary.Copy is { } copy)
@@ -497,7 +506,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (boundary.Wait is { } wait)
                 {
-                    AwaitCommandMemory(wait);
+                    AwaitCommandMemory(wait, queue, list, segmentIndex - 1);
                 }
 
                 if (HasDeferredDraw(boundary))
@@ -607,9 +616,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private static void PublishCommandWrite(nint queue, MemoryWrite write)
+    private static void PublishCommandWrite(nint queue, MemoryWrite write, nint list = 0, int segmentIndex = -1)
     {
         using var stageTiming = BeginTiming(GraphicsStage.PublishWrite);
+
+        TraceCommandDependency(CommandDependencyEvent.WriteEntered, queue, list, segmentIndex,
+            write.Address, write.Value, write.Bytes, write.Flags);
 
         var value = write.Value;
 
@@ -644,6 +656,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             PublishMemory(write.Address, value, write.Bytes);
         }
+
+        TraceCommandDependency(CommandDependencyEvent.WritePublished, queue, list, segmentIndex,
+            write.Address, value, write.Bytes, write.Flags);
     }
 
     private static void VerifyCommandMemoryAbi()

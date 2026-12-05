@@ -60,7 +60,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryRecordGpuTextureTransfer(nint self, ResourceObject* destination, ResourceObject* source,
         uint resolveFormat = 0, GpuTextureSubresourceCopy? subresources = null,
         TextureSource? decorationInput = null, TextureSource? decorationOutput = null,
-        TextureTransferBackingProof? backingProof = null, BlockCopyPlan? blockCopy = null)
+        TextureTransferBackingProof? backingProof = null, BlockCopyPlan? blockCopy = null,
+        BlockRegionCopyPlan? blockRegion = null)
     {
         if (Host(self) == 0 ||
             *(uint*)(self + 0x10) != (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT ||
@@ -88,7 +89,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var transfer = new GpuTextureTransfer((nint)source, source->Generation, (nint)destination,
             destination->Generation, resolveFormat, subresources, decorationInput, decorationOutput, backingProof,
-            blockCopy);
+            blockCopy, blockRegion);
 
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, GpuTexture: transfer));
 
@@ -138,6 +139,13 @@ public static unsafe partial class ConsoleGraphicsDevice
                 (ResourceObject*)transfer.Destination, proof))
         {
             Environment.FailFast("[graphics] R19 texture transfer physical mapping changed before submission.");
+        }
+
+        if (transfer.BlockRegion is { } blockRegion)
+        {
+            ExecuteBlockRegionTransfer(queue, transfer, blockRegion);
+
+            return;
         }
 
         var source = ((ResourceObject*)transfer.Source)->HostResource;

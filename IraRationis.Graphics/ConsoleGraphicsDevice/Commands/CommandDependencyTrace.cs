@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Bounded recording/publication provenance for real scalar command dependencies.
+
+using System.Diagnostics;
+using IraRationis.Graphics.Commands.Models;
+
+namespace IraRationis.Graphics.ConsoleGraphicsDevice;
+
+public static unsafe partial class ConsoleGraphicsDevice
+{
+    private const int CommandDependencyTraceCapacity = 1 << 17;
+    private static readonly Lock CommandDependencyTraceGate = new();
+    private static readonly CommandDependencyEntry[]? CommandDependencyHistory =
+        Environment.GetEnvironmentVariable("IRX_TRACE_COMMAND_DEPENDENCIES") == "1"
+            ? new CommandDependencyEntry[CommandDependencyTraceCapacity] : null;
+    private static long _commandDependencySequence;
+
+    private enum CommandDependencyEvent : byte
+    {
+        WriteRecorded,
+        WaitRecorded,
+        WriteEntered,
+        WritePublished,
+        WaitEntered,
+        WaitSatisfied
+    }
+
+    private readonly record struct CommandDependencyEntry(long Sequence, long Timestamp,
+        CommandDependencyEvent Event, nint Queue, nint List, int Segment, int Thread,
+        ulong Address, ulong Value, int Bytes, uint Flags);
+
+    private static void TraceCommandDependency(CommandDependencyEvent kind, nint queue, nint list, int segment,
+        ulong address, ulong value, int bytes, uint flags)
+    {
+        if (CommandDependencyHistory is not { } history)
+        {
+            return;
+        }
+
+        lock (CommandDependencyTraceGate)
+        {
+            var sequence = ++_commandDependencySequence;
+            history[(int)((sequence - 1) & (CommandDependencyTraceCapacity - 1))] =
+                new CommandDependencyEntry(sequence, Stopwatch.GetTimestamp(), kind, queue, list, segment,
+                    Environment.CurrentManagedThreadId, address, value, bytes, flags);
+        }
+    }
+
+    private static bool CommandDependencyOverlaps(ulong first, int firstBytes, ulong second, int secondBytes)
+    {
+        return firstBytes > 0 && secondBytes > 0 && (first <= second ?
+            second - first < (ulong)firstBytes : first - second < (ulong)secondBytes);
+    }
+
+    private static void ReportCommandDependencyFailure(MemoryWait wait, nint queue, nint list, int segment, ulong value)
+    {
+        Console.Error.WriteLine($"[graphics] IRX-COMMAND-WAIT: queue=0x{queue:X}; list=0x{list:X}; segment={segment}; " +
+            $"address=0x{wait.Address:X}; bytes={wait.Bytes}; comparison={wait.Comparison}; reference=0x{wait.Reference:X}; current=0x{value:X}.");
+
+        // Explicit future scalar writes on the blocked list cannot execute until
+        // this wait succeeds. Other queues/omitted GPU producers still need tracing.
+        var laterWrites = 0;
+        if (list != 0 && segment >= 0 && CommandStates.TryGetValue(list, out var state))
+        {
+            for (var index = segment + 1; index < state.MemoryBoundaries.Count; index++)
+            {
+                if (state.MemoryBoundaries[index].Write is { } write &&
+                    CommandDependencyOverlaps(wait.Address, wait.Bytes, write.Address, write.Bytes))
+                {
+                    laterWrites++;
+                    if (laterWrites <= 16)
+                    {
+                        Console.Error.WriteLine($"[graphics] IRX-COMMAND-WAIT future same-list write: segment={index}; " +
+                            $"address=0x{write.Address:X}; bytes={write.Bytes}; value=0x{write.Value:X}; flags={write.Flags}.");
+                    }
+                }
+            }
+        }
+
+        Console.Error.WriteLine($"[graphics] IRX-COMMAND-WAIT future same-list overlapping writes={laterWrites}.");
+
+        if (CommandDependencyHistory is not { } history)
+        {
+            Console.Error.WriteLine("[graphics] IRX-COMMAND-WAIT history disabled; set IRX_TRACE_COMMAND_DEPENDENCIES=1.");
+
+            return;
+        }
+
+        Span<CommandDependencyEntry> matches = stackalloc CommandDependencyEntry[64];
+        var copied = 0;
+        var matched = 0;
+        long total;
+        lock (CommandDependencyTraceGate)
+        {
+            total = _commandDependencySequence;
+            var oldest = Math.Max(1L, total - history.Length + 1);
+            for (var sequence = total; sequence >= oldest; sequence--)
+            {
+                var entry = history[(int)((sequence - 1) & (CommandDependencyTraceCapacity - 1))];
+                if (entry.Sequence == sequence && CommandDependencyOverlaps(wait.Address, wait.Bytes, entry.Address, entry.Bytes))
+                {
+                    matched++;
+                    if (copied < matches.Length)
+                    {
+                        matches[copied++] = entry;
+                    }
+                }
+            }
+        }
+
+        Console.Error.WriteLine($"[graphics] IRX-COMMAND-WAIT recorded events={total}; retained={Math.Min(total, history.Length)}; " +
+            $"overlapMatches={matched}; printed={copied}; ringWrapped={total > history.Length}.");
+        for (var index = copied - 1; index >= 0; index--)
+        {
+            var entry = matches[index];
+            Console.Error.WriteLine($"[graphics] IRX-COMMAND-DEPENDENCY seq={entry.Sequence}; event={entry.Event}; " +
+                $"qpc={entry.Timestamp}; thread={entry.Thread}; queue=0x{entry.Queue:X}; list=0x{entry.List:X}; " +
+                $"segment={entry.Segment}; address=0x{entry.Address:X}; bytes={entry.Bytes}; value=0x{entry.Value:X}; flags={entry.Flags}.");
+        }
+    }
+}

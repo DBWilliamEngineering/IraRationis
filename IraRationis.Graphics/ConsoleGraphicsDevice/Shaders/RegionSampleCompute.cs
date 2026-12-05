@@ -605,6 +605,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         internal readonly TextureTransferBackingProof? Backing = backing;
         internal readonly nint Host = host;
         internal readonly nint Queue = queue;
+        internal bool Diagnostic;
         private readonly ulong[] _coverage = new ulong[checked((int)(((ulong)width * height + 63) / 64))];
         private readonly uint _height = height;
         private readonly uint _width = width;

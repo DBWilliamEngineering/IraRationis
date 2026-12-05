@@ -188,6 +188,36 @@ internal static class HostTextureViewFormats
             : format is 2 or 10 or 24 or Rgb11Float or 28 or 29 or 41 or 49 or 61 or A8Unorm or 87 or 91;
     }
 
+    // Integer RTVs are distinct from float-sampled views and legacy draw bindings.
+    internal static bool IsIntegerClearFormat(uint format)
+    {
+        return format is 3 or 4 or 12 or 14 or 17 or 18 or 25 or 30 or 32 or 36 or 38 or
+            42 or 43 or 50 or 52 or 57 or 59 or 62 or 64;
+    }
+
+    internal static bool IsUnambiguousIntegerClear(ReadOnlySpan<float> values)
+    {
+        if (values.Length != 4)
+        {
+            return false;
+        }
+
+        foreach (var value in values)
+        {
+            if (BitConverter.SingleToUInt32Bits(value) != 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsClearColorFormat(uint format)
+    {
+        return IsSampledColorFormat(format) || IsIntegerClearFormat(format);
+    }
+
     internal static bool TryResolveRenderTargetClear(in ResourceDescription guest, byte[]? descriptor,
         out uint format, out RenderTargetClearView view)
     {
@@ -232,7 +262,7 @@ internal static class HostTextureViewFormats
                 ? RenderTargetClearView.SingleTexture
                 : new RenderTargetClearView(textureArray, 0, 0, guest.DepthOrArraySize);
 
-            return IsSampledColorFormat(format) && IsCompatible(guest, format);
+            return IsClearColorFormat(format) && IsCompatible(guest, format);
         }
 
         if (descriptor.Length != descriptorBytes)
@@ -244,7 +274,7 @@ internal static class HostTextureViewFormats
         var dimension = (D3D12_RTV_DIMENSION)BinaryPrimitives.ReadUInt32LittleEndian(descriptor.AsSpan(4));
         var mip = BinaryPrimitives.ReadUInt32LittleEndian(descriptor.AsSpan(8));
 
-        if (!IsSampledColorFormat(format) || !IsCompatible(guest, format) || mip >= guest.MipLevels)
+        if (!IsClearColorFormat(format) || !IsCompatible(guest, format) || mip >= guest.MipLevels)
         {
             return false;
         }
