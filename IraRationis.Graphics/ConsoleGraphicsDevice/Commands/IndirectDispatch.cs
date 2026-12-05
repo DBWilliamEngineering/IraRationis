@@ -19,7 +19,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryRecordIndirectDispatch(nint list, nint signature, uint max, nint arguments, ulong offset,
         nint count, ulong countOffset)
     {
-        if (max != 1 || count != 0 || countOffset != 0 || !IsCommandSignature(signature))
+        // Only the existing single-dispatch execution contract is admitted. A count
+        // buffer can suppress that dispatch, but cannot expand it into multiple commands.
+        if (max != 1 || (count == 0 && countOffset != 0) || !IsCommandSignature(signature))
         {
             return false;
         }
@@ -46,6 +48,20 @@ public static unsafe partial class ConsoleGraphicsDevice
             !TryResolveIndirectDispatchSource(arguments, offset, layout->Stride, out var source))
         {
             return false;
+        }
+
+        if (count != 0)
+        {
+            if (!TryResolveIndirectDispatchSource(count, countOffset, sizeof(uint), out var countView))
+            {
+                return false;
+            }
+
+            source = source with
+            {
+                CountSource = new IndirectDispatchCountSource(countView.Resource, countView.Generation,
+                    countView.Offset, countView.Address)
+            };
         }
 
         return TryRecordHeapRelocation(list, state, pipeline, 0, 1, 1, 0, source);
@@ -119,11 +135,39 @@ public static unsafe partial class ConsoleGraphicsDevice
         lock (HostResourceGate)
         {
             if (!TryResolveIndirectDispatchSource(source.Resource, source.Offset, IndirectDispatchSource.Bytes,
-                    out var current) || current != source)
+                    out var current) || current != (source with { CountSource = null }))
             {
                 reason = "indirect dispatch argument resource or generation changed before submission";
 
                 return false;
+            }
+
+            if (source.CountSource is { } count)
+            {
+                if (!TryResolveIndirectDispatchSource(count.Resource, count.Offset, sizeof(uint), out var countView) ||
+                    countView.Generation != count.Generation || countView.Address != count.Address)
+                {
+                    reason = "indirect dispatch count resource or generation changed before submission";
+
+                    return false;
+                }
+
+                Span<uint> countWord = stackalloc uint[1];
+
+                if (!TryReadCpuShaderInput(count.Address, MemoryMarshal.AsBytes(countWord), out reason))
+                {
+                    return false;
+                }
+
+                // The maximum is one. Zero suppresses the packet without reading it.
+                // Any nonzero count clamps to one; never fabricate GPU-produced data.
+                if (countWord[0] == 0)
+                {
+                    dimensions.Clear();
+                    reason = string.Empty;
+
+                    return true;
+                }
             }
 
             return TryReadCpuShaderInput(source.Address, packet, out reason);

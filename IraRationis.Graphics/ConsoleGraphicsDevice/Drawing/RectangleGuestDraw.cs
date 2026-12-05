@@ -714,6 +714,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (boundary.Complete)
         {
+            if (CompleteSkippedDeferredDraw(ref upload.Phase))
+            {
+                return;
+            }
+
             if (Interlocked.CompareExchange(ref upload.Phase, 2, 1) != 1)
             {
                 Environment.FailFast("[graphics] R14 completion before source preparation.");
@@ -794,8 +799,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (!TryReadGuestMemory(upload.Table, token)
                 || BinaryPrimitives.ReadUInt32LittleEndian(token) != ConstantTag)
             {
-                Environment.FailFast($"[graphics] R14/R22/R23 submission-time descriptor is not an IRXC CBV token; " +
-                                     $"tag=0x{BinaryPrimitives.ReadUInt32LittleEndian(token):X8}.");
+                RefuseDeferredDraw($"R14/R22/R23 submission-time descriptor is not an IRXC CBV token; " +
+                                   $"tag=0x{BinaryPrimitives.ReadUInt32LittleEndian(token):X8}.");
             }
 
             var constants = BinaryPrimitives.ReadUInt64LittleEndian(token[8..]);
@@ -809,13 +814,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (!TryReadGuestMemory(plan.IndexAddress, indices))
                 {
-                    Environment.FailFast("[graphics] R26 submission-time index source unreadable.");
+                    RefuseDeferredDraw("R26 submission-time index source unreadable.");
                 }
 
                 if (!TryGetVertexRange(plan, indices, out var referencedOffset, out var referencedBytes))
                 {
-                    Environment.FailFast(
-                        "[graphics] R26 submission-time index source unreadable or index out of range.");
+                    RefuseDeferredDraw(
+                        "R26 submission-time index source unreadable or index out of range.");
                 }
 
                 // Only the recognized indexed-color shaders use this narrower read.
@@ -831,7 +836,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (!TryReadGuestMemory(upload.Vertex + (ulong)readOffset, vertices.Slice(readOffset, readBytes)))
             {
-                Environment.FailFast("[graphics] R26 submission-time vertex source unreadable.");
+                RefuseDeferredDraw("R26 submission-time vertex source unreadable.");
             }
 
             var requiredBytes = upload.ConstantBytes;
@@ -842,7 +847,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                         snapshot.Slice(plan.IndexOffset, plan.IndexBytes),
                         out requiredBytes))
                 {
-                    Environment.FailFast("[graphics] R23 cannot determine indexed constant extent.");
+                    RefuseDeferredDraw("R23 cannot determine indexed constant extent.");
                 }
             }
 
@@ -853,8 +858,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 !TryReadGuestMemory(constants, snapshot.Slice(upload.ConstantOffset, requiredBytes)) ||
                 !TryReadGuestMemory(upload.Table, recheck) || !token.SequenceEqual(recheck))
             {
-                Environment.FailFast($"[graphics] R14/R22/R23 constant source unreadable or changed; " +
-                                     $"declared={declaredBytes}, required={requiredBytes}.");
+                RefuseDeferredDraw($"R14/R22/R23 constant source unreadable or changed; " +
+                                   $"declared={declaredBytes}, required={requiredBytes}.");
             }
 
             if (EnableColorFlow && plan == null && upload.DualMask == null)

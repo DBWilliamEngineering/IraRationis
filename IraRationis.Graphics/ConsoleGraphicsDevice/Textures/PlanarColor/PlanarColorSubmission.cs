@@ -34,7 +34,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             ? UploadSrgbTextureStripConstants(upload)
             : UploadPlanarColorConstants(upload);
 
-        PreparePlanarColorTextures(queue, upload.Textures, lookupEnabled, ordered);
+        if (!TryPreparePlanarColorTextures(queue, upload.Textures, lookupEnabled, ordered))
+        {
+            MarkDeferredDrawPreparationOmitted(ref upload.Phase);
+
+            return;
+        }
 
         if (upload.SrgbTexture)
         {
@@ -50,6 +55,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void CompletePlanarColorDraw(nint queue, PlanarColorDrawUpload upload)
     {
+        if (CompleteSkippedDeferredDraw(ref upload.Phase))
+        {
+            return;
+        }
+
         if (Interlocked.CompareExchange(ref upload.Phase, 2, 1) != 1)
         {
             Environment.FailFast("[graphics] planar-color completion without preparation.");
@@ -85,7 +95,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             !TryReadConstantDescriptor(upload.Table + 0x40, TextureSecondTransformOffset + TextureTransformBytes,
                 out clipConstants))
         {
-            Environment.FailFast("[graphics] srgb-texture-strip sources or clip-transform descriptor invalid.");
+            RefuseDeferredDraw("srgb-texture-strip sources or clip-transform descriptor invalid.");
         }
 
         var rented = ArrayPool<byte>.Shared.Rent(upload.Capacity);
@@ -102,7 +112,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 !TryReadMappingRecord(upload.Table + 0x40, out ConstantDescriptor recheck) ||
                 !MatchesConstantDescriptor(clipConstants, recheck) || !ArePlanarColorSourcesCurrent(upload))
             {
-                Environment.FailFast("[graphics] srgb-texture-strip submission snapshot changed or is unreadable.");
+                RefuseDeferredDraw("srgb-texture-strip submission snapshot changed or is unreadable.");
             }
 
             MapPlanarColorUpload(upload.Host, snapshot);
@@ -126,8 +136,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 out transformConstants) ||
             !TryReadConstantDescriptor(upload.Table + 0xC0, PlanarColorSharedConstantBytes, out sharedConstants))
         {
-            Environment.FailFast(
-                "[graphics] planar-color sources changed or constant descriptors lack their full required extent.");
+            RefuseDeferredDraw(
+                "planar-color sources changed or constant descriptors lack their full required extent.");
         }
 
         var rented = ArrayPool<byte>.Shared.Rent(upload.Capacity);
@@ -148,16 +158,16 @@ public static unsafe partial class ConsoleGraphicsDevice
                 !MatchesConstantDescriptor(transformConstants, transformRecheck) ||
                 !MatchesConstantDescriptor(sharedConstants, sharedRecheck) || !ArePlanarColorSourcesCurrent(upload))
             {
-                Environment.FailFast(
-                    "[graphics] planar-color submission snapshot is unreadable or its descriptors changed.");
+                RefuseDeferredDraw(
+                    "planar-color submission snapshot is unreadable or its descriptors changed.");
             }
 
             var lookupEnabled = ReadDescriptorUInt32(snapshot, 512 + PlanarColorLookupEnableOffset) != 0;
 
             if (lookupEnabled && upload.Textures.Length != 4)
             {
-                Environment.FailFast(
-                    "[graphics] planar-color lookup is enabled but table+0x80 lacks a supported retained Texture3D SRV.");
+                RefuseDeferredDraw(
+                    "planar-color lookup is enabled but table+0x80 lacks a supported retained Texture3D SRV.");
             }
 
             MapPlanarColorUpload(upload.Host, snapshot);
@@ -196,7 +206,18 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
+    // Legacy consumers may have already recorded native work in a shared segment.
+    // They cannot omit a producer without isolating that segment first.
     private static void PreparePlanarColorTextures(nint queue, PlanarColorTextureBinding[] textures, bool lookupEnabled,
+        OrderedTextureUploads? ordered = null, bool texturesAreRead = true)
+    {
+        if (!TryPreparePlanarColorTextures(queue, textures, lookupEnabled, ordered, texturesAreRead))
+        {
+            Environment.FailFast("[graphics] Sampled texture unavailable for a non-isolated graphics consumer.");
+        }
+    }
+
+    private static bool TryPreparePlanarColorTextures(nint queue, PlanarColorTextureBinding[] textures, bool lookupEnabled,
         OrderedTextureUploads? ordered = null, bool texturesAreRead = true)
     {
         uint uploadedMask = 0;
@@ -206,10 +227,24 @@ public static unsafe partial class ConsoleGraphicsDevice
             var binding = textures[textureIndex];
             var readiness = GetSampledTextureReadiness(binding, queue);
 
-            if (readiness is SampledTextureReadiness.Invalid or SampledTextureReadiness.ForeignQueue)
+            if (readiness == SampledTextureReadiness.Invalid)
             {
                 ReportTextureBackingFailure(queue, textures);
                 Environment.FailFast($"[graphics] sampled texture {textureIndex} refused: {readiness}.");
+            }
+
+            if (readiness == SampledTextureReadiness.ForeignQueue)
+            {
+                ReportTextureBackingFailure(queue, textures);
+
+                var foreignQueueReason = $"sampled texture {textureIndex} refused: {readiness}; descriptor={binding.Source.Token}";
+
+                if (TryOmitUnavailableProducer("SampledTexture", foreignQueueReason))
+                {
+                    return false;
+                }
+
+                Environment.FailFast($"[graphics] {foreignQueueReason}");
             }
 
             if (!texturesAreRead || (textureIndex == 3 && !lookupEnabled))
@@ -238,9 +273,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             ReportTextureBackingFailure(queue, textures);
-            Environment.FailFast($"[graphics] sampled texture {textureIndex} refused: {readiness}; " +
-                                 $"descriptor={binding.Source.Token}; generation={binding.Source.Generation}; " +
-                                 $"flags=0x{resource->Description.Flags:X}; CPU upload failure={sourceFailure}.");
+            var reason = $"sampled texture {textureIndex} refused: {readiness}; " +
+                         $"descriptor={binding.Source.Token}; generation={binding.Source.Generation}; " +
+                         $"flags=0x{resource->Description.Flags:X}; CPU upload failure={sourceFailure}.";
+            if (TryOmitUnavailableProducer("SampledTexture", reason))
+            {
+                return false;
+            }
+
+            Environment.FailFast($"[graphics] {reason}");
         }
+
+        return true;
     }
 }

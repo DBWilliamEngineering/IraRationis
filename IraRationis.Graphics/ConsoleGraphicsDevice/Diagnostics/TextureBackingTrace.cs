@@ -203,6 +203,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             return;
         }
 
+        if (AllowIncompleteOperations)
+        {
+            var observations = Interlocked.Increment(ref _exploratoryTextureBackingReports);
+            if (observations > 4 && (observations & (observations - 1)) != 0)
+            {
+                return;
+            }
+        }
+
         var consumerCallSites = FormatTextureBackingGuestReturns(ReadTextureBackingGuestReturns());
 
         TextureBackingEvent[] snapshot;

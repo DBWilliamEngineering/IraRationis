@@ -426,11 +426,20 @@ public static unsafe partial class ConsoleGraphicsDevice
                                                 $"groups={boundary.GroupsX}x{boundary.GroupsY}; bytes={Convert.ToHexString(guest)}");
         }
 
-        if (!TryReadDecorationProducer(boundary.Input.Resource, boundary.InputMip, queue, out var diagnosticInput)
-            || source->HostResource == 0 ||
-            !CheckDecorationDestination(boundary.Output.Resource, boundary.OutputMip, queue, out _))
+        if (!CheckDecorationDestination(boundary.Output.Resource, boundary.OutputMip, queue, out _))
         {
-            throw new InvalidOperationException("block encoder source/destination writer coherence refused");
+            throw new InvalidOperationException("block encoder destination writer coherence refused");
+        }
+
+        if (!TryReadDecorationProducer(boundary.Input.Resource, boundary.InputMip, queue, out var diagnosticInput) ||
+            source->HostResource == 0)
+        {
+            if (TryOmitUnavailableProducer("BlockEncoderSource", "source mip has no admitted producer"))
+            {
+                return;
+            }
+
+            throw new InvalidOperationException("block encoder source writer coherence refused");
         }
 
         CheckHostResult(MaterializeHostResource(boundary.Output.Resource, out var host), "block encoder UINT backing");

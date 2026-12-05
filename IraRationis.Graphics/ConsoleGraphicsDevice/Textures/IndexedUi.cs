@@ -31,8 +31,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const string IndexedUiPixelShaderProfile = "ps_5_1";
     private const int MaximumRecordedIndexedUiPipelines = 64;
 
-    private const int IndexedUiSkippedPreparation = 3;
-    private const int IndexedUiSkippedCompletion = 4;
+    private const int IndexedUiSkippedPreparation = DeferredDrawSkippedPreparation;
+    private const int IndexedUiSkippedCompletion = DeferredDrawSkippedCompletion;
     private static readonly ConditionalWeakTable<RecordedCommandState, Dictionary<nint, IndexedUiPipeline>>
         IndexedUiRecordingPipelines = new();
     private static readonly NativePipelineCache<GraphicsPipelineMetadata, IndexedUiPipeline> SharedIndexedUiPipelines =
@@ -1173,7 +1173,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var pixelConstantBytes = IndexedUiCompiler.PixelConstantBytes(upload.Variant);
 
-        if (Interlocked.CompareExchange(ref upload.Phase, 1, 0) != 0 || !IsResource(upload.Target) ||
+        if (Interlocked.CompareExchange(ref upload.Phase, 1, 0) != 0)
+        {
+            Environment.FailFast("[graphics] indexed-ui draw requires reset before resubmission.");
+        }
+
+        if (!IsResource(upload.Target) ||
             ((ResourceObject*)upload.Target)->Generation != upload.Generation
             || !upload.Textures.All(static t => IsTextureSourceCurrent(t.Source)) ||
             (IndexedUiUsesSampler(upload.Variant) &&
@@ -1187,7 +1192,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                   out var pc) ||
               !MatchesConstantDescriptor(pc, upload.PixelConstants))))
         {
-            Environment.FailFast("[graphics] indexed-ui submission source changed or invalid.");
+            RefuseDeferredDraw("indexed-ui submission source changed or invalid");
         }
 
         StageIndexedUiUpload(upload);
@@ -1238,7 +1243,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             return;
         }
 
-        PreparePlanarColorTextures(queue, upload.Textures, false, ordered, texturesAreRead);
+        if (!TryPreparePlanarColorTextures(queue, upload.Textures, false, ordered, texturesAreRead))
+        {
+            MarkDeferredDrawPreparationOmitted(ref upload.Phase);
+
+            return;
+        }
         TraceGraphicsSuccess("[graphics] indexed-ui PREPARED.");
     }
 

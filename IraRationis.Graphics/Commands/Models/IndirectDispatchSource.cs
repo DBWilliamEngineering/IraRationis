@@ -7,7 +7,10 @@
 
 namespace IraRationis.Graphics.Commands.Models;
 
-internal readonly record struct IndirectDispatchSource(nint Resource, long Generation, ulong Offset, ulong Address)
+internal readonly record struct IndirectDispatchCountSource(nint Resource, long Generation, ulong Offset, ulong Address);
+
+internal readonly record struct IndirectDispatchSource(nint Resource, long Generation, ulong Offset, ulong Address,
+    IndirectDispatchCountSource? CountSource = null)
 {
     public const int Bytes = 3 * sizeof(uint);
 }

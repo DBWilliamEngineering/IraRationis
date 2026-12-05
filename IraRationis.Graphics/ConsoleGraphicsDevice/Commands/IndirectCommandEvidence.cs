@@ -17,12 +17,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int SignatureArgumentDwords = 4;
     private const int MaximumIndirectEvidenceArguments = 16;
-    private static int _indirectEvidenceCaptured;
-
     private static void CaptureIndirectCommand(nint list, nint signature, uint max, nint arguments, ulong offset,
         nint count, ulong countOffset)
     {
-        if (Interlocked.Exchange(ref _indirectEvidenceCaptured, 1) != 0)
+        var captureState = StateFor(list);
+
+        if (!TryClaimGraphicsEvidence(captureState, "indirect", captureState.Compute.Signature,
+                captureState.Graphics.Signature, signature))
         {
             return;
         }

@@ -122,12 +122,12 @@ public static partial class ConsoleGraphicsDevice
     {
         if (!TryReadGuestMemory(upload.Plan.IndexAddress, indices))
         {
-            Environment.FailFast("[graphics] indexed-ui index snapshot refused.");
+            RefuseDeferredDraw("indexed-ui index snapshot refused.");
         }
 
         if (!TryGetVertexRange(upload.Plan, indices, out offset, out bytes))
         {
-            Environment.FailFast("[graphics] indexed-ui snapshot contains an index outside its vertex view.");
+            RefuseDeferredDraw("indexed-ui snapshot contains an index outside its vertex view.");
         }
     }
 
@@ -142,13 +142,13 @@ public static partial class ConsoleGraphicsDevice
             (pixelConstantBytes != 0 && !TryReadGuestMemory(upload.PixelConstants.Address,
                 constants.Slice(upload.PixelConstantOffset, pixelConstantBytes))))
         {
-            Environment.FailFast("[graphics] indexed-ui vertex or constant snapshot refused.");
+            RefuseDeferredDraw("indexed-ui vertex or constant snapshot refused.");
         }
 
         if (batchBytes != 0 &&
             !AreIndexedUiBatchesPresent(upload.Plan, indices, vertices, offset, upload.VertexConstantBytes, batchBytes))
         {
-            Environment.FailFast($"[graphics] Indexed UI {upload.Variant} vertex selected constants outside its CBV.");
+            RefuseDeferredDraw($"Indexed UI {upload.Variant} vertex selected constants outside its CBV.");
         }
 
         if (upload.Variant == IndexedUiVariant.BatchedDualTexture)

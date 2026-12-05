@@ -347,7 +347,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             Environment.FailFast("[graphics] Maximum-depth producer vertices do not prove full viewport coverage.");
         }
 
-        PreparePlanarColorTextures(queue, [draw.Source], false);
+        if (!TryPreparePlanarColorTextures(queue, [draw.Source], false))
+        {
+            // No native draw has been submitted and no destination write is published.
+            return;
+        }
+
         ValidateDepthPlaneDestination(draw.Target, queue);
         using var utility = AcquireUtilityContext((ulong)bytes.Length, 1);
         MapPlanarColorUpload(utility.Upload, bytes);

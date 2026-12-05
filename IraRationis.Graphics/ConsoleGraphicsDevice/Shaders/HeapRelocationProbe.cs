@@ -245,6 +245,39 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidOperationException($"Indirect packet probe read the wrong extent or bytes: {reason}.");
             }
 
+            // The count lives in the first word, before the three argument words.
+            if (!TryResolveIndirectDispatchSource(arguments, 0, sizeof(uint), out var countView))
+            {
+                throw new InvalidOperationException("Indirect count probe could not resolve its CPU input.");
+            }
+
+            var count = new IndirectDispatchCountSource(countView.Resource, countView.Generation,
+                countView.Offset, countView.Address);
+            var counted = source with { CountSource = count };
+
+            WriteGuestBufferWords(count.Address, [0U]);
+
+            if (!TryReadIndirectDispatchPacket(counted, packet, out reason) || packet.IndexOfAnyExcept(0U) >= 0 ||
+                readback[0] != CompactionProbeCanary || readback[^1] != CompactionProbeCanary)
+            {
+                throw new InvalidOperationException($"Zero count did not suppress the indirect packet: {reason}.");
+            }
+
+            WriteGuestBufferWords(count.Address, [uint.MaxValue]);
+
+            if (!TryReadIndirectDispatchPacket(counted, packet, out reason) || !packet.SequenceEqual(expected))
+            {
+                throw new InvalidOperationException($"Nonzero count did not admit exactly one packet: {reason}.");
+            }
+
+            readback.Fill(CompactionProbeCanary);
+
+            if (TryReadIndirectDispatchPacket(counted with { CountSource = count with { Generation = 0 } }, packet, out _) ||
+                readback.IndexOfAnyExcept(CompactionProbeCanary) >= 0)
+            {
+                throw new InvalidOperationException("Indirect count probe admitted a stale generation.");
+            }
+
             readback.Fill(CompactionProbeCanary);
 
             if (TryReadIndirectDispatchPacket(source with { Generation = 0 }, packet, out _) ||

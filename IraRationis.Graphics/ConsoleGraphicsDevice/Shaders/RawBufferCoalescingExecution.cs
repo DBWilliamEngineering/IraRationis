@@ -240,6 +240,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (!RawBufferCoalescer.TryApply(parameters, recordWords, binWords, accesses, writes, out var reason))
             {
+                if (TrySkipUnsubmittedGraphicsWork("RawBufferCoalescing", reason))
+                {
+                    return;
+                }
+
                 throw new InvalidOperationException(reason);
             }
 

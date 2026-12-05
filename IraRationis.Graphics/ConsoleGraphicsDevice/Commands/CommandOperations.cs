@@ -804,6 +804,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var state = StateFor(self);
 
+        if (vertices == 0 || instances == 0)
+        {
+            return;
+        }
+
         if (TryRecordEntityMaskClearDepth(self, state, vertices, instances, first, firstInstance))
         {
             return;
@@ -851,6 +856,13 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void DrawIndexedGuest(nint self, uint indices, uint instances, uint first, int baseVertex,
         uint firstInstance)
     {
+        if (indices == 0 || instances == 0)
+        {
+            _ = StateFor(self);
+
+            return;
+        }
+
         if (TryRecordIndexedUi(self, indices, instances, first, baseVertex, firstInstance))
         {
             return;
@@ -871,6 +883,13 @@ public static unsafe partial class ConsoleGraphicsDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void DispatchGuest(nint self, uint coordinateX, uint coordinateY, uint coordinateZ)
     {
+        if (coordinateX == 0 || coordinateY == 0 || coordinateZ == 0)
+        {
+            _ = StateFor(self);
+
+            return;
+        }
+
         if (TryRecordColorLutCompute(self, coordinateX, coordinateY, coordinateZ))
         {
             return;
@@ -942,6 +961,13 @@ public static unsafe partial class ConsoleGraphicsDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void DispatchGuestX(nint self, uint coordinateX, uint coordinateY, uint coordinateZ, uint flags)
     {
+        if (flags == 0 && (coordinateX == 0 || coordinateY == 0 || coordinateZ == 0))
+        {
+            _ = StateFor(self);
+
+            return;
+        }
+
         if (TryRecordColorLutCompute(self, coordinateX, coordinateY, coordinateZ, flags))
         {
             return;
@@ -984,6 +1010,13 @@ public static unsafe partial class ConsoleGraphicsDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void MeshGuest(nint self, uint groupCountX, uint groupCountY, uint groupCountZ)
     {
+        if (groupCountX == 0 || groupCountY == 0 || groupCountZ == 0)
+        {
+            _ = StateFor(self);
+
+            return;
+        }
+
         if (TryRecordMeshStencil(self, groupCountX, groupCountY, groupCountZ))
         {
             return;

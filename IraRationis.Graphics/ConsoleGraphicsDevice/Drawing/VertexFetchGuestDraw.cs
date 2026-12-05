@@ -474,7 +474,31 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("Vertex-fetch upload retirement check failed.");
         }
 
-        Console.WriteLine("[graphics-probe] R13 draw preparation/completion boundary ordering passed (CPU only).");
+        var prepareBoundary = state.MemoryBoundaries[before];
+        var completeBoundary = state.MemoryBoundaries[before + 1];
+
+        if (!IsMatchingDeferredDrawPair(prepareBoundary, completeBoundary) ||
+            IsMatchingDeferredDrawPair(prepareWithWait, completeBoundary) ||
+            IsMatchingDeferredDrawPair(completeBoundary, prepareBoundary) ||
+            IsSkippedDeferredDrawCompletion(completeBoundary))
+        {
+            throw new InvalidOperationException("Deferred draw isolation contract failed.");
+        }
+
+        upload.Phase = VertexFetchUploadPreparedPhase;
+        if (!TryMarkDeferredDrawSkipped(prepareBoundary) ||
+            !IsSkippedDeferredDrawCompletion(completeBoundary) ||
+            TryMarkDeferredDrawSkipped(prepareBoundary) ||
+            WasCompletedVertexFetchSlice(new VertexFetchDrawBoundary(upload, true)) ||
+            !CompleteSkippedDeferredDraw(ref upload.Phase) ||
+            IsSkippedDeferredDrawCompletion(completeBoundary) ||
+            CompleteSkippedDeferredDraw(ref upload.Phase))
+        {
+            throw new InvalidOperationException("Deferred draw skip lifecycle contract failed.");
+        }
+
+        upload.Phase = 0;
+        Console.WriteLine("[graphics-probe] Deferred draw isolation, preparation/completion and skip lifecycle passed (CPU only).");
     }
 
     private static void ExecuteVertexFetchDrawBoundary(nint queue, VertexFetchDrawBoundary boundary)
@@ -485,6 +509,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (boundary.Complete)
         {
+            if (CompleteSkippedDeferredDraw(ref upload.Phase))
+            {
+                return;
+            }
+
             if (Interlocked.CompareExchange(ref upload.Phase, VertexFetchUploadCompletedPhase,
                     VertexFetchUploadPreparedPhase) != VertexFetchUploadPreparedPhase)
             {
@@ -524,7 +553,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!TryReadShaderHeaderLength(upload.Pair, out var headerLength))
         {
-            Environment.FailFast("[graphics] R13 invalid vertex-fetch header layout.");
+            RefuseDeferredDraw("R13 invalid vertex-fetch header layout.");
         }
 
         Span<byte> header = stackalloc byte[headerLength];
@@ -535,7 +564,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             !Rdna2VertexFetchCompiler.TryGetReadExtent(upload.Pair, header, upload.First, upload.Count,
                 VertexFetchUploadCapacity, out extent) || extent < (ulong)headerLength)
         {
-            Environment.FailFast("[graphics] R13 submission-time vertex-fetch header or extent refused.");
+            RefuseDeferredDraw("R13 submission-time vertex-fetch header or extent refused.");
         }
 
         var bytes = checked((int)extent);
@@ -550,7 +579,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (!TryReadGuestMemory(upload.Address, snapshot) || !snapshot[..headerLength].SequenceEqual(header))
             {
-                Environment.FailFast("[graphics] R13 submission-time source unreadable or header changed.");
+                RefuseDeferredDraw("R13 submission-time source unreadable or header changed.");
             }
 
             // Copy the validated CPU snapshot once into write-combined memory; never read back from the UPLOAD heap.

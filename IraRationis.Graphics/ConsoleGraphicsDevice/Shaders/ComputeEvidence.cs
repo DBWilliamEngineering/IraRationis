@@ -41,18 +41,15 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const uint PlacedComputeUavDescriptorKind = 71;
     private const int PlacedComputeViewBytes = 64;
     private const int PlacedComputeAddressOffset = 40;
-    private static int _directComputeEvidenceCaptured;
-    private static int _indirectComputeEvidenceCaptured;
-
-    // Capture the first unsupported dispatch, before FailFast. No guest buffer
-    // contents are read. Optional captures contain retained shader/root blobs
-    // and descriptor metadata, never the buffers or textures they reference.
+    // Capture bounded distinct unsupported dispatches. No guest buffer contents
+    // are read; captures contain retained shader/root blobs and descriptor metadata.
     private static void CaptureCompute(nint self, uint? coordinateX, uint? coordinateY, uint? coordinateZ,
         uint? flags = null)
     {
-        ref var captured = ref (coordinateX.HasValue ? ref _directComputeEvidenceCaptured : ref _indirectComputeEvidenceCaptured);
+        var captureState = StateFor(self);
+        var family = coordinateX.HasValue ? "compute-direct" : "compute-indirect";
 
-        if (Interlocked.Exchange(ref captured, 1) != 0)
+        if (!TryClaimGraphicsEvidence(captureState, family, captureState.Compute.Signature))
         {
             return;
         }

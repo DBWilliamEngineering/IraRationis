@@ -92,6 +92,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (indirect is { } source)
         {
             state.RetainObject(source.Resource);
+
+            if (source.CountSource is { } count)
+            {
+                state.RetainObject(count.Resource);
+            }
         }
 
         var operation = new HeapRelocationBoundary(program, heap, bins, locations, moves, constantHandle, groupsX,

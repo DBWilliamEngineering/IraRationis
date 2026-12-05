@@ -614,7 +614,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!TryReadAtlasSnapshot(draw, constants, out var materials, out var materialBytes, out var reason))
         {
-            throw new InvalidOperationException($"{GetDecorationPassName(draw.Pass)} snapshot refused: {reason}.");
+            var detail = $"{GetDecorationPassName(draw.Pass)} snapshot refused: {reason}.";
+
+            if (TrySkipUnsubmittedGraphicsWork("DecorationSnapshot", detail))
+            {
+                return;
+            }
+
+            throw new InvalidOperationException(detail);
         }
 
         try

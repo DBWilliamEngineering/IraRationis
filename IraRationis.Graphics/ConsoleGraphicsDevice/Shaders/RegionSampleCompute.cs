@@ -258,6 +258,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                                     $"reason={sourceReason}.");
             ReportTextureBackingFailure(queue, [binding]);
 
+            if (TryOmitUnavailableProducer("RegionSample", sourceReason))
+            {
+                return;
+            }
+
             throw new InvalidOperationException($"region sample source authority refused: {sourceReason}");
         }
 

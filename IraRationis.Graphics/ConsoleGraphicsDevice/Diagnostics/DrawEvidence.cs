@@ -19,29 +19,26 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static int _firstBlockedDrawCaptured;
-    private static int _firstBlockedMeshDispatchCaptured;
-
-    // Command lists are externally synchronized; the recorded state retains its
-    // pipeline, root signatures and materialized target resources during capture.
+    // Command lists retain the pipeline and root signatures during capture.
     private static void CaptureBlockedDraw(nint self, bool indexed, uint count, uint instances, uint first,
         int baseVertex, uint firstInstance)
     {
         var draw = new VertexFetchDrawRange(indexed, count, instances, first, baseVertex, firstInstance);
 
-        CaptureBlockedGraphics(self, ref _firstBlockedDrawCaptured, draw);
+        CaptureBlockedGraphics(self, indexed ? "draw-indexed" : "draw-direct", draw);
     }
 
     private static void CaptureBlockedMeshDispatch(nint self, uint groupCountX, uint groupCountY, uint groupCountZ)
     {
-        CaptureBlockedGraphics(self, ref _firstBlockedMeshDispatchCaptured, null,
-            (groupCountX, groupCountY, groupCountZ));
+        CaptureBlockedGraphics(self, "mesh", null, (groupCountX, groupCountY, groupCountZ));
     }
 
-    private static void CaptureBlockedGraphics(nint self, ref int alreadyCaptured, VertexFetchDrawRange? draw,
+    private static void CaptureBlockedGraphics(nint self, string family, VertexFetchDrawRange? draw,
         (uint X, uint Y, uint Z) meshGroups = default)
     {
-        if (Interlocked.CompareExchange(ref alreadyCaptured, 1, 0) != 0)
+        var captureState = StateFor(self);
+
+        if (!TryClaimGraphicsEvidence(captureState, family, captureState.Graphics.Signature))
         {
             return;
         }
@@ -54,13 +51,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (draw is { } range)
             {
-                report.WriteLine("[graphics] IRX-GFX-DRAW-R9: first blocked draw (not executed).");
+                report.WriteLine("[graphics] IRX-GFX-DRAW-R9: blocked draw (not executed).");
                 report.WriteLine($"draw indexed={range.Indexed} count={range.Count} instances={range.Instances} " +
                                  $"first={range.First} baseVertex={range.BaseVertex} firstInstance={range.FirstInstance}");
             }
             else
             {
-                report.WriteLine("[graphics] First blocked DispatchMesh (not executed).");
+                report.WriteLine("[graphics] Blocked DispatchMesh (not executed).");
                 report.WriteLine($"DispatchMesh groupCountX={meshGroups.X} groupCountY={meshGroups.Y} " +
                                  $"groupCountZ={meshGroups.Z}");
             }

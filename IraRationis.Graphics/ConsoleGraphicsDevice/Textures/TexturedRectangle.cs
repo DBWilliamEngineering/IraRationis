@@ -889,6 +889,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (boundary.Complete)
         {
+            if (CompleteSkippedDeferredDraw(ref upload.Phase))
+            {
+                return;
+            }
+
             if (Interlocked.CompareExchange(ref upload.Phase, 2, 1) != 1)
             {
                 Environment.FailFast("[graphics] R16 completion without preparation.");
@@ -917,7 +922,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (!IsTextureSourceCurrent(upload.Transform) || !IsTextureSourceCurrent(upload.Texture) ||
             !TryGetTextureBuffer(upload.Transform, out transform))
         {
-            Environment.FailFast("[graphics] R16 source SRV changed or buffer unavailable at submission.");
+            RefuseDeferredDraw("R16 source SRV changed or buffer unavailable at submission.");
         }
 
         Span<byte> token = stackalloc byte[16];
@@ -926,7 +931,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (!TryReadGuestMemory(upload.Table + 64, token) || ReadDescriptorUInt32(token, 0) != ConstantTag ||
             ReadDescriptorUInt32(token, 4) < TextureSecondTransformOffset + TextureTransformBytes)
         {
-            Environment.FailFast("[graphics] R16 table+64 must contain a CBV covering bytes 0x160..0x19f.");
+            RefuseDeferredDraw("R16 table+64 must contain a CBV covering bytes 0x160..0x19f.");
         }
 
         var constants = BinaryPrimitives.ReadUInt64LittleEndian(token[8..]);
@@ -946,7 +951,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 !TryReadGuestMemory(upload.Table + 64, recheck) || !token.SequenceEqual(recheck) ||
                 !IsTextureSourceCurrent(upload.Transform) || !IsTextureSourceCurrent(upload.Texture))
             {
-                Environment.FailFast("[graphics] R16 unreadable or changed vertex/transform data at submission.");
+                RefuseDeferredDraw("R16 unreadable or changed vertex/transform data at submission.");
             }
 
             var noRead = default(HostRange);
@@ -984,12 +989,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (!UploadTextureTexture(queue, upload.Texture.Resource, upload.TextureHost, out _, ordered))
             {
-                Environment.FailFast("[graphics] R16 texture upload refused; inspect layout/source diagnostic.");
+                RefuseDeferredDraw("R16 texture upload refused; inspect layout/source diagnostic.");
             }
         }
         else if (writer != queue)
         {
-            Environment.FailFast("[graphics] R16 texture was GPU-written on another queue; coherence not established.");
+            RefuseDeferredDraw("R16 texture was GPU-written on another queue; coherence not established.");
         }
         else
         {

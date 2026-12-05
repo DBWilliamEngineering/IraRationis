@@ -428,22 +428,16 @@ public static unsafe partial class ConsoleGraphicsDevice
                 ordered?.SubmitBeforeConsumer();
                 var segment = boundary.Host;
 
-                if (boundary.IndexedUi is { Complete: true } uiCompletion &&
-                    Volatile.Read(ref uiCompletion.Upload.Phase) == IndexedUiSkippedPreparation)
+                if (IsSkippedDeferredDrawCompletion(boundary))
                 {
-                    // Indexed UI recording seals the draw between its preparation and
-                    // completion boundaries. Refuse to discard any recorded attachment write.
-                    if (attachmentWrites != null && nextAttachmentWrite < attachmentWrites.Count &&
-                        attachmentWrites[nextAttachmentWrite].SegmentIndex == segmentIndex)
+                    // The preparation/completion pair owns only its isolated native draw.
+                    // Reject malformed or mixed boundaries rather than losing unrelated work.
+                    if (segment == 0 || segmentIndex == 0 ||
+                        !IsMatchingDeferredDrawPair(state.MemoryBoundaries[segmentIndex - 1], boundary) ||
+                        (attachmentWrites != null && nextAttachmentWrite < attachmentWrites.Count &&
+                         attachmentWrites[nextAttachmentWrite].SegmentIndex <= segmentIndex))
                     {
-                        Environment.FailFast(
-                            "[graphics] Indexed UI producer probe cannot skip a segment with attachment writes.");
-                    }
-
-                    if (segment == 0)
-                    {
-                        Environment.FailFast(
-                            "[graphics] Indexed UI producer probe expected an isolated native draw segment.");
+                        Environment.FailFast("[graphics] Cannot skip a non-isolated deferred draw segment.");
                     }
 
                     segment = 0;
@@ -489,14 +483,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                     AwaitCommandMemory(wait);
                 }
 
-                if (boundary.Draw is { } draw)
+                if (HasDeferredDraw(boundary))
                 {
-                    ExecuteVertexFetchDrawBoundary(queue, draw);
-                }
-
-                if (boundary.Rectangle is { } rectangle)
-                {
-                    ExecuteRectangleDrawBoundary(queue, rectangle, ordered);
+                    ExecuteRecoverableDrawBoundary(queue, boundary, ordered);
                 }
 
                 if (boundary.Compute is { } compute)
@@ -512,31 +501,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     }
                 }
 
-                if (boundary.PlanarColor is { } planarColor)
-                {
-                    try
-                    {
-                        ExecutePlanarColorDrawBoundary(queue, planarColor, ordered);
-                    }
-                    catch (Exception exception)
-                    {
-                        Environment.FailFast($"[graphics] Planar color submission failed: {exception.Message}",
-                            exception);
-                    }
-                }
-
-                if (boundary.IndexedUi is { } indexedUi)
-                {
-                    try
-                    {
-                        ExecuteIndexedUiBoundary(queue, indexedUi, ordered);
-                    }
-                    catch (Exception exception)
-                    {
-                        Environment.FailFast($"[graphics] Indexed UI submission failed: {exception.Message}",
-                            exception);
-                    }
-                }
+                // All isolated deferred draw preparation/completion is handled by the shared router.
 
                 if (boundary.EntityMaskInput is { } entityMaskInput)
                 {
@@ -568,22 +533,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     Console.Error.WriteLine("[graphics] Mesh stencil GPU fence completed (diagnostic dispatch).");
                 }
 
-                if (boundary.Textured is not { } textured)
-                {
-                    continue;
-                }
-
-                // Anon scope mem perf
-                {
-                    try
-                    {
-                        ExecuteTexturedDrawBoundary(queue, textured, ordered);
-                    }
-                    catch (Exception exception)
-                    {
-                        Environment.FailFast($"[graphics] R16 submission failed: {exception.Message}", exception);
-                    }
-                }
+                // No deferred draw is submitted outside the shared isolated-draw router.
             }
         }
 

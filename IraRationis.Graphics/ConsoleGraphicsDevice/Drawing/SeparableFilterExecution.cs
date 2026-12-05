@@ -321,11 +321,19 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("Filter resource view or backing changed before submission.");
         }
 
-        if (!TryReadDecorationProducer(source.Resource, draw.SourceMip, queue, out var diagnostic) ||
-            !CheckDecorationDestination(target.Resource, target.Subresource, queue, out _))
+        if (!CheckDecorationDestination(target.Resource, target.Subresource, queue, out _))
         {
-            throw new InvalidOperationException(
-                "Filter source mip is not ready on this queue or destination is unavailable.");
+            throw new InvalidOperationException("Filter destination is unavailable.");
+        }
+
+        if (!TryReadDecorationProducer(source.Resource, draw.SourceMip, queue, out var diagnostic))
+        {
+            if (TryOmitUnavailableProducer("SeparableFilterSource", "source mip is not ready on this queue"))
+            {
+                return;
+            }
+
+            throw new InvalidOperationException("Filter source mip is not ready on this queue.");
         }
 
         Span<byte> upload = stackalloc byte[SeparableFilterProgram.HostUploadBytes];
@@ -333,7 +341,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!TryGatherFilterUpload(draw, upload, out var count, out var failure))
         {
-            throw new InvalidOperationException($"Filter input contract refused: {failure}; stepOffset={draw.Pipeline.Program.StepOffset}; inputMip={draw.SourceMip}; outputSubresource={target.Subresource}.");
+            var reason = $"Filter input contract refused: {failure}; stepOffset={draw.Pipeline.Program.StepOffset}; inputMip={draw.SourceMip}; outputSubresource={target.Subresource}.";
+
+            if (TrySkipUnsubmittedGraphicsWork("SeparableFilter", reason))
+            {
+                return;
+            }
+
+            throw new InvalidOperationException(reason);
         }
 
         using var utility = AcquireUtilityContext(SeparableFilterProgram.HostUploadBytes, 1);
