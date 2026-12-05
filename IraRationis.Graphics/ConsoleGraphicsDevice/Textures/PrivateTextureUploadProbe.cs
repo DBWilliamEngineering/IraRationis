@@ -1,6 +1,6 @@
 /*
  * @file PrivateTextureUploadProbe.cs
- * @description Replays a full sampled upload within a retired GPU range and checks the exact GPU bytes.
+ * @description Verifies private shader input reads and sampled uploads across GPU reservation retirement.
  * @author Damon William
  * @date 2026-12-04
  */
@@ -27,6 +27,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         const int bytesPerTexel = 4 * sizeof(float);
         const int oldTargetHeight = 32;
         const int lookupOffset = width * bytesPerTexel;
+        const int shaderInputBytes = 4 * sizeof(float);
+        const byte untouchedShaderInput = 0xCD;
         const uint consoleLinearLayout = 0x100;
         const uint textureComponentMapping = 0x1688;
         const uint shaderResourceHeapKind = (uint)D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
@@ -99,7 +101,28 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidOperationException($"Private UI lookup did not reject a live GPU reservation. {live}");
             }
 
+            var shaderInputAddress = address + sourceOffset;
+            Span<byte> shaderInput = stackalloc byte[shaderInputBytes];
+            shaderInput.Fill(untouchedShaderInput);
+
+            if (TryReadCpuShaderInput(shaderInputAddress, shaderInput, out var liveShaderInput) ||
+                !liveShaderInput.Contains(nameof(MappedTextureSnapshotStatus.LiveGpuReservation), StringComparison.Ordinal) ||
+                shaderInput.IndexOfAnyExcept(untouchedShaderInput) >= 0)
+            {
+                throw new InvalidOperationException(
+                    $"Private shader input read did not leave its destination untouched under a live GPU reservation. {liveShaderInput}");
+            }
+
             ReleaseProbe(ref previous);
+
+            if (!TryReadCpuShaderInput(shaderInputAddress, shaderInput, out var retiredShaderInput) ||
+                !shaderInput.SequenceEqual(expected.AsSpan(0, shaderInputBytes)))
+            {
+                throw new InvalidOperationException(
+                    $"Private shader input read failed its byte check after GPU reservation retirement. {retiredShaderInput}");
+            }
+
+            Console.WriteLine("[graphics-probe] Private shader input snapshot passed live refusal and retired byte checks.");
 
             if (UploadSampledTextureView(queue, binding, out var strict, requireBackingIdentity: true) ||
                 !strict.Contains(nameof(MappedTextureSnapshotStatus.Untracked), StringComparison.Ordinal))

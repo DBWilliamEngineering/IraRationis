@@ -67,6 +67,14 @@ internal enum IntegerWorkgroupOperation : byte
     ReadLocalStridedPair,
     LoadBuffer,
     StoreBuffer,
-    StoreBufferPair,
-    StoreBufferTriple
+    AtomicBuffer,
+    BranchExecNonzero,
+    ScalarExtended,
+    VectorExtended,
+    VectorFloat,
+    DppAdd,
+    ReadProgramCounter,
+    SetProgramCounter,
+    ReadImage,
+    WriteLane
 }

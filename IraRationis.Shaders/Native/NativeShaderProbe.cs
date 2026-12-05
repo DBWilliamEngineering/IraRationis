@@ -21,6 +21,10 @@ public static class NativeShaderProbe
     {
         VerifyControlFlow();
         ShaderNextContracts.Verify();
+        IraRationis.Shaders.Compute.Workgroups.NativeBufferWorkgroupContracts.Verify();
+        IraRationis.Shaders.Compute.Workgroups.WorkgroupFloatContracts.Verify();
+        IraRationis.Shaders.Compute.Workgroups.WorkgroupImageDecoderContracts.Verify();
+        IraRationis.Shaders.Compute.Workgroups.WorkgroupImageExecutionContracts.Verify();
         uint[] words = [0xbe800385, 0x80018100, 0xb002fffe, 0x8003ff01, 0x12345678, 0xbf810000];
 
         var code = new byte[words.Length * 4];

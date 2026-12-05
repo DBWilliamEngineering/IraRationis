@@ -37,3 +37,5 @@ __pycache__/
 /IRX-Evidence/
 /IRX-Shader-Corpus.zip
 /docs/DIAGNOSTICS.md
+/docs/DGTE-SHADER-INPUT-SNAPSHOTS.md
+/docs/DGTE-WORKGROUP-REFERENCE.md

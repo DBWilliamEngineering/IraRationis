@@ -17,6 +17,7 @@ internal sealed record SeparableFilterDraw(
     uint SourceMip,
     ColorPassAttachment Target,
     ulong Taps,
+    TextureSource? RetainedTaps,
     ulong Parameters,
     TextureTransferBackingProof? Backing,
     D3D12_VIEWPORT Viewport,

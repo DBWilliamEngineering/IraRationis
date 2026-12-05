@@ -59,6 +59,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidDataException("Heap relocation replay shader or binding layout refused.");
         }
 
+        VerifyIndirectDispatchPacketAuthority();
+
         nint pipeline = 0, signature = 0, list = 0, bins = 0, locations = 0;
 
         try
@@ -215,6 +217,56 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReleaseProbe(ref signature);
             ReleaseProbe(ref bins);
             ReleaseProbe(ref locations);
+        }
+    }
+
+    private static void VerifyIndirectDispatchPacketAuthority()
+    {
+        const uint packetOffset = sizeof(uint);
+        var arguments = CreateTransferProbeResource(HostBufferDescription(RelocationProbeSlabBytes));
+
+        try
+        {
+            if (!TryResolveIndirectDispatchSource(arguments, packetOffset, IndirectDispatchSource.Bytes, out var source))
+            {
+                throw new InvalidOperationException("Indirect packet probe could not resolve its CPU input.");
+            }
+
+            ReadOnlySpan<uint> expected = [2, 1, 1];
+            WriteGuestBufferWords(source.Address, expected);
+
+            Span<uint> readback = stackalloc uint[IndirectDispatchSource.Bytes / sizeof(uint) + 2];
+            readback.Fill(CompactionProbeCanary);
+            var packet = readback[1..^1];
+
+            if (!TryReadIndirectDispatchPacket(source, packet, out var reason) || !packet.SequenceEqual(expected) ||
+                readback[0] != CompactionProbeCanary || readback[^1] != CompactionProbeCanary)
+            {
+                throw new InvalidOperationException($"Indirect packet probe read the wrong extent or bytes: {reason}.");
+            }
+
+            readback.Fill(CompactionProbeCanary);
+
+            if (TryReadIndirectDispatchPacket(source with { Generation = 0 }, packet, out _) ||
+                readback.IndexOfAnyExcept(CompactionProbeCanary) >= 0)
+            {
+                throw new InvalidOperationException("Indirect packet probe accepted a stale generation.");
+            }
+
+            CheckHostResult(MaterializeHostResource(arguments, out var host), "indirect packet probe host backing");
+            RequireHostObject(host, "indirect packet probe host backing");
+
+            if (TryReadIndirectDispatchPacket(source, packet, out _) ||
+                readback.IndexOfAnyExcept(CompactionProbeCanary) >= 0)
+            {
+                throw new InvalidOperationException("Indirect packet probe accepted a host-backed range.");
+            }
+
+            Console.WriteLine("[graphics-probe] Indirect packet bounds, retained generation, and CPU backing passed.");
+        }
+        finally
+        {
+            ReleaseProbe(ref arguments);
         }
     }
 

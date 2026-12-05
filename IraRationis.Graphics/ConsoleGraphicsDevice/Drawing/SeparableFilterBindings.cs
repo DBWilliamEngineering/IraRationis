@@ -1,16 +1,19 @@
 /*
  * @file SeparableFilterBindings.cs
- * @description Resolves the filter's live constant and placed structured buffer views.
+ * @description Resolves the filter's branch-dependent constant and structured buffer views.
  * @author Damon William
  * @date 2026-12-04
- * @details Only reads the finite, initialized tap prefix admitted by the shader and bounded by the actual view.
+ * @details Uses shared view bounds and CPU backing authority; descriptor identity is checked after snapshot.
  */
 
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Descriptors.Models;
 using IraRationis.Graphics.Drawing.Models;
+using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
+using IraRationis.Graphics.Textures.Models;
 using IraRationis.Shaders.Raster.SeparableFilter.Models;
 using TerraFX.Interop.DirectX;
 
@@ -19,99 +22,194 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const uint PlacedFilterSrvKind = 70;
+    private const uint OrdinaryFilterSrvKind = 18;
     private const uint DefaultFilterComponentMapping = 5768;
     private const int PlacedViewAddressOffset = 40;
+    private const int FilterCountPrefix = SeparableFilterProgram.GuestCountOffset + sizeof(uint);
+
+    // A resource-backed SRV must remain retained for the recorded boundary. Placed SRVs
+    // have no resource object and are resolved under the submission-time snapshot contract.
+    private static TextureSource? RetainFilterTapSource(RecordedCommandState state, ulong handle)
+    {
+        if (!TryReadMappingRecord(handle, out DescriptorToken token) || token.Tag != DescriptorTag ||
+            token.Kind != OrdinaryFilterSrvKind || !TryGetTextureSource(state, handle, out var source) ||
+            source is null || source.Kind != OrdinaryFilterSrvKind || source.Token != token.Id)
+        {
+            return null;
+        }
+
+        state.RetainObject(source.Resource);
+        return source;
+    }
 
     private static bool TryGatherFilterUpload(SeparableFilterDraw draw, Span<byte> upload, out int count)
     {
-        count = 0;
-        var program = draw.Pipeline.Program;
-        Span<byte> scalar = stackalloc byte[SeparableFilterProgram.MinimumGuestParameterBytes];
+        return TryGatherFilterUpload(draw, upload, out count, out _);
+    }
 
-        if (!TryReadConstantDescriptor(draw.Parameters, SeparableFilterProgram.MinimumGuestParameterBytes, out var cbv)
-            ||
-            !TryReadGuestMemory(cbv.Address, scalar) ||
-            !TryReadConstantDescriptor(draw.Parameters, SeparableFilterProgram.MinimumGuestParameterBytes,
-                out var liveCbv) ||
+    private static bool TryGatherFilterUpload(SeparableFilterDraw draw, Span<byte> upload, out int count,
+        out string reason)
+    {
+        // Materialization and resource pointer checks share the host resource gate.
+        lock (HostResourceGate)
+        {
+            return TryGatherFilterUploadCore(draw, upload, out count, out reason);
+        }
+    }
+
+    private static bool TryGatherFilterUploadCore(SeparableFilterDraw draw, Span<byte> upload, out int count,
+        out string reason)
+    {
+        count = 0;
+        reason = "invalid filter upload or program dimensions";
+        var program = draw.Pipeline.Program;
+        if (upload.Length < SeparableFilterProgram.HostUploadBytes ||
+            program.TapLimit is < 1 or > SeparableFilterProgram.MaximumTaps || program.StepOffset is not (0 or 4))
+        {
+            return false;
+        }
+
+        upload[..SeparableFilterProgram.HostUploadBytes].Clear();
+        if (!TryReadConstantDescriptor(draw.Parameters, FilterCountPrefix, out var cbv))
+        {
+            reason = $"count CBV invalid: handle=0x{draw.Parameters:X}; tag=0x{cbv.Tag:X}; size={cbv.Size}; minimum={FilterCountPrefix}";
+            return false;
+        }
+
+        Span<byte> countBytes = stackalloc byte[sizeof(uint)];
+        if (!TryReadCpuShaderInput(cbv.Address + SeparableFilterProgram.GuestCountOffset, countBytes, out reason))
+        {
+            reason = $"count read: {reason}";
+            return false;
+        }
+
+        var rawCount = BinaryPrimitives.ReadInt32LittleEndian(countBytes);
+        count = Math.Clamp(rawCount, 0, program.TapLimit);
+        if (count != 0)
+        {
+            // Native code only reaches these two loads when the clamped signed count is positive.
+            if (cbv.Size < SeparableFilterProgram.MinimumGuestParameterBytes)
+            {
+                reason = $"sampling CBV too short: size={cbv.Size}; minimum={SeparableFilterProgram.MinimumGuestParameterBytes}; rawCount={rawCount}; count={count}";
+                return false;
+            }
+
+            Span<byte> stepBytes = stackalloc byte[sizeof(float)];
+            Span<byte> lodBytes = stackalloc byte[sizeof(float)];
+            if (!TryReadCpuShaderInput(cbv.Address + (uint)program.StepOffset, stepBytes, out reason) ||
+                !TryReadCpuShaderInput(cbv.Address + SeparableFilterProgram.GuestLodOffset, lodBytes, out reason))
+            {
+                reason = $"sampling parameter read: {reason}";
+                return false;
+            }
+
+            var step = BinaryPrimitives.ReadSingleLittleEndian(stepBytes);
+            var lod = BinaryPrimitives.ReadSingleLittleEndian(lodBytes);
+            if (!float.IsFinite(step) || !float.IsFinite(lod))
+            {
+                reason = "nonfinite step or LOD";
+                return false;
+            }
+
+            if (!TryReadFilterTapView(draw, count, upload[SeparableFilterProgram.HostHeaderBytes..], out reason))
+            {
+                reason = $"tap read (rawCount={rawCount}; count={count}; limit={program.TapLimit}): {reason}";
+                return false;
+            }
+
+            BinaryPrimitives.WriteSingleLittleEndian(upload, step);
+            BinaryPrimitives.WriteSingleLittleEndian(upload[SeparableFilterProgram.HostLodOffset..], lod);
+        }
+
+        // The guest owns data-race avoidance. Recheck the descriptor after all input reads,
+        // including the empty branch; never infer a valid CBV from a previous frame.
+        if (!TryReadConstantDescriptor(draw.Parameters, FilterCountPrefix, out var liveCbv) ||
             !MatchesConstantDescriptor(cbv, liveCbv))
         {
+            reason = "constant descriptor changed during snapshot";
             return false;
         }
 
-        count = Math.Clamp(BinaryPrimitives.ReadInt32LittleEndian(scalar[SeparableFilterProgram.GuestCountOffset..]),
-            0, program.TapLimit);
-        var step = BinaryPrimitives.ReadSingleLittleEndian(scalar[program.StepOffset..]);
-        var lod = BinaryPrimitives.ReadSingleLittleEndian(scalar[SeparableFilterProgram.GuestLodOffset..]);
-
-        if (count != 0 && (!float.IsFinite(step) || !float.IsFinite(lod) ||
-                           !TryReadFilterTapView(draw.Taps, count, upload[SeparableFilterProgram.HostHeaderBytes..])))
-        {
-            return false;
-        }
-
-        BinaryPrimitives.WriteSingleLittleEndian(upload, step);
         BinaryPrimitives.WriteInt32LittleEndian(upload[sizeof(float)..], count);
-        BinaryPrimitives.WriteSingleLittleEndian(upload[SeparableFilterProgram.HostLodOffset..], lod);
-
+        reason = string.Empty;
         return true;
     }
 
-    private static bool TryReadFilterTapView(ulong handle, int count, Span<byte> destination)
+    private static bool TryReadFilterTapView(SeparableFilterDraw draw, int count, Span<byte> destination,
+        out string reason)
     {
+        reason = "invalid tap descriptor token";
+        var handle = draw.Taps;
         if (!TryReadMappingRecord(handle, out DescriptorToken token) || token.Tag != DescriptorTag ||
-            token.Kind != PlacedFilterSrvKind)
+            token.Kind is not (OrdinaryFilterSrvKind or PlacedFilterSrvKind))
         {
+            reason = $"invalid tap token: handle=0x{handle:X}; tag=0x{token.Tag:X}; kind={token.Kind}; id={token.Id}";
             return false;
         }
 
-        DescriptorMetadata? metadata;
-
-        lock (DescriptorGate)
+        ResourceDescription resource;
+        ulong address;
+        byte[] description;
+        if (token.Kind == OrdinaryFilterSrvKind)
         {
-            _ = DescriptorRecords.TryGetValue(token.Id, out metadata);
-        }
-
-        if (metadata is not
+            if (draw.RetainedTaps is not { } retained || retained.Token != token.Id ||
+                retained.Description is not { Length: 40 } ordinary || !IsTextureSourceCurrent(retained))
             {
-                Kind: PlacedFilterSrvKind, Resource: 0, Counter: 0,
-                Description: { Length: 64 } description, Extra: { Length: 56 } backing
-            })
+                reason = "ordinary tap SRV was not retained or changed";
+                return false;
+            }
+
+            var live = (ResourceObject*)retained.Resource;
+            if (live->HostResource != 0 || live->HostWriterQueue != 0)
+            {
+                reason = "ordinary tap SRV has host backing or a GPU writer";
+                return false;
+            }
+
+            resource = live->Description;
+            address = live->Address;
+            description = ordinary;
+        }
+        else
         {
-            return false;
+            DescriptorMetadata? metadata;
+            lock (DescriptorGate)
+            {
+                _ = DescriptorRecords.TryGetValue(token.Id, out metadata);
+            }
+
+            if (metadata is not { Kind: PlacedFilterSrvKind, Resource: 0, Counter: 0,
+                    Description: { Length: 64 } placed, Extra: { Length: 56 } backing })
+            {
+                reason = $"placed tap metadata unavailable: id={token.Id}; viewBytes={metadata?.Description?.Length}; backingBytes={metadata?.Extra?.Length}";
+                return false;
+            }
+
+            resource = MemoryMarshal.Read<ResourceDescription>(backing);
+            address = BinaryPrimitives.ReadUInt64LittleEndian(placed.AsSpan(PlacedViewAddressOffset));
+            description = placed;
         }
 
         var view = MemoryMarshal.Read<D3D12_SHADER_RESOURCE_VIEW_DESC>(description);
-        var resource = MemoryMarshal.Read<ResourceDescription>(backing);
-        var buffer = view.Anonymous.Buffer;
-        var address = BinaryPrimitives.ReadUInt64LittleEndian(description.AsSpan(PlacedViewAddressOffset));
-        var byteCount = count * SeparableFilterProgram.TapBytes;
+        if (!StructuredShaderReadView.TryGetPrefix(resource, address, view, SeparableFilterProgram.TapBytes,
+                (uint)count, out var prefix) || prefix.Bytes > (ulong)destination.Length)
+        {
+            var buffer = view.Anonymous.Buffer;
+            reason = $"tap view invalid: kind={token.Kind}; id={token.Id}; format={view.Format}; dimension={view.ViewDimension}; mapping={view.Shader4ComponentMapping}; first={buffer.FirstElement}; elements={buffer.NumElements}; stride={buffer.StructureByteStride}; flags={buffer.Flags}; resourceWidth={resource.Width}; resourceLayout={resource.Layout}";
+            return false;
+        }
 
-        if (view is not
-            {
-                Format: DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
-                ViewDimension: D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_BUFFER,
-                Shader4ComponentMapping: DefaultFilterComponentMapping
-            } ||
-            buffer.Flags != D3D12_BUFFER_SRV_FLAGS.D3D12_BUFFER_SRV_FLAG_NONE ||
-            buffer.StructureByteStride != SeparableFilterProgram.TapBytes || buffer.NumElements < (uint)count ||
-            resource.Dimension != (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER ||
-            resource.Format != (uint)DXGI_FORMAT.DXGI_FORMAT_UNKNOWN ||
-            resource.Layout != (uint)D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_ROW_MAJOR ||
-            (ulong)buffer.NumElements * SeparableFilterProgram.TapBytes > resource.Width ||
-            buffer.FirstElement > resource.Width / SeparableFilterProgram.TapBytes - buffer.NumElements ||
-            address == 0 || address > (ulong)nint.MaxValue || resource.Width > (ulong)nint.MaxValue - address ||
-            byteCount > destination.Length)
+        var taps = destination[..(int)prefix.Bytes];
+        if (!TryReadCpuShaderInput(prefix.Start, taps, out reason))
         {
             return false;
         }
 
-        var taps = destination[..byteCount];
-        var offset = buffer.FirstElement * SeparableFilterProgram.TapBytes;
-
-        if (!TryReadGuestMemory(address + offset, taps) ||
-            !TryReadMappingRecord(handle, out DescriptorToken current) ||
-            current.Id != token.Id || current.Kind != token.Kind || current.Tag != token.Tag)
+        if (!TryReadMappingRecord(handle, out DescriptorToken current) || current.Id != token.Id ||
+            current.Kind != token.Kind || current.Tag != token.Tag ||
+            (token.Kind == OrdinaryFilterSrvKind && !IsTextureSourceCurrent(draw.RetainedTaps!)))
         {
+            reason = "tap descriptor changed during snapshot";
             return false;
         }
 
@@ -119,6 +217,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (!float.IsFinite(parameter))
             {
+                reason = "nonfinite tap component";
                 return false;
             }
         }

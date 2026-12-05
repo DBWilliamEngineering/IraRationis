@@ -85,11 +85,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         Span<uint> dimensions = stackalloc uint[IndirectDispatchSource.Bytes / sizeof(uint)];
 
-        if (!TryResolveIndirectDispatchSource(source.Resource, source.Offset, IndirectDispatchSource.Bytes,
-                out var current) || current != source ||
-            !TryReadGuestMemory(source.Address, MemoryMarshal.AsBytes(dimensions)))
+        if (!TryReadIndirectDispatchPacket(source, dimensions, out var reason))
         {
-            throw new InvalidOperationException("Indirect dispatch argument backing changed before submission.");
+            throw new InvalidOperationException($"Indirect dispatch argument snapshot refused: {reason}.");
         }
 
         if (dimensions.Contains(0U))
@@ -104,5 +102,31 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         return dimensions[0];
+    }
+
+    private static bool TryReadIndirectDispatchPacket(in IndirectDispatchSource source, Span<uint> dimensions,
+        out string reason)
+    {
+        var packet = MemoryMarshal.AsBytes(dimensions);
+
+        if (packet.Length != IndirectDispatchSource.Bytes)
+        {
+            reason = "invalid indirect dispatch packet extent";
+
+            return false;
+        }
+
+        lock (HostResourceGate)
+        {
+            if (!TryResolveIndirectDispatchSource(source.Resource, source.Offset, IndirectDispatchSource.Bytes,
+                    out var current) || current != source)
+            {
+                reason = "indirect dispatch argument resource or generation changed before submission";
+
+                return false;
+            }
+
+            return TryReadCpuShaderInput(source.Address, packet, out reason);
+        }
     }
 }

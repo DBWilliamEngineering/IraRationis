@@ -21,6 +21,8 @@ internal ref struct IntegerWorkgroupWave
     private const int ScalarRegisters = 128;
     private const int VectorSelectorBase = 256;
     private const int VccRegister = 106;
+    internal const int OrdinaryScalarRegisters = VccRegister;
+    private const int EightWordScalarLoad = 0x03;
     private const int ExecRegister = 126;
     private const int DescriptorTableRegister = 5;
     private const int RegisterMask = 0xFF;
@@ -35,7 +37,6 @@ internal ref struct IntegerWorkgroupWave
     private const uint BufferOffsetMask = 0xFFF;
     private const uint BufferOffsetEnabled = 0x1000;
     private const uint BufferIndexEnabled = 0x2000;
-    private const uint ScalarByteOffsetMask = 0x1FFFFF;
     private const uint LocalPairStride = 64;
 
     private readonly Span<uint> _scalars;
@@ -55,6 +56,23 @@ internal ref struct IntegerWorkgroupWave
         for (var lane = 0; lane < Lanes; lane++)
         {
             _vectors[lane] = (uint)(laneOrigin + lane);
+        }
+    }
+
+    internal IntegerWorkgroupWave(Span<uint> registers, WorkgroupWaveProgress progress)
+    {
+        _scalars = registers[..ScalarRegisters];
+        _vectors = registers[ScalarRegisters..];
+        _programCounter = progress.ProgramCounter;
+        _executed = progress.Executed;
+        _scalarCondition = progress.ScalarCondition;
+    }
+
+    internal WorkgroupWaveProgress Progress
+    {
+        get
+        {
+            return new WorkgroupWaveProgress(_programCounter, _executed, _scalarCondition);
         }
     }
 
@@ -87,17 +105,33 @@ internal ref struct IntegerWorkgroupWave
                     // All memory instructions finish synchronously. Prefetch and wait counts add no dependencies.
                     break;
 
+                case SetProgramCounter:
+                    var pcPair = (int)instruction.Native.Word0 & RegisterMask;
+                    var computedTarget = ReadPair(pcPair);
+                    var provenTarget = (ulong)instructions[instruction.Target].Native.Offset;
+
+                    if (computedTarget != provenTarget)
+                    {
+                        throw new InvalidDataException("PC-relative arithmetic differs from its proven branch target.");
+                    }
+
+                    _programCounter = instruction.Target;
+
+                    break;
+
                 case Branch:
                 case BranchScalarFalse when !_scalarCondition:
                 case BranchScalarTrue when _scalarCondition:
                 case BranchVectorZero when ReadPair(VccRegister) == 0:
                 case BranchVectorNonzero when ReadPair(VccRegister) != 0:
                 case BranchExecZero when ReadPair(ExecRegister) == 0:
+                case BranchExecNonzero when ReadPair(ExecRegister) != 0:
                     _programCounter = instruction.Target;
 
                     break;
 
-                case BranchScalarFalse or BranchScalarTrue or BranchVectorZero or BranchVectorNonzero or BranchExecZero:
+                case BranchScalarFalse or BranchScalarTrue or BranchVectorZero or BranchVectorNonzero or
+                    BranchExecZero or BranchExecNonzero:
                     break;
 
                 default:
@@ -120,7 +154,7 @@ internal ref struct IntegerWorkgroupWave
     {
         switch (instruction.Native.Encoding)
         {
-            case Gfx10Encoding.Sop1 or Gfx10Encoding.Sop2 or Gfx10Encoding.Sopc:
+            case Gfx10Encoding.Sop1 or Gfx10Encoding.Sop2 or Gfx10Encoding.Sopc or Gfx10Encoding.Sopk:
                 ExecuteScalar(instruction);
 
                 break;
@@ -145,6 +179,11 @@ internal ref struct IntegerWorkgroupWave
 
                 break;
 
+            case Gfx10Encoding.Mimg:
+                ExecuteImage(instruction, memory);
+
+                break;
+
             default:
                 throw new InvalidDataException("Uncompiled GFX10 workgroup operation.");
         }
@@ -160,6 +199,11 @@ internal ref struct IntegerWorkgroupWave
 
         switch (instruction.Operation)
         {
+            case ScalarExtended:
+                ExecuteExtendedScalar(instruction, destination, first, second);
+
+                return;
+
             case MoveScalar:
                 WriteScalar(destination, ReadScalar(first, literal));
 
@@ -167,6 +211,13 @@ internal ref struct IntegerWorkgroupWave
 
             case MoveScalarPair:
                 WritePair(destination, ReadPair(first));
+
+                return;
+
+            case ReadProgramCounter:
+                // Reference code addresses are offsets into the program. The following scalar
+                // add/subtract chain still writes both halves and propagates carry through SCC.
+                WritePair(destination, (ulong)instruction.Native.Next);
 
                 return;
 
@@ -178,6 +229,11 @@ internal ref struct IntegerWorkgroupWave
                 return;
 
             case SaveAndExec:
+                if (destination == ExecRegister)
+                {
+                    throw new InvalidDataException("Aliased saveexec destination is not admitted.");
+                }
+
                 var previousMask = ReadPair(ExecRegister);
                 var newMask = previousMask & ReadPair(first);
                 WritePair(destination, previousMask);
@@ -232,19 +288,46 @@ internal ref struct IntegerWorkgroupWave
     {
         var source = (int)(instruction.Native.Word0 & 0x3F) * 2;
         var destination = (int)(instruction.Native.Word0 >> 6) & ScalarSourceMask;
-        var offset = instruction.Native.Word1 & ScalarByteOffsetMask;
+        var offsetRegister = (int)(instruction.Native.Word1 >> 25);
+        var offset = WorkgroupMemoryForms.ScalarOffset(instruction.Native,
+            offsetRegister == NullScalarRegister ? 0U : ReadScalar(offsetRegister, instruction.Literal));
 
         if (instruction.Operation == LoadTableDescriptor)
         {
-            var descriptor = memory.ReadDescriptor(ReadPair(source), offset);
-            _scalars.Slice(destination, 4).Clear();
-            WriteScalar(destination, descriptor);
+            var imageDescriptor = instruction.Native.Opcode == EightWordScalarLoad;
+            var words = imageDescriptor ? WorkgroupImageDecoder.ResourceWords : NativeWorkgroupImageTable.BufferDescriptorWords;
+
+            if (destination + words > OrdinaryScalarRegisters)
+            {
+                throw new InvalidDataException("Descriptor load exceeds ordinary SGPRs.");
+            }
+
+            var table = ReadPair(source);
+            var registers = _scalars.Slice(destination, words);
+
+            if (imageDescriptor)
+            {
+                memory.LoadImageDescriptor(table, offset, registers);
+            }
+            else
+            {
+                var descriptor = memory.ReadDescriptor(table, offset);
+                registers.Clear();
+                WriteScalar(destination, descriptor);
+            }
 
             return;
         }
 
-        var count = instruction.Operation == LoadConstantQuad ? 4 : 1;
-        var index = memory.ResolveBuffer(_scalars[source], offset, 0, false, count, false);
+        var count = 1 << (instruction.Native.Opcode - 8);
+        if (destination + count > OrdinaryScalarRegisters ||
+            source + NativeWorkgroupImageTable.BufferDescriptorWords > OrdinaryScalarRegisters || (source & 3) != 0)
+        {
+            throw new InvalidDataException("Scalar buffer load exceeds ordinary SGPRs or descriptor alignment.");
+        }
+
+        var key = memory.BufferKey(_scalars.Slice(source, NativeWorkgroupImageTable.BufferDescriptorWords));
+        var index = memory.ResolveBuffer(key, offset, 0, false, count, false);
 
         for (var word = 0; word < count; word++)
         {
@@ -264,6 +347,13 @@ internal ref struct IntegerWorkgroupWave
         var third = (int)(native.Word1 >> 18) & SourceMask;
         var active = ReadPair(ExecRegister);
 
+        if (instruction.Operation == DppAdd)
+        {
+            WorkgroupDpp.Add(native, active, _vectors);
+
+            return;
+        }
+
         switch (instruction.Operation)
         {
             case ReadFirstLane:
@@ -275,6 +365,12 @@ internal ref struct IntegerWorkgroupWave
             case ReadLane:
                 var selectedLane = (int)ReadScalar(second, instruction.Literal) & (Lanes - 1);
                 WriteScalar(destination, ReadOperand(first, selectedLane, instruction.Literal));
+
+                return;
+
+            case WriteLane:
+                var writeLane = (int)ReadScalar(second, instruction.Literal) & (Lanes - 1);
+                Vector(destination, writeLane) = ReadScalar(first, instruction.Literal);
 
                 return;
 
@@ -303,6 +399,11 @@ internal ref struct IntegerWorkgroupWave
                 ShiftVectorArithmeticRight => (uint)((int)right >> ((int)left & ShiftMask)),
                 ShiftVectorLeft => right << ((int)left & ShiftMask),
                 AndVector => left & right,
+                VectorExtended => WorkgroupIntegerAlu.Vector(native, left, right,
+                    wide ? ReadOperand(third, lane, literal) : 0),
+                VectorFloat when native.Encoding == Gfx10Encoding.Vop1 =>
+                    WorkgroupFloatAlu.EvaluateApproximation(native.Opcode, left),
+                VectorFloat => WorkgroupFloatAlu.Evaluate(native.Opcode, left, right, Vector(destination, lane)),
                 AddVector => left + right,
                 SubtractVector => left - right,
                 SubtractVectorReverse => right - left,
@@ -418,18 +519,24 @@ internal ref struct IntegerWorkgroupWave
         var secondWord = instruction.Native.Word1;
         var addressRegister = (int)secondWord & RegisterMask;
         var dataRegister = (int)(secondWord >> 8) & RegisterMask;
-        var descriptor = _scalars[(int)((secondWord >> 16) & 0x1F) * 4];
+        var resourceRegister = (int)((secondWord >> 16) & 0x1F) * 4;
+        if (resourceRegister + NativeWorkgroupImageTable.BufferDescriptorWords > OrdinaryScalarRegisters)
+        {
+            throw new InvalidDataException("Vector buffer descriptor exceeds ordinary SGPRs.");
+        }
+
+        var descriptor = memory.BufferKey(_scalars.Slice(resourceRegister, NativeWorkgroupImageTable.BufferDescriptorWords));
         var constantOffset = (ulong)ReadScalar((int)(secondWord >> 24), instruction.Literal) +
                              (firstWord & BufferOffsetMask);
         var indexed = (firstWord & BufferIndexEnabled) != 0;
         var offsetEnabled = (firstWord & BufferOffsetEnabled) != 0;
         var store = instruction.Operation != LoadBuffer;
-        var count = instruction.Operation switch
+        var atomic = instruction.Operation == AtomicBuffer;
+        var count = atomic ? 1 : WorkgroupMemoryForms.VectorWords(instruction.Native.Opcode);
+        if (dataRegister + count > _vectors.Length / Lanes)
         {
-            StoreBufferPair => 2,
-            StoreBufferTriple => 3,
-            _ => 1
-        };
+            throw new InvalidDataException("Buffer operation exceeds VGPR extent.");
+        }
 
         for (var lanes = ReadPair(ExecRegister); lanes != 0; lanes &= lanes - 1)
         {
@@ -438,7 +545,18 @@ internal ref struct IntegerWorkgroupWave
             var offset = offsetEnabled ? Vector(addressRegister + (indexed ? 1 : 0), lane) : 0;
             var start = memory.ResolveBuffer(descriptor, constantOffset + offset, index, indexed, count, store);
 
-            if (store)
+            if (atomic)
+            {
+                var original = memory.ReadBuffer(start);
+                var value = WorkgroupMemoryForms.Atomic(instruction.Native.Opcode, original, Vector(dataRegister, lane));
+                memory.WriteBuffer(start, value);
+
+                if ((firstWord & 0x4000U) != 0)
+                {
+                    Vector(dataRegister, lane) = original;
+                }
+            }
+            else if (store)
             {
                 for (var word = 0; word < count; word++)
                 {
@@ -447,9 +565,127 @@ internal ref struct IntegerWorkgroupWave
             }
             else
             {
-                Vector(dataRegister, lane) = memory.ReadBuffer(start);
+                for (var word = 0; word < count; word++)
+                {
+                    Vector(dataRegister + word, lane) = memory.ReadBuffer(start + word);
+                }
             }
         }
+    }
+
+    private void ExecuteImage(in IntegerWorkgroupInstruction instruction, scoped IntegerWorkgroupMemory memory)
+    {
+        var lanes = ReadPair(ExecRegister);
+
+        if (lanes == 0)
+        {
+            return;
+        }
+
+        var native = instruction.Native;
+        if (!WorkgroupImageDecoder.TryDecode(native, WorkgroupImageDecoder.AddressExtension(native, instruction.Literal),
+                _vectors.Length / Lanes, out var access))
+        {
+            throw new InvalidDataException("Uncompiled GFX10 image operands.");
+        }
+
+        var image = memory.ResolveImage(_scalars.Slice(access.ResourceRegister, WorkgroupImageDecoder.ResourceWords));
+
+        for (; lanes != 0; lanes &= lanes - 1)
+        {
+            var lane = BitOperations.TrailingZeroCount(lanes);
+            var mip = Vector(access.LodRegister, lane);
+
+            if (access.IsQuery)
+            {
+                var (width, height) = image.Dimensions(mip);
+                Vector(access.DestinationRegister, lane) = width;
+                Vector(access.DestinationRegister + 1, lane) = height;
+            }
+            else
+            {
+                var x = Vector(access.XRegister, lane);
+                var y = Vector(access.YRegister, lane);
+                Vector(access.DestinationRegister, lane) = image.Load(x, y, mip);
+            }
+        }
+    }
+
+    private void ExecuteExtendedScalar(in IntegerWorkgroupInstruction instruction, int destination, int first, int second)
+    {
+        var native = instruction.Native;
+        var literal = instruction.Literal;
+        var opcode = native.Opcode;
+
+        if (native.Encoding == Gfx10Encoding.Sopk)
+        {
+            var immediate = unchecked((uint)(int)(short)native.Word0);
+            if (opcode == 0)
+            {
+                WriteScalar(destination, immediate);
+            }
+            else if (opcode == 15)
+            {
+                var sum = (long)(int)ReadScalar(destination, literal) + (int)immediate;
+                WriteScalar(destination, unchecked((uint)sum));
+                _scalarCondition = sum is < int.MinValue or > int.MaxValue;
+            }
+            else
+            {
+                WriteScalar(destination, unchecked(ReadScalar(destination, literal) * immediate));
+            }
+
+            return;
+        }
+
+        if (native.Encoding == Gfx10Encoding.Sop1)
+        {
+            if (opcode == 0xb)
+            {
+                WriteScalar(destination, WorkgroupIntegerAlu.ReverseBits(ReadScalar(first, literal)));
+
+                return;
+            }
+
+            var previous = ReadPair(ExecRegister);
+            var operand = ReadPair(first);
+            var result = opcode switch
+            {
+                0x25 => previous | operand,
+                0x26 => previous ^ operand,
+                0x27 => previous & ~operand,
+                _ => throw new InvalidDataException("Unsupported EXEC operation.")
+            };
+            if (destination == ExecRegister)
+            {
+                throw new InvalidDataException("Aliased saveexec destination is not admitted.");
+            }
+
+            WritePair(destination, previous);
+            WritePair(ExecRegister, result);
+            _scalarCondition = result != 0;
+
+            return;
+        }
+
+        if (native.Encoding == Gfx10Encoding.Sopc)
+        {
+            _scalarCondition = WorkgroupIntegerAlu.Compare(opcode, ReadScalar(first, literal), ReadScalar(second, literal));
+
+            return;
+        }
+
+        if (opcode == 0xb)
+        {
+            var result = _scalarCondition ? ReadPair(first) : ReadPair(second);
+            WritePair(destination, result);
+
+            return;
+        }
+
+        var value = WorkgroupIntegerAlu.Scalar(opcode, ReadScalar(first, literal), ReadScalar(second, literal),
+            ref _scalarCondition);
+        WriteScalar(destination, value);
     }
 
     private uint ReadOperand(int selector, int lane, uint literal)
@@ -464,9 +700,14 @@ internal ref struct IntegerWorkgroupWave
         return selector switch
         {
             NullScalarRegister => 0,
-            < ScalarRegisters => _scalars[selector],
-            <= HighestInlinePositive => (uint)(selector - InlineZero),
-            <= LowestInlineNegative => (uint)(HighestInlinePositive - selector),
+            >= 0 and < OrdinaryScalarRegisters or 106 or 107 or 124 or 126 or 127 => _scalars[selector],
+            >= InlineZero and <= HighestInlinePositive => (uint)(selector - InlineZero),
+            > HighestInlinePositive and <= LowestInlineNegative => unchecked((uint)(HighestInlinePositive - selector)),
+            240 => 0x3F000000U, 241 => 0xBF000000U, 242 => 0x3F800000U, 243 => 0xBF800000U,
+            244 => 0x40000000U, 245 => 0xC0000000U, 246 => 0x40800000U, 247 => 0xC0800000U,
+            251 => ReadPair(VccRegister) == 0 ? 1U : 0U,
+            252 => ReadPair(ExecRegister) == 0 ? 1U : 0U,
+            253 => _scalarCondition ? 1U : 0U,
             LiteralSelector => literal,
             _ => throw new InvalidDataException($"Unsupported scalar selector {selector}.")
         };
@@ -474,24 +715,58 @@ internal ref struct IntegerWorkgroupWave
 
     private void WriteScalar(int register, uint value)
     {
+        if (register == NullScalarRegister)
+        {
+            return;
+        }
+
+        if (register is not (>= 0 and < OrdinaryScalarRegisters or 106 or 107 or 124 or 126 or 127))
+        {
+            throw new InvalidDataException($"Unsupported scalar destination {register}.");
+        }
+
         _scalars[register] = value;
+    }
+
+    private static bool IsPairRegister(int register)
+    {
+        return (register is >= 0 and < OrdinaryScalarRegisters - 1 && (register & 1) == 0) ||
+               register is VccRegister or ExecRegister;
     }
 
     private ulong ReadPair(int selector)
     {
-        return selector < ScalarRegisters - 1
-            ? _scalars[selector] | ((ulong)_scalars[selector + 1] << 32)
-            : (ulong)(int)ReadScalar(selector, 0);
+        if (IsPairRegister(selector))
+        {
+            return _scalars[selector] | ((ulong)_scalars[selector + 1] << 32);
+        }
+
+        if (selector is >= InlineZero and <= LowestInlineNegative or NullScalarRegister)
+        {
+            return unchecked((ulong)(long)(int)ReadScalar(selector, 0));
+        }
+
+        throw new InvalidDataException($"Unsupported scalar pair selector {selector}.");
     }
 
     private void WritePair(int register, ulong value)
     {
-        _scalars[register] = (uint)value;
+        if (!IsPairRegister(register))
+        {
+            throw new InvalidDataException($"Unsupported scalar pair destination {register}.");
+        }
+
+        _scalars[register] = unchecked((uint)value);
         _scalars[register + 1] = (uint)(value >> 32);
     }
 
     private ref uint Vector(int register, int lane)
     {
+        if ((uint)register >= (uint)(_vectors.Length / Lanes) || (uint)lane >= Lanes)
+        {
+            throw new InvalidDataException("Vector operand exceeds the declared register image.");
+        }
+
         return ref _vectors[register * Lanes + lane];
     }
 

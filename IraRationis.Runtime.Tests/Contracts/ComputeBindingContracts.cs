@@ -27,6 +27,7 @@ internal static class ComputeBindingContracts
         VerifyBindingRoutes();
         VerifyConstantWrites();
         VerifyBufferViews();
+        VerifyStructuredReadPrefixes();
 
         Console.WriteLine("Compute resource routing, written constants and buffer ranges passed.");
     }
@@ -169,6 +170,47 @@ internal static class ComputeBindingContracts
         Require(!ComputeBufferViewLayout.TryRead(buffer, start, uav, out _) &&
                 !ComputeBufferViewLayout.TryRead(buffer, (ulong)nint.MaxValue - 3, srv, out _),
             "Overflowing descriptor and allocation extents are rejected.");
+    }
+
+    private static void VerifyStructuredReadPrefixes()
+    {
+        const ulong address = 0x10000000;
+        var resource = new ResourceDescription
+        {
+            Dimension = (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER,
+            Layout = (uint)D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+            Width = 64, Height = 1, DepthOrArraySize = 1, MipLevels = 1, SampleCount = 1
+        };
+        var view = new D3D12_SHADER_RESOURCE_VIEW_DESC
+        {
+            Format = DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
+            ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_BUFFER,
+            Shader4ComponentMapping = 5768
+        };
+        view.Anonymous.Buffer.FirstElement = 2;
+        view.Anonymous.Buffer.NumElements = 6;
+        view.Anonymous.Buffer.StructureByteStride = 8;
+
+        Require(StructuredShaderReadView.TryGetPrefix(resource, address, view, 8, 3, out var prefix) &&
+                prefix == new GuestBufferRange(address + 16, 24), "Structured read prefix uses view-relative offsets.");
+        Require(!StructuredShaderReadView.TryGetPrefix(resource, address, view, 8, 7, out _) &&
+                !StructuredShaderReadView.TryGetPrefix(resource, address, view, 8, 0, out _) &&
+                !StructuredShaderReadView.TryGetPrefix(resource, address, view, 4, 3, out _),
+            "Structured read rejects invalid count and stride.");
+        view.Anonymous.Buffer.FirstElement = 3;
+        Require(!StructuredShaderReadView.TryGetPrefix(resource, address, view, 8, 1, out _),
+            "The complete declared view must fit, not just the requested prefix.");
+        view.Anonymous.Buffer.FirstElement = ulong.MaxValue;
+        Require(!StructuredShaderReadView.TryGetPrefix(resource, address, view, 8, 1, out _),
+            "Structured read rejects overflow.");
+        view.Anonymous.Buffer.FirstElement = 0;
+        view.Anonymous.Buffer.Flags = D3D12_BUFFER_SRV_FLAGS.D3D12_BUFFER_SRV_FLAG_RAW;
+        Require(!StructuredShaderReadView.TryGetPrefix(resource, address, view, 8, 1, out _),
+            "Structured read rejects raw flags.");
+        view.Anonymous.Buffer.Flags = D3D12_BUFFER_SRV_FLAGS.D3D12_BUFFER_SRV_FLAG_NONE;
+        Require(!StructuredShaderReadView.TryGetPrefix(resource, (ulong)nint.MaxValue - 3, view, 8, 1, out _),
+            "Structured read rejects overflowing allocations.");
+        Console.WriteLine("DGTE structured shader read prefix contracts passed.");
     }
 
     private static byte[] Container(ReadOnlySpan<byte> tag, uint[] payload)

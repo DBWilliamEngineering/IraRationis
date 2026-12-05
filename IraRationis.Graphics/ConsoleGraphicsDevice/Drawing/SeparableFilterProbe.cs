@@ -9,6 +9,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
+using IraRationis.Graphics.Descriptors.Models;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Graphics.Textures.Models;
@@ -23,6 +24,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int FilterProbeExtent = 4;
     private const uint FilterProbeMip = 1;
+    private const uint FilterProbeTitleMip = 3;
     private const int FilterProbePixelBytes = 4;
     private const int FilterProbePitch = D3D12.D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
     private const int FilterProbeTransferBytes = FilterProbeExtent * FilterProbePitch;
@@ -57,6 +59,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             state.Add(new PipelineStateRecord(kind, File.ReadAllBytes(path)));
         }
 
+        // The captured shader inventory contains no decoded PSO records for these variants.
+        // Use the already verified authored depthless state when the local fixture set has none.
+        if (state.Count == 0)
+        {
+            state = CreateLightingLookupProbeState(FilterSrgb).State;
+            Console.WriteLine("[graphics-probe] Filter replay uses authored depthless PSO state, not captured state.");
+        }
+
         var rootBytes = ReadFilterProbeFile(directory, "root-14619793F5B2*.bin", MaximumRootSignatureBytes);
         nint root = 0;
 
@@ -82,7 +92,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 var stage = ReadFilterProbeStage(directory, fixture.Pixel, 2);
                 VerifyFilterMipPixels(queue, allocator, root, vertex, stage, state, fixture.Vertical,
-                    fixture.AlphaWeighted);
+                    fixture.AlphaWeighted, false);
+                VerifyFilterMipPixels(queue, allocator, root, vertex, stage, state, fixture.Vertical,
+                    fixture.AlphaWeighted, true);
+
+                if (fixture.AlphaWeighted)
+                {
+                    VerifyFilterMipPixels(queue, allocator, root, vertex, stage, state, fixture.Vertical,
+                        fixture.AlphaWeighted, ordinary: !fixture.Vertical, mip: FilterProbeTitleMip);
+                }
             }
         }
         finally
@@ -90,8 +108,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReleaseProbe(ref root);
         }
 
+        Console.WriteLine("[graphics-probe] Separable filter mip-3 readback passed for both axes with mip-local publication.");
         Console.WriteLine(
-            "[graphics-probe] Separable filter replay passed for four captured shaders, sRGB mip views, bilinear pixels, and alpha weighting.");
+            "[graphics-probe] Separable filter replay passed for four captured shaders, both SRV forms, offset views, empty count contracts, sRGB mip views, bilinear pixels, and alpha weighting.");
     }
 
     private static PipelineShader ReadFilterProbeStage(string directory, string identity, uint stage)
@@ -121,16 +140,18 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void VerifyFilterMipPixels(nint queue, nint allocator, nint root, PipelineShader vertex,
-        PipelineShader pixel, List<PipelineStateRecord> stateRecords, bool vertical, bool alphaWeighted)
+        PipelineShader pixel, List<PipelineStateRecord> stateRecords, bool vertical, bool alphaWeighted, bool ordinary,
+        uint mip = FilterProbeMip)
     {
         const uint RenderTargetFlag = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
         const uint RenderTargetHeapKind = (uint)D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
         const int SrvWords = 10;
         const int RtvWords = 6;
-        var description = RasterTexture(FilterProbeExtent * 2, FilterProbeExtent * 2, RenderTargetFlag);
+        var baseExtent = FilterProbeExtent << (int)mip;
+        var description = RasterTexture(baseExtent, baseExtent, RenderTargetFlag);
         description.Format = FilterSrgb;
-        description.MipLevels = 2;
-        nint source = 0, destination = 0, list = 0, readback = 0, pipeline = 0;
+        description.MipLevels = (ushort)(mip + 1);
+        nint source = 0, destination = 0, list = 0, readback = 0, pipeline = 0, tapObject = 0;
         Span<byte> pixels = stackalloc byte[FilterProbeTransferBytes];
         pixels.Clear();
 
@@ -172,7 +193,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             CheckHostResult(MaterializeHostResource(source, out var sourceHost), "filter probe source");
             RequireHostObject(sourceHost, "filter probe source");
 
-            var footprint = new HostTextureTransferFootprint(FilterProbeMip, FilterUnorm, FilterProbeExtent,
+            var footprint = new HostTextureTransferFootprint(mip, FilterUnorm, FilterProbeExtent,
                 FilterProbeExtent, FilterProbePitch, 0);
             var stackDescriptors = stackalloc byte[128];
             var baseHandle = (ulong)(nuint)stackDescriptors;
@@ -183,12 +204,12 @@ public static unsafe partial class ConsoleGraphicsDevice
                 Format = (DXGI_FORMAT)FilterSrgb, Shader4ComponentMapping = DefaultFilterComponentMapping,
                 ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2D
             };
-            srv.Anonymous.Texture2D = new D3D12_TEX2D_SRV { MostDetailedMip = FilterProbeMip, MipLevels = 1 };
+            srv.Anonymous.Texture2D = new D3D12_TEX2D_SRV { MostDetailedMip = mip, MipLevels = 1 };
             RecordDescriptor(18, 0, imageHandle, source, 0, (uint*)&srv, SrvWords);
 
             var targetToken = stackalloc byte[(int)DescriptorStride(RenderTargetHeapKind)];
             var targetHandle = (ulong)(nuint)targetToken;
-            var targetView = RenderTargetClearView.SingleTexture with { Mip = FilterProbeMip };
+            var targetView = RenderTargetClearView.SingleTexture with { Mip = mip };
             var rtv = targetView.CreateHostView(FilterSrgb);
             RecordDescriptor(ColorPassDescriptorKind, RenderTargetHeapKind, targetHandle, destination, 0,
                 (uint*)&rtv, RtvWords);
@@ -205,18 +226,31 @@ public static unsafe partial class ConsoleGraphicsDevice
             delegate* unmanaged[Stdcall]<nint, uint*, ulong, void> createCbv = &CreateCbv;
             createCbv(0, cbv, cbvHandle);
 
-            var taps = stackalloc float[] { 0, FilterProbeTapWeight, FilterProbeOuterOffset, FilterProbeTapWeight };
-            var tapResource = HostBufferDescription(FilterProbeTapCount * SeparableFilterProgram.TapBytes);
+            // A nonzero FirstElement must select the actual two taps, not the sentinel record.
+            var taps = stackalloc float[] { 127, 127, 0, FilterProbeTapWeight, FilterProbeOuterOffset, FilterProbeTapWeight };
+            var tapResource = HostBufferDescription((FilterProbeTapCount + 1) * SeparableFilterProgram.TapBytes);
             var tapBytes = stackalloc byte[64];
             new Span<byte>(tapBytes, 64).Clear();
             var tapView = (D3D12_SHADER_RESOURCE_VIEW_DESC*)tapBytes;
             tapView->ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_BUFFER;
             tapView->Shader4ComponentMapping = DefaultFilterComponentMapping;
+            tapView->Anonymous.Buffer.FirstElement = 1;
             tapView->Anonymous.Buffer.NumElements = FilterProbeTapCount;
             tapView->Anonymous.Buffer.StructureByteStride = SeparableFilterProgram.TapBytes;
-            *(ulong*)(tapBytes + PlacedViewAddressOffset) = (nuint)taps;
-            delegate* unmanaged[Stdcall]<nint, uint*, uint*, ulong, void> createPlaced = &CreatePlacedSrv;
-            createPlaced(0, (uint*)&tapResource, (uint*)tapBytes, baseHandle);
+
+            if (ordinary)
+            {
+                tapObject = CreateTransferProbeResource(tapResource);
+                var storage = (ResourceObject*)tapObject;
+                new ReadOnlySpan<float>(taps, 6).CopyTo(new Span<float>((void*)(nuint)storage->Address, 6));
+                RecordDescriptor(OrdinaryFilterSrvKind, 0, baseHandle, tapObject, 0, (uint*)tapView, SrvWords);
+            }
+            else
+            {
+                *(ulong*)(tapBytes + PlacedViewAddressOffset) = (nuint)taps;
+                delegate* unmanaged[Stdcall]<nint, uint*, uint*, ulong, void> createPlaced = &CreatePlacedSrv;
+                createPlaced(0, (uint*)&tapResource, (uint*)tapBytes, baseHandle);
+            }
 
             BindPipelineCore(list, pipeline);
             BindRootCore(list, root, false);
@@ -230,10 +264,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             delegate* unmanaged[Stdcall]<nint, uint, uint, uint, uint, void> dispatch = &DrawGuest;
             dispatch(list, 3, 1, 0, 0);
 
-            if (command.MemoryBoundaries.Count != 1 || command.MemoryBoundaries[0].Copy?.SeparableFilter is not { } draw
-                                                    ||
-                                                    GetColorSubresourceWriter(destination, FilterProbeMip) != 0 ||
-                                                    GetColorSubresourceWriter(source, FilterProbeMip) != 0)
+            if (command.MemoryBoundaries.Count != 1 || command.MemoryBoundaries[0].Copy?.SeparableFilter is not { } draw ||
+                draw.SourceMip != mip || draw.Target.Subresource != mip ||
+                GetColorSubresourceWriter(destination, mip) != 0 || GetColorSubresourceWriter(source, mip) != 0)
             {
                 throw new InvalidOperationException("Filter did not record an ordered mip draw.");
             }
@@ -246,16 +279,48 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidOperationException("Filter accepted a count beyond the placed tap view.");
             }
 
+            // The native empty path reads only the signed count. Neither tap metadata
+            // nor the positive-path LOD word is required to gather its upload.
+            var savedToken = *(DescriptorToken*)stackDescriptors;
+            *(DescriptorToken*)stackDescriptors = default;
+            cbv[2] = FilterCountPrefix;
+            createCbv(0, cbv, cbvHandle);
+            guestConstants[SeparableFilterProgram.GuestCountOffset / sizeof(uint)] = 0;
+            if (!TryGatherFilterUpload(draw, invalidUpload, out var emptyCount, out var emptyFailure) || emptyCount != 0)
+            {
+                throw new InvalidOperationException($"Filter empty-count contract failed: {emptyFailure}");
+            }
+
+            guestConstants[SeparableFilterProgram.GuestCountOffset / sizeof(uint)] = unchecked((uint)-1);
+            if (!TryGatherFilterUpload(draw, invalidUpload, out emptyCount) || emptyCount != 0)
+            {
+                throw new InvalidOperationException("Filter signed negative count contract failed.");
+            }
+
             guestConstants[SeparableFilterProgram.GuestCountOffset / sizeof(uint)] = FilterProbeTapCount;
+            if (TryGatherFilterUpload(draw, invalidUpload, out _))
+            {
+                throw new InvalidOperationException("Filter accepted a short positive-count CBV.");
+            }
+
+            *(DescriptorToken*)stackDescriptors = savedToken;
+            cbv[2] = SeparableFilterProgram.MinimumGuestParameterBytes;
+            createCbv(0, cbv, cbvHandle);
             WriteFilterProbeMip(queue, source, sourceHost, pixels, footprint);
             delegate* unmanaged[Stdcall]<nint, int> close = &CloseList;
             CheckHostResult(close(list), "filter probe close");
             SubmitWithCommandMemory(queue, list, Host(list));
 
-            if (GetColorSubresourceWriter(destination, FilterProbeMip) != queue ||
-                GetColorSubresourceWriter(destination, 0) != 0)
+            for (var candidateMip = 0U; candidateMip < description.MipLevels; candidateMip++)
             {
-                throw new InvalidOperationException("Filter published the wrong mip.");
+                var expectedWriter = candidateMip == mip ? queue : 0;
+
+                if (GetColorSubresourceWriter(source, candidateMip) != expectedWriter ||
+                    GetColorSubresourceWriter(destination, candidateMip) != expectedWriter)
+                {
+                    throw new InvalidOperationException(
+                        $"Filter mip {mip} published an unexpected writer for mip {candidateMip}.");
+                }
             }
 
             CheckHostResult(CreateHostResource(HostBufferDescription(FilterProbeTransferBytes),
@@ -263,14 +328,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             RequireHostObject(readback, "filter probe readback");
 
             using var utility = AcquireUtilityContext(0, 0);
-            TransitionHostResource(utility.List, draw.Target.Host, 0, CopySource, FilterProbeMip);
+            TransitionHostResource(utility.List, draw.Target.Host, 0, CopySource, mip);
             RecordHostTextureTransfer(utility.List, draw.Target.Host, readback, FilterProbeTransferBytes, footprint,
                 false);
-            TransitionHostResource(utility.List, draw.Target.Host, CopySource, 0, FilterProbeMip);
+            TransitionHostResource(utility.List, draw.Target.Host, CopySource, 0, mip);
             utility.SubmitAndWait(queue);
             VerifyFilterReference(pixels,
                 ReadRasterPixels(readback, FilterProbeExtent, FilterProbeExtent, FilterProbePitch), vertical,
-                alphaWeighted);
+                alphaWeighted, mip);
         }
         finally
         {
@@ -279,6 +344,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReleaseProbe(ref pipeline);
             ReleaseProbe(ref destination);
             ReleaseProbe(ref source);
+            ReleaseProbe(ref tapObject);
         }
     }
 
@@ -287,15 +353,15 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         using var utility = AcquireUtilityContext(FilterProbeTransferBytes, 0);
         MapPlanarColorUpload(utility.Upload, pixels);
-        TransitionHostResource(utility.List, host, 0, CopyDestination, FilterProbeMip);
+        TransitionHostResource(utility.List, host, 0, CopyDestination, footprint.Subresource);
         RecordHostTextureTransfer(utility.List, host, utility.Upload, FilterProbeTransferBytes, footprint, true);
-        TransitionHostResource(utility.List, host, CopyDestination, 0, FilterProbeMip);
+        TransitionHostResource(utility.List, host, CopyDestination, 0, footprint.Subresource);
         utility.SubmitAndWait(queue);
-        PublishCompleteColorMip(queue, source, FilterProbeMip);
+        PublishCompleteColorMip(queue, source, footprint.Subresource);
     }
 
     private static void VerifyFilterReference(ReadOnlySpan<byte> input, ReadOnlySpan<byte> output, bool vertical,
-        bool alphaWeighted)
+        bool alphaWeighted, uint mip)
     {
         for (var row = 0; row < FilterProbeExtent; row++)
         {
@@ -328,7 +394,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     if (Math.Abs(output[offset + channel] - expected) > FilterProbeTolerance)
                     {
                         throw new InvalidOperationException(
-                            $"Filter pixel ({column},{row}) channel {channel}: got {output[offset + channel]}, expected {expected}; vertical={vertical}, weighted={alphaWeighted}.");
+                            $"Filter mip {mip}, pixel ({column},{row}) channel {channel}: got {output[offset + channel]}, expected {expected}; vertical={vertical}, weighted={alphaWeighted}.");
                     }
                 }
             }

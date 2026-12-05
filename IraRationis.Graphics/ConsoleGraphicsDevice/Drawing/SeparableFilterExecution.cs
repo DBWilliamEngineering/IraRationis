@@ -168,8 +168,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         state.RetainObject(source.Resource);
         state.RetainObject(target.Resource);
+        var retainedTaps = RetainFilterTapSource(state, taps);
         var draw = new SeparableFilterDraw(pipeline, new PlanarColorTextureBinding(source, sourceHost), sourceMip,
-            target, taps, parameters, backing, viewport, scissor);
+            target, taps, retainedTaps, parameters, backing, viewport, scissor);
         SealMemoryBoundary(list, state, null, null, new DeferredCopy(0, 0, 0, SeparableFilter: draw));
         TraceGraphicsSuccess($"[graphics] IRX-SEPARABLE-FILTER RECORDED: inputMip={sourceMip}; " +
                              $"outputSubresource={target.Subresource}; stepOffset={program.StepOffset}.");
@@ -330,9 +331,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         Span<byte> upload = stackalloc byte[SeparableFilterProgram.HostUploadBytes];
         upload.Clear();
 
-        if (!TryGatherFilterUpload(draw, upload, out var count))
+        if (!TryGatherFilterUpload(draw, upload, out var count, out var failure))
         {
-            throw new InvalidOperationException("Filter tap buffer or constants do not match the recorded shader.");
+            throw new InvalidOperationException($"Filter input contract refused: {failure}; stepOffset={draw.Pipeline.Program.StepOffset}; inputMip={draw.SourceMip}; outputSubresource={target.Subresource}.");
         }
 
         using var utility = AcquireUtilityContext(SeparableFilterProgram.HostUploadBytes, 1);
