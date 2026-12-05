@@ -34,8 +34,10 @@ internal static class ComputeBindingAudit
 
         using var routes = new StreamWriter(Path.Combine(destination, "compute-routes.tsv"));
         using var coverage = new StreamWriter(Path.Combine(destination, "compute-pairs.tsv"));
+        using var workgroups = new StreamWriter(Path.Combine(destination, "compute-workgroups.tsv"));
         routes.WriteLine("shader\troot\tform\ttype\tshape\tregister\tspace\tguestSlot\tguestByteOffset\thostBinding\thostParameter\thostIndex\tconstantWords\tshapeOrStride\tresourceFlags");
         coverage.WriteLine("shader\troot\tstatus\troutes\tmissingHostBindings\treason");
+        ComputeWorkgroupAudit.WriteHeader(workgroups);
 
         var seen = new HashSet<(string Shader, string Root)>();
         var resolved = 0;
@@ -84,7 +86,7 @@ internal static class ComputeBindingAudit
                     continue;
                 }
 
-                switch (AuditPair(input, identity.Shader, identity.Root, routes, coverage))
+                switch (AuditPair(input, identity.Shader, identity.Root, routes, coverage, workgroups))
                 {
                     case 0:
                         resolved++;
@@ -103,8 +105,10 @@ internal static class ComputeBindingAudit
         return seen.Count > 0 && resolved == seen.Count ? 0 : 1;
     }
 
-    private static int AuditPair(string input, string shaderHash, string rootHash, TextWriter routes, TextWriter coverage)
+    private static int AuditPair(string input, string shaderHash, string rootHash, TextWriter routes,
+        TextWriter coverage, TextWriter workgroups)
     {
+        var referenceReported = false;
         try
         {
             if (rootHash == "NONE")
@@ -114,6 +118,8 @@ internal static class ComputeBindingAudit
 
             var shader = ReadBlob(input, shaderHash, ".cdxil", MaximumShaderBytes);
             var root = ReadBlob(input, rootHash, ".root.bin", MaximumRootBytes);
+            ComputeWorkgroupAudit.Write(workgroups, shaderHash, rootHash, shader);
+            referenceReported = true;
             var bindings = ComputeBindingPlan.Read(shader, root);
 
             var missing = 0;
@@ -133,6 +139,11 @@ internal static class ComputeBindingAudit
                                           or UnauthorizedAccessException or ArgumentException or OverflowException)
         {
             var reason = exception.Message.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+            if (!referenceReported)
+            {
+                ComputeWorkgroupAudit.WriteInputRefusal(workgroups, shaderHash, rootHash, reason);
+            }
+
             coverage.WriteLine($"{shaderHash}\t{rootHash}\trefused\t0\t\t{reason}");
 
             return -1;

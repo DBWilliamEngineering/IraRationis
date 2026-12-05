@@ -87,6 +87,7 @@ public sealed class Gfx10BlockGraph
         var count = instructions.Length;
         var byOffset = new Dictionary<int, int>(count);
         var leaders = new bool[count];
+
         leaders[0] = true;
 
         for (var index = 0; index < count; index++)
@@ -126,6 +127,12 @@ public sealed class Gfx10BlockGraph
                     break;
                 case Gfx10Flow.End:
                     break;
+
+                case Gfx10Flow.Indirect:
+                    throw new NotSupportedException(
+                        $"Unresolved indirect GFX10 control flow " +
+                        $"at 0x{instruction.Offset:X}.");
+
                 default:
                     throw new NotSupportedException("Unresolved control-flow edge in GFX10 graph.");
             }
