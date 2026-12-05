@@ -55,6 +55,35 @@ public static partial class XApuModule
         return observation;
     }
 
+    // Int16 -> float is exact at this power-of-two scale. Vectorize the common
+    // interleaved path without changing sample count, channel order or gain.
+    private static void ConvertInterleavedPcm(ReadOnlySpan<short> source, Span<float> destination)
+    {
+        const float scale = 1.0f / 32768.0f;
+        var offset = 0;
+
+        if (System.Numerics.Vector.IsHardwareAccelerated)
+        {
+            var width = System.Numerics.Vector<short>.Count;
+            var half = System.Numerics.Vector<int>.Count;
+            var gain = new System.Numerics.Vector<float>(scale);
+
+            for (; offset <= source.Length - width; offset += width)
+            {
+                var packed = new System.Numerics.Vector<short>(source.Slice(offset, width));
+                System.Numerics.Vector.Widen(packed, out var low,
+                    out var high);
+                (System.Numerics.Vector.ConvertToSingle(low) * gain).CopyTo(destination.Slice(offset, half));
+                (System.Numerics.Vector.ConvertToSingle(high) * gain).CopyTo(destination.Slice(offset + half, half));
+            }
+        }
+
+        for (; offset < source.Length; offset++)
+        {
+            destination[offset] = source[offset] * scale;
+        }
+    }
+
     private static void ObservePcm(XApuConnection connection, uint stream, ReadOnlySpan<short> samples, int channels)
     {
         if (samples.IsEmpty)

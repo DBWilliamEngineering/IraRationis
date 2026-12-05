@@ -18,4 +18,6 @@ internal sealed record NativeBufferStoreBoundary(
     string BackingKind,
     ImmutableArray<MappedBackingRun> Backing,
     uint StoreCount = 0,
-    uint StrideWords = 0);
+    uint StrideWords = 0,
+    IndirectDispatchSource? Indirect = null,
+    uint InlineScalar = 0);

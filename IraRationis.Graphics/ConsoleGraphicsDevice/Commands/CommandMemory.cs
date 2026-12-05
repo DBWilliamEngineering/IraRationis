@@ -495,9 +495,22 @@ public static unsafe partial class ConsoleGraphicsDevice
                         _ => GraphicsStage.EmptyPreparationFenceWait
                     };
 
-                using (BeginTiming(fenceStage))
+                // Every preceding scalar-only boundary has completed its native
+                // work, then performs only CPU memory publication/comparison. On
+                // the async FIFO lane, a consecutive empty scalar/preparation
+                // segment without ordered uploads has no new GPU work to fence.
+                var reuseCompletedFence = AsyncQueueSchedulingEnabled && segmentIndex > 0 && segment == 0 &&
+                    ordered?.HasPendingUploads != true && ordered?.HasPendingLutDispatch != true &&
+                    IsIsolatedScalarBoundary(state.MemoryBoundaries[segmentIndex - 1]) &&
+                    (attachmentWrites == null || nextAttachmentWrite >= attachmentWrites.Count ||
+                     attachmentWrites[nextAttachmentWrite].SegmentIndex > segmentIndex);
+
+                if (!reuseCompletedFence)
                 {
-                    completion.Wait(queue);
+                    using (BeginTiming(fenceStage))
+                    {
+                        completion.Wait(queue);
+                    }
                 }
 
                 MarkSubmittedAttachmentWrites(queue, attachmentWrites, segmentIndex++, ref nextAttachmentWrite);
@@ -598,6 +611,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             (queue, 1, &hostList);
         MarkSubmittedAttachmentWrites(queue, attachmentWrites, segmentIndex, ref nextAttachmentWrite);
         // Earlier segments are retained until reset; the final segment uses the guest fence lifecycle.
+    }
+
+    private static bool IsIsolatedScalarBoundary(in MemoryBoundary boundary)
+    {
+        return boundary.IsScalarMemoryBoundary && !boundary.Copy.HasValue && !HasDeferredDraw(boundary) &&
+               boundary.Compute is null && boundary.EntityMaskInput is null && boundary.MeshPreparation is null &&
+               !boundary.MeshComplete;
     }
 
     private static void MarkSubmittedAttachmentWrites(nint queue, List<AttachmentWrite>? attachmentWrites,

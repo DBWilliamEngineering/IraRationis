@@ -427,10 +427,7 @@ public static unsafe partial class XApuModule
         }
         else
         {
-            for (var sample = 0; sample < source.Length; sample++)
-            {
-                output[sample] = source[sample] * (1.0f / 32768.0f);
-            }
+            ConvertInterleavedPcm(source, output);
         }
 
         result.Frames = (uint)frames;

@@ -19,8 +19,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryRecordIndirectDispatch(nint list, nint signature, uint max, nint arguments, ulong offset,
         nint count, ulong countOffset)
     {
-        // Only the existing single-dispatch execution contract is admitted. A count
-        // buffer can suppress that dispatch, but cannot expand it into multiple commands.
+        // Single-dispatch execution is admitted for independently proved kernels.
+        // A count buffer can suppress the dispatch but cannot expand it.
         if (max != 1 || (count == 0 && countOffset != 0) || !IsCommandSignature(signature))
         {
             return false;
@@ -44,7 +44,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             _ = ComputePipelines.TryGetValue(state.Pipeline, out pipeline);
         }
 
-        if (pipeline is null || !HeapRelocationProgram.IsSupportedContainer(pipeline.Hash) ||
+        if (pipeline is null ||
             !TryResolveIndirectDispatchSource(arguments, offset, layout->Stride, out var source))
         {
             return false;
@@ -64,7 +64,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             };
         }
 
-        return TryRecordHeapRelocation(list, state, pipeline, 0, 1, 1, 0, source);
+        if (HeapRelocationProgram.IsSupportedContainer(pipeline.Hash))
+        {
+            return TryRecordHeapRelocation(list, state, pipeline, 0, 1, 1, 0, source);
+        }
+
+        return TryRecordNativeBufferStore(list, state, pipeline, 0, 1, 1, 0, out _, source);
     }
 
     private static bool TryResolveIndirectDispatchSource(nint value, ulong offset, uint bytes,
@@ -134,14 +139,6 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (HostResourceGate)
         {
-            if (!TryResolveIndirectDispatchSource(source.Resource, source.Offset, IndirectDispatchSource.Bytes,
-                    out var current) || current != (source with { CountSource = null }))
-            {
-                reason = "indirect dispatch argument resource or generation changed before submission";
-
-                return false;
-            }
-
             if (source.CountSource is { } count)
             {
                 if (!TryResolveIndirectDispatchSource(count.Resource, count.Offset, sizeof(uint), out var countView) ||
@@ -168,6 +165,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                     return true;
                 }
+            }
+
+            if (!TryResolveIndirectDispatchSource(source.Resource, source.Offset, IndirectDispatchSource.Bytes,
+                    out var current) || current != (source with { CountSource = null }))
+            {
+                reason = "indirect dispatch argument resource or generation changed before submission";
+
+                return false;
             }
 
             return TryReadCpuShaderInput(source.Address, packet, out reason);

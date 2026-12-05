@@ -9,8 +9,10 @@ internal static class RuntimePcmPlayback
 {
     private static readonly string? Selection = Environment.GetEnvironmentVariable("IRX_RUNTIME_PCM_MONITOR_STREAM");
     private static readonly uint? SelectedStream = ParseSelection();
-    private static readonly bool Enabled = OperatingSystem.IsWindows() &&
-                                           (Selection == "auto" || SelectedStream.HasValue);
+    // Raw decoded voice playback bypasses guest volume, routing, spatialization
+    // and mixing. Never auto-select a voice in a normal title session.
+    private static readonly bool Enabled = OperatingSystem.IsWindows() && SelectedStream.HasValue &&
+        Environment.GetEnvironmentVariable("IRX_RUNTIME_PCM_DIAGNOSTIC_PLAYBACK") == "1";
     private static readonly Lock Gate = new();
     private static XApuConnection? _connection;
     private static uint _stream;
@@ -43,12 +45,6 @@ internal static class RuntimePcmPlayback
             {
                 if (_monitor is null)
                 {
-                    // Avoid permanently selecting a silent stream in automatic mode.
-                    if (SelectedStream is null && !samples.ContainsAnyExcept((short)0))
-                    {
-                        return;
-                    }
-
                     _monitor = new WindowsPcmMonitor();
                     _connection = connection;
                     _stream = stream;

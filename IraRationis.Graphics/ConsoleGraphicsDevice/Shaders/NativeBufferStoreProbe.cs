@@ -8,6 +8,7 @@
 
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using IraRationis.Graphics.Commands.Models;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.RootSignatures;
 using IraRationis.Graphics.Shaders.Models;
@@ -85,6 +86,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             1, null, [0]);
         VerifyNativeBufferStoreFixture(queue, allocator, indexedRoot, indexed, DXGI_FORMAT.DXGI_FORMAT_R32_UINT,
             BufferStoreProbeGroups, BufferStoreProbeElementCount, []);
+        VerifyNativeBufferStoreFixture(queue, allocator, indexedRoot, indexed, DXGI_FORMAT.DXGI_FORMAT_R32_UINT,
+            BufferStoreProbeGroups, BufferStoreProbeElementCount, [], indirect: true);
         VerifyNativeBufferStoreFixture(queue, allocator, scalarRoot, zeroArgs, DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS,
             1, null, [0, 0, 0, 0]);
         VerifyNativeBufferStoreFixture(queue, allocator, scalarRoot, dispatchArgs, DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS,
@@ -306,9 +309,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void VerifyNativeBufferStoreFixture(nint queue, nint allocator, byte[] rootBytes, byte[] shader,
         DXGI_FORMAT format, uint groups, uint? count, ReadOnlySpan<uint> literalWords, bool strided = false,
-        uint structureStride = 0, uint byteOffset = 0)
+        uint structureStride = 0, uint byteOffset = 0, bool indirect = false)
     {
-        nint resource = 0, root = 0, pipeline = 0, list = 0;
+        nint resource = 0, root = 0, pipeline = 0, list = 0, arguments = 0, commandSignature = 0;
 
         try
         {
@@ -389,7 +392,36 @@ public static unsafe partial class ConsoleGraphicsDevice
                 BindConstantsCore(list, NativeBufferStorePlan.CountRootSlot, 1, &elements, 0, true);
             }
 
-            if (!TryRecordColorLutCompute(list, groups, 1, 1))
+            if (indirect)
+            {
+                arguments = CreateTransferProbeResource(HostBufferDescription(16));
+                var argumentAddress = ((ResourceObject*)arguments)->Address;
+                WriteGuestBufferWords(argumentAddress, [0U, 0U, 1U, 1U]);
+                var signatureId = CommandSignatureId;
+                var signatureWords = stackalloc uint[SignatureArgumentDwords]
+                {
+                    (uint)D3D12_INDIRECT_ARGUMENT_TYPE.D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH, 0, 0, 0
+                };
+                var signature = new CommandSignatureDescription
+                {
+                    Stride = 12,
+                    Count = 1,
+                    Arguments = signatureWords
+                };
+                delegate* unmanaged[Stdcall]<nint, CommandSignatureDescription*, nint, Guid*, nint*, int>
+                    createSignature = &CreateCommandSignature;
+                CheckHostResult(createSignature(0, &signature, 0, &signatureId, &commandSignature),
+                    "indirect store probe signature");
+
+                if (!TryRecordIndirectDispatch(list, commandSignature, 1, arguments, 4, arguments, 0))
+                {
+                    throw new InvalidOperationException("Indirect buffer store fixture refused while recording.");
+                }
+
+                // A live packet written after recording must be consumed at execution.
+                WriteGuestBufferWords(argumentAddress, [1U, groups, 1U, 1U]);
+            }
+            else if (!TryRecordColorLutCompute(list, groups, 1, 1))
             {
                 throw new InvalidOperationException("Native buffer store fixture was refused while recording.");
             }
@@ -433,6 +465,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         finally
         {
             ReleaseProbe(ref list);
+            ReleaseProbe(ref commandSignature);
+            ReleaseProbe(ref arguments);
             ReleaseProbe(ref pipeline);
             ReleaseProbe(ref root);
             ReleaseProbe(ref resource);

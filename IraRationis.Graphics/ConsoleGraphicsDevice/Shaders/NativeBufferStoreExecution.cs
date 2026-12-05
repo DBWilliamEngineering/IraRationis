@@ -35,6 +35,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static readonly uint[] BufferStoreZeroes = new uint[ZeroFillChunkBytes / sizeof(uint)];
     private static readonly ConditionalWeakTable<ComputePipelineState, StrongBox<NativeBufferStorePlan?>>
         BufferStorePlans = new();
+    private static readonly ConditionalWeakTable<ComputeShaderContainer, StrongBox<NativeBufferStorePlan?>>
+        BufferStoreShaderPlans = new();
 
     private static NativeBufferStorePlan? PrepareNativeBufferStore(ComputePipelineState pipeline)
     {
@@ -44,9 +46,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             return null;
         }
 
-        var decoded = NativeBufferStoreCompiler.Translate(pipeline.Shader.Bytes);
+        var decoded = BufferStoreShaderPlans.GetValue(pipeline.Shader,
+            static shader => new StrongBox<NativeBufferStorePlan?>(NativeBufferStoreCompiler.Translate(shader.Bytes)));
 
-        return decoded is { } plan && MatchesBufferStoreRoot(plan, RootSignatureBlob(pipeline.Root)) ? plan : null;
+        return decoded.Value is { } plan && MatchesBufferStoreRoot(plan, RootSignatureBlob(pipeline.Root)) ? plan : null;
     }
 
     private static bool MatchesBufferStoreRoot(NativeBufferStorePlan plan, ReadOnlySpan<byte> root)
@@ -57,7 +60,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static bool TryRecordNativeBufferStore(nint list, RecordedCommandState state, ComputePipelineState pipeline,
-        uint groupsX, uint groupsY, uint groupsZ, uint flags, out bool recognized)
+        uint groupsX, uint groupsY, uint groupsZ, uint flags, out bool recognized,
+        IndirectDispatchSource? indirect = null)
     {
         var preparation = BufferStorePlans.GetValue(pipeline,
             static metadata => new StrongBox<NativeBufferStorePlan?>(PrepareNativeBufferStore(metadata)));
@@ -104,7 +108,20 @@ public static unsafe partial class ConsoleGraphicsDevice
                                           $"{DescribeBufferStoreUav(handle)}");
         }
 
-        if (!plan.TryGetWriteWords(groupsX, groupsY, groupsZ, count, view.Bytes / sizeof(uint), out var words))
+        int words;
+
+        if (indirect.HasValue)
+        {
+            // Unknown group count until ordered execution. Prove the complete view,
+            // then publish only the prefix/strided records admitted by the live packet.
+            words = view.Bytes / sizeof(uint);
+
+            if (words <= 0)
+            {
+                return RejectColorLutDispatch("indirect buffer store empty view");
+            }
+        }
+        else if (!plan.TryGetWriteWords(groupsX, groupsY, groupsZ, count, view.Bytes / sizeof(uint), out words))
         {
             return RejectColorLutDispatch(
                 $"native buffer store geometry or extent; groups={groupsX}x{groupsY}x{groupsZ}; " +
@@ -128,9 +145,19 @@ public static unsafe partial class ConsoleGraphicsDevice
             state.RetainObject(view.Resource);
         }
 
+        if (indirect is { } source)
+        {
+            state.RetainObject(source.Resource);
+
+            if (source.CountSource is { } countSource)
+            {
+                state.RetainObject(countSource.Resource);
+            }
+        }
+
         var operation = new NativeBufferStoreBoundary(view, plan, words, backingKind, backing,
             plan.Strided ? groupsX * NativeBufferStorePlan.IndexedGroupWidth : 0,
-            plan.Strided ? count / sizeof(uint) : 0);
+            plan.Strided ? count / sizeof(uint) : 0, indirect, count);
         SealMemoryBoundary(list, state, null, null, new DeferredCopy(0, 0, 0, BufferStore: operation));
         TraceGraphicsSuccess($"[graphics] IRX-BUFFER-STORE RECORDED: shader={pipeline.Hash}; typed={plan.Typed}; " +
                              $"indexed={plan.Indexed}; strided={plan.Strided}; scalar={count}; words={words}; " +
@@ -309,10 +336,56 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         lock (HostResourceGate)
         {
-            if (queue == 0 ||
-                !TryResolveNativeBufferStoreTarget(operation.Target.Handle, operation.Plan, out var view) ||
+            if (queue == 0)
+            {
+                throw new InvalidOperationException("Native buffer store requires a live queue.");
+            }
+
+            // Preserve the exact original authority extent separately from the
+            // actual write extent. A zero packet never touches a destination view.
+            var proofWords = operation.WordCount;
+
+            if (operation.Indirect is { } source)
+            {
+                Span<uint> dimensions = stackalloc uint[IndirectDispatchSource.Bytes / sizeof(uint)];
+
+                if (!TryReadIndirectDispatchPacket(source, dimensions, out var reason))
+                {
+                    throw new InvalidOperationException($"Indirect buffer store packet refused: {reason}.");
+                }
+
+                if (dimensions.Contains(0U))
+                {
+                    Interlocked.Increment(ref _dispatches);
+
+                    return;
+                }
+
+                var plan = operation.Plan;
+
+                if (!plan.TryGetWriteWords(dimensions[0], dimensions[1], dimensions[2], operation.InlineScalar,
+                        proofWords, out var words))
+                {
+                    throw new InvalidOperationException("Indirect buffer store geometry exceeds its proved view.");
+                }
+
+                if (words == 0)
+                {
+                    Interlocked.Increment(ref _dispatches);
+
+                    return;
+                }
+
+                operation = operation with
+                {
+                    WordCount = words,
+                    StoreCount = plan.Strided ? dimensions[0] * NativeBufferStorePlan.IndexedGroupWidth : 0
+                };
+            }
+
+            if (!TryResolveNativeBufferStoreTarget(operation.Target.Handle, operation.Plan, out var view) ||
                 view != operation.Target ||
-                !TrySnapshotBufferStoreBacking(view, operation.WordCount, out var backingKind, out var backing) ||
+                !TrySnapshotBufferStoreBacking(view, proofWords, out var backingKind, out var backing) ||
                 backingKind != operation.BackingKind || !backing.AsSpan().SequenceEqual(operation.Backing.AsSpan()))
             {
                 throw new InvalidOperationException("Native buffer store backing or view changed before publication.");
@@ -324,7 +397,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 // Guest synchronization remains mandatory for concurrent CPU stores.
                 lock (GpuWritableBackingGate)
                 {
-                    var size = (ulong)operation.WordCount * sizeof(uint);
+                    var size = (ulong)proofWords * sizeof(uint);
 
                     if (_gpuWritableBackingHistoryIncomplete || HasGpuWritableBackingOverlap(view.Address, size))
                     {

@@ -209,6 +209,20 @@ public static unsafe partial class ConsoleGraphicsDevice
             RequireCompactionProbeOutput(moveAddress, movesWords, "relocation input list");
             Console.WriteLine(
                 $"[graphics-probe] Heap relocation {hash}: indirect dispatch and two exact allocation moves passed.");
+
+            if (!TryResolveIndirectDispatchSource(status, 0, IndirectDispatchSource.Bytes, out var emptyPacket))
+            {
+                throw new InvalidOperationException("Empty relocation probe packet unavailable.");
+            }
+
+            WriteGuestBufferWords(statusAddress, [0U, 1U, 1U]);
+            // A zero invocation count must not inspect even a deliberately stale UAV.
+            ExecuteHeapRelocation(queue, new HeapRelocationBoundary(relocation, default, default, default,
+                default, 0, 0, emptyPacket, []));
+            RequireCompactionProbeOutput(heapAddress, heapWords, "empty relocation preserves heap");
+            RequireCompactionProbeOutput(binAddress, binsWords, "empty relocation preserves bins");
+            RequireCompactionProbeOutput(locationAddress, locationWords, "empty relocation preserves locations");
+            Console.WriteLine("[graphics-probe] Empty indirect relocation never accesses stale UAVs.");
         }
         finally
         {
@@ -261,6 +275,14 @@ public static unsafe partial class ConsoleGraphicsDevice
                 readback[0] != CompactionProbeCanary || readback[^1] != CompactionProbeCanary)
             {
                 throw new InvalidOperationException($"Zero count did not suppress the indirect packet: {reason}.");
+            }
+
+            // A valid zero count must not access a packet that has no invocations.
+            if (!TryReadIndirectDispatchPacket(counted with { Generation = 0 }, packet, out reason) ||
+                packet.IndexOfAnyExcept(0U) >= 0 || readback[0] != CompactionProbeCanary ||
+                readback[^1] != CompactionProbeCanary)
+            {
+                throw new InvalidOperationException($"Zero count did not suppress the unused stale packet: {reason}.");
             }
 
             WriteGuestBufferWords(count.Address, [uint.MaxValue]);

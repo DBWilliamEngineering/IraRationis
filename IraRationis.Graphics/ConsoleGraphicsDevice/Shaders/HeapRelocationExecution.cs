@@ -160,19 +160,31 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void ExecuteHeapRelocation(nint queue, HeapRelocationBoundary operation)
     {
         var started = Stopwatch.GetTimestamp();
+
+        if (queue == 0)
+        {
+            throw new InvalidOperationException("Heap relocation requires a live queue.");
+        }
+
+        // The argument/count packet has its own generation and CPU-authority checks.
+        // A proven empty dispatch has no invocations and cannot access any UAV or CBV.
         var groupCount = ReadRelocationGroupCount(operation);
 
-        if (queue == 0 || groupCount > HeapRelocationProgram.MaximumMoves ||
+        if (groupCount == 0)
+        {
+            Interlocked.Increment(ref _dispatches);
+
+            return;
+        }
+
+        if (groupCount > HeapRelocationProgram.MaximumMoves ||
             groupCount > operation.Moves.Bytes / HeapRelocationProgram.MoveStride ||
             !IsRelocationBackingCurrent(operation))
         {
             throw new InvalidOperationException($"Heap relocation dispatch or backing changed. Groups={groupCount}.");
         }
 
-        if (groupCount != 0)
-        {
-            PublishHeapRelocations(operation, (int)groupCount);
-        }
+        PublishHeapRelocations(operation, (int)groupCount);
 
         Interlocked.Increment(ref _dispatches);
         TraceGraphicsSuccess($"[graphics] IRX-HEAP-RELOCATION COMPLETED: moves={groupCount}; " +
