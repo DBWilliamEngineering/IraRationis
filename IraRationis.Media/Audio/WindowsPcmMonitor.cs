@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
@@ -17,7 +18,9 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
     private const int QueueCapacity = 8;
     private const int NativeSlots = 4;
     private const int HeaderDone = 1;
-    private readonly Channel<short[]> _queue = Channel.CreateBounded<short[]>(new BoundedChannelOptions(QueueCapacity)
+    private readonly record struct PcmPacket(short[] Buffer, int Samples);
+    private readonly ConcurrentQueue<short[]> _free = new();
+    private readonly Channel<PcmPacket> _queue = Channel.CreateBounded<PcmPacket>(new BoundedChannelOptions(QueueCapacity)
     {
         SingleReader = true,
         FullMode = BoundedChannelFullMode.Wait
@@ -34,6 +37,13 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
         if (!OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException();
+        }
+
+        // At most QueueCapacity packets are queued plus one being copied to
+        // native output. Additional producers back-pressure without allocating.
+        for (var index = 0; index < QueueCapacity + 1; index++)
+        {
+            _free.Enqueue(new short[MaxFrames * 2]);
         }
 
         _worker = new Thread(Consume)
@@ -77,8 +87,14 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
             return false;
         }
 
+        if (!_free.TryDequeue(out var stereo))
+        {
+            Interlocked.Increment(ref _dropped);
+
+            return false;
+        }
+
         var frames = samples.Length / channels;
-        var stereo = new short[frames * 2];
 
         if (channels == 2)
         {
@@ -94,8 +110,9 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
             }
         }
 
-        if (!_queue.Writer.TryWrite(stereo))
+        if (!_queue.Writer.TryWrite(new PcmPacket(stereo, frames * 2)))
         {
+            _free.Enqueue(stereo);
             Interlocked.Increment(ref _dropped);
 
             return false;
@@ -168,13 +185,20 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
 
                     var buffer = data + slot * MaxFrames * 2;
 
-                    samples.AsSpan().CopyTo(new Span<short>(buffer, samples.Length));
+                    try
+                    {
+                        samples.Buffer.AsSpan(0, samples.Samples).CopyTo(new Span<short>(buffer, samples.Samples));
+                    }
+                    finally
+                    {
+                        _free.Enqueue(samples.Buffer);
+                    }
 
                     *header = default;
 
                     header->Data = (nint)buffer;
 
-                    header->Length = (uint)(samples.Length * sizeof(short));
+                    header->Length = (uint)(samples.Samples * sizeof(short));
 
                     Check(WaveOutPrepareHeader(device, header, (uint)sizeof(WaveHeader)), "prepare");
 
@@ -215,8 +239,9 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
         {
             Dispose();
 
-            while (_queue.Reader.TryRead(out _))
+            while (_queue.Reader.TryRead(out var dropped))
             {
+                _free.Enqueue(dropped.Buffer);
                 Interlocked.Increment(ref _dropped);
             }
 

@@ -19,7 +19,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         const uint subresourceLocation = (uint)D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
 
-        if (coordinateX != 0 || coordinateY != 0 || coordinateZ != 0 || box != 0 ||
+        if (coordinateX != 0 || coordinateY != 0 || coordinateZ != 0 ||
             !TryReadLinearCopyLocation(destination, out var to) || to.Kind != subresourceLocation ||
             !TryReadLinearCopyLocation(source, out var from) || from.Kind != subresourceLocation ||
             to.Resource == from.Resource || !IsResource(to.Resource) || !IsResource(from.Resource))
@@ -32,7 +32,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!CanCopyColorMips(sourceObject->Description, from.SubresourceIndex, destinationObject->Description,
                 to.SubresourceIndex) ||
-            !TryProveTextureTransferBacking(sourceObject, destinationObject, out var proof, out _))
+            !Texture2DGeometry.TryGetExtent(sourceObject->Description, from.SubresourceIndex,
+                out var width, out var height) ||
+            (box != 0 && (!TryReadLinearCopyBox(box, out var region) || region.Left != 0 || region.Top != 0 ||
+                          region.Front != 0 || region.Back != 1 || region.Right != width || region.Bottom != height)) ||
+            !TryProveTextureTransferBacking(sourceObject, destinationObject, out var proof, out _,
+                allowPrivateDestination: true) || proof?.DestinationKind == ReservedTransferBacking)
         {
             return false;
         }

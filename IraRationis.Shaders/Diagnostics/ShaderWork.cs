@@ -12,7 +12,9 @@ public static partial class ShaderWork
     private static readonly Lock Gate = new();
     private static readonly Dictionary<long, Scope> Active = new(Capacity);
     private static readonly Completion[] Recent = new Completion[Capacity];
-    private static readonly bool Trace = Environment.GetEnvironmentVariable("IRX_SHADER_WORK_TRACE") == "1";
+    private static readonly string? TraceMode = Environment.GetEnvironmentVariable("IRX_SHADER_WORK_TRACE");
+    private static readonly bool Trace = TraceMode is "1" or "full";
+    private static readonly bool TraceEveryScope = TraceMode == "full";
     private static long _next;
     private static long _completed;
     private static long _failed;
@@ -86,7 +88,7 @@ public static partial class ShaderWork
             Active.Add(scope.Id, scope);
         }
 
-        if (Trace)
+        if (ShouldTrace(scope.Id))
         {
             scope.Write("begin", 0, 0);
         }
@@ -167,10 +169,17 @@ public static partial class ShaderWork
             _recentCount = Math.Min(_recentCount + 1, Capacity);
         }
 
-        if (Trace)
+        if (ShouldTrace(scope.Id))
         {
             scope.Write(scope.Success ? "complete" : "failed", elapsed, allocated);
         }
+    }
+
+    private static bool ShouldTrace(long id)
+    {
+        // The UI still receives every operation's aggregate and recent status.
+        // Both begin and finish use the same sample to preserve paired records.
+        return Trace && (TraceEveryScope || id <= Capacity || (id & 127) == 0);
     }
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

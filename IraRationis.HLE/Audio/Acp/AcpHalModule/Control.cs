@@ -192,8 +192,17 @@ public static unsafe partial class AcpHalModule
 
         if (first)
         {
+            var operation = command switch
+            {
+                5 => "EnableXma",
+                6 => "EnableXmaBatch",
+                7 => "DisableXma",
+                8 => "DisableXmaBatch",
+                18 => "AdvanceXmaRead",
+                _ => "Unknown"
+            };
             Console.Error.WriteLine(
-                $"[audio] ACP command {command} (frame={frame}) not implemented; no completion or notification published.");
+                $"[audio] ACP command {command} ({operation}, frame={frame}) not implemented; no completion or notification published.");
         }
     }
 

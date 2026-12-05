@@ -66,7 +66,16 @@ public static partial class XApuModule
 
         if (sink is null)
         {
-            Volatile.Read(ref _pcmObservation)?.Observe(connection, stream, samples, channels);
+            var observation = Volatile.Read(ref _pcmObservation);
+
+            if (observation is not null)
+            {
+                observation.Observe(connection, stream, samples, channels);
+            }
+            else
+            {
+                RuntimePcmPlayback.Observe(connection, stream, samples, channels);
+            }
 
             return;
         }

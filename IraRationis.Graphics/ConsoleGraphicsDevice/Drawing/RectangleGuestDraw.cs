@@ -213,7 +213,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool RejectRectangleDraw(string reason)
     {
-        Console.Error.WriteLine($"[graphics] IRX-GFX-DRAW-R14: REFUSED: {reason}.");
+        if (ShouldReportGraphicsRefusal(ref _rectangleContractRefusals, out var count))
+        {
+            Console.Error.WriteLine($"[graphics] IRX-GFX-DRAW-R14: REFUSED: {reason}; observations={count}.");
+        }
 
         return false;
     }

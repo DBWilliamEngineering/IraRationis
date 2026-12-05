@@ -63,7 +63,12 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void TraceCopyTextureRefusal(nint destination, uint x, uint y, uint z, nint source,
         nint box, uint flags)
     {
-        Console.Error.WriteLine($"[graphics] IRX-COPY REFUSED: flags=0x{flags:X}; dst={x},{y},{z}; box=0x{box:X}.");
+        if (!ShouldReportGraphicsRefusal(ref _textureCopyRefusals, out var count))
+        {
+            return;
+        }
+
+        Console.Error.WriteLine($"[graphics] IRX-COPY REFUSED: flags=0x{flags:X}; dst={x},{y},{z}; box=0x{box:X}; observations={count}.");
         TraceCopyLocation("source", source);
         TraceCopyLocation("destination", destination);
 

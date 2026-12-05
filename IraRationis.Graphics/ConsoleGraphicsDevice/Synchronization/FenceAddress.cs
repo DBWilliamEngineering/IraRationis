@@ -413,7 +413,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 Environment.FailFast($"[graphics-probe] Fence address gate release failed: 0x{resultCode:X8}.");
             }
 
-            WaitForHostCompletion(Host(queue));
+            AwaitProbeQueueCompletion(queue);
 
             _ = ((delegate* unmanaged[Stdcall]<nint, uint>)Slot(gate, 2))(gate);
         }

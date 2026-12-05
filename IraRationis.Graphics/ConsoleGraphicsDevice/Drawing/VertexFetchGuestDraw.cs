@@ -281,7 +281,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool RejectVertexFetchDraw(string reason)
     {
-        Console.Error.WriteLine($"[graphics] IRX-GFX-DRAW-R13: REFUSED: {reason}.");
+        if (ShouldReportGraphicsRefusal(ref _vertexFetchContractRefusals, out var count))
+        {
+            Console.Error.WriteLine($"[graphics] IRX-GFX-DRAW-R13: REFUSED: {reason}; observations={count}.");
+        }
 
         return false;
     }

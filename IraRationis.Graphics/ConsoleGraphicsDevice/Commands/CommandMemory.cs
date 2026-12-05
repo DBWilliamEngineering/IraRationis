@@ -106,6 +106,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void PublishMemory(ulong address, ulong value, int bytes)
     {
+        PublishMemoryCore(address, value, bytes);
+        WakeCommandMemoryWaiters(address);
+    }
+
+    private static void PublishMemoryCore(ulong address, ulong value, int bytes)
+    {
         using (BeginTiming(GraphicsStage.FencePublication))
         {
             if (TryPublishFenceAddress(address, value, bytes))
@@ -378,9 +384,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         TraceCommandDependency(CommandDependencyEvent.WaitEntered, queue, list, segmentIndex,
             wait.Address, wait.Reference, wait.Bytes, wait.Comparison);
         var started = Stopwatch.GetTimestamp();
+        var wake = GetCommandMemoryWakeBucket(wait.Address);
 
         for (;;)
         {
+            var version = Volatile.Read(ref wake.Version);
+
             if (!TryReadMemory(wait.Address, wait.Bytes, out var value))
             {
                 Environment.FailFast($"[graphics] Unmapped command memory wait: 0x{wait.Address:X}.");
@@ -402,7 +411,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     $"[graphics] Command memory wait timed out: address=0x{wait.Address:X}, comparison={wait.Comparison}, reference=0x{wait.Reference:X}, current=0x{value:X}. Segmented asynchronous queue scheduling may be required.");
             }
 
-            Thread.Sleep(1);
+            WaitForCommandMemoryPublication(wake, version);
         }
     }
 
@@ -663,6 +672,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void VerifyCommandMemoryAbi()
     {
+        VerifyCommandMemoryWakeContracts();
         ValidateCommandMemoryRegistration();
 
         VerifyPageMappingPlan();

@@ -31,7 +31,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        if (!TryProveTextureTransferBacking(input, output, out var proof, out var reason))
+        if (!TryProveTextureTransferBacking(input, output, out var proof, out var reason,
+                allowPrivateDestination: true) || proof?.DestinationKind == ReservedTransferBacking)
         {
             ReportBlockRegionAdmissionFailure($"backing: {reason}");
 

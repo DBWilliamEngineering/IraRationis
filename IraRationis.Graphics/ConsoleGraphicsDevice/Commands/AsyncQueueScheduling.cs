@@ -292,6 +292,42 @@ public static unsafe partial class ConsoleGraphicsDevice
         return result.Task.GetAwaiter().GetResult();
     }
 
+    // Probe-only barrier. A native fence alone can overtake queued guest work.
+    // Complete this FIFO item only after earlier jobs have retired their leases
+    // and released their references. Never hold QueueScheduleGate while waiting.
+    internal static void AwaitProbeQueueCompletion(nint queue)
+    {
+        if (!IsQueue(queue))
+        {
+            throw new ArgumentException("Invalid probe queue.", nameof(queue));
+        }
+
+        if (!AsyncQueueSchedulingEnabled)
+        {
+            WaitForHostCompletion(Host(queue));
+
+            return;
+        }
+
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        lock (QueueScheduleGate)
+        {
+            EnqueueQueueWorkLocked(queue, () =>
+            {
+                WaitForHostCompletion(Host(queue));
+                completion.SetResult(true);
+            });
+        }
+
+        // A probe may use stack-backed memory packets. Do not unwind its stack
+        // while a queued command can still access that memory.
+        if (!completion.Task.Wait(QueueLeaseTimeoutMilliseconds))
+        {
+            Environment.FailFast("[graphics-probe] Async queue retirement timed out.");
+        }
+    }
+
     // Real two-queue regression: enqueue the consumer first, then the producer
     // on the SAME caller thread. The wait may finish only after the real write.
     // Both final host fences must retire before the probe checks the sentinel.

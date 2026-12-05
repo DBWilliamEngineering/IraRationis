@@ -212,8 +212,9 @@ public static unsafe class DeviceProbe
                 var execute = (delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(queue, 10);
 
                 execute(queue, 1, &list);
+                GraphicsDevice.AwaitProbeQueueCompletion(queue);
 
-                if (marker != 0x5678)
+                if (Volatile.Read(ref marker) != 0x5678)
                 {
                     throw new InvalidOperationException("Segmented command write/wait order failed.");
                 }
@@ -247,6 +248,9 @@ public static unsafe class DeviceProbe
                     Environment.FailFast(
                         "Graphics device probe: fence did not complete; objects may still be in flight.");
                 }
+
+                // A fence event can precede retirement of the scheduler's retained reference.
+                GraphicsDevice.AwaitProbeQueueCompletion(queue);
 
                 GraphicsDevice.VerifyHostClearProbe(clearReadback);
                 GraphicsDevice.VerifyHostClearProbe(linearReadback, 64, 1);

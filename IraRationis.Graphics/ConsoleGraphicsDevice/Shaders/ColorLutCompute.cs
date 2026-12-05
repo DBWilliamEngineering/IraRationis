@@ -35,7 +35,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool RejectColorLutDispatch(string reason)
     {
-        Console.Error.WriteLine($"[graphics] IRX-GFX-COMPUTE-R17: REFUSED: {reason}.");
+        if (ShouldReportGraphicsRefusal(ref _computeContractRefusals, out var count))
+        {
+            Console.Error.WriteLine($"[graphics] IRX-GFX-COMPUTE-R17: REFUSED: {reason}; observations={count}.");
+        }
 
         return false;
     }
@@ -401,8 +404,13 @@ public static unsafe partial class ConsoleGraphicsDevice
                 return true;
             }
 
-            return RejectColorLutDispatch(
-                $"unsupported compute SHA256={metadata.Hash}; groups={coordinateX}x{coordinateY}x{coordinateZ}; flags=0x{flags:X}");
+            if (ShouldReportGraphicsRefusal(ref metadata.Shader.UnsupportedComputeDispatches, out var refused))
+            {
+                Console.Error.WriteLine($"[graphics] IRX-GFX-COMPUTE-R17: REFUSED: unsupported compute SHA256={metadata.Hash}; " +
+                                        $"groups={coordinateX}x{coordinateY}x{coordinateZ}; flags=0x{flags:X}; observations={refused}.");
+            }
+
+            return false;
         }
 
         if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || coordinateX != 5 || coordinateY != 5

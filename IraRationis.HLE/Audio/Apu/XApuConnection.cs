@@ -59,6 +59,7 @@ internal sealed unsafe class XApuConnection : IDisposable
             Closed = true;
 
             PcmSink = null;
+            RuntimePcmPlayback.Detach(this);
 
             foreach (var voice in Voices)
             {

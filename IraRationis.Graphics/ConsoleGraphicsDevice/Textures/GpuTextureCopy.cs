@@ -202,6 +202,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         ReserveGpuWritableBacking(to, footprint.Size, true);
 
+        if (transfer.BackingProof is { } beforeCopy &&
+            !IsTextureTransferBackingCurrent((ResourceObject*)transfer.Source, to, beforeCopy))
+        {
+            Environment.FailFast("[graphics] Texture copy backing changed during destination preparation.");
+        }
+
         if (transfer.BlockCopy is { } block)
         {
             var from = (ResourceObject*)transfer.Source;
@@ -246,6 +252,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             TransitionHostResource(list, source, sourceState, common, sourceSubresource);
 
             utility.SubmitAndWait(queue);
+        }
+
+        if (transfer.BackingProof is { } afterCopy &&
+            !IsTextureTransferBackingCurrent((ResourceObject*)transfer.Source, to, afterCopy))
+        {
+            Environment.FailFast("[graphics] Texture copy backing changed before publication.");
         }
 
         if (diagnosticTransfer)
