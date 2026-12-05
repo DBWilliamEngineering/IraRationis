@@ -24,7 +24,6 @@ internal sealed class IntegerWorkgroupProgram(
     private const int BitsPerMask = sizeof(ulong) * 8;
     private const int ReadProgramCounterOpcode = 0x1F;
     private const int SetProgramCounterOpcode = 0x20;
-    private const int PcArithmeticInstructions = 2;
     private const int WriteLaneOpcode = 0x361;
     private const int VectorOperandBits = 9;
     private const uint VectorOperandMask = (1U << VectorOperandBits) - 1;
@@ -43,16 +42,9 @@ internal sealed class IntegerWorkgroupProgram(
             throw new NotSupportedException("GFX10 integer workgroup dimensions are outside the execution limits.");
         }
 
-        var decoded = Gfx10ControlFlow.Decode(code);
+        var graph = Gfx10BlockGraph.Decode(code);
+        var decoded = graph.Instructions;
         _ = Rdna2EntryPrelude.TrySkip(code, out var preludeBytes);
-        var offsets = GC.AllocateUninitializedArray<int>(code.Length / sizeof(uint));
-        Array.Fill(offsets, -1);
-
-        for (var index = 0; index < decoded.Length; index++)
-        {
-            offsets[decoded[index].Offset / sizeof(uint)] = index;
-        }
-
         var operations = new IntegerWorkgroupInstruction[decoded.Length];
 
         for (var index = 0; index < decoded.Length; index++)
@@ -66,15 +58,13 @@ internal sealed class IntegerWorkgroupProgram(
                 WorkgroupImageDecoder.AddressExtension(instruction, literal), vectorRegisters, out _);
 
             if (operation == None || floatModeRefused || imageFormRefused || !SupportsEncoding(instruction, preludeBytes) ||
-                (operation == ReadProgramCounter && !HasResolvedTrampoline(decoded, index)))
+                (operation == ReadProgramCounter && !graph.IsProvenPcRead(index)))
             {
                 throw new NotSupportedException(
                     $"GFX10 integer workgroup rejects {instruction.Encoding}/{instruction.Opcode:X} at 0x{instruction.Offset:X}.");
             }
 
-            var target = instruction.Flow is Gfx10Flow.Jump or Gfx10Flow.Conditional
-                ? offsets[instruction.Target / sizeof(uint)]
-                : -1;
+            var target = graph.GetBranchTargetInstruction(index);
 
             operations[index] = new IntegerWorkgroupInstruction(operation, instruction, literal, target);
         }
@@ -168,22 +158,6 @@ internal sealed class IntegerWorkgroupProgram(
         {
             ArrayPool<uint>.Shared.Return(scratch);
         }
-    }
-
-    private static bool HasResolvedTrampoline(ReadOnlySpan<Gfx10Instruction> instructions, int readIndex)
-    {
-        // Structural decode proves the adjacent GETPC, low literal, high carry and SETPC
-        // sequence and rejects alternate entries bypassing its arithmetic.
-        var jumpIndex = readIndex + PcArithmeticInstructions + 1;
-
-        return jumpIndex < instructions.Length &&
-               instructions[jumpIndex] is
-               {
-                   Encoding: Gfx10Encoding.Sop1, Opcode: SetProgramCounterOpcode, Flow: Gfx10Flow.Jump
-               } &&
-               instructions[readIndex].Next == instructions[readIndex + 1].Offset &&
-               instructions[readIndex + 1].Next == instructions[readIndex + 2].Offset &&
-               instructions[readIndex + 2].Next == instructions[jumpIndex].Offset;
     }
 
     private static bool SupportsEncoding(Gfx10Instruction instruction, int preludeBytes)

@@ -34,10 +34,10 @@ public static class WaveRegisterCompiler
             throw new NotSupportedException("Wave register kernel: invalid VGPR count");
         }
 
-        var instructions = Gfx10ControlFlow.Decode(code);
+        var graph = Gfx10BlockGraph.Decode(code);
+        var instructions = graph.Instructions;
 
-        if (instructions.Length > MaximumInstructions || !instructions.Any(static instruction =>
-                instruction.Encoding == Gfx10Encoding.Sopp && instruction.Opcode == 1))
+        if (instructions.Length > MaximumInstructions || !graph.HasProgramEnd)
         {
             throw new NotSupportedException("Wave register kernel: instruction budget or no reachable endpgm");
         }
@@ -60,49 +60,56 @@ public static class WaveRegisterCompiler
         source.AppendLine("uint2 vccMask=uint2(0u,0u); uint pc=0; bool done=false;");
         // The register oracle uses a uniform PC. Avoid FXC switch-case lowering with
         // groupshared barriers and scoped temporaries. Exactly one arm runs per step.
-        source.AppendLine($"[loop] for(uint step=0;step<{MaximumSteps};step++) {{");
+        source.AppendLine($"uint step=0u; [loop] while(step<{MaximumSteps}u) {{");
         var firstArm = true;
 
-        foreach (var instruction in instructions)
+        foreach (var block in graph.Blocks)
         {
-            source.AppendLine($"{(firstArm ? "if" : "else if")}(pc=={instruction.Offset}u) {{");
+            var first = block.FirstInstruction;
+            source.AppendLine($"{(firstArm ? "if" : "else if")}(pc=={instructions[first].Offset}u) {{");
             firstArm = false;
+            source.AppendLine($"if({block.InstructionCount}u>{MaximumSteps}u-step) {{ break; }}");
+            source.AppendLine($"step+={block.InstructionCount}u;");
 
-            if (instruction.Offset < preludeBytes && instruction.Encoding == Gfx10Encoding.Vop3
-                                                  && instruction.Opcode == 0x180)
+            for (var index = first; index < first + block.InstructionCount; index++)
             {
-                // The existing IRX entry-prelude contract recognizes this inert instruction.
-                source.AppendLine($"pc={instruction.Next}u;");
-            }
-            else if (LogicalExecLowering.TryEmit(source, instruction, lanes, vgprs))
-            {
-                // The lowerer emitted the complete logical wave operation and next PC.
-            }
-            else
-            {
-                switch (instruction.Encoding)
+                var instruction = instructions[index];
+                source.AppendLine("{");
+
+                if (instruction.Offset < preludeBytes && instruction.Encoding == Gfx10Encoding.Vop3
+                                                      && instruction.Opcode == 0x180)
                 {
-                    case Gfx10Encoding.Vop1 when instruction.Opcode == 2:
-                    case Gfx10Encoding.Vop3 when instruction.Opcode is 0x360 or 0x361:
-                        EmitLaneExchange(source, instruction, vgprs, lanes);
-
-                        break;
-
-                    case Gfx10Encoding.Vop1 or Gfx10Encoding.Vop2:
-                        EmitVector(source, instruction, vgprs);
-
-                        break;
-
-                    case Gfx10Encoding.Vop3:
-                        EmitIntegerVop3(source, instruction, vgprs);
-
-                        break;
-
-                    default:
-                        ScalarFlowCompiler.Emit(source, instruction);
-
-                        break;
+                    source.AppendLine($"pc={instruction.Next}u;");
                 }
+                else if (LogicalExecLowering.TryEmit(source, instruction, lanes, vgprs))
+                {
+                    // The lowerer emitted the complete logical wave operation and next PC.
+                }
+                else
+                {
+                    switch (instruction.Encoding)
+                    {
+                        case Gfx10Encoding.Vop1 when instruction.Opcode == 2:
+                        case Gfx10Encoding.Vop3 when instruction.Opcode is 0x360 or 0x361:
+                            EmitLaneExchange(source, instruction, vgprs, lanes);
+
+                            break;
+                        case Gfx10Encoding.Vop1 or Gfx10Encoding.Vop2:
+                            EmitVector(source, instruction, vgprs);
+
+                            break;
+                        case Gfx10Encoding.Vop3:
+                            EmitIntegerVop3(source, instruction, vgprs);
+
+                            break;
+                        default:
+                            ScalarFlowCompiler.Emit(source, instruction, graph.IsProvenPcRead(index));
+
+                            break;
+                    }
+                }
+
+                source.AppendLine("}");
             }
 
             source.AppendLine("}");

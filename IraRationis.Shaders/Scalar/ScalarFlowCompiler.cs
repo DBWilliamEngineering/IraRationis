@@ -17,7 +17,7 @@ namespace IraRationis.Shaders.Scalar;
 /// </summary>
 public static class ScalarFlowCompiler
 {
-    public const int TranslatorVersion = 3;
+    public const int TranslatorVersion = 5;
     public const int Registers = 102;
     public const int StatusWord = 103;
     public const int StateWords = 104;
@@ -45,15 +45,15 @@ public static class ScalarFlowCompiler
 
     public static string Lower(ReadOnlySpan<byte> code)
     {
-        var instructions = Gfx10ControlFlow.Decode(code);
+        var graph = Gfx10BlockGraph.Decode(code);
+        var instructions = graph.Instructions;
 
         if (instructions.Length > MaximumInstructions)
         {
             throw new NotSupportedException("SALU flow: instruction limit");
         }
 
-        if (!instructions.Any(static instruction =>
-                instruction.Encoding == Gfx10Encoding.Sopp && instruction.Opcode == 1))
+        if (!graph.HasProgramEnd)
         {
             throw new NotSupportedException("SALU flow: no reachable endpgm");
         }
@@ -70,15 +70,24 @@ public static class ScalarFlowCompiler
                             uint scc=Input[{{ScalarConditionWord}}]!=0?1u:0u;
                             uint pc=0;
                             bool done=false;
-                            [loop] for (uint step=0;step<{{MaximumSteps}};step++) {
+                            uint step=0u;
+                            [loop] while (step<{{MaximumSteps}}u) {
                                 switch(pc) {
                             """);
 
-        foreach (var instruction in instructions)
+        foreach (var block in graph.Blocks)
         {
-            source.AppendLine($"case {instruction.Offset}u: {{");
+            var first = block.FirstInstruction;
+            source.AppendLine($"case {instructions[first].Offset}u: {{");
+            source.AppendLine($"if({block.InstructionCount}u>{MaximumSteps}u-step) {{ step={MaximumSteps}u; break; }}");
+            source.AppendLine($"step+={block.InstructionCount}u;");
 
-            Emit(source, instruction);
+            for (var index = first; index < first + block.InstructionCount; index++)
+            {
+                source.AppendLine("{");
+                Emit(source, instructions[index], graph.IsProvenPcRead(index));
+                source.AppendLine("}");
+            }
 
             source.AppendLine("break; }");
         }
@@ -99,9 +108,42 @@ public static class ScalarFlowCompiler
         return source.ToString();
     }
 
-    internal static void Emit(StringBuilder source, Gfx10Instruction instruction)
+    internal static void Emit(StringBuilder source, Gfx10Instruction instruction, bool provenPcRead = false)
     {
         var instructionWord = instruction.Word0;
+
+        if (instruction.Encoding == Gfx10Encoding.Sop1 && instruction.Opcode == 0x1f)
+        {
+            var pair = (instructionWord >> DestinationShift) & DestinationMask;
+
+            if (!provenPcRead || !IsRegisterPair(pair))
+            {
+                throw Unsupported(instruction);
+            }
+
+            // The reference ABI models code addresses as offsets, not host pointers.
+            // Leave SCC untouched; the following low/high arithmetic owns its updates.
+            source.AppendLine($"scalarRegisters[{pair}]={instruction.Next}u; scalarRegisters[{pair + 1}]=0u;");
+            AdvanceProgramCounter(source, instruction);
+
+            return;
+        }
+
+        if (instruction.Encoding == Gfx10Encoding.Sop1 && instruction.Opcode == 0x20)
+        {
+            var pair = instructionWord & OperandSelectorMask;
+
+            if (instruction.Flow != Gfx10Flow.Jump || instruction.Target < 0 || !IsRegisterPair(pair))
+            {
+                throw Unsupported(instruction);
+            }
+
+            // A divergent register value is a failed reference execution. The invalid PC
+            // exits the bounded loop with done=false; no successful output is published.
+            source.AppendLine($"pc=(scalarRegisters[{pair}]=={instruction.Target}u && scalarRegisters[{pair + 1}]==0u)?{instruction.Target}u:0xffffffffu;");
+
+            return;
+        }
 
         switch (instruction.Encoding)
         {
@@ -264,6 +306,27 @@ public static class ScalarFlowCompiler
                 {
                     source.AppendLine("scc=(result.x|result.y)!=0u?1u:0u;");
                 }
+
+                break;
+            }
+
+            case Gfx10Encoding.Sop2 when instruction.Opcode is 0x27 or 0x28:
+            {
+                var leftOperand = Operand(instructionWord & OperandSelectorMask, instruction);
+                var rightOperand = Operand((instructionWord >> SecondOperandShift) & OperandSelectorMask, instruction);
+
+                // Match the CPU workgroup's signed/unsigned bit-field extraction, including
+                // zero width and extraction that extends beyond the source DWORD.
+                source.AppendLine($"uint bitSource={leftOperand}; uint bitControl={rightOperand};");
+                source.AppendLine("uint bitOffset=bitControl&31u; uint bitWidth=min((bitControl>>16)&127u,32u-bitOffset); uint result=0u;");
+                source.AppendLine("if(bitWidth!=0u) { uint bitMask=0xffffffffu>>(32u-bitWidth); result=(bitSource>>bitOffset)&bitMask;");
+
+                if (instruction.Opcode == 0x28)
+                {
+                    source.AppendLine("if((result&(1u<<(bitWidth-1u)))!=0u) { result|=~bitMask; }");
+                }
+
+                source.AppendLine($"}} scalarRegisters[{destinationRegister}]=result; scc=result!=0u?1u:0u;");
 
                 break;
             }

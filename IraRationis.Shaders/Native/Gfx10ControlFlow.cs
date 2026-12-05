@@ -9,7 +9,7 @@ namespace IraRationis.Shaders.Native;
 
 public static class Gfx10ControlFlow
 {
-    public const int DecoderVersion = 3;
+    public const int DecoderVersion = 4;
     private const int MaxCodeBytes = 16 * 1024 * 1024;
     private const int MaxInstructions = 262144;
 
@@ -124,6 +124,27 @@ public static class Gfx10ControlFlow
         instructions.Sort(static (a, b) => a.Offset.CompareTo(b.Offset));
 
         return instructions.ToArray();
+    }
+
+    // Only use with the sorted output of Decode. The decoder already proved that
+    // the adjacent arithmetic defines the SETPC target and excluded alternate entries.
+    // Shared by CPU and shader-reference backends; constant work per instruction.
+    internal static bool IsProvenPcRead(ReadOnlySpan<Gfx10Instruction> instructions, int index)
+    {
+        if ((uint)index >= (uint)instructions.Length || instructions.Length - index < 4)
+        {
+            return false;
+        }
+
+        var read = instructions[index];
+        var low = instructions[index + 1];
+        var high = instructions[index + 2];
+        var jump = instructions[index + 3];
+
+        return read is { Encoding: Gfx10Encoding.Sop1, Opcode: 0x1f } &&
+               jump is { Encoding: Gfx10Encoding.Sop1, Opcode: 0x20, Flow: Gfx10Flow.Jump } &&
+               ((read.Word0 >> 16) & 127U) == (jump.Word0 & 255U) &&
+               read.Next == low.Offset && low.Next == high.Offset && high.Next == jump.Offset;
     }
 
     public static int CountBlocks(ReadOnlySpan<Gfx10Instruction> instructions)
@@ -353,9 +374,10 @@ public static class Gfx10ControlFlow
         return new Gfx10Instruction(offset, bytes, encoding, op, w, second, flow, target);
     }
 
-    // RDNA2 getpc yields the next instruction address. Only accept a complete, adjacent
-    // 64-bit PC-relative arithmetic using the carry or borrow from the low dword. No guessed
-    // targets, no unresolved call/return pairs, and no alternate entry into the sequence.
+    // Prove a complete adjacent 64-bit add/carry or subtract/borrow. Both DWORDs may
+    // use inline integer or literal constants; add operands may be commuted. The
+    // resulting displacement must be small enough to remain inside this executable.
+    // The proof is relocatable: no host or guest absolute address is assumed.
     private static bool TryResolvePcRelativeJump(Gfx10Instruction jump,
         IReadOnlyDictionary<int, Gfx10Instruction> byEnd, int codeBytes, HashSet<int> protectedEntries, out int target)
     {
@@ -367,37 +389,25 @@ public static class Gfx10ControlFlow
             !byEnd.TryGetValue(jump.Offset, out var high) || !byEnd.TryGetValue(high.Offset, out var low) ||
             !byEnd.TryGetValue(low.Offset, out var getpc) ||
             getpc.Encoding != Gfx10Encoding.Sop1 || getpc.Opcode != 0x1f || getpc.Bytes != 4 ||
-            ((getpc.Word0 >> 16) & 127U) != pair || getpc.Flow != Gfx10Flow.Next ||
-            low.Encoding != Gfx10Encoding.Sop2 || low.Bytes != 8 || low.Flow != Gfx10Flow.Next ||
-            ((low.Word0 >> 16) & 127U) != pair || (low.Word0 & 255U) != pair || ((low.Word0 >> 8) & 255U) != 255 ||
-            high.Encoding != Gfx10Encoding.Sop2 || high.Bytes != 4 || high.Flow != Gfx10Flow.Next ||
-            ((high.Word0 >> 16) & 127U) != pair + 1 || (high.Word0 & 255U) != pair + 1)
+            ((getpc.Word0 >> 16) & 127U) != pair || getpc.Flow != Gfx10Flow.Next)
         {
             return false;
         }
 
-        const uint InlineZero = 128;
-        const uint InlineMinusOne = 193;
-        var highSource = (high.Word0 >> 8) & 255U;
-        long delta;
+        var addition = low.Opcode == 0 && high.Opcode == 4;
+        var subtraction = low.Opcode == 1 && high.Opcode == 5;
 
-        if (low.Opcode == 0 && high.Opcode == 4)
+        if ((!addition && !subtraction) ||
+            !TryReadPcArithmeticConstant(low, pair, addition, out var lowConstant) ||
+            !TryReadPcArithmeticConstant(high, pair + 1, addition, out var highConstant))
         {
-            // S_ADD_U32 / S_ADDC_U32: signed 32-bit displacement, sign-extended.
-            delta = unchecked((int)low.Word1);
+            return false;
+        }
 
-            if (highSource != (delta < 0 ? InlineMinusOne : InlineZero))
-            {
-                return false;
-            }
-        }
-        else if (low.Opcode == 1 && high.Opcode == 5 && highSource == InlineZero)
-        {
-            // S_SUB_U32 / S_SUBB_U32: unsigned literal magnitude, full 64-bit borrow.
-            // Widen before negating; 0x80000000 and larger are not positive jumps.
-            delta = -(long)low.Word1;
-        }
-        else
+        var bits = ((ulong)highConstant << 32) | lowConstant;
+        var delta = unchecked((long)(subtraction ? 0UL - bits : bits));
+
+        if (delta < -codeBytes || delta > codeBytes)
         {
             return false;
         }
@@ -415,6 +425,50 @@ public static class Gfx10ControlFlow
         target = (int)destination;
 
         return true;
+    }
+
+    private static bool TryReadPcArithmeticConstant(in Gfx10Instruction instruction, uint register,
+        bool commutative, out uint constant)
+    {
+        constant = 0;
+
+        if (instruction.Encoding != Gfx10Encoding.Sop2 || instruction.Flow != Gfx10Flow.Next ||
+            ((instruction.Word0 >> 16) & 127U) != register)
+        {
+            return false;
+        }
+
+        var first = instruction.Word0 & 255U;
+        var second = (instruction.Word0 >> 8) & 255U;
+        var selector = first == register ? second : commutative && second == register ? first : 0U;
+
+        if (selector == 255 && instruction.Bytes == 8)
+        {
+            constant = instruction.Word1;
+
+            return true;
+        }
+
+        if (instruction.Bytes != 4)
+        {
+            return false;
+        }
+
+        if (selector is >= 128 and <= 192)
+        {
+            constant = selector - 128;
+
+            return true;
+        }
+
+        if (selector is >= 193 and <= 208)
+        {
+            constant = unchecked(0U - (selector - 192));
+
+            return true;
+        }
+
+        return false;
     }
 
     private static uint ReadWord(ReadOnlySpan<byte> code, int offset)

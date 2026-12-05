@@ -43,8 +43,67 @@ internal static class NativeComputeGraphContracts
         Reject([0xBF800000]);
 
         VerifyLongBranches();
+        VerifyTypedTerminators();
+        VerifyConstantPcArithmetic();
+        VerifyBlockLowering();
 
         Console.WriteLine("Native compute graph contracts passed (structural only).");
+    }
+
+    private static void VerifyTypedTerminators()
+    {
+        var duplicate = Decode([0xBF840000, 0xBF810000]);
+        Require(duplicate.Terminators[0] == new Gfx10Terminator(Gfx10TerminatorKind.Conditional, 0, 1, 1) &&
+                duplicate.EdgeCount == 1 && duplicate.GetBranchTargetInstruction(0) == 1 &&
+                duplicate.GetInstructionBlock(1) == 1 && duplicate.HasProgramEnd,
+            "logical conditional edges retain both roles");
+
+        var direct = Decode([0xBF820001, 0xBF9F0000, 0xBF810000]);
+        Require(direct.Terminators[0] == new Gfx10Terminator(Gfx10TerminatorKind.DirectJump, 0, -1, 1) &&
+                direct.Terminators[1].Kind == Gfx10TerminatorKind.End,
+            "direct and terminal edges");
+
+        var fallthrough = Decode([0xBF840001, 0xBF800000, 0xBF810000]);
+        Require(fallthrough.Terminators[1] == new Gfx10Terminator(Gfx10TerminatorKind.Fallthrough, 1, 2, -1),
+            "fallthrough into a separately targeted block");
+    }
+
+    private static void VerifyConstantPcArithmetic()
+    {
+        // GETPC returns 4. Add 12 using inline integer, then carry into high DWORD.
+        uint[] inline = [0xBE841F00, 0x80048C04, 0x82058005, 0xBE802004, 0xBF810000];
+        var graph = Decode(inline);
+        Require(graph.Terminators[0] == new Gfx10Terminator(Gfx10TerminatorKind.ResolvedIndirectJump, 3, -1, 1) &&
+                graph.IsProvenPcRead(0) && graph.GetBranchTargetInstruction(3) == 4 &&
+                graph.Instructions[3].Target == 16, "inline displacement proof");
+
+        inline[1] = 0x8004048C;
+        inline[2] = 0x82050580;
+        Require(Decode(inline).Instructions[3].Target == 16, "commuted low and high addition");
+
+        uint[] highLiteral = [0xBE841F00, 0x80049004, 0x8205FF05, 0, 0xBE802004, 0xBF810000];
+        Require(Decode(highLiteral).Instructions[3].Target == 20, "high DWORD literal");
+        highLiteral[3] = 1;
+        RejectLongBranch(highLiteral);
+
+        // A register-valued displacement cannot be proven from the adjacent sequence.
+        inline[1] = 0x80040604;
+        RejectLongBranch(inline);
+        RejectLongBranch([0xBE802004, 0xBF810000]);
+    }
+
+    private static void VerifyBlockLowering()
+    {
+        uint[] words = [0xBE841F00, 0x80048C04, 0x82058005, 0xBE802004, 0xBF810000];
+        var code = MemoryMarshal.AsBytes(words.AsSpan());
+        var scalar = IraRationis.Shaders.Scalar.ScalarFlowCompiler.Lower(code);
+        var wave = WaveRegisterCompiler.Lower(code, true, 2);
+        Require(scalar.Contains("case 0u:", StringComparison.Ordinal) &&
+                !scalar.Contains("case 4u:", StringComparison.Ordinal) &&
+                scalar.Contains("step+=4u;", StringComparison.Ordinal) &&
+                wave.Contains("step+=4u;", StringComparison.Ordinal) &&
+                !wave.Contains("(pc==4u)", StringComparison.Ordinal),
+            "scalar and wave lowering dispatch by basic block");
     }
 
     private static void VerifyLongBranches()

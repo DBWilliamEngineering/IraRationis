@@ -36,6 +36,56 @@ internal static class WorkgroupProgramCounterContracts
         VerifyForwardAddition();
         VerifyBackwardBranches();
         VerifyRefusals();
+        VerifyShaderReferenceLowering();
+    }
+
+    private static void VerifyShaderReferenceLowering()
+    {
+        // Authored, resource-free trampoline. The target is the second END, at byte 24.
+        uint[] words = [ReadPcPair, AddLiteralToPcLow, 20, AddCarryToPcHigh,
+            JumpFromPcPair, EndProgram, EndProgram];
+        var code = MemoryMarshal.AsBytes(words.AsSpan());
+        var scalar = IraRationis.Shaders.Scalar.ScalarFlowCompiler.Lower(code);
+        var wave = IraRationis.Shaders.Native.WaveRegisterCompiler.Lower(code, true, VectorRegisters);
+        const string read = "scalarRegisters[12]=4u; scalarRegisters[13]=0u;";
+        const string branch = "scalarRegisters[12]==24u && scalarRegisters[13]==0u";
+
+        if (!scalar.Contains(read, StringComparison.Ordinal) || !scalar.Contains(branch, StringComparison.Ordinal) ||
+            !wave.Contains(read, StringComparison.Ordinal) || !wave.Contains(branch, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Proven PC-relative branch did not lower in both shader reference backends.");
+        }
+
+        uint[] invalid = [ReadPcPair, EndProgram];
+        VerifyShaderReferenceRefusal(invalid, false);
+        VerifyShaderReferenceRefusal(invalid, true);
+
+        // S_BFE_U32 and S_BFE_I32 use different extension rules but the same bounds.
+        uint[] extract = [0x938C8000U, 0x940C8000U, EndProgram];
+        var extracted = IraRationis.Shaders.Scalar.ScalarFlowCompiler.Lower(MemoryMarshal.AsBytes(extract.AsSpan()));
+
+        if (!extracted.Contains("uint bitWidth=min", StringComparison.Ordinal) ||
+            !extracted.Contains("result|=~bitMask", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Bounded scalar bit-field extraction was not emitted.");
+        }
+    }
+
+    private static void VerifyShaderReferenceRefusal(uint[] words, bool wave)
+    {
+        try
+        {
+            var code = MemoryMarshal.AsBytes(words.AsSpan());
+            _ = wave
+                ? IraRationis.Shaders.Native.WaveRegisterCompiler.Lower(code, true, VectorRegisters)
+                : IraRationis.Shaders.Scalar.ScalarFlowCompiler.Lower(code);
+        }
+        catch (NotSupportedException)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException("Unproven code address was admitted by a shader reference backend.");
     }
 
     private static void VerifyForwardAddition()

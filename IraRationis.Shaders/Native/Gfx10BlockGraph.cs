@@ -10,7 +10,20 @@ namespace IraRationis.Shaders.Native;
 public readonly record struct Gfx10BasicBlock(int FirstInstruction, int InstructionCount, int FirstSuccessor,
     int SecondSuccessor);
 
-/// <summary>Structural control flow only. No instruction semantics, resource authority or execution admission.</summary>
+public enum Gfx10TerminatorKind : byte
+{
+    Fallthrough,
+    DirectJump,
+    Conditional,
+    ResolvedIndirectJump,
+    End
+}
+
+/// <summary>Logical edges retain their roles even when both conditional outcomes share a successor.</summary>
+public readonly record struct Gfx10Terminator(Gfx10TerminatorKind Kind, int InstructionIndex,
+    int FallthroughBlock, int TargetBlock);
+
+/// <summary>Verified instruction boundaries and control-flow topology, not resource authority or execution admission.</summary>
 public sealed class Gfx10BlockGraph
 {
     private readonly Gfx10Instruction[] _instructions;
@@ -18,15 +31,23 @@ public sealed class Gfx10BlockGraph
     private readonly int[] _predecessorOffsets;
     private readonly int[] _predecessors;
     private readonly int[] _reversePostOrder;
+    private readonly int[] _blockOfInstruction;
+    private readonly int[] _branchTargets;
+    private readonly Gfx10Terminator[] _terminators;
 
     private Gfx10BlockGraph(Gfx10Instruction[] instructions, Gfx10BasicBlock[] blocks,
-        int[] predecessorOffsets, int[] predecessors, int[] reversePostOrder)
+        int[] predecessorOffsets, int[] predecessors, int[] reversePostOrder,
+        int[] blockOfInstruction, int[] branchTargets, Gfx10Terminator[] terminators, bool hasProgramEnd)
     {
         _instructions = instructions;
         _blocks = blocks;
         _predecessorOffsets = predecessorOffsets;
         _predecessors = predecessors;
         _reversePostOrder = reversePostOrder;
+        _blockOfInstruction = blockOfInstruction;
+        _branchTargets = branchTargets;
+        _terminators = terminators;
+        HasProgramEnd = hasProgramEnd;
     }
 
     public ReadOnlySpan<Gfx10Instruction> Instructions
@@ -43,6 +64,31 @@ public sealed class Gfx10BlockGraph
         {
             return _blocks;
         }
+    }
+
+    public bool HasProgramEnd { get; }
+
+    public ReadOnlySpan<Gfx10Terminator> Terminators
+    {
+        get
+        {
+            return _terminators;
+        }
+    }
+
+    public int GetInstructionBlock(int instructionIndex)
+    {
+        return _blockOfInstruction[instructionIndex];
+    }
+
+    public int GetBranchTargetInstruction(int instructionIndex)
+    {
+        return _branchTargets[instructionIndex];
+    }
+
+    public bool IsProvenPcRead(int instructionIndex)
+    {
+        return Gfx10ControlFlow.IsProvenPcRead(_instructions, instructionIndex);
     }
 
     public int EdgeCount
@@ -107,18 +153,31 @@ public sealed class Gfx10BlockGraph
             }
         }
 
-        foreach (var instruction in instructions)
+        var branchTargets = new int[count];
+        Array.Fill(branchTargets, -1);
+        var hasProgramEnd = false;
+
+        for (var index = 0; index < count; index++)
         {
+            var instruction = instructions[index];
+
             switch (instruction.Flow)
             {
                 case Gfx10Flow.Jump:
-                case Gfx10Flow.Conditional:
-                    leaders[FindInstruction(byOffset, instruction.Target)] = true;
-
-                    if (instruction.Flow == Gfx10Flow.Conditional)
+                    if (instruction.Encoding == Gfx10Encoding.Sop1 &&
+                        (index < 3 || !Gfx10ControlFlow.IsProvenPcRead(instructions, index - 3)))
                     {
-                        leaders[FindInstruction(byOffset, instruction.Next)] = true;
+                        throw new InvalidDataException("GFX10 graph indirect jump has no PC proof.");
                     }
+
+                    branchTargets[index] = FindInstruction(byOffset, instruction.Target);
+                    leaders[branchTargets[index]] = true;
+
+                    break;
+                case Gfx10Flow.Conditional:
+                    branchTargets[index] = FindInstruction(byOffset, instruction.Target);
+                    leaders[branchTargets[index]] = true;
+                    leaders[FindInstruction(byOffset, instruction.Next)] = true;
 
                     break;
                 case Gfx10Flow.Next:
@@ -126,15 +185,13 @@ public sealed class Gfx10BlockGraph
 
                     break;
                 case Gfx10Flow.End:
+                    hasProgramEnd |= instruction.Encoding == Gfx10Encoding.Sopp && instruction.Opcode == 1;
+
                     break;
-
                 case Gfx10Flow.Indirect:
-                    throw new NotSupportedException(
-                        $"Unresolved indirect GFX10 control flow " +
-                        $"at 0x{instruction.Offset:X}.");
-
+                    throw new NotSupportedException($"Unproven indirect instruction at 0x{instruction.Offset:X}.");
                 default:
-                    throw new NotSupportedException("Unresolved control-flow edge in GFX10 graph.");
+                    throw new NotSupportedException("Unknown GFX10 instruction flow.");
             }
         }
 
@@ -153,33 +210,54 @@ public sealed class Gfx10BlockGraph
 
         var blocks = new Gfx10BasicBlock[starts.Count];
         var predecessorOffsets = new int[blocks.Length + 1];
+        var terminators = new Gfx10Terminator[blocks.Length];
 
         for (var block = 0; block < blocks.Length; block++)
         {
             var first = starts[block];
             var end = block + 1 == blocks.Length ? count : starts[block + 1];
-            var tail = instructions[end - 1];
+            var tailIndex = end - 1;
+            var tail = instructions[tailIndex];
             var successor = -1;
             var alternative = -1;
+            var fallthrough = -1;
+            var taken = -1;
+            Gfx10TerminatorKind kind;
 
-            if (tail.Flow is Gfx10Flow.Next or Gfx10Flow.Conditional)
+            switch (tail.Flow)
             {
-                successor = BlockAt(tail.Next);
+                case Gfx10Flow.Next:
+                    kind = Gfx10TerminatorKind.Fallthrough;
+                    fallthrough = BlockAt(tail.Next);
+                    successor = fallthrough;
+
+                    break;
+                case Gfx10Flow.Jump:
+                    kind = tail.Encoding == Gfx10Encoding.Sop1
+                        ? Gfx10TerminatorKind.ResolvedIndirectJump : Gfx10TerminatorKind.DirectJump;
+                    taken = blockOfInstruction[branchTargets[tailIndex]];
+                    successor = taken;
+
+                    break;
+                case Gfx10Flow.Conditional:
+                    kind = Gfx10TerminatorKind.Conditional;
+                    fallthrough = BlockAt(tail.Next);
+                    taken = blockOfInstruction[branchTargets[tailIndex]];
+                    successor = fallthrough;
+                    alternative = taken == successor ? -1 : taken;
+
+                    break;
+                case Gfx10Flow.End:
+                    kind = Gfx10TerminatorKind.End;
+
+                    break;
+                case Gfx10Flow.Indirect:
+                    throw new NotSupportedException($"Unproven indirect block tail at 0x{tail.Offset:X}.");
+                default:
+                    throw new NotSupportedException("Unknown GFX10 block terminator.");
             }
 
-            if (tail.Flow == Gfx10Flow.Jump)
-            {
-                successor = BlockAt(tail.Target);
-            }
-            else if (tail.Flow == Gfx10Flow.Conditional)
-            {
-                var taken = BlockAt(tail.Target);
-
-                if (taken != successor)
-                {
-                    alternative = taken;
-                }
-            }
+            terminators[block] = new Gfx10Terminator(kind, tailIndex, fallthrough, taken);
 
             blocks[block] = new Gfx10BasicBlock(first, end - first, successor, alternative);
 
@@ -218,7 +296,7 @@ public sealed class Gfx10BlockGraph
         }
 
         return new Gfx10BlockGraph(instructions, blocks, predecessorOffsets, predecessors,
-            BuildReversePostOrder(blocks));
+            BuildReversePostOrder(blocks), blockOfInstruction, branchTargets, terminators, hasProgramEnd);
 
         int BlockAt(int offset)
         {
