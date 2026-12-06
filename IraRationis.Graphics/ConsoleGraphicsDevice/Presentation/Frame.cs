@@ -10,11 +10,31 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
+    // Guest frame event ABI and host clock policy. Event kinds above the
+    // last supported kind retain the existing clamping behavior.
+    private const uint FrameOriginEventKind = 0;
+    private const uint FrameLastEventKind = 2;
+    private const int FrameEventKindCount = 3;
+    private const uint FrameTokenOnTimeoutFlag = 2;
+    private const int FrameWaitSucceeded = 0;
+    private const int FrameWaitTimedOut = 1;
+    private const uint DefaultFrameIntervalMicroseconds = 16_667;
+    private const double FrameMicrosecondsPerSecond = 1_000_000.0;
+    private const double FrameMillisecondsPerSecond = 1000.0;
+    private const int FrameInitialWaitObservations = 4;
+    private const int FrameSleepThresholdMilliseconds = 2;
+    private const int FrameSpinTailMilliseconds = 1;
+    private const int FrameSpinIterations = 32;
+    private const int SetFrameIntervalSlot = 78;
+    private const int ScheduleFrameEventSlot = 79;
+    private const int WaitFrameEventSlot = 80;
+    private const int FrameStatisticsSlot = 81;
+
     private static readonly Lock FrameGate = new();
     private static readonly Lock[] FrameEventGates = [new(), new(), new()];
-    private static readonly long[] LastFrameTicks = new long[3];
+    private static readonly long[] LastFrameTicks = new long[FrameEventKindCount];
     private static long _frameStart = Stopwatch.GetTimestamp();
-    private static long _frameInterval = IntervalTicks(16_667);
+    private static long _frameInterval = IntervalTicks(DefaultFrameIntervalMicroseconds);
     private static long _firstFrameTick;
     private static long _frameToken;
     private static int _reportedEventOffsets;
@@ -22,13 +42,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static long IntervalTicks(uint microseconds)
     {
-        return Math.Max(1L, (long)Math.Round(microseconds * (Stopwatch.Frequency / 1_000_000.0)));
+        return Math.Max(1L, (long)Math.Round(microseconds * (Stopwatch.Frequency / FrameMicrosecondsPerSecond)));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int SetFrameInterval(nint self, nint output, uint length, uint period, uint flags)
     {
-        var interval = length == 0 ? 16_667U : length;
+        var interval = length == 0 ? DefaultFrameIntervalMicroseconds : length;
 
         lock (FrameGate)
         {
@@ -40,7 +60,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         Console.Error.WriteLine(
-            $"[graphics] Frame interval {interval} us ({1_000_000.0 / interval:F2} Hz), period={period}, flags=0x{flags:X}.");
+            $"[graphics] Frame interval {interval} us ({FrameMicrosecondsPerSecond / interval:F2} Hz), period={period}, flags=0x{flags:X}.");
 
         return 0;
     }
@@ -65,8 +85,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         using var timing = BeginTiming(GraphicsStage.FrameEvent);
 
-        var index = (int)Math.Min(kind, 2U);
-        var timeout = timeoutMs * (Stopwatch.Frequency / 1000.0);
+        var index = (int)Math.Min(kind, FrameLastEventKind);
+        var timeout = timeoutMs * (Stopwatch.Frequency / FrameMillisecondsPerSecond);
         var lockStarted = Stopwatch.GetTimestamp();
 
         lock (FrameEventGates[index])
@@ -114,7 +134,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
             }
 
-            if (kind == 0 && (!timedOut || (flags & 2) != 0))
+            if (kind == FrameOriginEventKind && (!timedOut || (flags & FrameTokenOnTimeoutFlag) != 0))
             {
                 var frame = (ulong)Interlocked.Increment(ref _frameToken);
 
@@ -126,23 +146,23 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (!EnableTiming)
             {
-                return timedOut ? 1 : 0;
+                return timedOut ? FrameWaitTimedOut : FrameWaitSucceeded;
             }
 
             var observation = Interlocked.Increment(ref _frameWaits);
 
-            if (observation > 4 && (observation & (observation - 1)) != 0)
+            if (observation > FrameInitialWaitObservations && (observation & (observation - 1)) != 0)
             {
-                return timedOut ? 1 : 0;
+                return timedOut ? FrameWaitTimedOut : FrameWaitSucceeded;
             }
 
             var actualMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            var requestedMs = sleepTicks * 1000.0 / Stopwatch.Frequency;
+            var requestedMs = sleepTicks * FrameMillisecondsPerSecond / Stopwatch.Frequency;
 
             LogPerformance(FormattableString.Invariant(
                 $"[performance] IRX-R26-FRAME: observation={observation}; kind={kind}; timeoutMs={timeoutMs}; flags=0x{flags:X}; requestedSleepMs={requestedMs:F3}; elapsedMs={actualMs:F3}; timedOut={timedOut}."));
 
-            return timedOut ? 1 : 0;
+            return timedOut ? FrameWaitTimedOut : FrameWaitSucceeded;
         }
     }
 
@@ -164,16 +184,16 @@ public static unsafe partial class ConsoleGraphicsDevice
                 return;
             }
 
-            var milliseconds = remaining * (1000.0 / Stopwatch.Frequency);
+            var milliseconds = remaining * (FrameMillisecondsPerSecond / Stopwatch.Frequency);
 
-            if (milliseconds >= 2)
+            if (milliseconds >= FrameSleepThresholdMilliseconds)
             {
-                Thread.Sleep((int)Math.Min(int.MaxValue, Math.Floor(milliseconds - 1)));
+                Thread.Sleep((int)Math.Min(int.MaxValue, Math.Floor(milliseconds - FrameSpinTailMilliseconds)));
             }
             else
             {
                 // Only the final short interval is spun; no CPU-wide busy wait.
-                Thread.SpinWait(32);
+                Thread.SpinWait(FrameSpinIterations);
             }
         }
     }
@@ -194,12 +214,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void RegisterFrameMethods(nint* table)
     {
-        table[78] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, int>)&SetFrameInterval;
+        table[SetFrameIntervalSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, int>)&SetFrameInterval;
 
-        table[79] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, nint, uint, int>)&ScheduleFrameEvent;
+        table[ScheduleFrameEventSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, nint, uint, int>)&ScheduleFrameEvent;
 
-        table[80] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, nint, uint, ulong*, int>)&WaitFrameEvent;
+        table[WaitFrameEventSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, nint, uint, ulong*, int>)&WaitFrameEvent;
 
-        table[81] = (nint)(delegate* unmanaged[Stdcall]<nint, ulong, uint, uint*, nint, int>)&FrameStatistics;
+        table[FrameStatisticsSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, ulong, uint, uint*, nint, int>)&FrameStatistics;
     }
 }

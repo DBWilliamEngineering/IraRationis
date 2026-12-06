@@ -9,6 +9,18 @@ namespace IraRationis.Media.Audio;
 /// <summary>Owns a single bounded PCM16 submission and exposes its device position.</summary>
 internal sealed unsafe partial class WindowsPcmClock : IDisposable
 {
+    private const int SupportedSampleRate = 48_000;
+    private const int SupportedChannels = 2;
+    private const int MaximumClipSeconds = 30;
+    private const ushort WaveFormatPcm = 1;
+    private const ushort PcmBitsPerSample = 16;
+    private const int PcmBytesPerSample = sizeof(short);
+    private const uint WaveMapper = uint.MaxValue;
+    private const uint WaveHeaderDoneFlag = 1;
+    private const uint MultimediaTimeMilliseconds = 1;
+    private const uint MultimediaTimeSamples = 2;
+    private const uint MultimediaTimeBytes = 4;
+    private const double MillisecondsPerSecond = 1000.0;
     private readonly int _channels;
     private readonly int _frames;
     private readonly int _rate;
@@ -25,8 +37,8 @@ internal sealed unsafe partial class WindowsPcmClock : IDisposable
     {
         ArgumentNullException.ThrowIfNull(pcm);
 
-        if (sampleRate != 48000 || channels != 2 || pcm.Length == 0 ||
-            pcm.Length % channels != 0 || pcm.Length > sampleRate * channels * 30)
+        if (sampleRate != SupportedSampleRate || channels != SupportedChannels || pcm.Length == 0 ||
+            pcm.Length % channels != 0 || pcm.Length > sampleRate * channels * MaximumClipSeconds)
         {
             throw new ArgumentException("Invalid bounded PCM16 input.", nameof(pcm));
         }
@@ -39,21 +51,21 @@ internal sealed unsafe partial class WindowsPcmClock : IDisposable
 
         var format = new WaveFormat
         {
-            Tag = 1,
+            Tag = WaveFormatPcm,
             Channels = (ushort)_channels,
             SamplesPerSecond = (uint)_rate,
-            BlockAlign = (ushort)(_channels * 2),
-            BitsPerSample = 16,
-            AverageBytesPerSecond = (uint)(_rate * _channels * 2)
+            BlockAlign = (ushort)(_channels * PcmBytesPerSample),
+            BitsPerSample = PcmBitsPerSample,
+            AverageBytesPerSecond = (uint)(_rate * _channels * PcmBytesPerSample)
         };
 
         try
         {
-            var result = WaveOutOpen(out _device, uint.MaxValue, &format, 0, 0, 0);
+            var result = WaveOutOpen(out _device, WaveMapper, &format, 0, 0, 0);
 
             Check(result, "waveOutOpen");
 
-            _samples = (short*)NativeMemory.Alloc((nuint)pcm.Length, 2);
+            _samples = (short*)NativeMemory.Alloc((nuint)pcm.Length, PcmBytesPerSample);
 
             _header = (WaveHeader*)NativeMemory.AllocZeroed((nuint)sizeof(WaveHeader));
 
@@ -61,7 +73,7 @@ internal sealed unsafe partial class WindowsPcmClock : IDisposable
 
             _header->Data = (nint)_samples;
 
-            _header->Length = (uint)(pcm.Length * 2);
+            _header->Length = (uint)(pcm.Length * PcmBytesPerSample);
 
             Check(WaveOutPrepareHeader(_device, _header, (uint)sizeof(WaveHeader)), "waveOutPrepareHeader");
 
@@ -79,7 +91,7 @@ internal sealed unsafe partial class WindowsPcmClock : IDisposable
     {
         get
         {
-            return (Volatile.Read(ref _header->Flags) & 1U) != 0;
+            return (Volatile.Read(ref _header->Flags) & WaveHeaderDoneFlag) != 0;
         }
     }
 
@@ -87,15 +99,15 @@ internal sealed unsafe partial class WindowsPcmClock : IDisposable
     {
         get
         {
-            var time = new WindowsPcmClockMultimediaTime { Type = 2 }; // TIME_SAMPLES
+            var time = new WindowsPcmClockMultimediaTime { Type = MultimediaTimeSamples }; // TIME_SAMPLES
             Check(WaveOutGetPosition(_device, &time, (uint)sizeof(WindowsPcmClockMultimediaTime)),
                 "waveOutGetPosition");
 
             var seconds = time.Type switch
             {
-                1 => time.Value / 1000.0, // TIME_MS
-                2 => time.Value / (double)_rate,
-                4 => time.Value / (double)(_rate * _channels * 2), // TIME_BYTES
+                MultimediaTimeMilliseconds => time.Value / MillisecondsPerSecond, // TIME_MS
+                MultimediaTimeSamples => time.Value / (double)_rate,
+                MultimediaTimeBytes => time.Value / (double)(_rate * _channels * PcmBytesPerSample), // TIME_BYTES
                 _ => throw new InvalidOperationException($"Unsupported audio clock format {time.Type}.")
             };
 

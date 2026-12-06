@@ -14,10 +14,23 @@ public sealed record RuntimeConfig(
     IReadOnlyList<string> TestTitles,
     string? Source)
 {
+    // Public configuration names and compatibility defaults; keep their values stable.
+    private const string ConfigPathKey = "CONFIG";
+    private const string GameDirectoryKey = "GAME_DIR";
+    private const string CacheDirectoryKey = "CACHE_DIR";
+    private const string DataDirectoryKey = "DATA_DIR";
+    private const string TestTitlesKey = "TEST_TITLES";
+    private const string DefaultConfigFileName = "victory.toml";
+    private const string ApplicationDataDirectoryName = "IraRationis";
+    private const string DefaultCacheDirectoryName = "cache";
+    private const string DefaultDataDirectoryName = "data";
+    private const string ConfigurationEnvironmentPrefix = "IRX_";
+    private const string LegacyEnvironmentPrefix = "VICTORY_";
+
     public static RuntimeConfig Load()
     {
-        var explicitPath = GetEnvironment("CONFIG");
-        var path = explicitPath ?? "victory.toml";
+        var explicitPath = GetEnvironment(ConfigPathKey);
+        var path = explicitPath ?? DefaultConfigFileName;
         var source = File.Exists(path) ? path : null;
 
         if (source is null && explicitPath is not null)
@@ -36,14 +49,14 @@ public sealed record RuntimeConfig(
     public static RuntimeConfig Resolve(ConfigPaths paths, string? source, Func<string, string?> environment)
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var root = Path.Combine(local, "IraRationis");
-        var testTitles = NonEmpty(environment("TEST_TITLES"));
+        var root = Path.Combine(local, ApplicationDataDirectoryName);
+        var testTitles = NonEmpty(environment(TestTitlesKey));
         var titles = testTitles?.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) ?? paths.TestTitles;
 
         return new RuntimeConfig(
-            NonEmpty(environment("GAME_DIR")) ?? paths.GameDirectory,
-            NonEmpty(environment("CACHE_DIR")) ?? paths.CacheDirectory ?? Path.Combine(root, "cache"),
-            NonEmpty(environment("DATA_DIR")) ?? paths.DataDirectory ?? Path.Combine(root, "data"),
+            NonEmpty(environment(GameDirectoryKey)) ?? paths.GameDirectory,
+            NonEmpty(environment(CacheDirectoryKey)) ?? paths.CacheDirectory ?? Path.Combine(root, DefaultCacheDirectoryName),
+            NonEmpty(environment(DataDirectoryKey)) ?? paths.DataDirectory ?? Path.Combine(root, DefaultDataDirectoryName),
             titles,
             source);
     }
@@ -74,8 +87,8 @@ public sealed record RuntimeConfig(
 
     private static string? GetEnvironment(string key)
     {
-        return NonEmpty(Environment.GetEnvironmentVariable($"IRX_{key}"))
-               ?? NonEmpty(Environment.GetEnvironmentVariable($"VICTORY_{key}"));
+        return NonEmpty(Environment.GetEnvironmentVariable($"{ConfigurationEnvironmentPrefix}{key}"))
+               ?? NonEmpty(Environment.GetEnvironmentVariable($"{LegacyEnvironmentPrefix}{key}"));
     }
 
     private static string? NonEmpty(string? value)

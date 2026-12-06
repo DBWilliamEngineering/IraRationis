@@ -231,12 +231,6 @@ internal static unsafe class InteropTests
     {
         var registry = new HleRegistry([AcpHalModule.Create()]);
 
-        nuint Export(string name)
-        {
-            return registry.Lookup("AcpHal.dll", name)
-                   ?? throw new InvalidOperationException($"Missing AcpHal export {name}.");
-        }
-
         var create = (delegate* unmanaged[Stdcall]<nint*, int>)Export("AcpHalCreate");
         var allocate = (delegate* unmanaged[Stdcall]<void**, uint*, uint, uint, uint, int>)Export("ApuAlloc");
         var free = (delegate* unmanaged[Stdcall]<void*, void>)Export("ApuFree");
@@ -319,17 +313,19 @@ internal static unsafe class InteropTests
 
         Console.WriteLine(
             "[audio-probe] ACP control ABI, lifecycle, bounded FIFO, notification bounds and unsupported command rejection passed.");
+
+        return;
+
+        nuint Export(string name)
+        {
+            return registry.Lookup("AcpHal.dll", name)
+                   ?? throw new InvalidOperationException($"Missing AcpHal export {name}.");
+        }
     }
 
     private static void TestXApu()
     {
         var registry = new HleRegistry([XApuModule.Create()]);
-
-        nuint Export(string name)
-        {
-            return registry.Lookup("xapu.dll", name)
-                   ?? throw new InvalidOperationException($"Missing XApu export {name}.");
-        }
 
         var connect = (delegate* unmanaged[Stdcall]<uint*, nint*, nint*, int>)Export("XApuConnect");
         var disconnect = (delegate* unmanaged[Stdcall]<nint, int>)Export("XApuDisconnect");
@@ -342,9 +338,10 @@ internal static unsafe class InteropTests
 
         Require(connect(null, output, &handle) < 0 && handle == 0, "XApu null connect");
 
-        input[0] = 2;
+        input[0] = uint.MaxValue;
 
-        Require(connect(input, output, &handle) == unchecked((int)0x80004001) && handle == 0,
+        Require(connect(input, output, &handle) ==
+            unchecked((int)0x80004001) && handle == 0,
             "XApu unsupported processing");
 
         input[0] = 1;
@@ -480,6 +477,14 @@ internal static unsafe class InteropTests
 
         Console.WriteLine(
             "[audio-probe] XApu ABI, bounded results, shared memory, guest 48 kHz, pre-skip and non-silent Opus PCM passed.");
+
+        return;
+
+        nuint Export(string name)
+        {
+            return registry.Lookup("xapu.dll", name)
+                   ?? throw new InvalidOperationException($"Missing XApu export {name}.");
+        }
     }
 
     private static void Require(bool condition, string message)

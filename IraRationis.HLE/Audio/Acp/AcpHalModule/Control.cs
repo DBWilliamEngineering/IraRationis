@@ -13,6 +13,21 @@ public static unsafe partial class AcpHalModule
     private const int NotImplemented = unchecked((int)0x80004001);
     private const uint RegisterMessages = 2;
     private const uint UnregisterMessages = 3;
+    // Known command identifiers; these XMA commands remain unsupported.
+    private const uint EnableXmaCommand = 5;
+    private const uint EnableXmaBatchCommand = 6;
+    private const uint DisableXmaCommand = 7;
+    private const uint DisableXmaBatchCommand = 8;
+    private const uint AdvanceXmaReadCommand = 18;
+    private const int AcpMessageAbiBytes = 28;
+    private const int AcpControlTableSlots = 6;
+    private const int AcpConnectSlot = 0;
+    private const int AcpDisconnectSlot = 1;
+    private const int AcpSubmitSlot = 2;
+    private const int AcpPopMessageSlot = 3;
+    private const int AcpCountMessagesSlot = 4;
+    private const int AcpReleaseSlot = 5;
+    private const uint AcpNotificationCompleteValue = 1;
     internal const uint CommandCompleted = 0x10;
     private const uint Disconnected = 0x80;
     private const uint MaxMessageCapacity = 1_048_576;
@@ -24,25 +39,25 @@ public static unsafe partial class AcpHalModule
 
     private static nint CreateAcpTable()
     {
-        if (sizeof(AcpHalAcpMessage) != 28)
+        if (sizeof(AcpHalAcpMessage) != AcpMessageAbiBytes)
         {
             throw new InvalidOperationException("ACP message ABI layout mismatch.");
         }
 
         // Process-lifetime immutable native table; objects own only one pointer.
-        var table = (nint*)NativeMemory.Alloc(6, (nuint)sizeof(nint));
+        var table = (nint*)NativeMemory.Alloc(AcpControlTableSlots, (nuint)sizeof(nint));
 
-        table[0] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, int>)&ConnectAcp;
+        table[AcpConnectSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, int>)&ConnectAcp;
 
-        table[1] = (nint)(delegate* unmanaged[Stdcall]<nint, int>)&DisconnectAcp;
+        table[AcpDisconnectSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, int>)&DisconnectAcp;
 
-        table[2] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, uint, void*, uint, int>)&SubmitAcp;
+        table[AcpSubmitSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, uint, void*, uint, int>)&SubmitAcp;
 
-        table[3] = (nint)(delegate* unmanaged[Stdcall]<nint, AcpHalAcpMessage*, byte>)&PopAcpMessage;
+        table[AcpPopMessageSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, AcpHalAcpMessage*, byte>)&PopAcpMessage;
 
-        table[4] = (nint)(delegate* unmanaged[Stdcall]<nint, uint>)&CountAcpMessages;
+        table[AcpCountMessagesSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, uint>)&CountAcpMessages;
 
-        table[5] = (nint)(delegate* unmanaged[Stdcall]<nint, void>)&ReleaseAcp;
+        table[AcpReleaseSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, void>)&ReleaseAcp;
 
         return (nint)table;
     }
@@ -186,7 +201,7 @@ public static unsafe partial class AcpHalModule
 
     private static void ReportUnsupportedCommand(uint command, uint frame)
     {
-        var first = command < 64
+        var first = command < sizeof(long) * 8
             ? (Interlocked.Or(ref _reportedUnsupportedCommands, 1L << (int)command) & (1L << (int)command)) == 0
             : Interlocked.Exchange(ref _reportedOtherCommand, 1) == 0;
 
@@ -194,11 +209,11 @@ public static unsafe partial class AcpHalModule
         {
             var operation = command switch
             {
-                5 => "EnableXma",
-                6 => "EnableXmaBatch",
-                7 => "DisableXma",
-                8 => "DisableXmaBatch",
-                18 => "AdvanceXmaRead",
+                EnableXmaCommand => "EnableXma",
+                EnableXmaBatchCommand => "EnableXmaBatch",
+                DisableXmaCommand => "DisableXma",
+                DisableXmaBatchCommand => "DisableXmaBatch",
+                AdvanceXmaReadCommand => "AdvanceXmaRead",
                 _ => "Unknown"
             };
             Console.Error.WriteLine(
@@ -253,7 +268,7 @@ public static unsafe partial class AcpHalModule
 
                 CompleteRegistration(state, command, id, mask);
 
-                Volatile.Write(ref *word, 1U);
+                Volatile.Write(ref *word, AcpNotificationCompleteValue);
 
                 return 0;
             }

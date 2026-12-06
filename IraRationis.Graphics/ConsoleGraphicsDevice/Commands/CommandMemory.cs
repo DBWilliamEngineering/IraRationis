@@ -20,11 +20,29 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     internal const int MemoryWaitTimeoutMilliseconds = 30000;
     private const int MaximumMemoryOperations = 65536;
+    // Guest command-memory comparison selectors (unsigned operands).
+    private const uint MemoryComparisonNever = 1;
+    private const uint MemoryComparisonLess = 2;
+    private const uint MemoryComparisonEqual = 3;
+    private const uint MemoryComparisonLessOrEqual = 4;
+    private const uint MemoryComparisonGreater = 5;
+    private const uint MemoryComparisonNotEqual = 6;
+    private const uint MemoryComparisonGreaterOrEqual = 7;
+    private const uint MemoryComparisonAlways = 8;
+    private const int MemoryScalar32Bytes = sizeof(uint);
+    private const int MemoryScalar64Bytes = sizeof(ulong);
+    private const uint MemoryWriteGpuTimestampFlag = 1;
+    private const uint MemoryWriteCpuTimestampFlag = 2;
+    private const int QueueClockCalibrationSlot = 17;
+    private const string GuardedPublicationVariable = "IRX_GUARDED_MEMORY_PUBLICATION";
+    private const string SkipEmptyDrawSegmentsVariable = "IRX_SKIP_EMPTY_DRAW_SEGMENTS";
+    private const string FullDependencyStallTraceVariable = "IRX_TRACE_FULL_DEPENDENCY_STALLS";
+    private const string ManagedPublicationVariable = "IRX_MANAGED_PUBLICATION";
     private const string ReuseStateOnlyMemorySegmentsVariable = "IRX_REUSE_STATE_ONLY_MEMORY_SEGMENTS";
     private static readonly bool EnableGuardedPublication =
-        Environment.GetEnvironmentVariable("IRX_GUARDED_MEMORY_PUBLICATION") == "1";
+        Environment.GetEnvironmentVariable(GuardedPublicationVariable) == "1";
     private static readonly bool SkipEmptyDrawSegments =
-        Environment.GetEnvironmentVariable("IRX_SKIP_EMPTY_DRAW_SEGMENTS") == "1";
+        Environment.GetEnvironmentVariable(SkipEmptyDrawSegmentsVariable) == "1";
     private static readonly bool ReuseStateOnlyMemorySegments =
         Environment.GetEnvironmentVariable(ReuseStateOnlyMemorySegmentsVariable) == "1";
     private static int _guardedPublicationUnavailable;
@@ -33,11 +51,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static long _skippedEmptyDrawSegments;
     private static long _reusedStateOnlyMemorySegments;
     private static readonly bool FullDependencyStallTrace =
-        Environment.GetEnvironmentVariable("IRX_TRACE_FULL_DEPENDENCY_STALLS") == "1";
+        Environment.GetEnvironmentVariable(FullDependencyStallTraceVariable) == "1";
     private static long _slowDependencyWaits;
 
     private static readonly bool ManagedPublicationEnabled =
-        Environment.GetEnvironmentVariable("IRX_MANAGED_PUBLICATION") == "1";
+        Environment.GetEnvironmentVariable(ManagedPublicationVariable) == "1";
 
     [DllImport("irx-native", EntryPoint = "IrxTryPublishResidentScalar", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.ApplicationDirectory)]
@@ -278,18 +296,18 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool CompareMemory(ulong value, ulong reference, uint comparison, int bytes)
     {
-        if (bytes != 4)
+        if (bytes != MemoryScalar32Bytes)
         {
             return comparison switch
             {
-                1 => false,
-                2 => value < reference,
-                3 => value == reference,
-                4 => value <= reference,
-                5 => value > reference,
-                6 => value != reference,
-                7 => value >= reference,
-                8 => true,
+                MemoryComparisonNever => false,
+                MemoryComparisonLess => value < reference,
+                MemoryComparisonEqual => value == reference,
+                MemoryComparisonLessOrEqual => value <= reference,
+                MemoryComparisonGreater => value > reference,
+                MemoryComparisonNotEqual => value != reference,
+                MemoryComparisonGreaterOrEqual => value >= reference,
+                MemoryComparisonAlways => true,
                 _ => false
             };
         }
@@ -300,14 +318,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         return comparison switch
         {
-            1 => false,
-            2 => value < reference,
-            3 => value == reference,
-            4 => value <= reference,
-            5 => value > reference,
-            6 => value != reference,
-            7 => value >= reference,
-            8 => true,
+            MemoryComparisonNever => false,
+            MemoryComparisonLess => value < reference,
+            MemoryComparisonEqual => value == reference,
+            MemoryComparisonLessOrEqual => value <= reference,
+            MemoryComparisonGreater => value > reference,
+            MemoryComparisonNotEqual => value != reference,
+            MemoryComparisonGreaterOrEqual => value >= reference,
+            MemoryComparisonAlways => true,
             _ => false
         };
     }
@@ -743,14 +761,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         switch (write.Bytes)
         {
-            case 8 when write.Flags == 1:
+            case MemoryScalar64Bytes when write.Flags == MemoryWriteGpuTimestampFlag:
             {
                 using var calibrationTiming = BeginTiming(GraphicsStage.ClockCalibration);
 
                 ulong gpu = 0, cpu = 0;
                 // ID3D12CommandQueue::GetClockCalibration is slot 17.
                 var resultCode =
-                    ((delegate* unmanaged[Stdcall]<nint, ulong*, ulong*, int>)Slot(queue, 17))(queue, &gpu, &cpu);
+                    ((delegate* unmanaged[Stdcall]<nint, ulong*, ulong*, int>)Slot(queue, QueueClockCalibrationSlot))(queue, &gpu, &cpu);
 
                 if (resultCode < 0)
                 {
@@ -762,7 +780,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 break;
             }
 
-            case 8 when write.Flags == 2:
+            case MemoryScalar64Bytes when write.Flags == MemoryWriteCpuTimestampFlag:
                 value = (ulong)Stopwatch.GetTimestamp();
 
                 break;

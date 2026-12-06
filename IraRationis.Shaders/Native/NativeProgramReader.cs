@@ -14,18 +14,65 @@ public static class NativeProgramReader
     private const int MaximumBlobBytes = 16 * 1024 * 1024;
     private const int MaximumNativeBytes = 64 * 1024 * 1024;
     private const ulong Absent = 0xDEADBEEFDEADBEEF;
+    private const string DxilPartName = "DXIL";
+    private const string NativeExtractionOperation = "native-extraction";
+    private const int XdatSignatureOffset = 24;
+    private const int ContainerSignatureBytes = 4;
+    private const int XdatCountOffset = 28;
+    private const int XdatEntriesOffset = 36;
+    private const int XdatEntryBytes = 12;
+    private const uint XdatMaximumEntries = 64;
+    private const uint XdatNativeBlobKind = 0x0D;
+    private const int XdatBlobOffsetField = 4;
+    private const int XdatBlobLengthField = 8;
+    private const int XbchHeaderBytes = 24;
+    private const int XbchVersionOffset = 4;
+    private const uint XbchSupportedVersion = 3;
+    private const int XbchPackedSizeOffset = 8;
+    private const int XbchUnpackedSizeOffset = 16;
+    private const int FssmHeaderBytes = 16;
+    private const int FssmVersionOffset = 4;
+    private const uint FssmSupportedVersion = 0x101;
+    private const int FssmPayloadLengthOffset = 8;
+    private const ulong FssmExpectedStageCount = 6;
+    private const int FssmProgramRecordBytes = 0x54;
+    private const int FssmCodeAddressOffset = 0;
+    private const int FssmCodeLengthOffset = 8;
+    private const int FssmWaveFlagsOffset = 0x14;
+    private const uint FssmWave32Flag = 32;
+    private const int FssmRootAddressOffset = 0x28;
+    private const int FssmUsedResourceAddressOffset = 0x30;
+    private const int FssmRootCountOffset = 0x38;
+    private const int FssmUsedResourceCountOffset = 0x3C;
+    private const int FssmLocalBytesOffset = 0x4C;
+    private const int FssmRegisterFieldOffset = 0x50;
+    private const uint FssmVgprCountMask = 0x3FF;
+    private const uint FssmMaximumVgprs = 256;
+    private const int FssmSgprCountShift = 20;
+    private const uint FssmSgprCountMask = 0xFF;
+    private const int Gfx10InstructionWordBytes = sizeof(uint);
+    private const int FssmComputeMetadataBytes = 0x34;
+    private const int FssmThreadsXOffset = 0x28;
+    private const int FssmThreadsYOffset = 0x2C;
+    private const int FssmThreadsZOffset = 0x30;
+    private const int FssmVertexMetadataBytes = 0x18C;
+    private const int FssmPixelMetadataBytes = 0x14C + 8 * 404;
+    private const uint FssmMaximumResourceEntries = 65536;
+    private const int FssmResourceEntryBytes = 20;
+
+    // Stage slot offsets are format-defined, ordered by NativeShaderStage.
     private static readonly int[] SlotOffsets = [8, 16, 24, 32, 40, 48, 0x48, 0x60];
 
     public static IReadOnlyList<NativeProgram> Read(ShaderContainer container)
     {
-        var part = container.Part("DXIL");
+        var part = container.Part(DxilPartName);
 
         return part == null ? [] : ReadPart(part.Data.Span);
     }
 
     public static IReadOnlyList<NativeProgram> ReadPart(ReadOnlySpan<byte> part)
     {
-        using var operation = ShaderWork.Begin("native-extraction", "", "", part.Length);
+        using var operation = ShaderWork.Begin(NativeExtractionOperation, "", "", part.Length);
         var result = ReadPartCore(part);
         operation?.Complete();
 
@@ -36,39 +83,39 @@ public static class NativeProgramReader
     {
         var programs = new List<NativeProgram>();
 
-        if (part.Length < 28 || !part.Slice(24, 4).SequenceEqual("XDAT"u8))
+        if (part.Length < XdatCountOffset || !part.Slice(XdatSignatureOffset, ContainerSignatureBytes).SequenceEqual("XDAT"u8))
         {
             return programs;
         }
 
-        var count = U32(part, 28);
+        var count = U32(part, XdatCountOffset);
 
-        if (count > 64)
+        if (count > XdatMaximumEntries)
         {
             throw new InvalidDataException("Too many XDAT entries.");
         }
 
-        _ = Slice(part, 36, 12UL * count);
+        _ = Slice(part, XdatEntriesOffset, (ulong)XdatEntryBytes * count);
 
         ulong unpackedTotal = 0;
 
         for (var index = 0; index < count; index++)
         {
-            var byteOffset = 36 + 12 * index;
+            var byteOffset = XdatEntriesOffset + XdatEntryBytes * index;
 
-            if (U32(part, byteOffset) != 0x0d)
+            if (U32(part, byteOffset) != XdatNativeBlobKind)
             {
                 continue;
             }
 
-            var blob = Slice(part, U32(part, byteOffset + 4), U32(part, byteOffset + 8));
+            var blob = Slice(part, U32(part, byteOffset + XdatBlobOffsetField), U32(part, byteOffset + XdatBlobLengthField));
 
-            if (blob.Length < 24 || !blob[..4].SequenceEqual("XBCH"u8) || U32(blob, 4) != 3)
+            if (blob.Length < XbchHeaderBytes || !blob[..ContainerSignatureBytes].SequenceEqual("XBCH"u8) || U32(blob, XbchVersionOffset) != XbchSupportedVersion)
             {
                 throw new InvalidDataException("Unsupported XBCH header.");
             }
 
-            var unpacked = U64(blob, 16);
+            var unpacked = U64(blob, XbchUnpackedSizeOffset);
 
             if (unpacked > MaximumBlobBytes || unpacked > MaximumNativeBytes - unpackedTotal)
             {
@@ -77,7 +124,7 @@ public static class NativeProgramReader
 
             unpackedTotal += unpacked;
 
-            var packed = Slice(blob, 24, U64(blob, 8));
+            var packed = Slice(blob, XbchHeaderBytes, U64(blob, XbchPackedSizeOffset));
 
             using var input = new MemoryStream(packed.ToArray(), false);
             using var zlib = new ZLibStream(input, CompressionMode.Decompress);
@@ -99,15 +146,15 @@ public static class NativeProgramReader
 
     private static void ReadFssm(ReadOnlySpan<byte> raw, List<NativeProgram> programs)
     {
-        if (raw.Length < 16 || !raw[..4].SequenceEqual("FSSM"u8) || U32(raw, 4) != 0x101 ||
-            U64(raw, 8) != (ulong)raw.Length - 16)
+        if (raw.Length < FssmHeaderBytes || !raw[..ContainerSignatureBytes].SequenceEqual("FSSM"u8) || U32(raw, FssmVersionOffset) != FssmSupportedVersion ||
+            U64(raw, FssmPayloadLengthOffset) != (ulong)raw.Length - FssmHeaderBytes)
         {
             throw new InvalidDataException("Unsupported FSSM header.");
         }
 
-        var payload = raw[16..];
+        var payload = raw[FssmHeaderBytes..];
 
-        if (U64(payload, 0) != 6)
+        if (U64(payload, 0) != FssmExpectedStageCount)
         {
             throw new InvalidDataException("Unexpected FSSM stage count.");
         }
@@ -121,23 +168,23 @@ public static class NativeProgramReader
                 continue;
             }
 
-            var record = Slice(payload, offset, 0x54);
-            var code = Slice(payload, U64(record, 0), U64(record, 8));
+            var record = Slice(payload, offset, FssmProgramRecordBytes);
+            var code = Slice(payload, U64(record, FssmCodeAddressOffset), U64(record, FssmCodeLengthOffset));
 
-            if (code.IsEmpty || (code.Length & 3) != 0 || code.Length > MaximumBlobBytes)
+            if (code.IsEmpty || (code.Length & (Gfx10InstructionWordBytes - 1)) != 0 || code.Length > MaximumBlobBytes)
             {
                 throw new InvalidDataException("Invalid GFX10 code length.");
             }
 
-            var registers = U32(record, 0x50);
+            var registers = U32(record, FssmRegisterFieldOffset);
 
-            if ((registers & 0x3ff) > 256)
+            if ((registers & FssmVgprCountMask) > FssmMaximumVgprs)
             {
                 throw new InvalidDataException("Invalid VGPR count.");
             }
 
-            var root = ReadTable(payload, U64(record, 0x28), U32(record, 0x38));
-            var used = ReadTable(payload, U64(record, 0x30), U32(record, 0x3c));
+            var root = ReadTable(payload, U64(record, FssmRootAddressOffset), U32(record, FssmRootCountOffset));
+            var used = ReadTable(payload, U64(record, FssmUsedResourceAddressOffset), U32(record, FssmUsedResourceCountOffset));
             var stage = (NativeShaderStage)index;
             var stageMetadata = ReadStageMetadata(payload, offset, stage);
 
@@ -145,9 +192,9 @@ public static class NativeProgramReader
 
             if (stage == NativeShaderStage.Compute)
             {
-                var io = Slice(payload, offset + 0x54, 0x34);
+                var io = Slice(payload, offset + FssmProgramRecordBytes, FssmComputeMetadataBytes);
 
-                threads = [U32(io, 0x28), U32(io, 0x2c), U32(io, 0x30)];
+                threads = [U32(io, FssmThreadsXOffset), U32(io, FssmThreadsYOffset), U32(io, FssmThreadsZOffset)];
             }
 
             if (programs.Sum(program =>
@@ -158,8 +205,8 @@ public static class NativeProgramReader
                 throw new InvalidDataException("Native program retention budget exceeded.");
             }
 
-            programs.Add(new NativeProgram(stage, (U32(record, 0x14) & 32) == 0,
-                registers & 0x3ff, (registers >> 20) & 0xff, U32(record, 0x4c), root, used, threads, code.ToArray())
+            programs.Add(new NativeProgram(stage, (U32(record, FssmWaveFlagsOffset) & FssmWave32Flag) == 0,
+                registers & FssmVgprCountMask, (registers >> FssmSgprCountShift) & FssmSgprCountMask, U32(record, FssmLocalBytesOffset), root, used, threads, code.ToArray())
             {
                 StageMetadata = stageMetadata
             });
@@ -170,11 +217,11 @@ public static class NativeProgramReader
     {
         var length = stage switch
         {
-            NativeShaderStage.Vertex => 0x18C,
-            NativeShaderStage.Pixel => 0x14C + 8 * 404,
+            NativeShaderStage.Vertex => FssmVertexMetadataBytes,
+            NativeShaderStage.Pixel => FssmPixelMetadataBytes,
             _ => 0
         };
-        var metadataOffset = recordOffset + 0x54;
+        var metadataOffset = recordOffset + FssmProgramRecordBytes;
 
         if (length == 0 || metadataOffset > (ulong)payload.Length ||
             (ulong)length > (ulong)payload.Length - metadataOffset)
@@ -190,9 +237,9 @@ public static class NativeProgramReader
         return count switch
         {
             0 => [],
-            > 65536 =>
+            > FssmMaximumResourceEntries =>
                 throw new InvalidDataException("Excessive shader resource table count."),
-            _ => Slice(payload, offset, 20UL * count).ToArray()
+            _ => Slice(payload, offset, (ulong)FssmResourceEntryBytes * count).ToArray()
         };
     }
 

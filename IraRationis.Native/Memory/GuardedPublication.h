@@ -8,17 +8,21 @@
 
 namespace irx
 {
+    // The two scalar widths supported by the interlocked publication ABI.
+    inline constexpr unsigned GuardedScalar32Bytes = sizeof(std::uint32_t);
+    inline constexpr unsigned GuardedScalar64Bytes = sizeof(std::uint64_t);
+
     // Keep the fault-sensitive interlocked write in the native boundary. Both managed and
     // native admission paths call this routine only after a fresh resident-page query.
     inline bool TryStoreValidatedScalar(std::uintptr_t address, std::uint64_t value, unsigned bytes) noexcept
     {
-        if ((bytes != 4 && bytes != 8) || address == 0 || address % bytes != 0 || address > UINTPTR_MAX - bytes)
+        if ((bytes != GuardedScalar32Bytes && bytes != GuardedScalar64Bytes) || address == 0 || address % bytes != 0 || address > UINTPTR_MAX - bytes)
         {
             return false;
         }
         __try
         {
-            if (bytes == 4)
+            if (bytes == GuardedScalar32Bytes)
             {
                 InterlockedExchange(reinterpret_cast<volatile LONG*>(address), static_cast<LONG>(value));
             }
@@ -37,7 +41,7 @@ namespace irx
 
     inline bool TryPublishResidentScalar(std::uintptr_t address, std::uint64_t value, unsigned bytes) noexcept
     {
-        if ((bytes != 4 && bytes != 8) || address == 0 || address % bytes != 0 || address > UINTPTR_MAX - bytes)
+        if ((bytes != GuardedScalar32Bytes && bytes != GuardedScalar64Bytes) || address == 0 || address % bytes != 0 || address > UINTPTR_MAX - bytes)
         {
             return false;
         }

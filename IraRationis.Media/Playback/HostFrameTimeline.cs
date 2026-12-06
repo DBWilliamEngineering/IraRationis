@@ -5,9 +5,12 @@ namespace IraRationis.Media.Playback;
 /// <summary>Single-owner, fixed-rate host playback accounting. Never resubmits a frame.</summary>
 internal sealed class HostFrameTimeline
 {
+    // Fixed playback rate used by the local media path, not guest render FPS.
+    private const int PlaybackFramesPerSecond = 30;
+    private const int NoSelectedFrame = -1;
     private readonly int _count;
     private bool _finished;
-    private int _last = -1;
+    private int _last = NoSelectedFrame;
     private bool _pending;
 
     internal HostFrameTimeline(int count)
@@ -49,7 +52,7 @@ internal sealed class HostFrameTimeline
 
         Position = Math.Max(Position, audioSeconds);
 
-        frame = (int)Math.Min(_count - 1, Math.Floor(Position * 30));
+        frame = (int)Math.Min(_count - 1, Math.Floor(Position * PlaybackFramesPerSecond));
 
         if (frame <= _last)
         {

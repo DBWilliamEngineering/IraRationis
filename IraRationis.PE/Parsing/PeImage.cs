@@ -9,6 +9,38 @@ namespace IraRationis.PE.Parsing;
 
 public sealed class PeImage
 {
+    // PE/COFF and PE32+ header sizes and field offsets (bytes).
+    private const int DosSignatureBytes = 2;
+    private const int DosNtHeaderOffsetField = 0x3C;
+    private const int PeSignatureBytes = 4;
+    private const int CoffHeaderBytes = 20;
+    private const int CoffSectionCountOffset = 2;
+    private const int CoffTimestampOffset = 4;
+    private const int CoffOptionalHeaderSizeOffset = 16;
+    private const int CoffCharacteristicsOffset = 18;
+    private const ushort Amd64Machine = 0x8664;
+    private const ushort Pe32PlusMagic = 0x20B;
+    private const int OptionalEntryRvaOffset = 16;
+    private const int OptionalImageBaseOffset = 24;
+    private const int OptionalImageSizeOffset = 56;
+    private const int OptionalHeadersSizeOffset = 60;
+    private const int OptionalSubsystemOffset = 68;
+    private const int OptionalDllCharacteristicsOffset = 70;
+    private const int OptionalStackReserveOffset = 72;
+    private const int OptionalStackCommitOffset = 80;
+    private const int OptionalDirectoryCountOffset = 108;
+    private const int OptionalDirectoryTableOffset = 112;
+    private const int DataDirectoryEntryBytes = 8;
+    private const int DataDirectorySizeOffset = 4;
+    private const int StandardDataDirectoryCount = 16;
+    private const int SectionHeaderBytes = 40;
+    private const int SectionNameBytes = 8;
+    private const int SectionVirtualSizeOffset = 8;
+    private const int SectionVirtualAddressOffset = 12;
+    private const int SectionRawDataSizeOffset = 16;
+    private const int SectionRawDataPointerOffset = 20;
+    private const int SectionCharacteristicsOffset = 36;
+
     private readonly byte[] _data;
     private readonly DirectoryEntry[] _directories;
 
@@ -18,61 +50,61 @@ public sealed class PeImage
 
         var bytes = _data.AsSpan();
 
-        if (!BinaryData.Slice(bytes, 0, 2).SequenceEqual("MZ"u8))
+        if (!BinaryData.Slice(bytes, 0, DosSignatureBytes).SequenceEqual("MZ"u8))
         {
             throw new InvalidDataException("Missing DOS signature.");
         }
 
-        var ntOffset = (long)BinaryData.ReadUInt32(bytes, 0x3c);
+        var ntOffset = (long)BinaryData.ReadUInt32(bytes, DosNtHeaderOffsetField);
 
-        if (!BinaryData.Slice(bytes, ntOffset, 4).SequenceEqual("PE\0\0"u8))
+        if (!BinaryData.Slice(bytes, ntOffset, PeSignatureBytes).SequenceEqual("PE\0\0"u8))
         {
             throw new InvalidDataException("Missing PE signature.");
         }
 
-        var fileHeaderOffset = ntOffset + 4;
-        var optionalHeaderOffset = fileHeaderOffset + 20;
+        var fileHeaderOffset = ntOffset + PeSignatureBytes;
+        var optionalHeaderOffset = fileHeaderOffset + CoffHeaderBytes;
 
         Machine = BinaryData.ReadUInt16(bytes, fileHeaderOffset);
 
-        var sectionCount = BinaryData.ReadUInt16(bytes, fileHeaderOffset + 2);
+        var sectionCount = BinaryData.ReadUInt16(bytes, fileHeaderOffset + CoffSectionCountOffset);
 
-        Timestamp = BinaryData.ReadUInt32(bytes, fileHeaderOffset + 4);
+        Timestamp = BinaryData.ReadUInt32(bytes, fileHeaderOffset + CoffTimestampOffset);
 
-        var optionalSize = BinaryData.ReadUInt16(bytes, fileHeaderOffset + 16);
+        var optionalSize = BinaryData.ReadUInt16(bytes, fileHeaderOffset + CoffOptionalHeaderSizeOffset);
 
-        Characteristics = BinaryData.ReadUInt16(bytes, fileHeaderOffset + 18);
+        Characteristics = BinaryData.ReadUInt16(bytes, fileHeaderOffset + CoffCharacteristicsOffset);
 
         var optional = BinaryData.Slice(bytes, optionalHeaderOffset, optionalSize);
 
-        if (Machine != 0x8664 || BinaryData.ReadUInt16(optional, 0) != 0x20b)
+        if (Machine != Amd64Machine || BinaryData.ReadUInt16(optional, 0) != Pe32PlusMagic)
         {
             throw new InvalidDataException("Expected AMD64 PE32+.");
         }
 
-        EntryRva = BinaryData.ReadUInt32(optional, 16);
-        ImageBase = BinaryData.ReadUInt64(optional, 24);
-        SizeOfImage = BinaryData.ReadUInt32(optional, 56);
-        SizeOfHeaders = BinaryData.ReadUInt32(optional, 60);
-        Subsystem = BinaryData.ReadUInt16(optional, 68);
-        DllCharacteristics = BinaryData.ReadUInt16(optional, 70);
-        StackReserve = BinaryData.ReadUInt64(optional, 72);
-        StackCommit = BinaryData.ReadUInt64(optional, 80);
+        EntryRva = BinaryData.ReadUInt32(optional, OptionalEntryRvaOffset);
+        ImageBase = BinaryData.ReadUInt64(optional, OptionalImageBaseOffset);
+        SizeOfImage = BinaryData.ReadUInt32(optional, OptionalImageSizeOffset);
+        SizeOfHeaders = BinaryData.ReadUInt32(optional, OptionalHeadersSizeOffset);
+        Subsystem = BinaryData.ReadUInt16(optional, OptionalSubsystemOffset);
+        DllCharacteristics = BinaryData.ReadUInt16(optional, OptionalDllCharacteristicsOffset);
+        StackReserve = BinaryData.ReadUInt64(optional, OptionalStackReserveOffset);
+        StackCommit = BinaryData.ReadUInt64(optional, OptionalStackCommitOffset);
 
-        var count = BinaryData.ReadUInt32(optional, 108);
+        var count = BinaryData.ReadUInt32(optional, OptionalDirectoryCountOffset);
 
-        if (count > (optional.Length - 112) / 8)
+        if (count > (optional.Length - OptionalDirectoryTableOffset) / DataDirectoryEntryBytes)
         {
             throw new InvalidDataException("Truncated directory table.");
         }
 
-        _directories = new DirectoryEntry[Math.Min((int)count, 16)];
+        _directories = new DirectoryEntry[Math.Min((int)count, StandardDataDirectoryCount)];
 
         for (var index = 0; index < _directories.Length; index++)
         {
-            var offset = 112 + index * 8;
+            var offset = OptionalDirectoryTableOffset + index * DataDirectoryEntryBytes;
             var rva = BinaryData.ReadUInt32(optional, offset);
-            var size = BinaryData.ReadUInt32(optional, offset + 4);
+            var size = BinaryData.ReadUInt32(optional, offset + DataDirectorySizeOffset);
 
             _directories[index] = new DirectoryEntry(rva, size);
         }
@@ -81,15 +113,15 @@ public sealed class PeImage
 
         for (var index = 0; index < sectionCount; index++)
         {
-            var section = BinaryData.Slice(bytes, optionalHeaderOffset + optionalSize + index * 40L, 40);
+            var section = BinaryData.Slice(bytes, optionalHeaderOffset + optionalSize + index * (long)SectionHeaderBytes, SectionHeaderBytes);
 
             sections.Add(new SectionInfo(
-                Encoding.UTF8.GetString(section[..8]).TrimEnd('\0'),
-                BinaryData.ReadUInt32(section, 12),
-                BinaryData.ReadUInt32(section, 8),
-                BinaryData.ReadUInt32(section, 20),
-                BinaryData.ReadUInt32(section, 16),
-                BinaryData.ReadUInt32(section, 36)));
+                Encoding.UTF8.GetString(section[..SectionNameBytes]).TrimEnd('\0'),
+                BinaryData.ReadUInt32(section, SectionVirtualAddressOffset),
+                BinaryData.ReadUInt32(section, SectionVirtualSizeOffset),
+                BinaryData.ReadUInt32(section, SectionRawDataPointerOffset),
+                BinaryData.ReadUInt32(section, SectionRawDataSizeOffset),
+                BinaryData.ReadUInt32(section, SectionCharacteristicsOffset)));
         }
 
         Sections = sections.AsReadOnly();

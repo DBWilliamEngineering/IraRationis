@@ -9,8 +9,10 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
+    private const string AsyncQueueSchedulingVariable = "IRX_ASYNC_QUEUE_SCHEDULING";
+    private const string AsyncQueueSchedulingEnabledValue = "1";
     private static readonly bool AsyncQueueSchedulingEnabled =
-        Environment.GetEnvironmentVariable("IRX_ASYNC_QUEUE_SCHEDULING") is null or "1";
+        Environment.GetEnvironmentVariable(AsyncQueueSchedulingVariable) is null or AsyncQueueSchedulingEnabledValue;
     private const int MaximumAsyncQueues = 64;
     private const int MaximumAsyncQueueJobs = 4096;
     private const int MaximumAsyncLists = 8192;

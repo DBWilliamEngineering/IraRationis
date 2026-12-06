@@ -4,7 +4,9 @@ namespace IraRationis.Graphics.Diagnostics;
 
 internal sealed class GraphicsLogSampling
 {
-    private readonly long[] _listKindCounts = new long[8];
+    private const int TrackedCommandListKindCount = 8;
+    private const int InitialUnfilteredObservations = 4;
+    private readonly long[] _listKindCounts = new long[TrackedCommandListKindCount];
     private readonly bool _sampleGraphics;
     private readonly bool _sampleListKinds;
     private long _listEmitted;
@@ -86,6 +88,6 @@ internal sealed class GraphicsLogSampling
 
     internal static bool IsSample(long count)
     {
-        return count <= 4 || (count & (count - 1)) == 0;
+        return count <= InitialUnfilteredObservations || (count & (count - 1)) == 0;
     }
 }
