@@ -245,6 +245,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         *(nint*)(self + ListHost) = next;
+
         state.HasHostGpuWork = false;
 
         state.LastHostCommand = null;
@@ -339,13 +340,17 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var shift = newer ? 2 : 0;
 
-        table[69 + shift] = (nint)(delegate* unmanaged[Stdcall]<nint, ulong, uint, uint, uint, void>)&Write32;
+        table[69 + shift] =
+            (nint)(delegate* unmanaged[Stdcall]<nint, ulong, uint, uint, uint, void>)&Write32;
 
-        table[70 + shift] = (nint)(delegate* unmanaged[Stdcall]<nint, ulong, ulong, uint, uint, void>)&Write64;
+        table[70 + shift] =
+            (nint)(delegate* unmanaged[Stdcall]<nint, ulong, ulong, uint, uint, void>)&Write64;
 
-        table[71 + shift] = (nint)(delegate* unmanaged[Stdcall]<nint, ulong, uint, ulong, void>)&WaitValue32;
+        table[71 + shift] =
+            (nint)(delegate* unmanaged[Stdcall]<nint, ulong, uint, ulong, void>)&WaitValue32;
 
-        table[72 + shift] = (nint)(delegate* unmanaged[Stdcall]<nint, ulong, uint, ulong, void>)&WaitValue64;
+        table[72 + shift] =
+            (nint)(delegate* unmanaged[Stdcall]<nint, ulong, uint, ulong, void>)&WaitValue64;
 
         // InitializeTables constructs both queue tables before building either list.
         RegisterPageMappingMethods(newer);
@@ -380,15 +385,19 @@ public static unsafe partial class ConsoleGraphicsDevice
                state.MemoryBoundaries.Count != 0;
     }
 
-    private static void AwaitCommandMemory(MemoryWait wait, nint queue = 0, nint list = 0, int segmentIndex = -1)
+    private static void AwaitCommandMemory(MemoryWait wait, nint queue = 0, nint list = 0, int segmentIndex = -1,
+        RecordedCommandState? recordingState = null)
     {
         using var stageTiming = BeginTiming(GraphicsStage.GuestWait);
 
         TraceCommandDependency(CommandDependencyEvent.WaitEntered, queue, list, segmentIndex,
             wait.Address, wait.Reference, wait.Bytes, wait.Comparison);
+
         var started = Stopwatch.GetTimestamp();
         var wake = GetCommandMemoryWakeBucket(wait.Address);
+
         SetAsyncQueueMemoryWait(wait.Address, list, segmentIndex, wait.Reference, wait.Comparison, wait.Bytes);
+
         var reportedSlow = false;
 
         for (;;)
@@ -405,6 +414,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 RecordGuestWait(Stopwatch.GetTimestamp() - started);
                 TraceCommandDependency(CommandDependencyEvent.WaitSatisfied, queue, list, segmentIndex,
                     wait.Address, value, wait.Bytes, wait.Comparison);
+
                 SetAsyncQueueMemoryWait(0, 0, -1, 0, 0, 0);
 
                 return;
@@ -415,7 +425,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (!reportedSlow && elapsed >= 1000)
             {
                 reportedSlow = true;
+
                 var count = Interlocked.Increment(ref _slowDependencyWaits);
+
                 if (FullDependencyStallTrace || count <= 4 || (count & (count - 1)) == 0)
                 {
                     Console.Error.WriteLine($"[graphics] IRX-DEPENDENCY-STALL elapsedMs={elapsed:F0}; " +
@@ -425,13 +437,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (FullDependencyStallTrace && CommandDependencyHistory != null)
                 {
-                    ReportCommandDependencyFailure(wait, queue, list, segmentIndex, value);
+                    ReportCommandDependencyFailure(wait, queue, list, segmentIndex, value, recordingState);
                 }
             }
 
             if (elapsed >= MemoryWaitTimeoutMilliseconds)
             {
-                ReportCommandDependencyFailure(wait, queue, list, segmentIndex, value);
+                ReportCommandDependencyFailure(wait, queue, list, segmentIndex, value, recordingState);
+
                 // The diagnostic scan and console I/O can take time. A real producer may
                 // publish while the snapshot is being written. Recheck actual memory.
                 if (!TryReadMemory(wait.Address, wait.Bytes, out var finalValue))
@@ -442,9 +455,24 @@ public static unsafe partial class ConsoleGraphicsDevice
                 if (CompareMemory(finalValue, wait.Reference, wait.Comparison, wait.Bytes))
                 {
                     RecordGuestWait(Stopwatch.GetTimestamp() - started);
-                    TraceCommandDependency(CommandDependencyEvent.WaitSatisfied, queue, list, segmentIndex,
-                        wait.Address, finalValue, wait.Bytes, wait.Comparison);
-                    SetAsyncQueueMemoryWait(0, 0, -1, 0, 0, 0);
+
+                    TraceCommandDependency(
+                        CommandDependencyEvent.WaitSatisfied,
+                        queue,
+                        list,
+                        segmentIndex,
+                        wait.Address,
+                        finalValue,
+                        wait.Bytes,
+                        wait.Comparison);
+
+                    SetAsyncQueueMemoryWait(
+                        0,
+                        0,
+                        -1,
+                        0,
+                        0,
+                        0);
 
                     return;
                 }
@@ -466,9 +494,15 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool SubmitWithCommandMemory(nint queue, nint list, nint hostList)
     {
+        _ = CommandStates.TryGetValue(list, out var state);
+
+        return SubmitCapturedCommandMemory(queue, list, hostList, state);
+    }
+
+    private static bool SubmitCapturedCommandMemory(nint queue, nint list, nint hostList, RecordedCommandState? state)
+    {
         using var stageTiming = BeginTiming(GraphicsStage.SegmentedSubmit);
 
-        _ = CommandStates.TryGetValue(list, out var state);
         var attachmentWrites = state?.AttachmentWrites;
         var nextAttachmentWrite = 0;
         var segmentIndex = 0;
@@ -482,11 +516,13 @@ public static unsafe partial class ConsoleGraphicsDevice
                 : null;
 
             MeshStencilPreparation? pendingDiagnosticMesh = null;
+
             var omitPendingMesh = false;
 
             foreach (var boundary in state.MemoryBoundaries)
             {
                 ordered?.SubmitBeforeConsumer();
+
                 var segment = boundary.Host;
 
                 if (omitPendingMesh)
@@ -570,7 +606,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (boundary.Wait is { } wait)
                 {
-                    AwaitCommandMemory(wait, queue, list, segmentIndex - 1);
+                    AwaitCommandMemory(wait, queue, list, segmentIndex - 1, state);
                 }
 
                 if (HasDeferredDraw(boundary))

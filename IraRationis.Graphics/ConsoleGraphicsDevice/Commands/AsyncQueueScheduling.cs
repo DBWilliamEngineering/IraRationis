@@ -205,11 +205,13 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void AwaitQueuedObject(nint value)
     {
         var started = Stopwatch.GetTimestamp();
+        var blocked = false;
 
         lock (QueueScheduleGate)
         {
             while (QueueObjectLeases.ContainsKey(value))
             {
+                blocked = true;
                 var remaining = QueueLeaseTimeoutMilliseconds - (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 
                 if (remaining <= 0)
@@ -220,6 +222,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                 _ = Monitor.Wait(QueueScheduleGate, remaining);
             }
         }
+
+        if (blocked)
+        {
+            RecordQueueLeaseDelay(value, started);
+        }
     }
 
     private static void EnqueueQueueSubmission(nint queue, uint count, nint* lists)
@@ -227,6 +234,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (!IsQueue(queue) || lists == null || count == 0 || count > MaximumAsyncLists)
         {
             Environment.FailFast("[graphics] Invalid async command submission.");
+        }
+
+        if (DetachedQueueRecordingsEnabled && AsyncQueueSchedulingEnabled)
+        {
+            EnqueueDetachedRecordingBatch(queue, count, lists);
+
+            return;
         }
 
         // The caller's list pointer array may be stack memory. Copy it before
@@ -297,7 +311,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         // A completed tail already covers the earlier work on this host queue.
-        // Otherwise retain every guest lease through a real completion fence.
+        // Otherwise, retain every guest lease through a real completion fence.
         var completed = false;
 
         fixed (nint* batch = lists)
@@ -418,44 +432,136 @@ public static unsafe partial class ConsoleGraphicsDevice
     // Both final host fences must retire before the probe checks the sentinel.
     private static void VerifyAsyncQueueDependencyProbe(nint device)
     {
-        nint consumerQueue = 0, producerQueue = 0, consumerAllocator = 0, producerAllocator = 0;
-        nint consumerList = 0, producerList = 0;
-        var words = (ulong*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(3, (nuint)sizeof(ulong));
-        var description = new GraphicsQueueDescription { Kind = 0, Nodes = 1 };
+        nint consumerQueue = 0,
+            producerQueue = 0,
+            consumerAllocator = 0,
+            producerAllocator = 0;
+
+        nint consumerList = 0,
+            producerList = 0;
+
+        var words =
+            (ulong*)System.Runtime.InteropServices.NativeMemory
+                .AllocZeroed(3, (nuint)sizeof(ulong));
+
+        var description =
+            new GraphicsQueueDescription
+            {
+                Kind = 0,
+                Nodes = 1
+            };
+
         var queueId = QueueId;
         var allocatorId = AllocatorId;
         var listId = HostListId;
-        var createAllocator = (delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)&CreateAllocator;
+
+        var createAllocator =
+            (delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)&CreateAllocator;
+
         var close = (delegate* unmanaged[Stdcall]<nint, int>)&CloseList;
 
         try
         {
-            CheckHostResult(NewQueue(&description, &queueId, &consumerQueue), "async probe consumer queue");
-            CheckHostResult(NewQueue(&description, &queueId, &producerQueue), "async probe producer queue");
-            CheckHostResult(createAllocator(device, 0, &allocatorId, &consumerAllocator), "async probe consumer allocator");
-            CheckHostResult(createAllocator(device, 0, &allocatorId, &producerAllocator), "async probe producer allocator");
-            CheckHostResult(NewList(0, 0, consumerAllocator, 0, &listId, &consumerList), "async probe consumer list");
-            CheckHostResult(NewList(0, 0, producerAllocator, 0, &listId, &producerList), "async probe producer list");
-            RecordMemoryWait(consumerList, (ulong)words, 7, 42, 8);
-            RecordMemoryWrite(consumerList, (ulong)(words + 1), 99, 8, 0);
-            RecordMemoryWrite(producerList, (ulong)words, 42, 8, 0);
-            RecordMemoryWait(producerList, (ulong)(words + 1), 3, 99, 8);
+            CheckHostResult(
+                resultCode: NewQueue(&description, &queueId, &consumerQueue),
+                "async probe consumer queue");
+            CheckHostResult(
+                resultCode: NewQueue(&description, &queueId, &producerQueue),
+                "async probe producer queue");
+
+            CheckHostResult(
+                resultCode:createAllocator(device, 0, &allocatorId, &consumerAllocator),
+                "async probe consumer allocator");
+            CheckHostResult(
+                resultCode: createAllocator(device, 0, &allocatorId, &producerAllocator),
+                "async probe producer allocator");
+
+            CheckHostResult(
+                resultCode: NewList(
+                    0,
+                    0, consumerAllocator,
+                    0, &listId, &consumerList),
+                "async probe consumer list");
+
+            CheckHostResult(
+                resultCode: NewList(
+                    0,
+                    0, producerAllocator,
+                    0, &listId, &producerList),
+                "async probe producer list");
+
+            RecordMemoryWait(
+                consumerList,
+                (ulong)words,
+                7,
+                42,
+                8);
+
+            RecordMemoryWrite(
+                self:consumerList,
+                (ulong)(words + 1),
+                value:99,
+                8,
+                0);
+            RecordMemoryWrite(
+                self:producerList,
+                (ulong)words,
+                value:42,
+                8,
+                0);
+
+            RecordMemoryWait(
+                self:producerList,
+                (ulong)(words + 1),
+                3,
+                99,
+                8);
+
             RecordMemoryWrite(producerList, (ulong)(words + 2), 123, 8, 0);
+
             CheckHostResult(close(consumerList), "async probe close consumer");
             CheckHostResult(close(producerList), "async probe close producer");
+
             EnqueueQueueSubmission(consumerQueue, 1, &consumerList);
+
             // Observe the unmet consumer before allowing its producer to enter.
             // The deadline is a probe assertion, not a production wait policy.
             var waitAddress = (ulong)words;
             var observedQueue = consumerQueue;
+
             var observedWait = SpinWait.SpinUntil(() =>
             {
                 lock (QueueScheduleGate)
                 {
-                    return QueueLanes.TryGetValue(observedQueue, out var lane) && lane.WaitAddress == waitAddress;
+                    return QueueLanes
+                        .TryGetValue(observedQueue, out var lane)
+                           && lane.WaitAddress == waitAddress;
                 }
-            }, 5000);
-            EnqueueQueueSubmission(producerQueue, 1, &producerList);
+            },
+            5000);
+
+            if (observedWait && DetachedQueueRecordingsEnabled && AsyncQueueSchedulingEnabled)
+            {
+                var previousHost = Host(consumerList);
+
+                CheckHostResult(ResetListCore(consumerList, producerAllocator, 0), "reset in-flight guest list");
+
+                if (Host(consumerList) == previousHost || words[0] != 0 || words[1] != 0)
+                {
+                    throw new InvalidOperationException("In-flight recording was not detached or wait was bypassed.");
+                }
+
+                RecordMemoryWrite(consumerList, (ulong)words, 42, 8, 0);
+                RecordMemoryWait(consumerList, (ulong)(words + 1), 3, 99, 8);
+                RecordMemoryWrite(consumerList, (ulong)(words + 2), 123, 8, 0);
+                CheckHostResult(close(consumerList), "close reused guest list");
+                EnqueueQueueSubmission(producerQueue, 1, &consumerList);
+            }
+            else
+            {
+                EnqueueQueueSubmission(producerQueue, 1, &producerList);
+            }
+
             AwaitQueuedObject(consumerList);
             AwaitQueuedObject(producerList);
 
@@ -466,6 +572,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             Console.WriteLine("[graphics-probe] IRX-ASYNC-QUEUE consumer-before-producer publication passed.");
             Console.WriteLine("[graphics-probe] IRX-ASYNC-QUEUE bidirectional dependency chain passed.");
+
+            if (DetachedQueueRecordingsEnabled && AsyncQueueSchedulingEnabled)
+            {
+                Console.WriteLine("[graphics-probe] Detached recording reset and same-object two-queue reuse passed.");
+            }
         }
         finally
         {

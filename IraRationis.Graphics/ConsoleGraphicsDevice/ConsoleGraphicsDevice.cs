@@ -932,16 +932,31 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static int ResetListCore(nint self, nint allocator, nint pipeline)
     {
-        if (AsyncQueueSchedulingEnabled)
-        {
-            AwaitQueuedObject(self);
-        }
-
         if (!IsAllocator(allocator)
             || *(uint*)(allocator + 0x10) != *(uint*)(self + 0x10)
             || (pipeline != 0 && !IsPipeline(pipeline)))
         {
             return InvalidArgument;
+        }
+
+        if (AsyncQueueSchedulingEnabled)
+        {
+            if (DetachedQueueRecordingsEnabled)
+            {
+                if (TryReplaceQueuedRecording(self, allocator, out var replacementResult))
+                {
+                    if (replacementResult >= 0 && pipeline != 0)
+                    {
+                        BindPipelineCore(self, pipeline);
+                    }
+
+                    return replacementResult;
+                }
+            }
+            else
+            {
+                AwaitQueuedObject(self);
+            }
         }
 
         var host = Host(self);

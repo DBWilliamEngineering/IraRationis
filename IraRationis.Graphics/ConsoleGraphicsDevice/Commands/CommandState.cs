@@ -37,6 +37,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             return;
         }
 
+        ReleaseRecordedCommandState(state, recycleRectangleUploads);
+    }
+
+    private static void ReleaseRecordedCommandState(RecordedCommandState state, bool recycleRectangleUploads)
+    {
         var completedDrawSlices = 0;
         var checkDrawSlices = recycleRectangleUploads && state.RectangleUploadBuffers is { Count: > 0 };
 

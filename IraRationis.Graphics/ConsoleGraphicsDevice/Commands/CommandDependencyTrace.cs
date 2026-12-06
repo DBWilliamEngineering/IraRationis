@@ -2,6 +2,7 @@
 // Bounded recording/publication provenance for real scalar command dependencies.
 
 using System.Diagnostics;
+using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Commands.Models;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
@@ -43,6 +44,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         lock (CommandDependencyTraceGate)
         {
             var sequence = ++_commandDependencySequence;
+
             history[(int)((sequence - 1) & (CommandDependencyTraceCapacity - 1))] =
                 new CommandDependencyEntry(sequence, Stopwatch.GetTimestamp(), kind, queue, list, segment,
                     Environment.CurrentManagedThreadId, address, value, bytes, flags);
@@ -55,29 +57,36 @@ public static unsafe partial class ConsoleGraphicsDevice
             second - first < (ulong)firstBytes : first - second < (ulong)secondBytes);
     }
 
-    private static void ReportCommandDependencyFailure(MemoryWait wait, nint queue, nint list, int segment, ulong value)
+    private static void ReportCommandDependencyFailure(MemoryWait wait, nint queue, nint list, int segment, ulong value,
+        RecordedCommandState? recordingState = null)
     {
         Console.Error.WriteLine($"[graphics] IRX-COMMAND-WAIT: queue=0x{queue:X}; list=0x{list:X}; segment={segment}; " +
             $"address=0x{wait.Address:X}; bytes={wait.Bytes}; comparison={wait.Comparison}; reference=0x{wait.Reference:X}; current=0x{value:X}.");
 
         ReportAsyncQueueState();
 
-        // Explicit future scalar writes on the blocked list cannot execute until
-        // this wait succeeds. Other queues/omitted GPU producers still need tracing.
+        // Explicit future scalar writes on the blocked recording cannot execute until
+        // this wait succeeds. Do not inspect a newly reset guest object's state.
         var laterWrites = 0;
-        if (list != 0 && segment >= 0 && CommandStates.TryGetValue(list, out var state))
+
+        if (list != 0 && segment >= 0
+                      && (recordingState ?? CommandStates.GetValueOrDefault(list))
+                      is { } state)
         {
             for (var index = segment + 1; index < state.MemoryBoundaries.Count; index++)
             {
-                if (state.MemoryBoundaries[index].Write is { } write &&
-                    CommandDependencyOverlaps(wait.Address, wait.Bytes, write.Address, write.Bytes))
+                if (state.MemoryBoundaries[index].Write is not { } write ||
+                    !CommandDependencyOverlaps(wait.Address, wait.Bytes, write.Address, write.Bytes))
                 {
-                    laterWrites++;
-                    if (laterWrites <= 16)
-                    {
-                        Console.Error.WriteLine($"[graphics] IRX-COMMAND-WAIT future same-list write: segment={index}; " +
-                            $"address=0x{write.Address:X}; bytes={write.Bytes}; value=0x{write.Value:X}; flags={write.Flags}.");
-                    }
+                    continue;
+                }
+
+                laterWrites++;
+
+                if (laterWrites <= 16)
+                {
+                    Console.Error.WriteLine($"[graphics] IRX-COMMAND-WAIT future same-list write: segment={index}; " +
+                                            $"address=0x{write.Address:X}; bytes={write.Bytes}; value=0x{write.Value:X}; flags={write.Flags}.");
                 }
             }
         }
@@ -93,31 +102,45 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         Span<CommandDependencyEntry> matches = stackalloc CommandDependencyEntry[64];
         Span<CommandDependencyEntry> lifecycle = stackalloc CommandDependencyEntry[64];
+
         var relatedLists = new HashSet<nint>();
+
         var lifecycleCopied = 0;
         var lifecycleMatched = 0;
         var copied = 0;
         var matched = 0;
+
         long total;
+
         lock (CommandDependencyTraceGate)
         {
             total = _commandDependencySequence;
+
             var oldest = Math.Max(1L, total - history.Length + 1);
+
             for (var sequence = total; sequence >= oldest; sequence--)
             {
-                var entry = history[(int)((sequence - 1) & (CommandDependencyTraceCapacity - 1))];
-                if (entry.Sequence == sequence && CommandDependencyOverlaps(wait.Address, wait.Bytes, entry.Address, entry.Bytes))
-                {
-                    matched++;
-                    if (copied < matches.Length)
-                    {
-                        matches[copied++] = entry;
+                var entry =
+                    history[(int)((sequence - 1) & (CommandDependencyTraceCapacity - 1))];
 
-                        if (entry.List != 0)
-                        {
-                            _ = relatedLists.Add(entry.List);
-                        }
-                    }
+                if (entry.Sequence != sequence
+                    || !CommandDependencyOverlaps(wait.Address, wait.Bytes, entry.Address, entry.Bytes))
+                {
+                    continue;
+                }
+
+                matched++;
+
+                if (copied >= matches.Length)
+                {
+                    continue;
+                }
+
+                matches[copied++] = entry;
+
+                if (entry.List != 0)
+                {
+                    _ = relatedLists.Add(entry.List);
                 }
             }
 
@@ -150,9 +173,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         Console.Error.WriteLine($"[graphics] IRX-COMMAND-WAIT recorded events={total}; retained={Math.Min(total, history.Length)}; " +
             $"overlapMatches={matched}; printed={copied}; ringWrapped={total > history.Length}.");
+
         for (var index = copied - 1; index >= 0; index--)
         {
             var entry = matches[index];
+
             Console.Error.WriteLine($"[graphics] IRX-COMMAND-DEPENDENCY seq={entry.Sequence}; event={entry.Event}; " +
                 $"qpc={entry.Timestamp}; thread={entry.Thread}; queue=0x{entry.Queue:X}; list=0x{entry.List:X}; " +
                 $"segment={entry.Segment}; address=0x{entry.Address:X}; bytes={entry.Bytes}; value=0x{entry.Value:X}; flags={entry.Flags}.");
@@ -163,6 +188,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         for (var index = lifecycleCopied - 1; index >= 0; index--)
         {
             var entry = lifecycle[index];
+
             Console.Error.WriteLine($"[graphics] IRX-COMMAND-LIFECYCLE seq={entry.Sequence}; event={entry.Event}; " +
                 $"qpc={entry.Timestamp}; thread={entry.Thread}; hostQueue=0x{entry.Queue:X}; list=0x{entry.List:X}.");
         }

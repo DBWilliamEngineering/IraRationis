@@ -6,6 +6,8 @@ This document describes current ownership contracts and authored diagnostic path
 
 See [queue execution and dependency validation](QUEUE-EXECUTION.md) for independent FIFO scheduling, scalar publication evidence, controlled async/sync launches and validation boundaries. These contracts do not establish GPU resource alias coherence or production rendering.
 
+See [detached recording ownership](DETACHED-RECORDING-OWNERSHIP.md) for the opt-in in-flight list reset path, allocator lifetime contracts and two-queue regression probe.
+
 See [output execution and completion boundaries](OUTPUT-EXECUTION.md) for default async queue admission, final-batch completion proof, presentation buffer rebuilds and exact planar PCM conversion. Synchronous launches are comparison runs only.
 
 ## Sampled texture authority
