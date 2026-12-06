@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Independent FIFO guest-queue scheduling. The synchronous path remains the default.
+// Independent FIFO guest-queue scheduling. Synchronous execution is an explicit comparison mode.
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -10,7 +10,7 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private static readonly bool AsyncQueueSchedulingEnabled =
-        Environment.GetEnvironmentVariable("IRX_ASYNC_QUEUE_SCHEDULING") == "1";
+        Environment.GetEnvironmentVariable("IRX_ASYNC_QUEUE_SCHEDULING") is null or "1";
     private const int MaximumAsyncQueues = 64;
     private const int MaximumAsyncQueueJobs = 4096;
     private const int MaximumAsyncLists = 8192;
@@ -296,14 +296,19 @@ public static unsafe partial class ConsoleGraphicsDevice
             TraceCommandDependency(CommandDependencyEvent.ListBatchStarted, hostQueue, list, -1, 0, 0, 0, 0);
         }
 
-        // No early retirement. The final plain host segment must also complete
-        // before guest list reset can release the deferred upload allocations.
+        // A completed tail already covers the earlier work on this host queue.
+        // Otherwise retain every guest lease through a real completion fence.
+        var completed = false;
+
         fixed (nint* batch = lists)
         {
-            SubmitCore(queue, (uint)lists.Length, batch);
+            completed = SubmitCore(queue, (uint)lists.Length, batch);
         }
 
-        WaitForHostCompletion(Host(queue));
+        if (!completed)
+        {
+            WaitForHostCompletion(hostQueue);
+        }
 
         lock (QueueScheduleGate)
         {

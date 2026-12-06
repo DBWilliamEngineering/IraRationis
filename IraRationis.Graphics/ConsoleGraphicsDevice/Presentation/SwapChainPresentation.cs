@@ -202,15 +202,17 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var height = description.Height;
                 var presenter = _swapChainPresenter;
 
-                if (presenter != null && (presenter.Queue != queue
-                                          || !presenter.Matches(width, height, description.Format)
-                                          || IsPresentationWindow(presenter.Window) == 0))
+                if (presenter != null && (presenter.Queue != queue || IsPresentationWindow(presenter.Window) == 0))
                 {
-                    // The copy-only presenter deliberately refuses a new queue,
-                    // format or extent rather than pretending to scale/convert it.
-                    ReportPresentFailure("presentation queue, extent, format or window changed");
+                    ReportPresentFailure("presentation queue or window changed");
 
                     return false;
+                }
+
+                if (presenter != null && !presenter.Matches(width, height, description.Format))
+                {
+                    presenter.Resize(width, height, description.Format);
+                    Console.Error.WriteLine($"[graphics] IRX-PRESENT resized: {width}x{height}; format={description.Format}.");
                 }
 
                 if (presenter == null)

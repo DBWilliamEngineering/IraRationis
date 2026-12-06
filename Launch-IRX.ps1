@@ -240,6 +240,9 @@ try {
     $manifestPath = Join-Path $run 'launch.json'
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding utf8
     Write-Host "IRX $Mode | $Console | logs: $run"
+    if ($Synchronous) {
+        Write-Warning 'Synchronous comparison mode can block the guest submitter before another queue can publish a dependency. Do not use it for integrated progression.'
+    }
     if ($exploring) { Write-Warning 'Exploratory mode permits explicitly omitted graphics work; rendered output may be incomplete.' }
     if (!$Build) { Write-Host 'Using existing published binaries. Use -Build to rebuild and validate before launch.' }
 

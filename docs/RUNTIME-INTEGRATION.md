@@ -6,6 +6,8 @@ This document describes current ownership contracts and authored diagnostic path
 
 See [queue execution and dependency validation](QUEUE-EXECUTION.md) for independent FIFO scheduling, scalar publication evidence, controlled async/sync launches and validation boundaries. These contracts do not establish GPU resource alias coherence or production rendering.
 
+See [output execution and completion boundaries](OUTPUT-EXECUTION.md) for default async queue admission, final-batch completion proof, presentation buffer rebuilds and exact planar PCM conversion. Synchronous launches are comparison runs only.
+
 ## Sampled texture authority
 
 See [texture authority and producer coverage](TEXTURE-AUTHORITY.md) for clear-union coverage, physical backing comparison, strict failure snapshots, optional producer tracing and the limits of current resource authority. See [producer execution and progression](PRODUCER-EXECUTION.md) for explicit CPU-origin texture copies, array subresource copies, whole-image admission and matched visual regression testing.

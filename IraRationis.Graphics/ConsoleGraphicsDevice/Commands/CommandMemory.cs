@@ -424,7 +424,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         completion.Wait(queue);
     }
 
-    private static void SubmitWithCommandMemory(nint queue, nint list, nint hostList)
+    private static bool SubmitWithCommandMemory(nint queue, nint list, nint hostList)
     {
         using var stageTiming = BeginTiming(GraphicsStage.SegmentedSubmit);
 
@@ -617,7 +617,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             WaitForHostCompletion(queue);
             MarkSubmittedAttachmentWrites(queue, attachmentWrites, segmentIndex, ref nextAttachmentWrite);
+
+            return true;
         }
+
+        return false;
     }
 
     private static bool IsIsolatedScalarBoundary(in MemoryBoundary boundary)

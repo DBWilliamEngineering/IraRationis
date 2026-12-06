@@ -40,6 +40,8 @@ public static unsafe partial class XApuModule
 
     public static HleModule Create()
     {
+        IraRationis.Media.Audio.PcmChannelConversion.VerifyContracts();
+
         if (sizeof(XApuConnectInput) != 24 || sizeof(XApuConnectOutput) != 16 || sizeof(XApuCommandId) != 24 ||
             sizeof(XApuActivateCommand) != 56 || sizeof(XApuProcessCommand) != 64 || sizeof(XApuResult) != 80)
         {
@@ -418,12 +420,7 @@ public static unsafe partial class XApuModule
 
         if ((connection.Options & DeinterleavedOutput) != 0 && channels == 2)
         {
-            for (var frame = 0; frame < frames; frame++)
-            {
-                output[frame] = source[frame * 2] * (1.0f / 32768.0f);
-
-                output[frames + frame] = source[frame * 2 + 1] * (1.0f / 32768.0f);
-            }
+            IraRationis.Media.Audio.PcmChannelConversion.ConvertStereoPlanar(source, output);
         }
         else
         {

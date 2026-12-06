@@ -994,14 +994,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             return;
         }
 
-        SubmitCore(self, count, lists);
+        _ = SubmitCore(self, count, lists);
     }
 
-    private static void SubmitCore(nint self, uint count, nint* lists)
+    // True means the last native submission is already fence-complete, not merely enqueued.
+    private static bool SubmitCore(nint self, uint count, nint* lists)
     {
         if (count == 0)
         {
-            return;
+            return true;
         }
 
         if (lists == null || count > 65536)
@@ -1040,12 +1041,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (hasMemory)
         {
             var index = 0;
+            var completed = false;
 
             while (index < length)
             {
                 if (CommandStates.TryGetValue(lists[index], out var state) && state.MemoryBoundaries.Count != 0)
                 {
-                    SubmitWithCommandMemory(host, lists[index], hosts[index]);
+                    completed = SubmitWithCommandMemory(host, lists[index], hosts[index]);
                     index++;
 
                     continue;
@@ -1061,16 +1063,18 @@ public static unsafe partial class ConsoleGraphicsDevice
                     index++;
                 }
 
-                SubmitPlainHostLists(host, lists + first, hosts.Slice(first, index - first), hasAttachmentWrites);
+                // Completion of an earlier batch cannot prove completion of this batch.
+                completed = SubmitPlainHostLists(host, lists + first, hosts.Slice(first, index - first),
+                    hasAttachmentWrites);
             }
 
-            return;
+            return completed;
         }
 
-        SubmitPlainHostLists(host, lists, hosts, hasAttachmentWrites);
+        return SubmitPlainHostLists(host, lists, hosts, hasAttachmentWrites);
     }
 
-    private static void SubmitPlainHostLists(nint host, nint* lists, ReadOnlySpan<nint> hosts, bool hasAttachmentWrites)
+    private static bool SubmitPlainHostLists(nint host, nint* lists, ReadOnlySpan<nint> hosts, bool hasAttachmentWrites)
     {
         fixed (nint* values = hosts)
         {
@@ -1079,7 +1083,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!hasAttachmentWrites)
         {
-            return;
+            return false;
         }
 
         var completed = false;
@@ -1098,6 +1102,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 MarkSubmittedAttachmentWrites(host, state.AttachmentWrites, 0, ref nextAttachmentWrite);
             }
         }
+
+        return completed;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
