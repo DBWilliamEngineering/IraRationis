@@ -26,7 +26,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryRecordDecorationCopy(nint self, RecordedCommandState state, ComputePipelineState metadata,
         uint x, uint y, uint z, uint flags)
     {
-        if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 ||
+        if (_host == null || Host(self) == 0 || !CanExecuteDirectCompute(self) ||
             x is 0 or > 65535 || y is 0 or > 65535 || z != 1 || flags != 0 ||
             state.Compute.Signature != metadata.Root || !IsRootSignature(metadata.Root) ||
             state.Compute.Tables.Count != 2 || !state.Compute.Tables.ContainsKey(0) ||

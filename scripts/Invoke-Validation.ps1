@@ -65,7 +65,9 @@ try {
         $previousAsync = [Environment]::GetEnvironmentVariable('IRX_ASYNC_QUEUE_SCHEDULING', 'Process')
         $previousTrace = [Environment]::GetEnvironmentVariable('IRX_TRACE_COMMAND_DEPENDENCIES', 'Process')
         $previousDetached = [Environment]::GetEnvironmentVariable('IRX_DETACH_QUEUED_LISTS', 'Process')
+        $previousDirectCompute = [Environment]::GetEnvironmentVariable('IRX_DIRECT_COMPUTE_HOST', 'Process')
         try {
+            [Environment]::SetEnvironmentVariable('IRX_DIRECT_COMPUTE_HOST', '0', 'Process')
             [Environment]::SetEnvironmentVariable('IRX_DETACH_QUEUED_LISTS', '0', 'Process')
             [Environment]::SetEnvironmentVariable('IRX_ASYNC_QUEUE_SCHEDULING', '0', 'Process')
             [Environment]::SetEnvironmentVariable('IRX_TRACE_COMMAND_DEPENDENCIES', '1', 'Process')
@@ -74,11 +76,15 @@ try {
             Invoke-IrxStep 'Graphics probe (async queues)' $irx @('graphics-probe') (Join-Path $output 'graphics-probe-async.log')
             [Environment]::SetEnvironmentVariable('IRX_DETACH_QUEUED_LISTS', '1', 'Process')
             Invoke-IrxStep 'Graphics probe (detached recordings)' $irx @('graphics-probe') (Join-Path $output 'graphics-probe-detached.log')
+            [Environment]::SetEnvironmentVariable('IRX_DETACH_QUEUED_LISTS', '0', 'Process')
+            [Environment]::SetEnvironmentVariable('IRX_DIRECT_COMPUTE_HOST', '1', 'Process')
+            Invoke-IrxStep 'Graphics probe (direct compute host)' $irx @('graphics-probe') (Join-Path $output 'graphics-probe-direct-compute.log')
         }
         finally {
             [Environment]::SetEnvironmentVariable('IRX_ASYNC_QUEUE_SCHEDULING', $previousAsync, 'Process')
             [Environment]::SetEnvironmentVariable('IRX_TRACE_COMMAND_DEPENDENCIES', $previousTrace, 'Process')
             [Environment]::SetEnvironmentVariable('IRX_DETACH_QUEUED_LISTS', $previousDetached, 'Process')
+            [Environment]::SetEnvironmentVariable('IRX_DIRECT_COMPUTE_HOST', $previousDirectCompute, 'Process')
         }
     }
     # Each fixture normalizes the expected guest sentinel 42 to test exit code 0.

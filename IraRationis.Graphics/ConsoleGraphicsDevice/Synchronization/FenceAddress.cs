@@ -428,5 +428,6 @@ public static unsafe partial class ConsoleGraphicsDevice
             "[graphics-probe] Fence address, delayed native queue completion, deferred publication and rewind passed.");
 
         VerifyAsyncQueueDependencyProbe(device);
+        VerifyDirectComputeHostProbe(device);
     }
 }

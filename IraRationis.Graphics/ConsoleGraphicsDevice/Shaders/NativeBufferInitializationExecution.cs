@@ -39,7 +39,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || flags != 0 ||
+        if (_host == null || Host(self) == 0 || !IsBufferStoreCommandList(*(uint*)(self + 0x10)) || flags != 0 ||
             !plan.TryGetByteCount(x, y, z, out var bytes) || state.Compute.Signature != metadata.Root ||
             !IsRootSignature(metadata.Root) || state.Compute.Tables.Count != 1 ||
             state.Compute.Constants.Count != 0 || state.Compute.Views.Count != 0 ||

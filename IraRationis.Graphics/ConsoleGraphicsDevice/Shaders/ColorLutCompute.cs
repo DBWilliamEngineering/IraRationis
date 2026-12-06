@@ -413,7 +413,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || coordinateX != 5 || coordinateY != 5
+        if (_host == null || Host(self) == 0 || !CanExecuteDirectCompute(self) || coordinateX != 5 || coordinateY != 5
             || coordinateZ != 33 || flags != 0
             ||
             state.Compute.Signature != metadata.Root || !IsRootSignature(metadata.Root)

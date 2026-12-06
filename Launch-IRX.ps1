@@ -23,6 +23,7 @@ param(
     [switch]$AllowIncompleteStorage,
     [switch]$Synchronous,
     [switch]$DetachedLists,
+    [switch]$DirectComputeHost,
     [switch]$Build,
     [switch]$LiveOutput,
     [switch]$CaptureEvidence,
@@ -175,6 +176,7 @@ try {
     Set-LaunchVariable 'IRX_ASYNC_QUEUE_SCHEDULING' $(if ($Synchronous) { '0' } else { '1' })
     if ($DetachedLists -and $Synchronous) { throw '-DetachedLists requires asynchronous GPU scheduling.' }
     Set-LaunchVariable 'IRX_DETACH_QUEUED_LISTS' $(if ($DetachedLists) { '1' } else { '0' })
+    Set-LaunchVariable 'IRX_DIRECT_COMPUTE_HOST' $(if ($DirectComputeHost) { '1' } else { '0' })
     Set-LaunchVariable 'IRX_HOST_RESOURCE_BUDGET_MIB' ([string]$HostResourceBudgetMiB)
     Set-LaunchVariable 'IRX_HOST_MAX_RESOURCE_MIB' ([string]$MaximumResourceMiB)
     foreach ($name in @('IRX_COMPUTE_CAPTURE_DIR','IRX_DRAW_CAPTURE_DIR','IRX_PIPELINE_INVENTORY_DIR')) {

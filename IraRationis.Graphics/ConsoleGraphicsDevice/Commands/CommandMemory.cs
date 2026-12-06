@@ -226,7 +226,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         resultCode = ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint, nint, Guid*, nint*, int>)Slot(device,
                 HostCreateCommandListSlot))
-            (device, 0, *(uint*)(self + 0x10), allocator, 0, &id, &next);
+            (device, 0, NativeExecutionKind(*(uint*)(self + 0x10)), allocator, 0, &id, &next);
 
         if (resultCode < 0 || next == 0)
         {

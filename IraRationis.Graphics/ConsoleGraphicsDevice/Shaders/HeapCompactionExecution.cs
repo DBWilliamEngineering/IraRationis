@@ -31,7 +31,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryRecordHeapCompaction(nint list, RecordedCommandState state, ComputePipelineState pipeline,
         uint groupsX, uint groupsY, uint groupsZ, uint flags)
     {
-        if (_host == null || Host(list) == 0 || *(uint*)(list + 0x10) != 0 || flags != 0 ||
+        if (_host == null || Host(list) == 0 || !IsBufferStoreCommandList(*(uint*)(list + 0x10)) || flags != 0 ||
             groupsX != 1 || groupsY != 1 || groupsZ != 1 || state.Compute.Signature != pipeline.Root ||
             !IsRootSignature(pipeline.Root) || state.Compute.Constants.Count != 0 || state.Compute.Views.Count != 0 ||
             state.MemoryBoundaries.Count >= MaximumMemoryOperations ||

@@ -73,7 +73,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool TryRecordRegionSample(nint self, RecordedCommandState state, ComputePipelineState metadata,
         uint x, uint y, uint z, uint flags)
     {
-        if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || flags != 0 || z != 1 ||
+        if (_host == null || Host(self) == 0 || !CanExecuteDirectCompute(self) || flags != 0 || z != 1 ||
             x is 0 or > 128 || y is 0 or > 128 || state.Compute.Signature != metadata.Root ||
             !IsRootSignature(metadata.Root) || state.Compute.Tables.Count != 1 ||
             !state.Compute.Tables.TryGetValue(0, out var table) || table == 0 ||

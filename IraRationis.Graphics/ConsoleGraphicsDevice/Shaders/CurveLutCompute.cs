@@ -104,7 +104,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var segments = CurveLutCompiler.SegmentCount(metadata.Hash);
         var curveBytes = segments * CurveLutCompiler.SegmentBytes;
 
-        if (segments == 0 || _host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || x is 0 or > 128 || y != 1
+        if (segments == 0 || _host == null || Host(self) == 0 || !CanExecuteDirectCompute(self) || x is 0 or > 128 || y != 1
             || z != 1 || flags != 0 ||
             state.Compute.Signature != metadata.Root || !IsRootSignature(metadata.Root) ||
             RootSignatureBlob(metadata.Root).Length != 7600 || state.Compute.Tables.Count != 2 ||

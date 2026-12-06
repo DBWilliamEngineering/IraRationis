@@ -162,8 +162,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             var device = (nint)_host;
 
             resultCode = ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint, nint, Guid*, nint*, int>)
-                Slot(device, HostCreateCommandListSlot))(device, 0, *(uint*)(self + 0x10), Host(allocator), 0,
-                &id, &replacement);
+                Slot(device, HostCreateCommandListSlot))(device, 0, NativeExecutionKind(*(uint*)(self + 0x10)),
+                Host(allocator), 0, &id, &replacement);
 
             if (resultCode < 0 || replacement == 0)
             {

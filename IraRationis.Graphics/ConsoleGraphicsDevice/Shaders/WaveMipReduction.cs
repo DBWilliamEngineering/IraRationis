@@ -57,7 +57,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (first.Status != "complete" || second.Status != "complete" ||
             !CoversBacking(first.Runs, bytes) || !CoversBacking(second.Runs, bytes) ||
-            !first.Runs.AsSpan().SequenceEqual(second.Runs.AsSpan()))
+            CompareMappedBacking(first.Runs, second.Runs) !=
+            IraRationis.Graphics.Diagnostics.Models.TextureBackingMatch.Exact)
         {
             return false;
         }
@@ -79,7 +80,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var constantOffset = WaveMipReductionCompiler.ConstantOffset(levels);
 
-        if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || flags != 0 ||
+        if (_host == null || Host(self) == 0 || !CanExecuteDirectCompute(self) || flags != 0 ||
             state.Compute.Signature != metadata.Root || !IsRootSignature(metadata.Root) ||
             state.Compute.Tables.Count != 1 || !state.Compute.Tables.TryGetValue(0, out var table) ||
             table == 0 || table > (ulong)nint.MaxValue - constantOffset - 32 || state.Compute.Constants.Count != 0 ||
@@ -172,6 +173,18 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
+    private static bool WaveMipBackingMatches(ImmutableArray<MappedBackingRun> current,
+        ImmutableArray<MappedBackingRun> recorded)
+    {
+        if (current.IsDefault || recorded.IsDefault)
+        {
+            return current.IsDefault && recorded.IsDefault;
+        }
+
+        return CompareMappedBacking(current, recorded) ==
+               IraRationis.Graphics.Diagnostics.Models.TextureBackingMatch.Exact;
+    }
+
     private static void ExecuteWaveMipReduction(nint queue, WaveMipReductionBoundary boundary)
     {
         if (queue == 0 || !IsTextureSourceCurrent(boundary.Input) ||
@@ -186,7 +199,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (resource->Address != boundary.Address
             || !TrySnapshotWaveMipBacking(resource, boundary.Bytes, out var current) ||
-            !current.AsSpan().SequenceEqual(boundary.Backing.AsSpan()))
+            !WaveMipBackingMatches(current, boundary.Backing))
         {
             Environment.FailFast("[graphics] R23 wave mip backing changed before submission.");
         }

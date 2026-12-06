@@ -7,6 +7,7 @@
 
 using System.Buffers;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using IraRationis.Graphics.Commands;
@@ -28,11 +29,36 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int RawCoalescingViewBytes = 40;
     private const uint RawCoalescingUavToken = 19;
     private const int MaximumCpuBufferViewBytes = 16 * 1024 * 1024;
+    private static readonly ConditionalWeakTable<ComputeShaderContainer, RawCoalescingClassification>
+        RawCoalescingPlans = new();
+
+    private sealed record RawCoalescingClassification(bool Valid, ulong Records, ulong Bins, ulong Constants);
+
+    private static RawCoalescingClassification ClassifyRawCoalescing(ComputeShaderContainer shader)
+    {
+        try
+        {
+            var programs = NativeProgramReader.Read(ShaderContainer.Parse(shader.Bytes));
+
+            if (programs is [var program] && RawBufferCoalescingCompiler.TryReadBindings(program,
+                    out var records, out var bins, out var constants))
+            {
+                return new RawCoalescingClassification(true, records, bins, constants);
+            }
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or ArgumentException
+                                          or OverflowException or NotSupportedException)
+        {
+            // Immutable malformed shader identity: cache a refusal, not an executable program.
+        }
+
+        return new RawCoalescingClassification(false, 0, 0, 0);
+    }
 
     private static bool TryRecordRawBufferCoalescing(nint list, RecordedCommandState state,
         ComputePipelineState pipeline, uint groupsX, uint groupsY, uint groupsZ, uint flags)
     {
-        if (_host == null || Host(list) == 0 || *(uint*)(list + 0x10) != 0 || flags != 0 ||
+        if (_host == null || Host(list) == 0 || !IsBufferStoreCommandList(*(uint*)(list + 0x10)) || flags != 0 ||
             groupsX != 1 || groupsY != 1 || groupsZ != 1 || state.Compute.Signature != pipeline.Root ||
             !IsRootSignature(pipeline.Root) || state.Compute.Constants.Count != 0 || state.Compute.Views.Count != 0 ||
             state.MemoryBoundaries.Count >= MaximumMemoryOperations ||
@@ -43,14 +69,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectColorLutDispatch("raw coalescing dispatch or root layout");
         }
 
-        var programs = NativeProgramReader.Read(ShaderContainer.Parse(pipeline.Shader.Bytes));
+        var plan = RawCoalescingPlans.GetValue(pipeline.Shader, ClassifyRawCoalescing);
 
-        if (programs is not [var program] ||
-            !RawBufferCoalescingCompiler.TryReadBindings(program, out var recordOffset, out var binOffset,
-                out var constantOffset) ||
-            !TryRawCoalescingHandle(table, recordOffset, out var recordHandle) ||
-            !TryRawCoalescingHandle(table, binOffset, out var binHandle) ||
-            !TryRawCoalescingHandle(table, constantOffset, out var constantHandle) ||
+        if (!plan.Valid ||
+            !TryRawCoalescingHandle(table, plan.Records, out var recordHandle) ||
+            !TryRawCoalescingHandle(table, plan.Bins, out var binHandle) ||
+            !TryRawCoalescingHandle(table, plan.Constants, out var constantHandle) ||
             !TryResolveRawCoalescingView(recordHandle, out var records) ||
             !TryResolveRawCoalescingView(binHandle, out var bins) ||
             !TryReadConstantDescriptor(constantHandle, RawBufferCoalescingParameters.ConstantBytes, out var constants)

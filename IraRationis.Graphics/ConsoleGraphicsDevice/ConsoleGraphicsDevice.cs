@@ -628,9 +628,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var id = QueueId;
         var host = (nint)0;
+        var nativeDescription = *description;
+        nativeDescription.Kind = NativeExecutionKind(nativeDescription.Kind);
         var resultCode =
             ((delegate* unmanaged[Stdcall]<nint, GraphicsQueueDescription*, Guid*, nint*, int>)Slot((nint)_host, 8))(
-                (nint)_host, description, &id, &host);
+                (nint)_host, &nativeDescription, &id, &host);
 
         if (resultCode < 0)
         {
@@ -692,7 +694,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var id = AllocatorId;
         var host = (nint)0;
         var resultCode = ((delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)Slot((nint)_host, 9))(
-            (nint)_host, kind,
+            (nint)_host, NativeExecutionKind(kind),
             &id, &host);
 
         if (resultCode < 0)
@@ -857,7 +859,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var host = (nint)0;
         var resultCode =
             ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint, nint, Guid*, nint*, int>)Slot((nint)_host, 12))(
-                (nint)_host, nodes, kind, Host(allocator), 0, &id, &host);
+                (nint)_host, nodes, NativeExecutionKind(kind), Host(allocator), 0, &id, &host);
 
         if (resultCode < 0)
         {

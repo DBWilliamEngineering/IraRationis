@@ -8,6 +8,8 @@ See [queue execution and dependency validation](QUEUE-EXECUTION.md) for independ
 
 See [detached recording ownership](DETACHED-RECORDING-OWNERSHIP.md) for the opt-in in-flight list reset path, allocator lifetime contracts and two-queue regression probe.
 
+See [DIRECT-capable compute execution](DIRECT-COMPUTE-EXECUTION.md) for the opt-in host queue-kind translation, CPU-backed producer admission, and native readback validation.
+
 See [output execution and completion boundaries](OUTPUT-EXECUTION.md) for default async queue admission, final-batch completion proof, presentation buffer rebuilds and exact planar PCM conversion. Synchronous launches are comparison runs only.
 
 ## Sampled texture authority

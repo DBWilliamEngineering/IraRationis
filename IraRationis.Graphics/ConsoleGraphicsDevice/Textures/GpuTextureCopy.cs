@@ -85,8 +85,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         TextureTransferBackingProof? backingProof = null, BlockCopyPlan? blockCopy = null,
         BlockRegionCopyPlan? blockRegion = null, bool cpuOrigin = false, bool depthStencil = false)
     {
-        if (Host(self) == 0 ||
-            *(uint*)(self + 0x10) != (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT ||
+        if (Host(self) == 0 || !CanExecuteDirectCompute(self) ||
+            (resolveFormat != 0 && *(uint*)(self + 0x10) != GuestDirectKind) ||
             source->Address == 0 || destination->Address == 0 ||
             !ResourceFootprint(source->Description, out var sourceFootprint) ||
             !ResourceFootprint(destination->Description, out var destinationFootprint) ||
