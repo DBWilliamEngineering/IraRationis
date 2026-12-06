@@ -386,6 +386,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var started = Stopwatch.GetTimestamp();
         var wake = GetCommandMemoryWakeBucket(wait.Address);
         SetAsyncQueueMemoryWait(wait.Address, list, segmentIndex, wait.Reference, wait.Comparison, wait.Bytes);
+        var reportedSlow = false;
 
         for (;;)
         {
@@ -406,7 +407,16 @@ public static unsafe partial class ConsoleGraphicsDevice
                 return;
             }
 
-            if (Stopwatch.GetElapsedTime(started).TotalMilliseconds >= MemoryWaitTimeoutMilliseconds)
+            var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
+            if (!reportedSlow && elapsed >= 1000 && CommandDependencyHistory != null)
+            {
+                reportedSlow = true;
+                Console.Error.WriteLine($"[graphics] IRX-DEPENDENCY-STALL elapsedMs={elapsed:F0}; snapshot before timeout.");
+                ReportCommandDependencyFailure(wait, queue, list, segmentIndex, value);
+            }
+
+            if (elapsed >= MemoryWaitTimeoutMilliseconds)
             {
                 ReportCommandDependencyFailure(wait, queue, list, segmentIndex, value);
                 Environment.FailFast(

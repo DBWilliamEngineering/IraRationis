@@ -40,11 +40,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         var host = (ID3D12Fence*)Host(fence);
         var observed = host->GetCompletedValue();
 
+        if (observed == ulong.MaxValue)
+        {
+            Environment.FailFast("[graphics] Native fence reports device removal; guest completion not published.");
+        }
+
         ref var mirror = ref *(ulong*)(fence + FenceValueOffset);
 
         if (Volatile.Read(ref mirror) != observed)
         {
             Volatile.Write(ref mirror, observed);
+            WakeCommandMemoryWaiters(FenceValueAddress(fence));
         }
 
         return observed;

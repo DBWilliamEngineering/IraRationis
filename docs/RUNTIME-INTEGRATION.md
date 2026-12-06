@@ -12,6 +12,10 @@ See [output execution and completion boundaries](OUTPUT-EXECUTION.md) for defaul
 
 See [texture authority and producer coverage](TEXTURE-AUTHORITY.md) for clear-union coverage, physical backing comparison, strict failure snapshots, optional producer tracing and the limits of current resource authority. See [producer execution and progression](PRODUCER-EXECUTION.md) for explicit CPU-origin texture copies, array subresource copies, whole-image admission and matched visual regression testing.
 
+## Depth/stencil copies and experimental XApu command execution
+
+See [execution recovery contracts](EXECUTION-RECOVERY.md) for exact depth/stencil copy authority, the opt-in XApu FIFO, early dependency snapshots, and integrated audiovisual acceptance criteria. No shader translation or XMA support is implied by these contracts.
+
 ## Completion-owned utility contexts
 
 Runtime texture-upload and compute paths can reuse a DIRECT command allocator/list, upload allocation, and optional shader-visible descriptor heap after a real host completion fence. Aborted recording is destroyed rather than returned to the idle pool.

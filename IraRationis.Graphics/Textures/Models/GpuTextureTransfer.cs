@@ -19,4 +19,5 @@ internal sealed record GpuTextureTransfer(
     TextureTransferBackingProof? BackingProof = null,
     BlockCopyPlan? BlockCopy = null,
     BlockRegionCopyPlan? BlockRegion = null,
-    bool CpuOrigin = false);
+    bool CpuOrigin = false,
+    bool DepthStencil = false);

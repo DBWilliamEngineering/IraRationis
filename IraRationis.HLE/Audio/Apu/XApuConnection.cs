@@ -20,6 +20,9 @@ internal sealed unsafe class XApuConnection : IDisposable
     public readonly XApuResult[] Results;
     public readonly short[] Scratch = new short[XApu.MaxFrames * 2];
     public readonly XApuVoice?[] Voices;
+    internal Queue<XApuPendingCommand>? Pending;
+    internal AutoResetEvent? WorkReady;
+    private Thread? _worker;
     public bool Closed;
     public int Count;
     public uint Dequeued;
@@ -47,6 +50,19 @@ internal sealed unsafe class XApuConnection : IDisposable
         Event = resultEvent;
     }
 
+    internal void StartWorker(Action<XApuConnection> run)
+    {
+        Pending = new Queue<XApuPendingCommand>(Results.Length);
+        WorkReady = new AutoResetEvent(false);
+        var worker = new Thread(() => run(this))
+        {
+            IsBackground = true,
+            Name = "IRX XApu decoder"
+        };
+        worker.Start();
+        _worker = worker;
+    }
+
     public void Dispose()
     {
         lock (Gate)
@@ -57,7 +73,18 @@ internal sealed unsafe class XApuConnection : IDisposable
             }
 
             Closed = true;
+            WorkReady?.Set();
+        }
 
+        // Never join while holding the result/admission gate. Disconnect revokes
+        // admission and cancels pending commands, then waits for in-flight decode
+        // to stop accessing the connection-owned allocation.
+        _worker?.Join();
+
+        lock (Gate)
+        {
+            Pending?.Clear();
+            WorkReady?.Dispose();
             PcmSink = null;
             RuntimePcmPlayback.Detach(this);
 

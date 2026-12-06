@@ -24,6 +24,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         VerifyGpuTextureMipCopyCase(queue, allocator, HostTextureViewFormats.Rgba8Unorm, true);
         VerifyTextureCopyAuthorityContracts();
         VerifyCpuOriginTextureCopy(queue, allocator);
+        VerifyDepthStencilCopy(queue, allocator);
     }
 
     private static void VerifyGpuTextureMipCopyCase(nint queue, nint allocator, uint storageFormat, bool array = false)

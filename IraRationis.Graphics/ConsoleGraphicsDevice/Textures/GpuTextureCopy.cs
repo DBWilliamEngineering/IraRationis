@@ -26,6 +26,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         var destinationObject = (ResourceObject*)destination;
         var from = sourceObject->Description;
         var to = destinationObject->Description;
+
+        if (CanCopyDepthStencil(from, to))
+        {
+            return TryRecordDepthStencilTransfer(self, destinationObject, sourceObject, null);
+        }
+
         var storageFormat = HostTextureViewFormats.BackingFormat(from);
 
         if (!IsGpuCopyColorSurface(to) ||
@@ -77,7 +83,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         uint resolveFormat = 0, GpuTextureSubresourceCopy? subresources = null,
         TextureSource? decorationInput = null, TextureSource? decorationOutput = null,
         TextureTransferBackingProof? backingProof = null, BlockCopyPlan? blockCopy = null,
-        BlockRegionCopyPlan? blockRegion = null, bool cpuOrigin = false)
+        BlockRegionCopyPlan? blockRegion = null, bool cpuOrigin = false, bool depthStencil = false)
     {
         if (Host(self) == 0 ||
             *(uint*)(self + 0x10) != (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT ||
@@ -105,7 +111,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var transfer = new GpuTextureTransfer((nint)source, source->Generation, (nint)destination,
             destination->Generation, resolveFormat, subresources, decorationInput, decorationOutput, backingProof,
-            blockCopy, blockRegion, cpuOrigin);
+            blockCopy, blockRegion, cpuOrigin, depthStencil);
 
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, GpuTexture: transfer));
 
@@ -152,6 +158,13 @@ public static unsafe partial class ConsoleGraphicsDevice
                 (ResourceObject*)transfer.Destination, proof))
         {
             Environment.FailFast("[graphics] R19 texture transfer physical mapping changed before submission.");
+        }
+
+        if (transfer.DepthStencil)
+        {
+            ExecuteDepthStencilCopy(queue, transfer);
+
+            return;
         }
 
         if (transfer.CpuOrigin)

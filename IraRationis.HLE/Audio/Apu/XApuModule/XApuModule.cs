@@ -36,6 +36,8 @@ public static unsafe partial class XApuModule
     private static readonly ConcurrentDictionary<nint, XApuConnection> Connections = new();
     private static long _nextHandle;
     private static readonly bool TraceAudio = Environment.GetEnvironmentVariable("IRX_AUDIO_TRACE") == "1";
+    private static readonly bool AsyncAudioCommands =
+        Environment.GetEnvironmentVariable("IRX_ASYNC_XAPU_COMMANDS") == "1";
     private static long _decodeAttempts, _decodeFailures, _decodedFrames;
 
     public static HleModule Create()
@@ -124,6 +126,13 @@ public static unsafe partial class XApuModule
                 $"[audio] IRX-XAPU-R8: managed Opus connection requested; streams={request.Streams}, commandsPerStream={request.CommandsPerStream}, memory={request.Memory}, options=0x{request.Options:X}.");
 
             connection = new XApuConnection(request, memory, resultEvent);
+
+            if (AsyncAudioCommands)
+            {
+                connection.StartWorker(RunAudioCommands);
+                Console.Error.WriteLine("[audio] IRX-XAPU: experimental independent command worker enabled.");
+            }
+
             // Opaque, never-dereferenced connection ID; avoid GCHandle ABA/reuse.
             var token = (nint)Interlocked.Increment(ref _nextHandle);
 
@@ -205,67 +214,33 @@ public static unsafe partial class XApuModule
 
             var index = (int)id.Stream;
 
-            if (connection.Queued[index] == connection.PerStream || connection.Count == connection.Results.Length)
+            // Accepted commands include pending, in-flight and completed-but-not-dequeued work.
+            if (connection.Queued[index] >= connection.PerStream ||
+                unchecked(connection.Submitted - connection.Dequeued) >= (uint)connection.Results.Length)
             {
                 return QueueFull;
             }
 
-            var result = new XApuResult { Id = id, Pitch = 1, State = 0, StateData = 0, Microseconds = 0 };
-            var voice = connection.Voices[index];
-
-            switch (id.Kind)
+            if (id.Kind is not (Activate or Deactivate or Process or Notify or Reset))
             {
-                case Activate:
-                    var activate = Unsafe.ReadUnaligned<XApuActivateCommand>(command);
-
-                    result.Error = ActivateVoice(connection, index, activate);
-
-                    break;
-
-                case Deactivate:
-                    voice?.Decoder.Dispose();
-
-                    connection.Voices[index] = null;
-
-                    break;
-
-                case Reset:
-                    voice?.Decoder.ResetState();
-
-                    break;
-
-                case Notify:
-                    break;
-
-                case Process:
-                    if (voice == null)
-                    {
-                        result.Error = InvalidStream;
-                    }
-                    else
-                    {
-                        Decode(connection, voice, Unsafe.ReadUnaligned<XApuProcessCommand>(command), ref result);
-                    }
-
-                    break;
-
-                default:
-                    return InvalidCommand;
+                return InvalidCommand;
             }
 
-            var tail = connection.Head + connection.Count;
+            var pending = new XApuPendingCommand(id,
+                id.Kind == Activate ? Unsafe.ReadUnaligned<XApuActivateCommand>(command) : default,
+                id.Kind == Process ? Unsafe.ReadUnaligned<XApuProcessCommand>(command) : default);
 
-            if (tail >= connection.Results.Length)
+            var result = default(XApuResult);
+            if (connection.Pending is { } commands)
             {
-                tail -= connection.Results.Length;
+                commands.Enqueue(pending);
             }
-
-            connection.Results[tail] = result;
-
-            connection.Count++;
+            else
+            {
+                result = ExecuteAudioCommand(connection, pending);
+            }
 
             connection.Queued[index]++;
-
             connection.Submitted = unchecked(connection.Submitted + 1);
 
             if (total != null)
@@ -273,17 +248,13 @@ public static unsafe partial class XApuModule
                 *total = connection.Submitted;
             }
 
-            if ((id.Options & SignalResult) != 0 && connection.Event != null)
+            if (connection.WorkReady is { } wake)
             {
-                try
-                {
-                    _ = connection.Event.Set();
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-                                                      or ObjectDisposedException)
-                {
-                    // The result remains available through the polling ABI.
-                }
+                wake.Set();
+            }
+            else
+            {
+                PublishAudioResult(connection, result);
             }
 
             return 0;
@@ -431,7 +402,15 @@ public static unsafe partial class XApuModule
 
         result.OutputLength = (uint)(frames * channels * sizeof(float));
 
-        ObservePcm(connection, command.Id.Stream, source, channels);
+        // The decoder worker owns voice state and scratch. Observation registration
+        // and disconnection still use the connection gate, just as in synchronous mode.
+        lock (connection.Gate)
+        {
+            if (!connection.Closed)
+            {
+                ObservePcm(connection, command.Id.Stream, source, channels);
+            }
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

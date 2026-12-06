@@ -26,6 +26,8 @@ param(
     [switch]$LiveOutput,
     [switch]$CaptureEvidence,
     [switch]$TextureAuthorityTrace,
+    [switch]$TraceMedia,
+    [switch]$AsyncAudio,
     [switch]$UnblockReviewedFixtures
 )
 
@@ -163,6 +165,8 @@ try {
     Set-LaunchVariable 'IRX_DECORATION_DIAGNOSTICS' '0'
     Set-LaunchVariable 'IRX_RUNTIME_PCM_DIAGNOSTIC_PLAYBACK' '0'
     Set-LaunchVariable 'IRX_RUNTIME_PCM_MONITOR_STREAM' $null
+    Set-LaunchVariable 'IRX_PROBE_INDEXED_UI_UNOCCLUDED' '0'
+    Set-LaunchVariable 'IRX_ASYNC_XAPU_COMMANDS' '0'
     Set-LaunchVariable 'IRX_ASYNC_QUEUE_SCHEDULING' $(if ($Synchronous) { '0' } else { '1' })
     Set-LaunchVariable 'IRX_HOST_RESOURCE_BUDGET_MIB' ([string]$HostResourceBudgetMiB)
     Set-LaunchVariable 'IRX_HOST_MAX_RESOURCE_MIB' ([string]$MaximumResourceMiB)
@@ -202,6 +206,16 @@ try {
         Set-LaunchVariable $name '1'
     }
     Set-LaunchVariable 'IRX_PRESENT_HEADLESS' '0'
+    if ($AsyncAudio) {
+        if (!$exploring) { throw 'Experimental asynchronous XApu requires Explore or Diagnostic mode.' }
+        Set-LaunchVariable 'IRX_ASYNC_XAPU_COMMANDS' '1'
+        Write-Warning 'Experimental XApu command worker: buffers must remain valid through result completion.'
+    }
+    if ($TraceMedia) {
+        foreach ($name in @('IRX_MOVIE_AUDIO_TRACE','IRX_MOVIE_FRAME_TRACE','IRX_MOVIE_ENDPOINT_TRACE','IRX_AUDIO_TRACE')) {
+            Set-LaunchVariable $name '1'
+        }
+    }
     # Never enable raw voice monitoring or full graphics tracing implicitly.
     if ($TextureAuthorityTrace) {
         Set-LaunchVariable 'IRX_TEXTURE_BACKING_TRACE' '1'

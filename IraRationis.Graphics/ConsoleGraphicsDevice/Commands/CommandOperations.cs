@@ -1041,6 +1041,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         return TryRecordBlockMipCopy(self, destination, x, y, z, source, box) ||
                TryRecordBlockRegionCopy(self, destination, x, y, z, source, box) ||
+               TryRecordDepthStencilPlaneCopy(self, destination, x, y, z, source, box) ||
                TryRecordGpuMipCopy(self, destination, x, y, z, source, box) ||
                TryRecordGpuColorReadback(self, destination, x, y, z, source, box) ||
                TryRecordConsoleLinearTextureTransfer(self, destination, x, y, z, source, box) ||
