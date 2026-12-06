@@ -258,12 +258,21 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             var resource = (ResourceObject*)binding.Source.Resource;
-            var sourceFailure = string.Empty;
+            var gpuWritable = (resource->Description.Flags & TextureGpuWriteFlags) != 0;
+            var sourceFailure = readiness != SampledTextureReadiness.Missing
+                ? $"not attempted: {readiness}"
+                : binding.DepthPlaneSubresource.HasValue
+                    ? "not attempted: depth/stencil producer required"
+                    : textureIndex == 3
+                        ? "not attempted: dedicated lookup producer required"
+                        : gpuWritable
+                            ? "not attempted: GPU-writable resource requires authoritative producer"
+                            : "CPU snapshot not admitted";
 
             // Only a wholly CPU-owned texture is eligible for upload. A missing or partial GPU
             // producer cannot be repaired by reading potentially stale console pages.
             if (readiness == SampledTextureReadiness.Missing && !binding.DepthPlaneSubresource.HasValue &&
-                textureIndex != 3 && (resource->Description.Flags & TextureGpuWriteFlags) == 0 &&
+                textureIndex != 3 && !gpuWritable &&
                 (HasUploadedSampledView(textures, textureIndex, uploadedMask) ||
                  UploadSampledTextureView(queue, binding, out sourceFailure, ordered)))
             {

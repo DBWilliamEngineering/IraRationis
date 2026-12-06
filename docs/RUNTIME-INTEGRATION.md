@@ -6,6 +6,10 @@ This document describes current ownership contracts and authored diagnostic path
 
 See [queue execution and dependency validation](QUEUE-EXECUTION.md) for independent FIFO scheduling, scalar publication evidence, controlled async/sync launches and validation boundaries. These contracts do not establish GPU resource alias coherence or production rendering.
 
+## Sampled texture authority
+
+See [texture authority and producer coverage](TEXTURE-AUTHORITY.md) for clear-union coverage, physical backing comparison, strict failure snapshots, optional producer tracing and the limits of current resource authority.
+
 ## Completion-owned utility contexts
 
 Runtime texture-upload and compute paths can reuse a DIRECT command allocator/list, upload allocation, and optional shader-visible descriptor heap after a real host completion fence. Aborted recording is destroyed rather than returned to the idle pool.

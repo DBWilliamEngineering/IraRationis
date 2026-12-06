@@ -25,6 +25,7 @@ param(
     [switch]$Build,
     [switch]$LiveOutput,
     [switch]$CaptureEvidence,
+    [switch]$TextureAuthorityTrace,
     [switch]$UnblockReviewedFixtures
 )
 
@@ -202,6 +203,10 @@ try {
     }
     Set-LaunchVariable 'IRX_PRESENT_HEADLESS' '0'
     # Never enable raw voice monitoring or full graphics tracing implicitly.
+    if ($TextureAuthorityTrace) {
+        Set-LaunchVariable 'IRX_TEXTURE_BACKING_TRACE' '1'
+        Set-LaunchVariable 'IRX_TRACE_COMMAND_DEPENDENCIES' '1'
+    }
     if ($diagnostic) {
         foreach ($name in @('IRX_TRACE_COMMAND_DEPENDENCIES','IRX_MOVIE_AUDIO_TRACE',
             'IRX_MOVIE_FRAME_TRACE','IRX_MOVIE_ENDPOINT_TRACE','IRX_AUDIO_TRACE','IRX_SHADER_WORK_TRACE')) {

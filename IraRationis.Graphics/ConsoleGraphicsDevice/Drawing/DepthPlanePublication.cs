@@ -100,7 +100,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static bool ClearRectanglesCoverTexture(uint count, RECT* rects, ulong width, uint height)
     {
-        if (width == 0 || height == 0 || width > int.MaxValue || height > int.MaxValue)
+        if (width == 0 || height == 0 || width > int.MaxValue || height > int.MaxValue ||
+            count > TextureClearCoverage.MaximumRectangles)
         {
             return false;
         }
@@ -115,25 +116,18 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        for (var i = 0U; i < count; i++)
-        {
-            var rect = rects[i];
-
-            if (rect.left <= 0 && rect.top <= 0 && rect.right >= (long)width && rect.bottom >= height)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return TextureClearCoverage.Covers(new ReadOnlySpan<RECT>(rects, (int)count), (int)width, (int)height);
     }
 
     private static void VerifyClearCoverage()
     {
+        TextureClearCoverageContracts.Verify();
         var rect = new RECT { left = 0, top = 0, right = 16, bottom = 16 };
 
         if (!ClearRectanglesCoverTexture(0, null, 16, 16) ||
-            !ClearRectanglesCoverTexture(1, &rect, 16, 16) || ClearRectanglesCoverTexture(1, &rect, 32, 16))
+            !ClearRectanglesCoverTexture(1, &rect, 16, 16) || ClearRectanglesCoverTexture(1, &rect, 32, 16) ||
+            ClearRectanglesCoverTexture(1, null, 16, 16) ||
+            ClearRectanglesCoverTexture(TextureClearCoverage.MaximumRectangles + 1, &rect, 16, 16))
         {
             throw new InvalidOperationException("Clear coverage publication contract failed.");
         }

@@ -196,6 +196,23 @@ public static unsafe partial class ConsoleGraphicsDevice
         ImmutableArray<MappedBackingRun> split = [(1UL, 0UL, 16UL), (1UL, 16UL, 48UL)];
         ImmutableArray<MappedBackingRun> reordered = [(1UL, 16UL, 48UL), (1UL, 0UL, 16UL)];
         ImmutableArray<MappedBackingRun> overflow = [(1UL, ulong.MaxValue, 2UL)];
+        ImmutableArray<MappedBackingRun> emptyRun = [(1UL, 0UL, 0UL)];
+        ImmutableArray<MappedBackingRun> zeroSection = [(0UL, 0UL, 64UL)];
+        ImmutableArray<MappedBackingRun> differentSection = [(2UL, 0UL, 64UL)];
+        ImmutableArray<MappedBackingRun> contained = [(1UL, 16UL, 16UL)];
+
+        if (CompareMappedBacking(first, first) != TextureBackingMatch.Exact ||
+            CompareMappedBacking(first, separate) != TextureBackingMatch.Different ||
+            CompareMappedBacking(first, differentSection) != TextureBackingMatch.Different ||
+            CompareMappedBacking(first, overlap) != TextureBackingMatch.Overlap ||
+            CompareMappedBacking(contained, first) != TextureBackingMatch.Overlap ||
+            CompareMappedBacking(first, emptyRun) != TextureBackingMatch.Unavailable ||
+            CompareMappedBacking(zeroSection, first) != TextureBackingMatch.Unavailable ||
+            CompareMappedBacking(overflow, first) != TextureBackingMatch.Unavailable ||
+            CompareMappedBacking(default, first) != TextureBackingMatch.Unavailable)
+        {
+            throw new InvalidOperationException("Contiguous physical backing comparison contract failed.");
+        }
 
         if (CompareMappedBacking(first, split) != TextureBackingMatch.Exact ||
             CompareMappedBacking(first, reordered) != TextureBackingMatch.Overlap ||

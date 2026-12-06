@@ -316,6 +316,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             Math.Max(1UL, description.Width >> (int)colorView.Mip),
             Math.Max(1U, description.Height >> (int)colorView.Mip));
 
+        TraceTextureBacking((ResourceObject*)guestResource,
+            fullClear ? "ColorClearRecordedCompleteView" : "ColorClearRecordedPartialView");
+
         if (coversResource && fullClear)
         {
             StateFor(self).RecordAttachmentWrite(guestResource);
@@ -391,6 +394,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         var description = ((ResourceObject*)guestResource)->Description;
         var completeCoverage = ClearRectanglesCoverTexture(count, rects, description.Width, description.Height);
         var state = StateFor(self);
+        TraceTextureBacking((ResourceObject*)guestResource,
+            completeCoverage ? "DepthStencilClearRecordedCompleteView" : "DepthStencilClearRecordedPartialView");
 
         if (viewFormat is 20 or 45)
         {

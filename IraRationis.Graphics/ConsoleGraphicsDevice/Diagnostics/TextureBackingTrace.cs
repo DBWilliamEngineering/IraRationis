@@ -198,11 +198,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void ReportTextureBackingFailure(nint queue, PlanarColorTextureBinding[] textures)
     {
-        if (TextureBackingHistory is not { } history)
-        {
-            return;
-        }
-
+        var history = TextureBackingHistory;
         if (AllowIncompleteOperations)
         {
             var observations = Interlocked.Increment(ref _exploratoryTextureBackingReports);
@@ -214,20 +210,23 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var consumerCallSites = FormatTextureBackingGuestReturns(ReadTextureBackingGuestReturns());
 
-        TextureBackingEvent[] snapshot;
-        int retained;
-        long total;
+        var snapshot = Array.Empty<TextureBackingEvent>();
+        var retained = 0;
+        var total = 0L;
 
-        lock (TextureBackingHistoryGate)
+        if (history is not null)
         {
-            total = _textureBackingEvents;
-            retained = (int)Math.Min(total, history.Length);
-            snapshot = ArrayPool<TextureBackingEvent>.Shared.Rent(retained);
-            var oldest = (int)((total - retained) % history.Length);
-            var tail = Math.Min(retained, history.Length - oldest);
+            lock (TextureBackingHistoryGate)
+            {
+                total = _textureBackingEvents;
+                retained = (int)Math.Min(total, history.Length);
+                snapshot = ArrayPool<TextureBackingEvent>.Shared.Rent(retained);
+                var oldest = (int)((total - retained) % history.Length);
+                var tail = Math.Min(retained, history.Length - oldest);
 
-            history.AsSpan(oldest, tail).CopyTo(snapshot);
-            history.AsSpan(0, retained - tail).CopyTo(snapshot.AsSpan(tail));
+                history.AsSpan(oldest, tail).CopyTo(snapshot);
+                history.AsSpan(0, retained - tail).CopyTo(snapshot.AsSpan(tail));
+            }
         }
 
         try
@@ -237,8 +236,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             var report = new StringBuilder();
 
             _ = report.AppendLine($"[graphics] Texture backing history: consumerQueue=0x{queue:X}; " +
-                                  $"events={total}; oldestRetained={firstRetained + 1}; " +
-                                  $"guestConsumerRvas={consumerCallSites}.");
+                                  $"enabled={history is not null}; events={total}; retained={retained}; " +
+                                  $"oldestRetained={firstRetained + 1}; guestConsumerRvas={consumerCallSites}.");
+
+            if (history is null)
+            {
+                _ = report.AppendLine("[graphics] Texture history disabled; live snapshot only. " +
+                                      "Set IRX_TEXTURE_BACKING_TRACE=1 for producer history.");
+            }
 
             for (var slot = 0; slot < textures.Length; slot++)
             {
@@ -262,8 +267,10 @@ public static unsafe partial class ConsoleGraphicsDevice
                                                      (_captureTextureMappedBacking?.Invoke(resource->Address, size) ?? default,
                                                          "unspecified");
 
+                var readiness = GetSampledTextureReadiness(textures[slot], queue);
                 _ = report.AppendLine($"[graphics] Texture backing input: slot={slot}; descriptor={source.Token}; " +
                                       $"generation={resource->Generation}; address=0x{resource->Address:X}; " +
+                                      $"host=0x{resource->HostResource:X}; bytes={size}; readiness={readiness}; " +
                                       $"format={description.Format}; flags=0x{description.Flags:X}; " +
                                       $"writerQueue=0x{GetResourceWriterQueue(source.Resource):X}; " +
                                       $"mappingStatus={mappingStatus}; mappedBacking={FormatMappedBacking(mappedBacking)}.");
@@ -288,7 +295,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
         finally
         {
-            ArrayPool<TextureBackingEvent>.Shared.Return(snapshot, true);
+            if (history is not null)
+            {
+                ArrayPool<TextureBackingEvent>.Shared.Return(snapshot, true);
+            }
         }
     }
 

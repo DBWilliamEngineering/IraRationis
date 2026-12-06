@@ -27,6 +27,32 @@ internal static class PhysicalBackingRanges
 
     internal static TextureBackingMatch Compare(ImmutableArray<Run> first, ImmutableArray<Run> second)
     {
+        // A single physical run is already sorted. Avoid two arrays and two sorts
+        // for the common contiguous mapping, without weakening range validation.
+        if (!first.IsDefaultOrEmpty && !second.IsDefaultOrEmpty && first.Length == 1 && second.Length == 1)
+        {
+            var a = first[0];
+            var b = second[0];
+
+            if (!Covers(first, a.ByteLength) || !Covers(second, b.ByteLength))
+            {
+                return TextureBackingMatch.Unavailable;
+            }
+
+            if (a == b)
+            {
+                return TextureBackingMatch.Exact;
+            }
+
+            if (a.SectionId != b.SectionId || a.ByteOffset + a.ByteLength <= b.ByteOffset ||
+                b.ByteOffset + b.ByteLength <= a.ByteOffset)
+            {
+                return TextureBackingMatch.Different;
+            }
+
+            return TextureBackingMatch.Overlap;
+        }
+
         if (!TrySort(first, out var left, out var leftBytes) ||
             !TrySort(second, out var right, out var rightBytes))
         {
