@@ -8,7 +8,7 @@ See [queue execution and dependency validation](QUEUE-EXECUTION.md) for independ
 
 ## Sampled texture authority
 
-See [texture authority and producer coverage](TEXTURE-AUTHORITY.md) for clear-union coverage, physical backing comparison, strict failure snapshots, optional producer tracing and the limits of current resource authority.
+See [texture authority and producer coverage](TEXTURE-AUTHORITY.md) for clear-union coverage, physical backing comparison, strict failure snapshots, optional producer tracing and the limits of current resource authority. See [producer execution and progression](PRODUCER-EXECUTION.md) for explicit CPU-origin texture copies, array subresource copies, whole-image admission and matched visual regression testing.
 
 ## Completion-owned utility contexts
 

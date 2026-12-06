@@ -28,15 +28,31 @@ public static unsafe partial class ConsoleGraphicsDevice
         var to = destinationObject->Description;
         var storageFormat = HostTextureViewFormats.BackingFormat(from);
 
-        if (!IsGpuCopyColorSurface(from) || !IsGpuCopyColorSurface(to) ||
+        if (!IsGpuCopyColorSurface(to) ||
             from.Width != to.Width || from.Height != to.Height ||
+            from.MipLevels != to.MipLevels || from.DepthOrArraySize != to.DepthOrArraySize ||
             storageFormat != HostTextureViewFormats.BackingFormat(to) ||
             !HostTextureViewFormats.TryGetColorCopyFormat(storageFormat, out _))
         {
             return false;
         }
 
-        return TryRecordGpuTextureTransfer(self, destinationObject, sourceObject);
+        if (!IsGpuCopyColorSurface(from))
+        {
+            return TryRecordCpuOriginTextureCopy(self, destinationObject, sourceObject);
+        }
+
+        // Preserve the existing single-surface contract. The expanded path requires
+        // a stable disjoint physical mapping or two owned allocations.
+        TextureTransferBackingProof? proof = null;
+        if ((from.MipLevels > 1 || from.DepthOrArraySize > 1) &&
+            (!TryProveTextureTransferBacking(sourceObject, destinationObject, out proof, out _, true) ||
+             proof?.DestinationKind == ReservedTransferBacking))
+        {
+            return false;
+        }
+
+        return TryRecordGpuTextureTransfer(self, destinationObject, sourceObject, backingProof: proof);
     }
 
     private static bool TryRecordGpuTextureResolve(nint self, nint destination, uint destinationSubresource,
@@ -61,7 +77,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         uint resolveFormat = 0, GpuTextureSubresourceCopy? subresources = null,
         TextureSource? decorationInput = null, TextureSource? decorationOutput = null,
         TextureTransferBackingProof? backingProof = null, BlockCopyPlan? blockCopy = null,
-        BlockRegionCopyPlan? blockRegion = null)
+        BlockRegionCopyPlan? blockRegion = null, bool cpuOrigin = false)
     {
         if (Host(self) == 0 ||
             *(uint*)(self + 0x10) != (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT ||
@@ -89,7 +105,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var transfer = new GpuTextureTransfer((nint)source, source->Generation, (nint)destination,
             destination->Generation, resolveFormat, subresources, decorationInput, decorationOutput, backingProof,
-            blockCopy, blockRegion);
+            blockCopy, blockRegion, cpuOrigin);
 
         SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, GpuTexture: transfer));
 
@@ -100,11 +116,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         const uint colorWrite = (uint)(D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
                                        D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        const uint depthWrite = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
-        return description.Dimension == (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE2D &&
-               description.DepthOrArraySize == 1 && description.MipLevels == 1 && description.SampleCount == 1 &&
-               description.SampleQuality == 0 && (description.Flags & depthWrite) == 0 &&
+        return Texture2DGeometry.TryGetExtent(description, 0, out _, out _) &&
                (description.Flags & colorWrite) != 0 && !IsColorLutCpuTextureShape(description);
     }
 
@@ -141,6 +154,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             Environment.FailFast("[graphics] R19 texture transfer physical mapping changed before submission.");
         }
 
+        if (transfer.CpuOrigin)
+        {
+            ExecuteCpuOriginTextureCopy(queue, transfer);
+
+            return;
+        }
+
         if (transfer.BlockRegion is { } blockRegion)
         {
             ExecuteBlockRegionTransfer(queue, transfer, blockRegion);
@@ -160,14 +180,23 @@ public static unsafe partial class ConsoleGraphicsDevice
         var validSource = sourceWriter == queue;
         var validDestination = destinationWriter == 0 || destinationWriter == queue;
 
-        if ((transfer.DecorationInput != null || transfer.BlockCopy.HasValue) &&
-            transfer.Subresources is { } decorationMips)
+        if (transfer.Subresources is { } selectedMips)
         {
-            validSource =
-                TryReadDecorationProducer(transfer.Source, decorationMips.Source, queue, out var sourceDiagnostic);
-            validDestination = CheckDecorationDestination(transfer.Destination, decorationMips.Destination, queue,
+            validSource = TryReadDecorationProducer(transfer.Source, selectedMips.Source, queue, out var sourceDiagnostic);
+            validDestination = CheckDecorationDestination(transfer.Destination, selectedMips.Destination, queue,
                 out var destinationDiagnostic);
             diagnosticTransfer = sourceDiagnostic || destinationDiagnostic;
+
+            if (diagnosticTransfer && transfer.DecorationInput == null && !transfer.BlockCopy.HasValue)
+            {
+                // Ordinary copies may never turn approximate producers into authoritative data.
+                validSource = false;
+            }
+        }
+        else if (!resolve)
+        {
+            validSource = CheckWholeColorTransfer(transfer.Source, queue, true);
+            validDestination = CheckWholeColorTransfer(transfer.Destination, queue, false);
         }
 
         if (source == 0 || !validSource || !validDestination)

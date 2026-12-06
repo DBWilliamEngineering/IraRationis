@@ -746,7 +746,15 @@ public static unsafe partial class ConsoleGraphicsDevice
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static void CopyWholeX(nint self, nint dst, nint src, uint flags)
     {
-        if (flags == 0 && TryRecordWholeGpuTextureCopy(self, dst, src))
+        if (flags != 0)
+        {
+            IncompleteOperation(self, "CopyResourceX", $"supported console copy flags (flags=0x{flags:X})");
+
+            return;
+        }
+
+        if ((LinearTextureTransferEnabled && TryRecordWholeLinearTexture(self, dst, src)) ||
+            TryRecordWholeGpuTextureCopy(self, dst, src))
         {
             return;
         }

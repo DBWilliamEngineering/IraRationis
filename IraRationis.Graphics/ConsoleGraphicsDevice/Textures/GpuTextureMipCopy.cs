@@ -61,32 +61,27 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         if (!IsColorMipCopySurface(source, sourceMip) || !IsColorMipCopySurface(destination, destinationMip) ||
             source.Format != destination.Format ||
-            HostTextureViewFormats.BackingFormat(source) != HostTextureViewFormats.BackingFormat(destination))
+            HostTextureViewFormats.BackingFormat(source) != HostTextureViewFormats.BackingFormat(destination) ||
+            !Texture2DGeometry.TryGetExtent(source, sourceMip, out var sourceWidth, out var sourceHeight) ||
+            !Texture2DGeometry.TryGetExtent(destination, destinationMip, out var destinationWidth, out var destinationHeight))
         {
             return false;
         }
 
-        return Math.Max(1UL, source.Width >> (int)sourceMip) ==
-               Math.Max(1UL, destination.Width >> (int)destinationMip) &&
-               Math.Max(1U, source.Height >> (int)sourceMip) ==
-               Math.Max(1U, destination.Height >> (int)destinationMip);
+        return sourceWidth == destinationWidth && sourceHeight == destinationHeight;
     }
 
-    private static bool IsColorMipCopySurface(in ResourceDescription description, uint mip)
+    private static bool IsColorMipCopySurface(in ResourceDescription description, uint subresource)
     {
-        const uint texture2D = (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         const uint color = (uint)(D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
                                   D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-        const uint depthStencil = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
-        const uint maximumMipCount = 15;
 
-        return description.Dimension == texture2D && description.DepthOrArraySize == 1 &&
-               description.MipLevels <= maximumMipCount && mip < description.MipLevels &&
-               description.Width is > 0 and <= MaximumLinearCopyExtent &&
-               description.Height is > 0 and <= MaximumLinearCopyExtent &&
-               description.SampleCount == 1 && description.SampleQuality == 0 &&
-               (description.Flags & color) != 0 && (description.Flags & depthStencil) == 0 &&
-               TryLinearPixelBytes(description.Format, out _) && !IsColorLutCpuTextureShape(description);
+        // The subresource index includes the array slice. Do not shift the base
+        // extent by that index: geometry computes the actual mip within its slice.
+        return Texture2DGeometry.TryGetExtent(description, subresource, out _, out _) &&
+               description.Width <= MaximumLinearCopyExtent && description.Height <= MaximumLinearCopyExtent &&
+               (description.Flags & color) != 0 && TryLinearPixelBytes(description.Format, out _) &&
+               !IsColorLutCpuTextureShape(description);
     }
 
     private static void RecordGpuTextureSubresourceCopy(ID3D12GraphicsCommandList* list, nint destination, nint source,
