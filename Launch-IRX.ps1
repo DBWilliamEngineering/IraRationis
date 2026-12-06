@@ -32,6 +32,7 @@ param(
     [switch]$AsyncAudio,
     [switch]$FullDependencyStallTrace,
     [switch]$ReuseScalarSegments,
+    [switch]$DisableTextureGeometryCache,
     [switch]$UnblockReviewedFixtures
 )
 
@@ -215,6 +216,11 @@ try {
         Set-LaunchVariable $name '1'
     }
     Set-LaunchVariable 'IRX_PRESENT_HEADLESS' '0'
+    # Full compute captures remain available; ordinary runs use sampled success logs.
+    Set-LaunchVariable 'IRX_SAMPLE_GRAPHICS_LOGS' $(if ($diagnostic) { '0' } else { '1' })
+    Set-LaunchVariable 'IRX_SOURCE_LIST_SAMPLING' $(if ($diagnostic) { '0' } else { '1' })
+    Set-LaunchVariable 'IRX_COMPACT_COMPUTE_EVIDENCE' $(if ($diagnostic -or $capture) { '0' } else { '1' })
+    Set-LaunchVariable 'IRX_DISABLE_TEXTURE_GEOMETRY_CACHE' $(if ($DisableTextureGeometryCache) { '1' } else { '0' })
     if ($FullDependencyStallTrace) {
         Set-LaunchVariable 'IRX_TRACE_COMMAND_DEPENDENCIES' '1'
         Set-LaunchVariable 'IRX_TRACE_FULL_DEPENDENCY_STALLS' '1'

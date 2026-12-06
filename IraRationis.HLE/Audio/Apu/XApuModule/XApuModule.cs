@@ -23,6 +23,8 @@ public static unsafe partial class XApuModule
     private const int AlreadyActive = unchecked((int)0x8AC81005);
     private const int BadPacket = unchecked((int)0x8AC81008);
     private const uint DecodeOpus = 1;
+    private const uint DecodeAndConvertOpus = 2;
+    private const uint ConvertPcm = 3;
     private const uint Activate = 1;
     private const uint Deactivate = 2;
     private const uint Process = 3;
@@ -43,6 +45,7 @@ public static unsafe partial class XApuModule
     public static HleModule Create()
     {
         IraRationis.Media.Audio.PcmChannelConversion.VerifyContracts();
+        XApuRateConverter.VerifyContracts();
 
         if (sizeof(XApuConnectInput) != 24 || sizeof(XApuConnectOutput) != 16 || sizeof(XApuCommandId) != 24 ||
             sizeof(XApuActivateCommand) != 56 || sizeof(XApuProcessCommand) != 64 || sizeof(XApuResult) != 80)
@@ -88,12 +91,15 @@ public static unsafe partial class XApuModule
             return InvalidArgument;
         }
 
-        if (request.Processing != DecodeOpus || request.FramesPerOutput != 0)
+        if (request.Processing is not (DecodeOpus or DecodeAndConvertOpus or ConvertPcm))
         {
-            Console.Error.WriteLine(
-                $"[audio] XApu processing={request.Processing}, framesPerOutput={request.FramesPerOutput} not implemented.");
-
             return NotImplemented;
+        }
+
+        if (request.Processing == DecodeOpus ? request.FramesPerOutput != 0 :
+            request.FramesPerOutput is not (256 or 480 or 512 or 960 or 1024))
+        {
+            return InvalidArgument;
         }
 
         nint memory = 0;
@@ -123,7 +129,7 @@ public static unsafe partial class XApuModule
             var eventHandle = resultEvent?.SafeWaitHandle.DangerousGetHandle() ?? 0;
 
             Console.Error.WriteLine(
-                $"[audio] IRX-XAPU-R8: managed Opus connection requested; streams={request.Streams}, commandsPerStream={request.CommandsPerStream}, memory={request.Memory}, options=0x{request.Options:X}.");
+                $"[audio] IRX-XAPU-R8: processing={request.Processing}; framesPerOutput={request.FramesPerOutput}; streams={request.Streams}; commandsPerStream={request.CommandsPerStream}; memory={request.Memory}; options=0x{request.Options:X}.");
 
             connection = new XApuConnection(request, memory, resultEvent);
 
@@ -283,11 +289,14 @@ public static unsafe partial class XApuModule
         try
         {
             var channels = (int)command.Channels;
+            var converter = connection.Processing == DecodeOpus
+                ? null
+                : new XApuRateConverter(channels, command.StartPitch);
             // Deliberately bypass the factory's optional native library probing.
 #pragma warning disable CS0618
-            var decoder = new OpusDecoder(48_000, channels);
+            var decoder = connection.Processing == ConvertPcm ? null : new OpusDecoder(48_000, channels);
 #pragma warning restore CS0618
-            connection.Voices[index] = new XApuVoice(decoder, channels);
+            connection.Voices[index] = new XApuVoice(decoder, channels, converter);
 
             return 0;
         }
@@ -366,7 +375,7 @@ public static unsafe partial class XApuModule
 
         try
         {
-            decoded = voice.Decoder.Decode(new ReadOnlySpan<byte>((void*)command.Input, (int)command.InputLength), pcm,
+            decoded = voice.Decoder!.Decode(new ReadOnlySpan<byte>((void*)command.Input, (int)command.InputLength), pcm,
                 MaxFrames);
         }
         catch (OutOfMemoryException)

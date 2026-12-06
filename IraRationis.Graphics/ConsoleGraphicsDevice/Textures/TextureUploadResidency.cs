@@ -127,31 +127,66 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var sourceBytes = (int)plan.Layout.Size;
         var leading = (int)(address % (ulong)pageSize);
-        var count = checked((sourceBytes + leading + pageSize - 1) / pageSize);
-        var rented = ArrayPool<byte>.Shared.Rent(count);
+        var key = new TexturePageGeometryKey(selection, pageSize, leading);
+        var geometry = TexturePageGeometryCacheEnabled ? TexturePageGeometry.GetValue(plan, static _ => new()) : null;
+        var cached = geometry?.Find(key);
         SnapshotRange[]? rentedRanges = null;
 
         try
         {
-            var pages = rented.AsSpan(0, count);
-            pages.Clear();
-            failure = "active source footprint out of bounds";
+            int rangeCount;
 
-            if (!MarkActiveTexturePages(plan, selection, pages, sourceBytes, pageSize, leading))
+            if (cached is not null)
             {
-                return false;
+                rangeCount = cached.Length;
+                rentedRanges = ArrayPool<SnapshotRange>.Shared.Rent(rangeCount);
+
+                for (var index = 0; index < rangeCount; index++)
+                {
+                    var relative = cached[index];
+                    rentedRanges[index] = (address + relative.Address, relative.Bytes);
+                }
+
+                Interlocked.Increment(ref _textureGeometryHits);
+            }
+            else
+            {
+                Interlocked.Increment(ref _textureGeometryMisses);
+                var count = checked((int)(((long)sourceBytes + leading + pageSize - 1) / pageSize));
+                var rented = ArrayPool<byte>.Shared.Rent(count);
+
+                try
+                {
+                    var pages = rented.AsSpan(0, count);
+                    pages.Clear();
+                    failure = "active source footprint out of bounds";
+
+                    if (!MarkActiveTexturePages(plan, selection, pages, sourceBytes, pageSize, leading))
+                    {
+                        return false;
+                    }
+
+                    rentedRanges = ArrayPool<SnapshotRange>.Shared.Rent((count + 1) / 2);
+                    rangeCount = CollectActiveTextureRanges(address, sourceBytes, pages, pageSize, leading, rentedRanges);
+
+                    if (rangeCount == 0)
+                    {
+                        failure = "no active pages";
+
+                        return false;
+                    }
+
+                    geometry?.Remember(key, address, rentedRanges.AsSpan(0, rangeCount));
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(rented);
+                }
             }
 
-            var ranges = ArrayPool<SnapshotRange>.Shared.Rent((count + 1) / 2);
-            rentedRanges = ranges;
-            var rangeCount = CollectActiveTextureRanges(address, sourceBytes, pages, pageSize, leading, ranges);
-
-            if (rangeCount == 0)
-            {
-                failure = "no active pages";
-
-                return false;
-            }
+            // Only immutable relative geometry is reused. Read live bytes and
+            // establish mapping/producer authority on every invocation.
+            var ranges = rentedRanges;
 
             if (!verifyAuthority)
             {
@@ -183,8 +218,6 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 ArrayPool<SnapshotRange>.Shared.Return(rentedRanges);
             }
-
-            ArrayPool<byte>.Shared.Return(rented);
         }
     }
 
@@ -208,8 +241,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 page++;
             }
 
-            var start = Math.Max(0, firstPage * pageSize - leading);
-            var end = Math.Min(sourceBytes, page * pageSize - leading);
+            var start = Math.Max(0L, (long)firstPage * pageSize - leading);
+            var end = Math.Min(sourceBytes, (long)page * pageSize - leading);
             ranges[count++] = (address + (ulong)start, (ulong)(end - start));
         }
 
@@ -473,6 +506,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("View-scoped upload accepted missing active pages or invalid view.");
         }
 
+        VerifyTextureGeometryReuse(plan, selection, address, source, pageSize);
         Console.WriteLine(
             "[graphics-probe] View-scoped texture snapshot, selected slice/mip isolation and missing-page refusal passed (CPU only).");
     }

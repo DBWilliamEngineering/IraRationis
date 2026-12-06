@@ -39,9 +39,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static readonly Lock GpuWritableBackingGate = new();
     private static readonly GpuWriteRangeHistory GpuWritableBackings = new(MaximumGpuWritableBackings);
     private static bool _gpuWritableBackingHistoryIncomplete;
-    private static readonly object TexturePlanGate = new();
-
-    private static readonly Dictionary<TexturePlanKey, HostTextureCopy> TexturePlans = new();
+    private static readonly BoundedPlanCache<TexturePlanKey, HostTextureCopy> TexturePlans = new(TexturePlanCacheLimit);
 
     private static bool RejectTexturedDraw(string reason)
     {
@@ -1015,14 +1013,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             description.DepthOrArraySize, description.MipLevels, description.Format, description.SampleCount,
             description.SampleQuality, description.Layout, description.Flags);
 
-        lock (TexturePlanGate)
+        if (TexturePlans.TryGet(key, out plan))
         {
-            if (TexturePlans.TryGetValue(key, out var existing))
-            {
-                plan = existing;
-
-                return true;
-            }
+            return true;
         }
 
         if (!TryCreateTexturePlan(description, out plan) || plan == null)
@@ -1033,15 +1026,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         // Bound the retained arrays; larger and unusually deep layouts remain uncached.
         if (description.Width <= 4096 && description.Height <= 4096 && plan.Pitches.Length <= 256)
         {
-            lock (TexturePlanGate)
-            {
-                if (TexturePlans.Count >= TexturePlanCacheLimit)
-                {
-                    TexturePlans.Clear();
-                }
-
-                TexturePlans[key] = plan;
-            }
+            // Publish a single canonical plan if two recording lanes raced to
+            // build it. Evict one cold entry, not every live geometry cache key.
+            plan = TexturePlans.Publish(key, plan);
         }
 
         return true;
@@ -1565,6 +1552,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var source = new byte[(int)plan.Layout.Size];
         var destination = new byte[(int)plan.Bytes];
+        if (description.Layout == 0x105 && description.Format == 71)
+        {
+            VerifyTextureGeometryReuse(plan, new TextureUploadSelection(1, 2, 1, 1), 0x200003, source, 4096);
+        }
         new Random(76).NextBytes(source);
         var plane = plan.Layout.Planes[0];
         var patterns = plane.Patterns();

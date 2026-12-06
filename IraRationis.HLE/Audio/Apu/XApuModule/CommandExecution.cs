@@ -19,11 +19,15 @@ public static unsafe partial class XApuModule
                 result.Error = ActivateVoice(connection, index, command.Activation);
                 break;
             case Deactivate:
-                voice?.Decoder.Dispose();
+                voice?.Decoder?.Dispose();
                 connection.Voices[index] = null;
                 break;
             case Reset:
-                voice?.Decoder.ResetState();
+                voice?.Decoder?.ResetState();
+                if ((id.Options & 4U) == 0)
+                {
+                    voice?.Converter?.Reset();
+                }
                 break;
             case Notify:
                 break;
@@ -31,6 +35,10 @@ public static unsafe partial class XApuModule
                 if (voice == null)
                 {
                     result.Error = InvalidStream;
+                }
+                else if (voice.Converter is not null)
+                {
+                    ConvertAudio(connection, voice, command.Process, ref result);
                 }
                 else
                 {

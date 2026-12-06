@@ -41,6 +41,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const uint PlacedComputeUavDescriptorKind = 71;
     private const int PlacedComputeViewBytes = 64;
     private const int PlacedComputeAddressOffset = 40;
+    private static readonly bool CompactComputeEvidence =
+        Environment.GetEnvironmentVariable("IRX_COMPACT_COMPUTE_EVIDENCE") == "1";
     // Capture bounded distinct unsupported dispatches. No guest buffer contents
     // are read; captures contain retained shader/root blobs and descriptor metadata.
     private static void CaptureCompute(nint self, uint? coordinateX, uint? coordinateY, uint? coordinateZ,
@@ -51,6 +53,23 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!TryClaimGraphicsEvidence(captureState, family, captureState.Compute.Signature))
         {
+            return;
+        }
+
+        // The expensive resource-layout dump is opt-in. Retain compact identity
+        // evidence and all existing refusals, including unknown/indirect dispatches.
+        if (CompactComputeEvidence &&
+            string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("IRX_COMPUTE_CAPTURE_DIR")) &&
+            Environment.GetEnvironmentVariable("IRX_COMPUTE_INSTRUCTION_TRACE") != "1")
+        {
+            ComputePipelineState? pipeline;
+            lock (PipelineGate)
+            {
+                _ = ComputePipelines.TryGetValue(captureState.Pipeline, out pipeline);
+            }
+
+            Console.Error.WriteLine($"[graphics] IRX-COMPUTE-UNEXECUTED: family={family}; shader={pipeline?.Hash ?? "unbound"}; " +
+                $"groups={coordinateX},{coordinateY},{coordinateZ}; rootMatches={pipeline != null && pipeline.Root == captureState.Compute.Signature}.");
             return;
         }
 

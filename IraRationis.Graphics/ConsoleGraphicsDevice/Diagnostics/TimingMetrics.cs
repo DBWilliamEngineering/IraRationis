@@ -158,6 +158,8 @@ public static partial class ConsoleGraphicsDevice
 
         LogPerformance(FormattableString.Invariant(
             $"[performance] IRX-R27-RESOURCES: states={states}; segments={segments}; hostRefs={views}; listUploadMiB={uploadBytes / 1048576.0:F2}; materializedMiB={Volatile.Read(ref _hostResourceBytes) / 1048576.0:F2}; managedMiB={GC.GetTotalMemory(false) / 1048576.0:F2}; managedCommittedMiB={GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576.0:F2}; liveObjects={LiveObjects.Count}; approximate=True;"));
+        LogPerformance(FormattableString.Invariant(
+            $"[performance] IRX-TEXTURE-GEOMETRY: enabled={TexturePageGeometryCacheEnabled}; hits={Interlocked.Read(ref _textureGeometryHits)}; misses={Interlocked.Read(ref _textureGeometryMisses)}."));
     }
 
     private static GraphicsTimingCounter[] CreateGraphicsTimingCounters()

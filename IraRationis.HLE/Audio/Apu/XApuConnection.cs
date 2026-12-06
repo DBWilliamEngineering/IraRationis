@@ -15,10 +15,13 @@ internal sealed unsafe class XApuConnection : IDisposable
     public readonly nint Memory;
     public readonly uint MemorySize;
     public readonly uint Options;
+    public readonly uint Processing;
+    public readonly int FramesPerOutput;
     public readonly int PerStream;
     public readonly int[] Queued;
     public readonly XApuResult[] Results;
     public readonly short[] Scratch = new short[XApu.MaxFrames * 2];
+    public readonly float[]? ConversionScratch;
     public readonly XApuVoice?[] Voices;
     internal Queue<XApuPendingCommand>? Pending;
     internal AutoResetEvent? WorkReady;
@@ -34,6 +37,7 @@ internal sealed unsafe class XApuConnection : IDisposable
     public XApuConnection(XApuConnectInput input, nint memory, EventWaitHandle? resultEvent)
     {
         Voices = new XApuVoice?[input.Streams];
+        ConversionScratch = input.Processing == 2 ? new float[XApu.MaxFrames * 2] : null;
 
         Queued = new int[input.Streams];
 
@@ -42,6 +46,8 @@ internal sealed unsafe class XApuConnection : IDisposable
         PerStream = (int)input.CommandsPerStream;
 
         Options = input.Options;
+        Processing = input.Processing;
+        FramesPerOutput = checked((int)input.FramesPerOutput);
 
         MemorySize = input.Memory;
 
@@ -90,7 +96,7 @@ internal sealed unsafe class XApuConnection : IDisposable
 
             foreach (var voice in Voices)
             {
-                voice?.Decoder.Dispose();
+                voice?.Decoder?.Dispose();
             }
 
             Event?.Dispose();
