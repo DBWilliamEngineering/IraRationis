@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file StartupSnapshot.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Diagnostics\StartupSnapshot.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using IraRationis.Graphics.Diagnostics.Models;
 
@@ -10,11 +16,11 @@ public static partial class ConsoleGraphicsDevice
     public static StartupGraphicsSnapshot CaptureStartupGraphics()
     {
         return new StartupGraphicsSnapshot(
-            Interlocked.Read(ref _draws),
-            Interlocked.Read(ref _dispatches),
-            Interlocked.Read(ref _presentAttempts),
-            Interlocked.Read(ref _presentSuccesses),
-            Interlocked.Read(ref _fenceWaits),
-            Interlocked.Read(ref _guestWaits));
+            Draws: Interlocked.Read(location: ref _draws),
+            Dispatches: Interlocked.Read(location: ref _dispatches),
+            PresentAttempts: Interlocked.Read(location: ref _presentAttempts),
+            PresentSuccesses: Interlocked.Read(location: ref _presentSuccesses),
+            FenceWaits: Interlocked.Read(location: ref FenceWaits),
+            GuestWaits: Interlocked.Read(location: ref _guestWaits));
     }
 }

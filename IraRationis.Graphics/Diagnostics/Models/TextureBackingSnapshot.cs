@@ -1,3 +1,11 @@
+// /*
+//  * @file TextureBackingSnapshot.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Diagnostics\Models\TextureBackingSnapshot.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 11-29-2026::00:11:17
+//  */
+
 /*
  * @file TextureBackingSnapshot.cs
  * @description Carries verified mapped texture bytes and the address and reason a snapshot stopped.

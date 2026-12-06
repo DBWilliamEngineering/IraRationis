@@ -1,3 +1,11 @@
+// /*
+//  * @file PipelineInventory.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Shaders\PipelineInventory.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file PipelineInventory.cs
  * @description Records the guest shader programs, serialized root layouts, and translation capabilities seen by IRX.
@@ -18,27 +26,40 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static partial class ConsoleGraphicsDevice
 {
     private const int MaximumInventoryShaders = 32768;
+
     private const long MaximumInventoryBytes = 512L * 1024 * 1024;
+
     private static readonly Lock PipelineInventoryGate = new();
+
     private static readonly HashSet<(string Kind, string Hash, string RootHash)> InventoriedShaders = new();
-    private static readonly HashSet<string> InventoryBlobs = new(StringComparer.Ordinal);
+
+    private static readonly HashSet<string> InventoryBlobs = new(comparer: StringComparer.Ordinal);
+
     private static readonly string? PipelineInventoryDirectory = GetPipelineInventoryDirectory();
+
     private static long _inventoryBytes;
+
     private static bool _inventoryStopped;
 
     private static string? GetPipelineInventoryDirectory()
     {
-        var explicitPath = Environment.GetEnvironmentVariable("IRX_PIPELINE_INVENTORY_DIR");
-        var capturePath = Environment.GetEnvironmentVariable("IRX_COMPUTE_CAPTURE_DIR");
+        var explicitPath = Environment.GetEnvironmentVariable(variable: "IRX_PIPELINE_INVENTORY_DIR");
+        var capturePath = Environment.GetEnvironmentVariable(variable: "IRX_COMPUTE_CAPTURE_DIR");
 
-        return explicitPath == "1" && !string.IsNullOrWhiteSpace(capturePath)
-            ? Path.Combine(capturePath, "pipeline-inventory")
-            : string.IsNullOrWhiteSpace(explicitPath) || explicitPath == "1"
+        return explicitPath == "1" && !string.IsNullOrWhiteSpace(value: capturePath)
+            ? Path.Combine(
+                path1: capturePath,
+                path2: "pipeline-inventory")
+            : string.IsNullOrWhiteSpace(value: explicitPath) || explicitPath == "1"
                 ? null
                 : explicitPath;
     }
 
-    private static void InventoryPipelineShader(string kind, string hash, byte[] bytes, nint root)
+    private static void InventoryPipelineShader(
+        string kind,
+        string hash,
+        byte[] bytes,
+        nint root)
     {
         if (PipelineInventoryDirectory == null)
         {
@@ -56,38 +77,51 @@ public static partial class ConsoleGraphicsDevice
             {
                 if (InventoriedShaders.Count >= MaximumInventoryShaders)
                 {
-                    StopPipelineInventory("unique shader-stage budget reached");
+                    StopPipelineInventory(reason: "unique shader-stage budget reached");
 
                     return;
                 }
 
-                Directory.CreateDirectory(PipelineInventoryDirectory);
+                Directory.CreateDirectory(path: PipelineInventoryDirectory);
 
-                var signature = IsRootSignature(root) ? RootSignatureBlob(root) : ReadOnlySpan<byte>.Empty;
-                var rootHash = signature.IsEmpty ? "none" : Convert.ToHexString(SHA256.HashData(signature));
+                var signature = IsRootSignature(value: root)
+                    ? RootSignatureBlob(value: root)
+                    : ReadOnlySpan<byte>.Empty;
 
-                if (InventoriedShaders.Contains((kind, hash, rootHash)))
+                var rootHash = signature.IsEmpty
+                    ? "none"
+                    : Convert.ToHexString(inArray: SHA256.HashData(source: signature));
+
+                if (InventoriedShaders.Contains(item: (kind, hash, rootHash)))
                 {
                     return;
                 }
 
-                var needed = (InventoryBlobs.Contains(hash + ".cdxil") ? 0L : bytes.LongLength) +
-                             (rootHash == "none" || InventoryBlobs.Contains(rootHash + ".root.bin")
-                                 ? 0L
-                                 : signature.Length);
+                var needed = (InventoryBlobs.Contains(item: hash + ".cdxil")
+                        ? 0L
+                        : bytes.LongLength)
+                    + (rootHash == "none" || InventoryBlobs.Contains(item: rootHash + ".root.bin")
+                        ? 0L
+                        : signature.Length);
 
                 if (needed > MaximumInventoryBytes - _inventoryBytes)
                 {
-                    StopPipelineInventory("binary capture budget reached");
+                    StopPipelineInventory(reason: "binary capture budget reached");
 
                     return;
                 }
 
-                WriteInventoryBlob(hash, ".cdxil", bytes);
+                WriteInventoryBlob(
+                    hash: hash,
+                    extension: ".cdxil",
+                    bytes: bytes);
 
                 if (rootHash != "none")
                 {
-                    WriteInventoryBlob(rootHash, ".root.bin", signature);
+                    WriteInventoryBlob(
+                        hash: rootHash,
+                        extension: ".root.bin",
+                        bytes: signature);
                 }
 
                 // A distinct root signature is a distinct binding contract.
@@ -97,75 +131,109 @@ public static partial class ConsoleGraphicsDevice
 
                 try
                 {
-                    programs = NativeProgramReader.Read(ShaderContainer.Parse(bytes));
+                    programs = NativeProgramReader.Read(container: ShaderContainer.Parse(memory: bytes));
 
-                    detail = string.Join(";", programs.Select(p =>
-                        $"{p.Stage}:wave{(p.Wave64 ? 64 : 32)}:code{p.Code.Length}:resources{p.UsedResources.Length / 20}:"
-                        +
-                        $"threads{(p.Threads == null ? "na" : string.Join("x", p.Threads))}:" +
-                        Convert.ToHexString(SHA256.HashData(p.Code))));
+                    detail = string.Join(
+                        separator: ";",
+                        values: programs.Select(
+                            selector: p =>
+                                $"{p.Stage}:wave{(p.Wave64 ? 64 : 32)}:code{p.Code.Length}:resources{p.UsedResources.Length / 20}:"
+                                + $"threads{(p.Threads == null ? "na" : string.Join(separator: "x", values: p.Threads))}:"
+                                + Convert.ToHexString(inArray: SHA256.HashData(source: p.Code))));
                 }
-                catch (Exception exception) when (exception is InvalidDataException or ArgumentException or
-                                                      NotSupportedException or IOException or OverflowException)
+                catch (Exception exception) when (exception is InvalidDataException
+                                                      or ArgumentException
+                                                      or NotSupportedException
+                                                      or IOException
+                                                      or OverflowException)
                 {
-                    detail = "parse-refused:" + exception.GetType().Name;
+                    detail = "parse-refused:"
+                        + exception.GetType()
+                            .Name;
                 }
 
                 var capability =
-                    ClassifyInventoriedShader(kind, hash, rootHash, signature, programs);
+                    ClassifyInventoriedShader(
+                        kind: kind,
+                        hash: hash,
+                        rootHash: rootHash,
+                        root: signature,
+                        programs: programs);
 
-                var manifest = Path.Combine(PipelineInventoryDirectory, "manifest-r24.tsv");
+                var manifest = Path.Combine(
+                    path1: PipelineInventoryDirectory,
+                    path2: "manifest-r24.tsv");
 
-                if (!File.Exists(manifest))
+                if (!File.Exists(path: manifest))
                 {
-                    File.AppendAllText(manifest,
-                        "stage\tcontainerSha256\trootSha256\tbytes\tnativePrograms\tcapability\n");
+                    File.AppendAllText(
+                        path: manifest,
+                        contents: "stage\tcontainerSha256\trootSha256\tbytes\tnativePrograms\tcapability\n");
                 }
 
-                File.AppendAllText(manifest, string.Create(CultureInfo.InvariantCulture,
-                    $"{kind}\t{hash}\t{rootHash}\t{bytes.Length}\t{detail}\t{capability}\n"));
+                File.AppendAllText(
+                    path: manifest,
+                    contents: string.Create(
+                        provider: CultureInfo.InvariantCulture,
+                        handler: $"{kind}\t{hash}\t{rootHash}\t{bytes.Length}\t{detail}\t{capability}\n"));
 
-                InventoriedShaders.Add((kind, hash, rootHash));
+                InventoriedShaders.Add(item: (kind, hash, rootHash));
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                                  ArgumentException or NotSupportedException or OutOfMemoryException
+            catch (Exception exception) when (exception is IOException
+                                                  or UnauthorizedAccessException
+                                                  or ArgumentException
+                                                  or NotSupportedException
+                                                  or OutOfMemoryException
                                                   or OverflowException)
             {
-                StopPipelineInventory(exception.GetType().Name);
+                StopPipelineInventory(
+                    reason: exception.GetType()
+                        .Name);
             }
         }
     }
 
-    private static string ClassifyInventoriedShader(string kind, string hash, string rootHash, ReadOnlySpan<byte> root,
+    private static string ClassifyInventoriedShader(
+        string kind,
+        string hash,
+        string rootHash,
+        ReadOnlySpan<byte> root,
         IReadOnlyList<NativeProgram> programs)
     {
         if (kind == "compute")
         {
-            if (programs is [var program] && NativeBufferStoreCompiler.TryDecode(program, out var store) &&
-                MatchesBufferStoreRoot(store, root))
+            if (programs is [var program]
+                && NativeBufferStoreCompiler.TryDecode(
+                    program: program,
+                    plan: out var store)
+                && MatchesBufferStoreRoot(
+                    plan: store,
+                    root: root))
             {
                 if (store.Strided)
                 {
                     return "native-strided-buffer-store";
                 }
 
-                return store.Typed ? "native-typed-buffer-store" : "native-raw-buffer-store";
+                return store.Typed
+                    ? "native-typed-buffer-store"
+                    : "native-raw-buffer-store";
             }
 
             switch (rootHash)
             {
                 case HeapRelocationProgram.RootHash
-                    when HeapRelocationProgram.IsSupportedContainer(hash):
+                    when HeapRelocationProgram.IsSupportedContainer(hash: hash):
 
                     return "heap-relocation-workgroup";
 
                 case HeapCompactionProgram.RootHash
-                    when HeapCompactionProgram.IsSupportedContainer(hash):
+                    when HeapCompactionProgram.IsSupportedContainer(hash: hash):
 
                     return "heap-compaction-workgroup";
             }
 
-            if (RawBufferCoalescingCompiler.IsSupportedContainer(hash)
+            if (RawBufferCoalescingCompiler.IsSupportedContainer(hash: hash)
                 && rootHash == RawBufferCoalescingCompiler.RootHash)
             {
                 return "raw-buffer-coalescing";
@@ -176,32 +244,36 @@ public static partial class ConsoleGraphicsDevice
                 switch (hash)
                 {
                     case Bc7BlockEncoderCompiler.ContainerHash:
+
                         return "block-encoder-bc7";
 
                     case CapturedBlockEncoderCompiler.ContainerHash:
+
                         return "block-encoder-bc3-experimental";
                 }
 
-                if (NativeBlockProgramCompiler.IsSupportedContainer(hash))
+                if (NativeBlockProgramCompiler.IsSupportedContainer(hash: hash))
                 {
                     return "block-encoder-native-experimental";
                 }
             }
 
-            if (rootHash == RegionSampleCompiler.RootHash && RegionSampleCompiler.IsSupportedContainer(hash))
+            if (rootHash == RegionSampleCompiler.RootHash && RegionSampleCompiler.IsSupportedContainer(identity: hash))
             {
                 // Candidate identity is not proof of live descriptors, residency or GPU execution.
                 return "hdr-region-candidate";
             }
 
-            if (IdentityImageCopyCompiler.MatchesPrograms(programs))
+            if (IdentityImageCopyCompiler.MatchesPrograms(programs: programs))
             {
                 return "identity-image-copy";
             }
 
-            var levels = WaveMipReductionCompiler.GetLevelCount(hash);
+            var levels = WaveMipReductionCompiler.GetLevelCount(hash: hash);
 
-            return levels != 0 ? $"wave-mip-{levels}" : "not-classified";
+            return levels != 0
+                ? $"wave-mip-{levels}"
+                : "not-classified";
         }
 
         const string decorationMeshRoot = "75707212924D6D43E9CA4C9A865ED8543B69B67148BADD55C2D2F3C16F5D0EC6";
@@ -226,7 +298,7 @@ public static partial class ConsoleGraphicsDevice
                 return "lighting-lookup-vertex";
             }
 
-            if (kind == "graphics-2" && LightingLookupCompiler.FindPixelProgram(hash) != null)
+            if (kind == "graphics-2" && LightingLookupCompiler.FindPixelProgram(hash: hash) != null)
             {
                 return "lighting-lookup-pixel";
             }
@@ -235,23 +307,32 @@ public static partial class ConsoleGraphicsDevice
         return "not-classified";
     }
 
-    private static void WriteInventoryBlob(string hash, string extension, ReadOnlySpan<byte> bytes)
+    private static void WriteInventoryBlob(
+        string hash,
+        string extension,
+        ReadOnlySpan<byte> bytes)
     {
-        if (!InventoryBlobs.Add(hash + extension))
+        if (!InventoryBlobs.Add(item: hash + extension))
         {
             return;
         }
 
-        File.WriteAllBytes(Path.Combine(PipelineInventoryDirectory!, hash + extension), bytes.ToArray());
+        File.WriteAllBytes(
+            path: Path.Combine(
+                path1: PipelineInventoryDirectory!,
+                path2: hash + extension),
+            bytes: bytes.ToArray());
 
         _inventoryBytes += bytes.Length;
     }
 
-    private static void StopPipelineInventory(string reason)
+    private static void StopPipelineInventory(
+        string reason)
     {
         _inventoryStopped = true;
 
-        Console.Error.WriteLine($"[graphics] IRX-GFX-R19 INVENTORY STOPPED: {reason}; " +
-                                $"shaderStages={InventoriedShaders.Count}; bytes={_inventoryBytes}.");
+        Console.Error.WriteLine(
+            value: $"[graphics] IRX-GFX-R19 INVENTORY STOPPED: {reason}; "
+            + $"shaderStages={InventoriedShaders.Count}; bytes={_inventoryBytes}.");
     }
 }

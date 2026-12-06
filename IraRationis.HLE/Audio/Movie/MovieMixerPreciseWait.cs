@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file MovieMixerPreciseWait.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Audio\Movie\MovieMixerPreciseWait.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -11,16 +17,21 @@ internal static partial class MovieMixerPreciseWait
     internal const uint MaximumMilliseconds = 2;
 
     private const uint HighResolutionTimer = 0x00000002;
+
     private const uint TimerModifyState = 0x00000002;
+
     private const uint Synchronize = 0x00100000;
+
     private const uint WaitSignaled = 0;
+
     private const uint WaitGraceMilliseconds = 20;
 
     [ThreadStatic] private static nint _timer;
 
     [ThreadStatic] private static bool _unavailable;
 
-    internal static bool TryWait(uint milliseconds)
+    internal static bool TryWait(
+        uint milliseconds)
     {
         if (_unavailable || milliseconds is 0 or > MaximumMilliseconds)
         {
@@ -31,7 +42,11 @@ internal static partial class MovieMixerPreciseWait
         {
             if (_timer == 0)
             {
-                _timer = CreateWaitableTimerEx(0, 0, HighResolutionTimer, Synchronize | TimerModifyState);
+                _timer = CreateWaitableTimerEx(
+                    security: 0,
+                    name: 0,
+                    flags: HighResolutionTimer,
+                    access: Synchronize | TimerModifyState);
             }
 
             if (_timer != 0)
@@ -40,9 +55,19 @@ internal static partial class MovieMixerPreciseWait
                 var start = Stopwatch.GetTimestamp();
                 var minimumTicks = (milliseconds * Stopwatch.Frequency + 999) / 1_000;
 
-                if (SetWaitableTimer(_timer, in dueTime, 0, 0, 0, 0) != 0 &&
-                    WaitForSingleObject(_timer, milliseconds + WaitGraceMilliseconds) == WaitSignaled &&
-                    Stopwatch.GetTimestamp() - start >= minimumTicks)
+                if (SetWaitableTimer(
+                        timer: _timer,
+                        dueTime: in dueTime,
+                        period: 0,
+                        completionRoutine: 0,
+                        completionArgument: 0,
+                        resume: 0)
+                    != 0
+                    && WaitForSingleObject(
+                        handle: _timer,
+                        milliseconds: milliseconds + WaitGraceMilliseconds)
+                    == WaitSignaled
+                    && Stopwatch.GetTimestamp() - start >= minimumTicks)
                 {
                     return true;
                 }
@@ -71,7 +96,7 @@ internal static partial class MovieMixerPreciseWait
 
         try
         {
-            _ = CloseHandle(_timer);
+            _ = CloseHandle(handle: _timer);
         }
         finally
         {
@@ -80,20 +105,30 @@ internal static partial class MovieMixerPreciseWait
         }
     }
 
-    [LibraryImport("kernel32.dll", EntryPoint = "CreateWaitableTimerExW")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint CreateWaitableTimerEx(nint security, nint name, uint flags, uint access);
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         EntryPoint = "CreateWaitableTimerExW"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial nint CreateWaitableTimerEx(
+        nint security,
+        nint name,
+        uint flags,
+        uint access);
 
-    [LibraryImport("kernel32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int SetWaitableTimer(nint timer, in long dueTime, int period, nint completionRoutine,
-        nint completionArgument, int resume);
+    [LibraryImport(libraryName: "kernel32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int SetWaitableTimer(
+        nint timer,
+        in long dueTime,
+        int period,
+        nint completionRoutine,
+        nint completionArgument,
+        int resume);
 
-    [LibraryImport("kernel32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint WaitForSingleObject(nint handle, uint milliseconds);
+    [LibraryImport(libraryName: "kernel32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial uint WaitForSingleObject(
+        nint handle,
+        uint milliseconds);
 
-    [LibraryImport("kernel32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int CloseHandle(nint handle);
+    [LibraryImport(libraryName: "kernel32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int CloseHandle(
+        nint handle);
 }

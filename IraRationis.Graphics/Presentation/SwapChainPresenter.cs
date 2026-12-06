@@ -1,7 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Presentation follows the title-window / DXGI flip-model architecture in
-// DexNom/VIctory, victory-gpu/src/host.rs. This implementation uses an
-// exact-format copy on the producing queue, not a CPU readback or plane shader.
+// /*
+//  * @file SwapChainPresenter.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Presentation\SwapChainPresenter.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using IraRationis.Graphics.Presentation.Models;
 using GraphicsDevice = IraRationis.Graphics.ConsoleGraphicsDevice.ConsoleGraphicsDevice;
@@ -11,14 +14,27 @@ namespace IraRationis.Graphics.Presentation;
 internal sealed unsafe class SwapChainPresenter
 {
     private readonly nint _chain;
-    private readonly EventWaitHandle _event = new(false, EventResetMode.AutoReset);
+
+    private readonly EventWaitHandle _event = new(
+        initialState: false,
+        mode: EventResetMode.AutoReset);
+
     private readonly nint _fence;
+
     private readonly SwapChainFrameSlot[] _slots = [new(), new(), new()];
-    private uint _width, _height, _format;
+
     private ulong _nextValue;
+
     private bool _poisoned;
 
-    public SwapChainPresenter(nint window, nint queue, uint width, uint height, uint format)
+    private uint _width, _height, _format;
+
+    public SwapChainPresenter(
+        nint window,
+        nint queue,
+        uint width,
+        uint height,
+        uint format)
     {
         Window = window;
 
@@ -30,7 +46,9 @@ internal sealed unsafe class SwapChainPresenter
 
         _format = format;
 
-        _ = ((delegate* unmanaged[Stdcall]<nint, uint>)GraphicsDevice.Slot(queue, 1))(queue);
+        _ = ((delegate* unmanaged[Stdcall]<nint, uint>)GraphicsDevice.Slot(
+            value: queue,
+            index: 1))(queue);
 
         nint factory = 0, baseChain = 0, chain = 0, fence = 0;
 
@@ -38,8 +56,12 @@ internal sealed unsafe class SwapChainPresenter
         {
             var factoryId = GraphicsDevice.FactoryId;
 
-            GraphicsDevice.CheckHostResult(GraphicsDevice.CreateDxgiFactory(0, &factoryId, &factory),
-                "R19 CreateDXGIFactory2");
+            GraphicsDevice.CheckHostResult(
+                resultCode: GraphicsDevice.CreateDxgiFactory(
+                    flags: 0,
+                    iid: &factoryId,
+                    factory: &factory),
+                operation: "R19 CreateDXGIFactory2");
 
             var desc = new SwapDescription
             {
@@ -55,16 +77,29 @@ internal sealed unsafe class SwapChainPresenter
             };
 
             GraphicsDevice.CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, nint, nint, SwapDescription*, void*, nint, nint*, int>)
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, nint, nint, SwapDescription*, void*, nint, nint*, int>)
                     GraphicsDevice.Slot(
-                        factory, 15))
-                (factory, queue, window, &desc, null, 0, &baseChain), "R19 CreateSwapChainForHwnd");
+                        value: factory,
+                        index: 15))(
+                    factory,
+                    queue,
+                    window,
+                    &desc,
+                    null,
+                    0,
+                    &baseChain),
+                operation: "R19 CreateSwapChainForHwnd");
 
             var chainId = GraphicsDevice.SwapChainId;
 
             GraphicsDevice.CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)GraphicsDevice.Slot(baseChain, 0))
-                (baseChain, &chainId, &chain), "R19 IDXGISwapChain3");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)GraphicsDevice.Slot(
+                    value: baseChain,
+                    index: 0))(
+                    baseChain,
+                    &chainId,
+                    &chain),
+                operation: "R19 IDXGISwapChain3");
 
             _chain = chain;
 
@@ -72,8 +107,15 @@ internal sealed unsafe class SwapChainPresenter
             var device = (nint)GraphicsDevice._host;
 
             GraphicsDevice.CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, ulong, uint, Guid*, nint*, int>)GraphicsDevice.Slot(device, 36))
-                (device, 0, 0, &fenceId, &fence), "R19 frame fence");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, ulong, uint, Guid*, nint*, int>)GraphicsDevice.Slot(
+                    value: device,
+                    index: 36))(
+                    device,
+                    0,
+                    0,
+                    &fenceId,
+                    &fence),
+                operation: "R19 frame fence");
 
             _fence = fence;
 
@@ -85,16 +127,26 @@ internal sealed unsafe class SwapChainPresenter
                 nint buffer = 0;
 
                 GraphicsDevice.CheckHostResult(
-                    ((delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)GraphicsDevice.Slot(_chain, 9))
-                    (_chain, (uint)index, &resourceId, &buffer), "R19 GetBuffer");
+                    resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)GraphicsDevice.Slot(
+                        value: _chain,
+                        index: 9))(
+                        _chain,
+                        (uint)index,
+                        &resourceId,
+                        &buffer),
+                    operation: "R19 GetBuffer");
 
                 slot.Buffer = buffer;
 
-                GraphicsDevice.CreateUtilityCommandList(out slot.Allocator, out slot.List);
+                GraphicsDevice.CreateUtilityCommandList(
+                    allocator: out slot.Allocator,
+                    list: out slot.List);
 
                 GraphicsDevice.CheckHostResult(
-                    ((delegate* unmanaged[Stdcall]<nint, int>)GraphicsDevice.Slot(slot.List, 9))(slot.List),
-                    "R19 initial close");
+                    resultCode: ((delegate* unmanaged[Stdcall]<nint, int>)GraphicsDevice.Slot(
+                        value: slot.List,
+                        index: 9))(slot.List),
+                    operation: "R19 initial close");
             }
         }
         catch
@@ -102,20 +154,23 @@ internal sealed unsafe class SwapChainPresenter
             // No command list has been submitted during construction.
             foreach (var slot in _slots)
             {
-                GraphicsDevice.ReleaseUtilityCommands(slot.List, slot.Allocator, slot.Buffer);
+                GraphicsDevice.ReleaseUtilityCommands(
+                    list: slot.List,
+                    allocator: slot.Allocator,
+                    resource: slot.Buffer);
             }
 
             if (_fence != 0)
             {
-                _ = GraphicsDevice.HostRelease(_fence);
+                _ = GraphicsDevice.HostRelease(value: _fence);
             }
 
             if (_chain != 0)
             {
-                _ = GraphicsDevice.HostRelease(_chain);
+                _ = GraphicsDevice.HostRelease(value: _chain);
             }
 
-            _ = GraphicsDevice.HostRelease(queue);
+            _ = GraphicsDevice.HostRelease(value: queue);
 
             _event.Dispose();
 
@@ -125,12 +180,12 @@ internal sealed unsafe class SwapChainPresenter
         {
             if (baseChain != 0)
             {
-                _ = GraphicsDevice.HostRelease(baseChain);
+                _ = GraphicsDevice.HostRelease(value: baseChain);
             }
 
             if (factory != 0)
             {
-                _ = GraphicsDevice.HostRelease(factory);
+                _ = GraphicsDevice.HostRelease(value: factory);
             }
         }
     }
@@ -145,21 +200,30 @@ internal sealed unsafe class SwapChainPresenter
         get;
     }
 
-    public bool Matches(uint width, uint height, uint format)
+    public bool Matches(
+        uint width,
+        uint height,
+        uint format)
     {
         return width == _width && height == _height && format == _format;
     }
 
     // Called only under the presentation gate, on the original queue/window.
     // No scaling or reinterpretation of the guest source is implied.
-    public void Resize(uint width, uint height, uint format)
+    public void Resize(
+        uint width,
+        uint height,
+        uint format)
     {
         if (_poisoned)
         {
-            throw new InvalidOperationException("Cannot resize a poisoned presenter.");
+            throw new InvalidOperationException(message: "Cannot resize a poisoned presenter.");
         }
 
-        if (Matches(width, height, format))
+        if (Matches(
+                width: width,
+                height: height,
+                format: format))
         {
             return;
         }
@@ -171,7 +235,7 @@ internal sealed unsafe class SwapChainPresenter
             // Retire every source and back-buffer use before releasing any buffer.
             foreach (var slot in _slots)
             {
-                WaitForSlot(slot);
+                WaitForSlot(slot: slot);
             }
 
             retired = true;
@@ -179,7 +243,11 @@ internal sealed unsafe class SwapChainPresenter
             foreach (var slot in _slots)
             {
                 // Destroy recorded list/allocator references as well as GetBuffer references.
-                GraphicsDevice.ReleaseUtilityCommands(slot.List, slot.Allocator, slot.Buffer);
+                GraphicsDevice.ReleaseUtilityCommands(
+                    list: slot.List,
+                    allocator: slot.Allocator,
+                    resource: slot.Buffer);
+
                 slot.List = 0;
                 slot.Allocator = 0;
                 slot.Buffer = 0;
@@ -187,9 +255,17 @@ internal sealed unsafe class SwapChainPresenter
 
             // IDXGISwapChain::ResizeBuffers (slot 13). This chain was created without flags.
             GraphicsDevice.CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, uint, uint, uint, uint, uint, int>)
-                    GraphicsDevice.Slot(_chain, 13))(_chain, (uint)_slots.Length, width, height, format, 0),
-                "resize presentation buffers");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, uint, uint, uint, uint, int>)
+                    GraphicsDevice.Slot(
+                        value: _chain,
+                        index: 13))(
+                    _chain,
+                    (uint)_slots.Length,
+                    width,
+                    height,
+                    format,
+                    0),
+                operation: "resize presentation buffers");
 
             for (var index = 0; index < _slots.Length; index++)
             {
@@ -198,14 +274,26 @@ internal sealed unsafe class SwapChainPresenter
                 nint buffer = 0;
 
                 GraphicsDevice.CheckHostResult(
-                    ((delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)GraphicsDevice.Slot(_chain, 9))
-                    (_chain, (uint)index, &resourceId, &buffer), "resized presentation buffer");
+                    resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)GraphicsDevice.Slot(
+                        value: _chain,
+                        index: 9))(
+                        _chain,
+                        (uint)index,
+                        &resourceId,
+                        &buffer),
+                    operation: "resized presentation buffer");
 
                 slot.Buffer = buffer;
-                GraphicsDevice.CreateUtilityCommandList(out slot.Allocator, out slot.List);
+
+                GraphicsDevice.CreateUtilityCommandList(
+                    allocator: out slot.Allocator,
+                    list: out slot.List);
+
                 GraphicsDevice.CheckHostResult(
-                    ((delegate* unmanaged[Stdcall]<nint, int>)GraphicsDevice.Slot(slot.List, 9))(slot.List),
-                    "resized presentation list close");
+                    resultCode: ((delegate* unmanaged[Stdcall]<nint, int>)GraphicsDevice.Slot(
+                        value: slot.List,
+                        index: 9))(slot.List),
+                    operation: "resized presentation list close");
             }
 
             _width = width;
@@ -222,7 +310,11 @@ internal sealed unsafe class SwapChainPresenter
             {
                 foreach (var slot in _slots)
                 {
-                    GraphicsDevice.ReleaseUtilityCommands(slot.List, slot.Allocator, slot.Buffer);
+                    GraphicsDevice.ReleaseUtilityCommands(
+                        list: slot.List,
+                        allocator: slot.Allocator,
+                        resource: slot.Buffer);
+
                     slot.List = 0;
                     slot.Allocator = 0;
                     slot.Buffer = 0;
@@ -233,42 +325,52 @@ internal sealed unsafe class SwapChainPresenter
         }
     }
 
-    private void WaitForSlot(SwapChainFrameSlot slot)
+    private void WaitForSlot(
+        SwapChainFrameSlot slot)
     {
         if (slot.FenceValue == 0)
         {
             return;
         }
 
-        var completed = ((delegate* unmanaged[Stdcall]<nint, ulong>)GraphicsDevice.Slot(_fence, 8))(_fence);
+        var completed = ((delegate* unmanaged[Stdcall]<nint, ulong>)GraphicsDevice.Slot(
+            value: _fence,
+            index: 8))(_fence);
 
         if (completed == ulong.MaxValue)
         {
-            throw new InvalidOperationException("R19 GPU removed");
+            throw new InvalidOperationException(message: "R19 GPU removed");
         }
 
         if (completed < slot.FenceValue)
         {
             GraphicsDevice.CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, ulong, nint, int>)GraphicsDevice.Slot(_fence, 9))
-                (_fence, slot.FenceValue, _event.SafeWaitHandle.DangerousGetHandle()), "R19 frame fence event");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, ulong, nint, int>)GraphicsDevice.Slot(
+                    value: _fence,
+                    index: 9))(
+                    _fence,
+                    slot.FenceValue,
+                    _event.SafeWaitHandle.DangerousGetHandle()),
+                operation: "R19 frame fence event");
 
-            if (!_event.WaitOne(GraphicsDevice.MemoryWaitTimeoutMilliseconds))
+            if (!_event.WaitOne(millisecondsTimeout: GraphicsDevice.MemoryWaitTimeoutMilliseconds))
             {
-                throw new InvalidOperationException("R19 frame fence timed out");
+                throw new InvalidOperationException(message: "R19 frame fence timed out");
             }
 
-            completed = ((delegate* unmanaged[Stdcall]<nint, ulong>)GraphicsDevice.Slot(_fence, 8))(_fence);
+            completed = ((delegate* unmanaged[Stdcall]<nint, ulong>)GraphicsDevice.Slot(
+                value: _fence,
+                index: 8))(_fence);
 
             if (completed == ulong.MaxValue || completed < slot.FenceValue)
             {
-                throw new InvalidOperationException("R19 frame fence completion invalid");
+                throw new InvalidOperationException(message: "R19 frame fence completion invalid");
             }
         }
 
         if (slot.Source != 0)
         {
-            _ = GraphicsDevice.HostRelease(slot.Source);
+            _ = GraphicsDevice.HostRelease(value: slot.Source);
 
             slot.Source = 0;
         }
@@ -276,7 +378,8 @@ internal sealed unsafe class SwapChainPresenter
         slot.FenceValue = 0;
     }
 
-    public int Present(nint source)
+    public int Present(
+        nint source)
     {
         if (_poisoned)
         {
@@ -285,57 +388,107 @@ internal sealed unsafe class SwapChainPresenter
 
         try
         {
-            var index = ((delegate* unmanaged[Stdcall]<nint, uint>)GraphicsDevice.Slot(_chain, 36))(_chain);
+            var index = ((delegate* unmanaged[Stdcall]<nint, uint>)GraphicsDevice.Slot(
+                value: _chain,
+                index: 36))(_chain);
 
             if (index >= _slots.Length)
             {
-                throw new InvalidOperationException("R19 invalid swap-chain buffer index");
+                throw new InvalidOperationException(message: "R19 invalid swap-chain buffer index");
             }
 
             var slot = _slots[index];
 
-            WaitForSlot(slot);
+            WaitForSlot(slot: slot);
 
             GraphicsDevice.CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, int>)GraphicsDevice.Slot(slot.Allocator, 8))(slot.Allocator),
-                "R19 allocator reset");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, int>)GraphicsDevice.Slot(
+                    value: slot.Allocator,
+                    index: 8))(slot.Allocator),
+                operation: "R19 allocator reset");
 
             GraphicsDevice.CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, nint, nint, int>)GraphicsDevice.Slot(slot.List, 10))
-                (slot.List, slot.Allocator, 0), "R19 list reset");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, nint, nint, int>)GraphicsDevice.Slot(
+                    value: slot.List,
+                    index: 10))(
+                    slot.List,
+                    slot.Allocator,
+                    0),
+                operation: "R19 list reset");
+
             // Guest draw paths currently restore COMMON. PRESENT is also 0.
-            GraphicsDevice.TransitionHostResource(slot.List, source, 0, GraphicsDevice.CopySource);
+            GraphicsDevice.TransitionHostResource(
+                list: slot.List,
+                resource: source,
+                before: 0,
+                after: GraphicsDevice.CopySource);
 
-            GraphicsDevice.TransitionHostResource(slot.List, slot.Buffer, 0, GraphicsDevice.CopyDestination);
+            GraphicsDevice.TransitionHostResource(
+                list: slot.List,
+                resource: slot.Buffer,
+                before: 0,
+                after: GraphicsDevice.CopyDestination);
 
-            ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)GraphicsDevice.Slot(slot.List, 17))(slot.List,
+            ((delegate* unmanaged[Stdcall]<nint, nint, nint, void>)GraphicsDevice.Slot(
+                value: slot.List,
+                index: 17))(
+                slot.List,
                 slot.Buffer,
                 source);
 
-            GraphicsDevice.TransitionHostResource(slot.List, slot.Buffer, GraphicsDevice.CopyDestination, 0);
+            GraphicsDevice.TransitionHostResource(
+                list: slot.List,
+                resource: slot.Buffer,
+                before: GraphicsDevice.CopyDestination,
+                after: 0);
 
-            GraphicsDevice.TransitionHostResource(slot.List, source, GraphicsDevice.CopySource, 0);
+            GraphicsDevice.TransitionHostResource(
+                list: slot.List,
+                resource: source,
+                before: GraphicsDevice.CopySource,
+                after: 0);
 
             GraphicsDevice.CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, int>)GraphicsDevice.Slot(slot.List, 9))(slot.List),
-                "R19 list close");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, int>)GraphicsDevice.Slot(
+                    value: slot.List,
+                    index: 9))(slot.List),
+                operation: "R19 list close");
+
             // Keep the source alive until the copy completes, even if the
             // guest releases its resource immediately after PresentX.
-            _ = ((delegate* unmanaged[Stdcall]<nint, uint>)GraphicsDevice.Slot(source, 1))(source);
+            _ = ((delegate* unmanaged[Stdcall]<nint, uint>)GraphicsDevice.Slot(
+                value: source,
+                index: 1))(source);
 
             slot.Source = source;
 
             var list = slot.List;
 
-            ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)GraphicsDevice.Slot(Queue, 10))(Queue, 1, &list);
+            ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)GraphicsDevice.Slot(
+                value: Queue,
+                index: 10))(
+                Queue,
+                1,
+                &list);
 
             var resultCode =
-                ((delegate* unmanaged[Stdcall]<nint, uint, uint, int>)GraphicsDevice.Slot(_chain, 8))(_chain, 1, 0);
+                ((delegate* unmanaged[Stdcall]<nint, uint, uint, int>)GraphicsDevice.Slot(
+                    value: _chain,
+                    index: 8))(
+                    _chain,
+                    1,
+                    0);
+
             var value = ++_nextValue;
 
             GraphicsDevice.CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, nint, ulong, int>)GraphicsDevice.Slot(Queue, 14))
-                (Queue, _fence, value), "R19 frame fence signal");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, nint, ulong, int>)GraphicsDevice.Slot(
+                    value: Queue,
+                    index: 14))(
+                    Queue,
+                    _fence,
+                    value),
+                operation: "R19 frame fence signal");
 
             slot.FenceValue = value;
 

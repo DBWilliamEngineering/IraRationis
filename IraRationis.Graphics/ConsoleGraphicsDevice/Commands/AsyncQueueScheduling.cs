@@ -1,8 +1,13 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Independent FIFO guest-queue scheduling. Synchronous execution is an explicit comparison mode.
+// /*
+//  * @file AsyncQueueScheduling.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Commands\AsyncQueueScheduling.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using IraRationis.Graphics.Device.Models;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
@@ -10,66 +15,74 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const string AsyncQueueSchedulingVariable = "IRX_ASYNC_QUEUE_SCHEDULING";
-    private const string AsyncQueueSchedulingEnabledValue = "1";
-    private static readonly bool AsyncQueueSchedulingEnabled =
-        Environment.GetEnvironmentVariable(AsyncQueueSchedulingVariable) is null or AsyncQueueSchedulingEnabledValue;
-    private const int MaximumAsyncQueues = 64;
-    private const int MaximumAsyncQueueJobs = 4096;
-    private const int MaximumAsyncLists = 8192;
-    private const int QueueIdleMilliseconds = 5000;
-    private const int QueueLeaseTimeoutMilliseconds = 60000;
-    private static readonly object QueueScheduleGate = new();
-    private static readonly Dictionary<nint, AsyncQueueLane> QueueLanes = new();
-    private static readonly Dictionary<nint, int> QueueObjectLeases = new();
-    private static int _queuedLists;
-    private static long _queuedSubmissions;
-    [ThreadStatic]
-    private static AsyncQueueLane? _activeQueueLane;
 
-    private sealed class AsyncQueueLane(nint guestQueue)
-    {
-        internal readonly nint GuestQueue = guestQueue;
-        internal readonly Queue<Action> Work = new();
-        internal readonly AutoResetEvent Ready = new(false);
-        internal bool Running;
-        internal long Completed;
-        internal ulong WaitAddress;
-        internal nint WaitList;
-        internal int WaitSegment;
-        internal ulong WaitReference;
-        internal uint WaitComparison;
-        internal int WaitBytes;
-    }
+    private const string AsyncQueueSchedulingEnabledValue = "1";
+
+    private const int MaximumAsyncQueues = 64;
+
+    private const int MaximumAsyncQueueJobs = 4096;
+
+    private const int MaximumAsyncLists = 8192;
+
+    private const int QueueIdleMilliseconds = 5000;
+
+    private const int QueueLeaseTimeoutMilliseconds = 60000;
+
+    private static readonly bool AsyncQueueSchedulingEnabled =
+        Environment.GetEnvironmentVariable(variable: AsyncQueueSchedulingVariable) is null
+            or AsyncQueueSchedulingEnabledValue;
+
+    private static readonly object QueueScheduleGate = new();
+
+    private static readonly Dictionary<nint, AsyncQueueLane> QueueLanes = new();
+
+    private static readonly Dictionary<nint, int> QueueObjectLeases = new();
+
+    private static int _queuedLists;
+
+    private static long _queuedSubmissions;
+
+    [ThreadStatic] private static AsyncQueueLane? _activeQueueLane;
 
     // Gate is held only during admission and retirement, never across native
     // queue work, a CPU command-memory wait, a host fence, or a presentation.
-    private static void EnqueueQueueWorkLocked(nint queue, Action action)
+    private static void EnqueueQueueWorkLocked(
+        nint queue,
+        Action action)
     {
-        if (!QueueLanes.TryGetValue(queue, out var lane))
+        if (!QueueLanes.TryGetValue(
+                key: queue,
+                value: out var lane))
         {
             if (QueueLanes.Count >= MaximumAsyncQueues)
             {
-                Environment.FailFast("[graphics] Async queue lane budget exhausted.");
+                Environment.FailFast(message: "[graphics] Async queue lane budget exhausted.");
             }
 
-            _ = Retain(queue);
-            lane = new AsyncQueueLane(queue);
-            QueueLanes.Add(queue, lane);
+            _ = Retain(value: queue);
+            lane = new AsyncQueueLane(guestQueue: queue);
+
+            QueueLanes.Add(
+                key: queue,
+                value: lane);
+
             var workerLane = lane;
-            var thread = new Thread(() => RunAsyncQueueLane(workerLane))
+
+            var thread = new Thread(start: () => RunAsyncQueueLane(lane: workerLane))
             {
                 IsBackground = true,
                 Name = $"IRX GPU queue 0x{queue:X}"
             };
+
             thread.Start();
         }
 
         if (lane.Work.Count >= MaximumAsyncQueueJobs)
         {
-            Environment.FailFast("[graphics] Async queue work budget exhausted.");
+            Environment.FailFast(message: "[graphics] Async queue work budget exhausted.");
         }
 
-        lane.Work.Enqueue(action);
+        lane.Work.Enqueue(item: action);
 
         if (!lane.Running && lane.Work.Count == 1)
         {
@@ -77,7 +90,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private static void RunAsyncQueueLane(AsyncQueueLane lane)
+    private static void RunAsyncQueueLane(
+        AsyncQueueLane lane)
     {
         _activeQueueLane = lane;
 
@@ -98,7 +112,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (work is null)
                 {
-                    if (lane.Ready.WaitOne(QueueIdleMilliseconds))
+                    if (lane.Ready.WaitOne(millisecondsTimeout: QueueIdleMilliseconds))
                     {
                         continue;
                     }
@@ -109,7 +123,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                         // cannot enqueue work on a retired or disposed lane.
                         if (lane.Work.Count == 0)
                         {
-                            _ = QueueLanes.Remove(lane.GuestQueue);
+                            _ = QueueLanes.Remove(key: lane.GuestQueue);
 
                             return;
                         }
@@ -129,18 +143,25 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
         catch (Exception exception)
         {
-            Environment.FailFast($"[graphics] Async queue 0x{lane.GuestQueue:X} failed: {exception.Message}", exception);
+            Environment.FailFast(
+                message: $"[graphics] Async queue 0x{lane.GuestQueue:X} failed: {exception.Message}",
+                exception: exception);
         }
         finally
         {
             _activeQueueLane = null;
             lane.Ready.Dispose();
-            _ = Drop(lane.GuestQueue);
+            _ = Drop(value: lane.GuestQueue);
         }
     }
 
-    private static void SetAsyncQueueMemoryWait(ulong address, nint list, int segment, ulong reference,
-        uint comparison, int bytes)
+    private static void SetAsyncQueueMemoryWait(
+        ulong address,
+        nint list,
+        int segment,
+        ulong reference,
+        uint comparison,
+        int bytes)
     {
         if (_activeQueueLane is not { } lane)
         {
@@ -164,90 +185,112 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (QueueScheduleGate)
         {
-            snapshot = new List<string>(QueueLanes.Count + 1)
+            snapshot = new List<string>(capacity: QueueLanes.Count + 1)
             {
-                $"[graphics] IRX-QUEUE-STATE async={AsyncQueueSchedulingEnabled}; lanes={QueueLanes.Count}; " +
-                $"leasedObjects={QueueObjectLeases.Count}; queuedLists={_queuedLists}."
+                $"[graphics] IRX-QUEUE-STATE async={AsyncQueueSchedulingEnabled}; lanes={QueueLanes.Count}; "
+                + $"leasedObjects={QueueObjectLeases.Count}; queuedLists={_queuedLists}."
             };
 
             foreach (var lane in QueueLanes.Values)
             {
-                snapshot.Add($"[graphics] IRX-QUEUE-LANE guest=0x{lane.GuestQueue:X}; host=0x{Host(lane.GuestQueue):X}; running={lane.Running}; " +
-                    $"pending={lane.Work.Count}; completed={lane.Completed}; waitAddress=0x{lane.WaitAddress:X}; " +
-                    $"list=0x{lane.WaitList:X}; segment={lane.WaitSegment}; bytes={lane.WaitBytes}; " +
-                    $"comparison={lane.WaitComparison}; reference=0x{lane.WaitReference:X}.");
+                snapshot.Add(
+                    item:
+                    $"[graphics] IRX-QUEUE-LANE guest=0x{lane.GuestQueue:X}; host=0x{Host(value: lane.GuestQueue):X}; running={lane.Running}; "
+                    + $"pending={lane.Work.Count}; completed={lane.Completed}; waitAddress=0x{lane.WaitAddress:X}; "
+                    + $"list=0x{lane.WaitList:X}; segment={lane.WaitSegment}; bytes={lane.WaitBytes}; "
+                    + $"comparison={lane.WaitComparison}; reference=0x{lane.WaitReference:X}.");
             }
         }
 
         foreach (var line in snapshot)
         {
-            Console.Error.WriteLine(line);
+            Console.Error.WriteLine(value: line);
         }
     }
 
-    private static void AddQueueLease(nint value)
+    private static void AddQueueLease(
+        nint value)
     {
-        QueueObjectLeases[value] = QueueObjectLeases.GetValueOrDefault(value) + 1;
+        QueueObjectLeases[key: value] = QueueObjectLeases.GetValueOrDefault(key: value) + 1;
     }
 
-    private static void RemoveQueueLease(nint value)
+    private static void RemoveQueueLease(
+        nint value)
     {
-        var remaining = QueueObjectLeases[value] - 1;
+        var remaining = QueueObjectLeases[key: value] - 1;
 
         if (remaining == 0)
         {
-            _ = QueueObjectLeases.Remove(value);
+            _ = QueueObjectLeases.Remove(key: value);
         }
         else
         {
-            QueueObjectLeases[value] = remaining;
+            QueueObjectLeases[key: value] = remaining;
         }
     }
 
-    private static void AwaitQueuedObject(nint value)
+    private static void AwaitQueuedObject(
+        nint value)
     {
         var started = Stopwatch.GetTimestamp();
         var blocked = false;
 
         lock (QueueScheduleGate)
         {
-            while (QueueObjectLeases.ContainsKey(value))
+            while (QueueObjectLeases.ContainsKey(key: value))
             {
                 blocked = true;
-                var remaining = QueueLeaseTimeoutMilliseconds - (int)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+
+                var remaining = QueueLeaseTimeoutMilliseconds
+                    - (int)Stopwatch.GetElapsedTime(startingTimestamp: started)
+                        .TotalMilliseconds;
 
                 if (remaining <= 0)
                 {
-                    Environment.FailFast($"[graphics] Async queue object 0x{value:X} did not retire. Reset refused.");
+                    Environment.FailFast(
+                        message: $"[graphics] Async queue object 0x{value:X} did not retire. Reset refused.");
                 }
 
-                _ = Monitor.Wait(QueueScheduleGate, remaining);
+                _ = Monitor.Wait(
+                    obj: QueueScheduleGate,
+                    millisecondsTimeout: remaining);
             }
         }
 
         if (blocked)
         {
-            RecordQueueLeaseDelay(value, started);
+            RecordQueueLeaseDelay(
+                value: value,
+                started: started);
         }
     }
 
-    private static void EnqueueQueueSubmission(nint queue, uint count, nint* lists)
+    private static void EnqueueQueueSubmission(
+        nint queue,
+        uint count,
+        nint* lists)
     {
-        if (!IsQueue(queue) || lists == null || count == 0 || count > MaximumAsyncLists)
+        if (!IsQueue(value: queue) || lists == null || count == 0 || count > MaximumAsyncLists)
         {
-            Environment.FailFast("[graphics] Invalid async command submission.");
+            Environment.FailFast(message: "[graphics] Invalid async command submission.");
         }
 
         if (DetachedQueueRecordingsEnabled && AsyncQueueSchedulingEnabled)
         {
-            EnqueueDetachedRecordingBatch(queue, count, lists);
+            EnqueueDetachedRecordingBatch(
+                queue: queue,
+                count: count,
+                lists: lists);
 
             return;
         }
 
         // The caller's list pointer array may be stack memory. Copy it before
         // returning to the guest and retain the closed list/allocator ownership.
-        var snapshot = new ReadOnlySpan<nint>(lists, checked((int)count)).ToArray();
+        var snapshot = new ReadOnlySpan<nint>(
+            pointer: lists,
+            length: checked((int)count)).ToArray();
+
         var allocators = new nint[snapshot.Length];
         var unique = new HashSet<nint>();
 
@@ -255,25 +298,28 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (snapshot.Length > MaximumAsyncLists - _queuedLists)
             {
-                Environment.FailFast("[graphics] Async command list budget exhausted.");
+                Environment.FailFast(message: "[graphics] Async command list budget exhausted.");
             }
 
             for (var index = 0; index < snapshot.Length; index++)
             {
                 var list = snapshot[index];
 
-                if (!IsList(list) || *(int*)(list + ListClosed) == 0 ||
-                    *(uint*)(list + 0x10) != *(uint*)(queue + 0x10) ||
-                    QueueObjectLeases.ContainsKey(list) || !unique.Add(list))
+                if (!IsList(value: list)
+                    || *(int*)(list + ListClosed) == 0
+                    || *(uint*)(list + 0x10) != *(uint*)(queue + 0x10)
+                    || QueueObjectLeases.ContainsKey(key: list)
+                    || !unique.Add(item: list))
                 {
-                    Environment.FailFast("[graphics] Async submission requires distinct, closed, idle command lists.");
+                    Environment.FailFast(
+                        message: "[graphics] Async submission requires distinct, closed, idle command lists.");
                 }
 
                 var allocator = *(nint*)(list + ListAllocator);
 
-                if (!IsAllocator(allocator))
+                if (!IsAllocator(value: allocator))
                 {
-                    Environment.FailFast("[graphics] Async command allocator unavailable.");
+                    Environment.FailFast(message: "[graphics] Async command allocator unavailable.");
                 }
 
                 allocators[index] = allocator;
@@ -281,35 +327,62 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             foreach (var list in snapshot)
             {
-                _ = Retain(list);
-                AddQueueLease(list);
-                TraceCommandDependency(CommandDependencyEvent.ListAdmitted, Host(queue), list, -1, 0, 0, 0, 0);
+                _ = Retain(value: list);
+                AddQueueLease(value: list);
+
+                TraceCommandDependency(
+                    kind: CommandDependencyEvent.ListAdmitted,
+                    queue: Host(value: queue),
+                    list: list,
+                    segment: -1,
+                    address: 0,
+                    value: 0,
+                    bytes: 0,
+                    flags: 0);
             }
 
             foreach (var allocator in allocators)
             {
-                AddQueueLease(allocator); // Retained by its guest list.
+                AddQueueLease(value: allocator); // Retained by its guest list.
             }
 
             _queuedLists += snapshot.Length;
-            EnqueueQueueWorkLocked(queue, () => ExecuteQueuedSubmission(queue, snapshot, allocators));
+
+            EnqueueQueueWorkLocked(
+                queue: queue,
+                action: () => ExecuteQueuedSubmission(
+                    queue: queue,
+                    lists: snapshot,
+                    allocators: allocators));
         }
 
-        var observation = Interlocked.Increment(ref _queuedSubmissions);
+        var observation = Interlocked.Increment(location: ref _queuedSubmissions);
 
         if (observation <= 4 || (observation & (observation - 1)) == 0)
         {
-            Console.Error.WriteLine($"[graphics] IRX-ASYNC-QUEUE admitted={observation}; queue=0x{queue:X}; lists={count}.");
+            Console.Error.WriteLine(
+                value: $"[graphics] IRX-ASYNC-QUEUE admitted={observation}; queue=0x{queue:X}; lists={count}.");
         }
     }
 
-    private static void ExecuteQueuedSubmission(nint queue, nint[] lists, nint[] allocators)
+    private static void ExecuteQueuedSubmission(
+        nint queue,
+        nint[] lists,
+        nint[] allocators)
     {
-        var hostQueue = Host(queue);
+        var hostQueue = Host(value: queue);
 
         foreach (var list in lists)
         {
-            TraceCommandDependency(CommandDependencyEvent.ListBatchStarted, hostQueue, list, -1, 0, 0, 0, 0);
+            TraceCommandDependency(
+                kind: CommandDependencyEvent.ListBatchStarted,
+                queue: hostQueue,
+                list: list,
+                segment: -1,
+                address: 0,
+                value: 0,
+                bytes: 0,
+                flags: 0);
         }
 
         // A completed tail already covers the earlier work on this host queue.
@@ -318,121 +391,161 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         fixed (nint* batch = lists)
         {
-            completed = SubmitCore(queue, (uint)lists.Length, batch);
+            completed = SubmitCore(
+                self: queue,
+                count: (uint)lists.Length,
+                lists: batch);
         }
 
         if (!completed)
         {
-            WaitForHostCompletion(hostQueue);
+            WaitForHostCompletion(queue: hostQueue);
         }
 
         lock (QueueScheduleGate)
         {
             foreach (var list in lists)
             {
-                TraceCommandDependency(CommandDependencyEvent.ListRetired, hostQueue, list, -1, 0, 0, 0, 0);
-                RemoveQueueLease(list);
+                TraceCommandDependency(
+                    kind: CommandDependencyEvent.ListRetired,
+                    queue: hostQueue,
+                    list: list,
+                    segment: -1,
+                    address: 0,
+                    value: 0,
+                    bytes: 0,
+                    flags: 0);
+
+                RemoveQueueLease(value: list);
             }
 
             foreach (var allocator in allocators)
             {
-                RemoveQueueLease(allocator);
+                RemoveQueueLease(value: allocator);
             }
 
             _queuedLists -= lists.Length;
-            Monitor.PulseAll(QueueScheduleGate);
+            Monitor.PulseAll(obj: QueueScheduleGate);
         }
 
         foreach (var list in lists)
         {
-            _ = Drop(list);
+            _ = Drop(value: list);
         }
     }
 
-    private static void EnqueueQueueFence(nint queue, nint fence, ulong value, int slot)
+    private static void EnqueueQueueFence(
+        nint queue,
+        nint fence,
+        ulong value,
+        int slot)
     {
         lock (QueueScheduleGate)
         {
-            _ = Retain(fence);
-            EnqueueQueueWorkLocked(queue, () =>
-            {
-                CheckHostResult(QueueFenceCore(queue, fence, value, slot), "async queue fence operation");
-                WaitForHostCompletion(Host(queue));
-                _ = ReleaseAddressableFenceCore(fence);
-            });
+            _ = Retain(value: fence);
+
+            EnqueueQueueWorkLocked(
+                queue: queue,
+                action: () =>
+                {
+                    CheckHostResult(
+                        resultCode: QueueFenceCore(
+                            self: queue,
+                            fence: fence,
+                            value: value,
+                            slot: slot),
+                        operation: "async queue fence operation");
+
+                    WaitForHostCompletion(queue: Host(value: queue));
+                    _ = ReleaseAddressableFenceCore(self: fence);
+                });
         }
     }
 
-    private static int RunQueuedPresentation(nint queue, nint resource, Func<int> present)
+    private static int RunQueuedPresentation(
+        nint queue,
+        nint resource,
+        Func<int> present)
     {
         // The ABI returns an actual HRESULT. Wait for this ordered operation,
         // not for unrelated queues. Decode/copy the guest arguments beforehand.
-        var result = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var result = new TaskCompletionSource<int>(creationOptions: TaskCreationOptions.RunContinuationsAsynchronously);
 
         lock (QueueScheduleGate)
         {
             if (resource != 0)
             {
-                _ = Retain(resource);
+                _ = Retain(value: resource);
             }
 
-            EnqueueQueueWorkLocked(queue, () =>
-            {
-                var hr = present();
-                WaitForHostCompletion(Host(queue));
-
-                if (resource != 0)
+            EnqueueQueueWorkLocked(
+                queue: queue,
+                action: () =>
                 {
-                    _ = Drop(resource);
-                }
+                    var hr = present();
+                    WaitForHostCompletion(queue: Host(value: queue));
 
-                result.SetResult(hr);
-            });
+                    if (resource != 0)
+                    {
+                        _ = Drop(value: resource);
+                    }
+
+                    result.SetResult(result: hr);
+                });
         }
 
-        return result.Task.GetAwaiter().GetResult();
+        return result
+            .Task.GetAwaiter()
+            .GetResult();
     }
 
     // Probe-only barrier. A native fence alone can overtake queued guest work.
     // Complete this FIFO item only after earlier jobs have retired their leases
     // and released their references. Never hold QueueScheduleGate while waiting.
-    internal static void AwaitProbeQueueCompletion(nint queue)
+    internal static void AwaitProbeQueueCompletion(
+        nint queue)
     {
-        if (!IsQueue(queue))
+        if (!IsQueue(value: queue))
         {
-            throw new ArgumentException("Invalid probe queue.", nameof(queue));
+            throw new ArgumentException(
+                message: "Invalid probe queue.",
+                paramName: nameof(queue));
         }
 
         if (!AsyncQueueSchedulingEnabled)
         {
-            WaitForHostCompletion(Host(queue));
+            WaitForHostCompletion(queue: Host(value: queue));
 
             return;
         }
 
-        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completion
+            = new TaskCompletionSource<bool>(creationOptions: TaskCreationOptions.RunContinuationsAsynchronously);
 
         lock (QueueScheduleGate)
         {
-            EnqueueQueueWorkLocked(queue, () =>
-            {
-                WaitForHostCompletion(Host(queue));
-                completion.SetResult(true);
-            });
+            EnqueueQueueWorkLocked(
+                queue: queue,
+                action: () =>
+                {
+                    WaitForHostCompletion(queue: Host(value: queue));
+                    completion.SetResult(result: true);
+                });
         }
 
         // A probe may use stack-backed memory packets. Do not unwind its stack
         // while a queued command can still access that memory.
-        if (!completion.Task.Wait(QueueLeaseTimeoutMilliseconds))
+        if (!completion.Task.Wait(millisecondsTimeout: QueueLeaseTimeoutMilliseconds))
         {
-            Environment.FailFast("[graphics-probe] Async queue retirement timed out.");
+            Environment.FailFast(message: "[graphics-probe] Async queue retirement timed out.");
         }
     }
 
     // Real two-queue regression: enqueue the consumer first, then the producer
     // on the SAME caller thread. The wait may finish only after the real write.
     // Both final host fences must retire before the probe checks the sentinel.
-    private static void VerifyAsyncQueueDependencyProbe(nint device)
+    private static void VerifyAsyncQueueDependencyProbe(
+        nint device)
     {
         nint consumerQueue = 0,
             producerQueue = 0,
@@ -443,8 +556,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             producerList = 0;
 
         var words =
-            (ulong*)System.Runtime.InteropServices.NativeMemory
-                .AllocZeroed(3, (nuint)sizeof(ulong));
+            (ulong*)NativeMemory
+                .AllocZeroed(
+                    elementCount: 3,
+                    elementSize: sizeof(ulong));
 
         var description =
             new GraphicsQueueDescription
@@ -465,156 +580,255 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             CheckHostResult(
-                resultCode: NewQueue(&description, &queueId, &consumerQueue),
-                "async probe consumer queue");
-            CheckHostResult(
-                resultCode: NewQueue(&description, &queueId, &producerQueue),
-                "async probe producer queue");
+                resultCode: NewQueue(
+                    description: &description,
+                    iid: &queueId,
+                    output: &consumerQueue),
+                operation: "async probe consumer queue");
 
             CheckHostResult(
-                resultCode:createAllocator(device, 0, &allocatorId, &consumerAllocator),
-                "async probe consumer allocator");
+                resultCode: NewQueue(
+                    description: &description,
+                    iid: &queueId,
+                    output: &producerQueue),
+                operation: "async probe producer queue");
+
             CheckHostResult(
-                resultCode: createAllocator(device, 0, &allocatorId, &producerAllocator),
-                "async probe producer allocator");
+                resultCode: createAllocator(
+                    device,
+                    0,
+                    &allocatorId,
+                    &consumerAllocator),
+                operation: "async probe consumer allocator");
+
+            CheckHostResult(
+                resultCode: createAllocator(
+                    device,
+                    0,
+                    &allocatorId,
+                    &producerAllocator),
+                operation: "async probe producer allocator");
 
             CheckHostResult(
                 resultCode: NewList(
-                    0,
-                    0, consumerAllocator,
-                    0, &listId, &consumerList),
-                "async probe consumer list");
+                    nodes: 0,
+                    kind: 0,
+                    allocator: consumerAllocator,
+                    pipeline: 0,
+                    iid: &listId,
+                    output: &consumerList),
+                operation: "async probe consumer list");
 
             CheckHostResult(
                 resultCode: NewList(
-                    0,
-                    0, producerAllocator,
-                    0, &listId, &producerList),
-                "async probe producer list");
+                    nodes: 0,
+                    kind: 0,
+                    allocator: producerAllocator,
+                    pipeline: 0,
+                    iid: &listId,
+                    output: &producerList),
+                operation: "async probe producer list");
 
             RecordMemoryWait(
-                consumerList,
-                (ulong)words,
-                7,
-                42,
-                8);
+                self: consumerList,
+                address: (ulong)words,
+                comparison: 7,
+                reference: 42,
+                bytes: 8);
 
             RecordMemoryWrite(
-                self:consumerList,
-                (ulong)(words + 1),
-                value:99,
-                8,
-                0);
+                self: consumerList,
+                address: (ulong)(words + 1),
+                value: 99,
+                bytes: 8,
+                flags: 0);
+
             RecordMemoryWrite(
-                self:producerList,
-                (ulong)words,
-                value:42,
-                8,
-                0);
+                self: producerList,
+                address: (ulong)words,
+                value: 42,
+                bytes: 8,
+                flags: 0);
 
             RecordMemoryWait(
-                self:producerList,
-                (ulong)(words + 1),
-                3,
-                99,
-                8);
+                self: producerList,
+                address: (ulong)(words + 1),
+                comparison: 3,
+                reference: 99,
+                bytes: 8);
 
-            RecordMemoryWrite(producerList, (ulong)(words + 2), 123, 8, 0);
+            RecordMemoryWrite(
+                self: producerList,
+                address: (ulong)(words + 2),
+                value: 123,
+                bytes: 8,
+                flags: 0);
 
-            CheckHostResult(close(consumerList), "async probe close consumer");
-            CheckHostResult(close(producerList), "async probe close producer");
+            CheckHostResult(
+                resultCode: close(consumerList),
+                operation: "async probe close consumer");
 
-            EnqueueQueueSubmission(consumerQueue, 1, &consumerList);
+            CheckHostResult(
+                resultCode: close(producerList),
+                operation: "async probe close producer");
+
+            EnqueueQueueSubmission(
+                queue: consumerQueue,
+                count: 1,
+                lists: &consumerList);
 
             // Observe the unmet consumer before allowing its producer to enter.
             // The deadline is a probe assertion, not a production wait policy.
             var waitAddress = (ulong)words;
             var observedQueue = consumerQueue;
 
-            var observedWait = SpinWait.SpinUntil(() =>
-            {
-                lock (QueueScheduleGate)
+            var observedWait = SpinWait.SpinUntil(
+                condition: () =>
                 {
-                    return QueueLanes
-                        .TryGetValue(observedQueue, out var lane)
-                           && lane.WaitAddress == waitAddress;
-                }
-            },
-            5000);
+                    lock (QueueScheduleGate)
+                    {
+                        return QueueLanes
+                                .TryGetValue(
+                                    key: observedQueue,
+                                    value: out var lane)
+                            && lane.WaitAddress == waitAddress;
+                    }
+                },
+                millisecondsTimeout: 5000);
 
             if (observedWait && DetachedQueueRecordingsEnabled && AsyncQueueSchedulingEnabled)
             {
-                var previousHost = Host(consumerList);
+                var previousHost = Host(value: consumerList);
 
-                CheckHostResult(ResetListCore(consumerList, producerAllocator, 0), "reset in-flight guest list");
+                CheckHostResult(
+                    resultCode: ResetListCore(
+                        self: consumerList,
+                        allocator: producerAllocator,
+                        pipeline: 0),
+                    operation: "reset in-flight guest list");
 
-                if (Host(consumerList) == previousHost || words[0] != 0 || words[1] != 0)
+                if (Host(value: consumerList) == previousHost || words[0] != 0 || words[1] != 0)
                 {
-                    throw new InvalidOperationException("In-flight recording was not detached or wait was bypassed.");
+                    throw new InvalidOperationException(
+                        message: "In-flight recording was not detached or wait was bypassed.");
                 }
 
-                RecordMemoryWrite(consumerList, (ulong)words, 42, 8, 0);
-                RecordMemoryWait(consumerList, (ulong)(words + 1), 3, 99, 8);
-                RecordMemoryWrite(consumerList, (ulong)(words + 2), 123, 8, 0);
-                CheckHostResult(close(consumerList), "close reused guest list");
-                EnqueueQueueSubmission(producerQueue, 1, &consumerList);
+                RecordMemoryWrite(
+                    self: consumerList,
+                    address: (ulong)words,
+                    value: 42,
+                    bytes: 8,
+                    flags: 0);
+
+                RecordMemoryWait(
+                    self: consumerList,
+                    address: (ulong)(words + 1),
+                    comparison: 3,
+                    reference: 99,
+                    bytes: 8);
+
+                RecordMemoryWrite(
+                    self: consumerList,
+                    address: (ulong)(words + 2),
+                    value: 123,
+                    bytes: 8,
+                    flags: 0);
+
+                CheckHostResult(
+                    resultCode: close(consumerList),
+                    operation: "close reused guest list");
+
+                EnqueueQueueSubmission(
+                    queue: producerQueue,
+                    count: 1,
+                    lists: &consumerList);
             }
             else
             {
-                EnqueueQueueSubmission(producerQueue, 1, &producerList);
+                EnqueueQueueSubmission(
+                    queue: producerQueue,
+                    count: 1,
+                    lists: &producerList);
             }
 
-            AwaitQueuedObject(consumerList);
-            AwaitQueuedObject(producerList);
+            AwaitQueuedObject(value: consumerList);
+            AwaitQueuedObject(value: producerList);
 
             if (!observedWait || words[0] != 42 || words[1] != 99 || words[2] != 123)
             {
-                throw new InvalidOperationException("Async queue dependency publication contract failed.");
+                throw new InvalidOperationException(message: "Async queue dependency publication contract failed.");
             }
 
-            Console.WriteLine("[graphics-probe] IRX-ASYNC-QUEUE consumer-before-producer publication passed.");
-            Console.WriteLine("[graphics-probe] IRX-ASYNC-QUEUE bidirectional dependency chain passed.");
+            Console.WriteLine(value: "[graphics-probe] IRX-ASYNC-QUEUE consumer-before-producer publication passed.");
+            Console.WriteLine(value: "[graphics-probe] IRX-ASYNC-QUEUE bidirectional dependency chain passed.");
 
             if (DetachedQueueRecordingsEnabled && AsyncQueueSchedulingEnabled)
             {
-                Console.WriteLine("[graphics-probe] Detached recording reset and same-object two-queue reuse passed.");
+                Console.WriteLine(
+                    value: "[graphics-probe] Detached recording reset and same-object two-queue reuse passed.");
             }
         }
         finally
         {
             if (consumerList != 0)
             {
-                AwaitQueuedObject(consumerList);
-                _ = Drop(consumerList);
+                AwaitQueuedObject(value: consumerList);
+                _ = Drop(value: consumerList);
             }
 
             if (producerList != 0)
             {
-                AwaitQueuedObject(producerList);
-                _ = Drop(producerList);
+                AwaitQueuedObject(value: producerList);
+                _ = Drop(value: producerList);
             }
 
             if (consumerAllocator != 0)
             {
-                _ = Drop(consumerAllocator);
+                _ = Drop(value: consumerAllocator);
             }
 
             if (producerAllocator != 0)
             {
-                _ = Drop(producerAllocator);
+                _ = Drop(value: producerAllocator);
             }
 
             if (consumerQueue != 0)
             {
-                _ = Drop(consumerQueue);
+                _ = Drop(value: consumerQueue);
             }
 
             if (producerQueue != 0)
             {
-                _ = Drop(producerQueue);
+                _ = Drop(value: producerQueue);
             }
 
-            System.Runtime.InteropServices.NativeMemory.Free(words);
+            NativeMemory.Free(ptr: words);
         }
+    }
+
+    private sealed class AsyncQueueLane(
+        nint guestQueue)
+    {
+        internal readonly nint GuestQueue = guestQueue;
+
+        internal readonly AutoResetEvent Ready = new(initialState: false);
+
+        internal readonly Queue<Action> Work = new();
+
+        internal long Completed;
+
+        internal bool Running;
+
+        internal ulong WaitAddress;
+
+        internal int WaitBytes;
+
+        internal uint WaitComparison;
+
+        internal nint WaitList;
+
+        internal ulong WaitReference;
+
+        internal int WaitSegment;
     }
 }

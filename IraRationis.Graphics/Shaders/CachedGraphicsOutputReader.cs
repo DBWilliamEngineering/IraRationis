@@ -1,3 +1,11 @@
+// /*
+//  * @file CachedGraphicsOutputReader.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Shaders\CachedGraphicsOutputReader.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file CachedGraphicsOutputReader.cs
  * @description Parses the bounded output and vertex input metadata of a cached graphics pipeline.
@@ -17,22 +25,38 @@ namespace IraRationis.Graphics.Shaders;
 public static class CachedGraphicsOutputReader
 {
     private const int TargetFormatsOffset = 0x10;
+
     private const int SampleMaskOffset = 0x1C;
+
     private const int DepthFormatOffset = 0x24;
+
     private const int TargetCountOffset = 0x25;
+
     private const int TopologyOffset = 0x26;
+
     private const int SampleCountOffset = 0x28;
+
     private const int VertexTableSizeOffset = 0x38;
+
     private const int VertexTableOffset = 0x4C;
+
     private const int VertexFieldsBytes = 6 * sizeof(uint);
+
     private const int MaximumTargetCount = 8;
+
     private const int MaximumVertexElements = 32;
+
     private const int MaximumSemanticBytes = 256;
+
     private const int MetadataAlignment = 4;
+
     private const byte TopologyMask = 0x0F;
+
     private const byte TopologyModifiersMask = 0xF0;
 
-    public static bool TryRead(ReadOnlySpan<byte> metadata, [NotNullWhen(true)] out CachedGraphicsOutputLayout? layout)
+    public static bool TryRead(
+        ReadOnlySpan<byte> metadata,
+        [NotNullWhen(returnValue: true)] out CachedGraphicsOutputLayout? layout)
     {
         layout = null;
 
@@ -41,41 +65,71 @@ public static class CachedGraphicsOutputReader
             return false;
         }
 
-        var formats = metadata.Slice(TargetFormatsOffset, MaximumTargetCount);
-        var targetCount = metadata[TargetCountOffset];
-        var sampleCount = metadata[SampleCountOffset];
-        var vertexTableBytes = ReadWord(metadata, VertexTableSizeOffset);
+        var formats = metadata.Slice(
+            start: TargetFormatsOffset,
+            length: MaximumTargetCount);
+
+        var targetCount = metadata[index: TargetCountOffset];
+        var sampleCount = metadata[index: SampleCountOffset];
+
+        var vertexTableBytes = ReadWord(
+            data: metadata,
+            offset: VertexTableSizeOffset);
+
         var availableBytes = metadata.Length - VertexTableOffset;
 
-        if (targetCount > MaximumTargetCount || formats[targetCount..].ContainsAnyExcept((byte)0) ||
-            sampleCount == 0 || !BitOperations.IsPow2((uint)sampleCount) ||
-            vertexTableBytes < sizeof(uint) || vertexTableBytes > availableBytes)
+        if (targetCount > MaximumTargetCount
+            || formats[targetCount..]
+                .ContainsAnyExcept(value: (byte)0)
+            || sampleCount == 0
+            || !BitOperations.IsPow2(value: (uint)sampleCount)
+            || vertexTableBytes < sizeof(uint)
+            || vertexTableBytes > availableBytes)
         {
             return false;
         }
 
-        var table = metadata.Slice(VertexTableOffset, (int)vertexTableBytes);
+        var table = metadata.Slice(
+            start: VertexTableOffset,
+            length: (int)vertexTableBytes);
+
         var padding = metadata[(VertexTableOffset + table.Length)..];
 
-        if (padding.Length >= MetadataAlignment || padding.ContainsAnyExcept((byte)0) ||
-            !TryReadVertexInputs(table, out var inputs))
+        if (padding.Length >= MetadataAlignment
+            || padding.ContainsAnyExcept(value: (byte)0)
+            || !TryReadVertexInputs(
+                table: table,
+                inputs: out var inputs))
         {
             return false;
         }
 
-        var topology = metadata[TopologyOffset];
-        layout = new CachedGraphicsOutputLayout(formats[..targetCount].ToArray(), metadata[DepthFormatOffset],
-            (byte)(topology & TopologyMask), (byte)(topology & TopologyModifiersMask),
-            ReadWord(metadata, SampleMaskOffset), sampleCount, inputs);
+        var topology = metadata[index: TopologyOffset];
+
+        layout = new CachedGraphicsOutputLayout(
+            renderTargets: formats[..targetCount]
+                .ToArray(),
+            depthFormat: metadata[index: DepthFormatOffset],
+            topology: (byte)(topology & TopologyMask),
+            topologyModifiers: (byte)(topology & TopologyModifiersMask),
+            sampleMask: ReadWord(
+                data: metadata,
+                offset: SampleMaskOffset),
+            sampleCount: sampleCount,
+            vertexInputs: inputs);
 
         return true;
     }
 
-    private static bool TryReadVertexInputs(ReadOnlySpan<byte> table,
-        [NotNullWhen(true)] out VertexInputElement[]? inputs)
+    private static bool TryReadVertexInputs(
+        ReadOnlySpan<byte> table,
+        [NotNullWhen(returnValue: true)] out VertexInputElement[]? inputs)
     {
         inputs = null;
-        var count = ReadWord(table, 0);
+
+        var count = ReadWord(
+            data: table,
+            offset: 0);
 
         if (count > MaximumVertexElements)
         {
@@ -93,25 +147,52 @@ public static class CachedGraphicsOutputReader
                 return false;
             }
 
-            var nameBytes = ReadWord(remaining, 0);
+            var nameBytes = ReadWord(
+                data: remaining,
+                offset: 0);
 
-            if (nameBytes is < 2 or > MaximumSemanticBytes ||
-                nameBytes > remaining.Length - sizeof(uint) - VertexFieldsBytes)
+            if (nameBytes is < 2 or > MaximumSemanticBytes
+                || nameBytes > remaining.Length - sizeof(uint) - VertexFieldsBytes)
             {
                 return false;
             }
 
-            var name = remaining.Slice(sizeof(uint), (int)nameBytes);
+            var name = remaining.Slice(
+                start: sizeof(uint),
+                length: (int)nameBytes);
 
-            if (name[^1] != 0 || name[..^1].ContainsAnyExceptInRange((byte)'!', (byte)'~'))
+            if (name[^1] != 0
+                || name[..^1]
+                    .ContainsAnyExceptInRange(
+                        lowInclusive: (byte)'!',
+                        highInclusive: (byte)'~'))
             {
                 return false;
             }
 
             var fields = remaining[(sizeof(uint) + name.Length)..];
-            elements[index] = new VertexInputElement(Encoding.ASCII.GetString(name[..^1]), ReadWord(fields, 0),
-                ReadWord(fields, 4), ReadWord(fields, 8), ReadWord(fields, 12), ReadWord(fields, 16),
-                ReadWord(fields, 20));
+
+            elements[index] = new VertexInputElement(
+                Name: Encoding.ASCII.GetString(bytes: name[..^1]),
+                Index: ReadWord(
+                    data: fields,
+                    offset: 0),
+                Format: ReadWord(
+                    data: fields,
+                    offset: 4),
+                Slot: ReadWord(
+                    data: fields,
+                    offset: 8),
+                Offset: ReadWord(
+                    data: fields,
+                    offset: 12),
+                Class: ReadWord(
+                    data: fields,
+                    offset: 16),
+                Step: ReadWord(
+                    data: fields,
+                    offset: 20));
+
             remaining = fields[VertexFieldsBytes..];
         }
 
@@ -125,8 +206,10 @@ public static class CachedGraphicsOutputReader
         return true;
     }
 
-    private static uint ReadWord(ReadOnlySpan<byte> data, int offset)
+    private static uint ReadWord(
+        ReadOnlySpan<byte> data,
+        int offset)
     {
-        return BinaryPrimitives.ReadUInt32LittleEndian(data[offset..]);
+        return BinaryPrimitives.ReadUInt32LittleEndian(source: data[offset..]);
     }
 }

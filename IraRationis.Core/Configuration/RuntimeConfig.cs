@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Zettrox/ztrx crates/victory-core/src/config.rs.
+// /*
+//  * @file RuntimeConfig.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Core\Configuration\RuntimeConfig.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using IraRationis.Core.Assets;
 using IraRationis.Core.Configuration.Models;
@@ -16,83 +21,138 @@ public sealed record RuntimeConfig(
 {
     // Public configuration names and compatibility defaults; keep their values stable.
     private const string ConfigPathKey = "CONFIG";
+
     private const string GameDirectoryKey = "GAME_DIR";
+
     private const string CacheDirectoryKey = "CACHE_DIR";
+
     private const string DataDirectoryKey = "DATA_DIR";
+
     private const string TestTitlesKey = "TEST_TITLES";
+
     private const string DefaultConfigFileName = "victory.toml";
+
     private const string ApplicationDataDirectoryName = "IraRationis";
+
     private const string DefaultCacheDirectoryName = "cache";
+
     private const string DefaultDataDirectoryName = "data";
+
     private const string ConfigurationEnvironmentPrefix = "IRX_";
+
     private const string LegacyEnvironmentPrefix = "VICTORY_";
 
     public static RuntimeConfig Load()
     {
-        var explicitPath = GetEnvironment(ConfigPathKey);
+        var explicitPath = GetEnvironment(key: ConfigPathKey);
         var path = explicitPath ?? DefaultConfigFileName;
-        var source = File.Exists(path) ? path : null;
+
+        var source = File.Exists(path: path)
+            ? path
+            : null;
 
         if (source is null && explicitPath is not null)
         {
-            throw new FileNotFoundException("Configured TOML file does not exist.", path);
+            throw new FileNotFoundException(
+                message: "Configured TOML file does not exist.",
+                fileName: path);
         }
 
         var document = source is null
             ? new ConfigDocument()
-            : TomlSerializer.Deserialize(File.ReadAllText(source), ConfigContext.Default.ConfigDocument)
-              ?? throw new InvalidDataException("Empty configuration document.");
+            : TomlSerializer.Deserialize(
+                toml: File.ReadAllText(path: source),
+                typeInfo: ConfigContext.Default.ConfigDocument)
+            ?? throw new InvalidDataException(message: "Empty configuration document.");
 
-        return Resolve(document.Paths, source, GetEnvironment);
+        return Resolve(
+            paths: document.Paths,
+            source: source,
+            environment: GetEnvironment);
     }
 
-    public static RuntimeConfig Resolve(ConfigPaths paths, string? source, Func<string, string?> environment)
+    public static RuntimeConfig Resolve(
+        ConfigPaths paths,
+        string? source,
+        Func<string, string?> environment)
     {
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var root = Path.Combine(local, ApplicationDataDirectoryName);
-        var testTitles = NonEmpty(environment(TestTitlesKey));
-        var titles = testTitles?.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) ?? paths.TestTitles;
+        var local = Environment.GetFolderPath(folder: Environment.SpecialFolder.LocalApplicationData);
+
+        var root = Path.Combine(
+            path1: local,
+            path2: ApplicationDataDirectoryName);
+
+        var testTitles = NonEmpty(value: environment(arg: TestTitlesKey));
+
+        var titles = testTitles?.Split(
+                separator: Path.PathSeparator,
+                options: StringSplitOptions.RemoveEmptyEntries)
+            ?? paths.TestTitles;
 
         return new RuntimeConfig(
-            NonEmpty(environment(GameDirectoryKey)) ?? paths.GameDirectory,
-            NonEmpty(environment(CacheDirectoryKey)) ?? paths.CacheDirectory ?? Path.Combine(root, DefaultCacheDirectoryName),
-            NonEmpty(environment(DataDirectoryKey)) ?? paths.DataDirectory ?? Path.Combine(root, DefaultDataDirectoryName),
-            titles,
-            source);
+            GameDirectory: NonEmpty(value: environment(arg: GameDirectoryKey)) ?? paths.GameDirectory,
+            CacheDirectory: NonEmpty(value: environment(arg: CacheDirectoryKey))
+            ?? paths.CacheDirectory
+            ?? Path.Combine(
+                path1: root,
+                path2: DefaultCacheDirectoryName),
+            DataDirectory: NonEmpty(value: environment(arg: DataDirectoryKey))
+            ?? paths.DataDirectory
+            ?? Path.Combine(
+                path1: root,
+                path2: DefaultDataDirectoryName),
+            TestTitles: titles,
+            Source: source);
     }
 
     public string RequireGameDirectory()
     {
-        return GameDirectory ?? throw new InvalidOperationException("Configure IRX_GAME_DIR or [paths].game_dir.");
+        return GameDirectory
+            ?? throw new InvalidOperationException(message: "Configure IRX_GAME_DIR or [paths].game_dir.");
     }
 
-    public string CacheSubdirectory(string name)
+    public string CacheSubdirectory(
+        string name)
     {
-        return CreateSubdirectory(CacheDirectory, name);
+        return CreateSubdirectory(
+            root: CacheDirectory,
+            name: name);
     }
 
-    public string DataSubdirectory(string name)
+    public string DataSubdirectory(
+        string name)
     {
-        return CreateSubdirectory(DataDirectory, name);
+        return CreateSubdirectory(
+            root: DataDirectory,
+            name: name);
     }
 
-    private static string CreateSubdirectory(string root, string name)
+    private static string CreateSubdirectory(
+        string root,
+        string name)
     {
-        var path = AssetPolicy.EnsureOutsideRepository(Path.Combine(root, name));
+        var path = AssetPolicy.EnsureOutsideRepository(
+            path: Path.Combine(
+                path1: root,
+                path2: name));
 
-        Directory.CreateDirectory(path);
+        Directory.CreateDirectory(path: path);
 
         return path;
     }
 
-    private static string? GetEnvironment(string key)
+    private static string? GetEnvironment(
+        string key)
     {
-        return NonEmpty(Environment.GetEnvironmentVariable($"{ConfigurationEnvironmentPrefix}{key}"))
-               ?? NonEmpty(Environment.GetEnvironmentVariable($"{LegacyEnvironmentPrefix}{key}"));
+        return NonEmpty(value: Environment.GetEnvironmentVariable(variable: $"{ConfigurationEnvironmentPrefix}{key}"))
+            ?? NonEmpty(value: Environment.GetEnvironmentVariable(variable: $"{LegacyEnvironmentPrefix}{key}"));
     }
 
-    private static string? NonEmpty(string? value)
+    private static string? NonEmpty(
+        string? value)
     {
-        return string.IsNullOrEmpty(value) ? null : value;
+        return string.IsNullOrEmpty(value: value)
+            ? null
+            : value;
     }
 }

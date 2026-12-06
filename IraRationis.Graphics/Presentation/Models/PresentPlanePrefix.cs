@@ -1,15 +1,23 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Guest PresentX ABI prefix and old/new queue slots cross-checked against
-// LooperSalty/VIctory and fxceless/victory-fork, crates/victory-gpu/src/queue.rs.
+// /*
+//  * @file PresentPlanePrefix.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Presentation\Models\PresentPlanePrefix.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Runtime.InteropServices;
 
 namespace IraRationis.Graphics.Presentation.Models;
 
-[StructLayout(LayoutKind.Explicit, Size = 24)]
+[StructLayout(
+    layoutKind: LayoutKind.Explicit,
+    Size = 24)]
 internal struct PresentPlanePrefix
 {
-    [FieldOffset(0)] public ulong Token;
-    [FieldOffset(8)] public uint ResourceCount;
-    [FieldOffset(16)] public nint Resources;
+    [FieldOffset(offset: 0)] public ulong Token;
+
+    [FieldOffset(offset: 8)] public uint ResourceCount;
+
+    [FieldOffset(offset: 16)] public nint Resources;
 }

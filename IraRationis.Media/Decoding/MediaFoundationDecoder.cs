@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file MediaFoundationDecoder.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Media\Decoding\MediaFoundationDecoder.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
@@ -13,76 +19,132 @@ namespace IraRationis.Media.Decoding;
 public static unsafe partial class MediaFoundationDecoder
 {
     private const uint AllStreams = 0xFFFFFFFE;
-    private const uint VideoStream = 0xFFFFFFFC;
-    private const uint AudioStream = 0xFFFFFFFD;
-    private const uint EndOfStream = 0x2;
-    private const uint NativeMediaTypeChanged = 0x10;
-    private const uint CurrentMediaTypeChanged = 0x20;
-    private const uint FormatChangeFlags = NativeMediaTypeChanged | CurrentMediaTypeChanged;
-    private const uint SupportedFlags = EndOfStream | FormatChangeFlags;
-    private const int MaxConsecutiveFormatEvents = 32;
-    private const uint FramesPerSecond = 30;
-    private const long TicksPerSecond = 10_000_000;
-    private const int MaxVideoBytes = 128 * 1024 * 1024;
-    private const int MaxAudioBytes = 48000 * 2 * 2 * 5;
-    private static readonly Guid MajorType = new("48eba18e-f8c9-4687-bf11-0a74c9f96a8f");
-    private static readonly Guid Subtype = new("f7e34c9a-42e8-4714-b74b-cb29d72c35e5");
-    private static readonly Guid VideoType = new("73646976-0000-0010-8000-00aa00389b71");
-    private static readonly Guid AudioType = new("73647561-0000-0010-8000-00aa00389b71");
-    private static readonly Guid Nv12 = new("3231564e-0000-0010-8000-00aa00389b71");
-    private static readonly Guid Pcm = new("00000001-0000-0010-8000-00aa00389b71");
-    private static readonly Guid FrameSize = new("1652c33d-d6b2-4012-b834-72030849a37d");
-    private static readonly Guid FrameRateAttribute = new("c459a2e8-3d2c-4e44-b132-fee5156c7bb0");
-    private static readonly Guid Channels = new("37e48bf5-645e-4c5b-89de-ada9e29b696a");
-    private static readonly Guid SampleRate = new("5faeeae7-0290-4c31-9e8a-c534f68d9dba");
-    private static readonly Guid BitsPerSample = new("f2deb57f-40fa-4764-aa33-ed4f2d1ff669");
-    private static readonly Guid AverageBytesPerSecond = new("1aab75c8-cfef-451c-ab95-ac034b8e1731");
-    private static readonly Guid BlockAlignment = new("322de230-9eeb-43bd-ab7a-ff412251541d");
-    private static readonly Guid MinimumDisplayAperture = new("d7388766-18fe-48c6-a177-ee894867c8c4");
-    private static readonly Guid GeometricAperture = new("66758743-7e5f-400d-980a-aa8596c85696");
-    private static readonly Guid Buffer2D = new("7dc9d5f9-9ed9-44ec-9bbf-0600bb589fbb");
 
-    public static DecodedClip Decode(string inputPath)
+    private const uint VideoStream = 0xFFFFFFFC;
+
+    private const uint AudioStream = 0xFFFFFFFD;
+
+    private const uint EndOfStream = 0x2;
+
+    private const uint NativeMediaTypeChanged = 0x10;
+
+    private const uint CurrentMediaTypeChanged = 0x20;
+
+    private const uint FormatChangeFlags = NativeMediaTypeChanged | CurrentMediaTypeChanged;
+
+    private const uint SupportedFlags = EndOfStream | FormatChangeFlags;
+
+    private const int MaxConsecutiveFormatEvents = 32;
+
+    private const uint FramesPerSecond = 30;
+
+    private const long TicksPerSecond = 10_000_000;
+
+    private const int MaxVideoBytes = 128 * 1024 * 1024;
+
+    private const int MaxAudioBytes = 48000 * 2 * 2 * 5;
+
+    private static readonly Guid MajorType = new(g: "48eba18e-f8c9-4687-bf11-0a74c9f96a8f");
+
+    private static readonly Guid Subtype = new(g: "f7e34c9a-42e8-4714-b74b-cb29d72c35e5");
+
+    private static readonly Guid VideoType = new(g: "73646976-0000-0010-8000-00aa00389b71");
+
+    private static readonly Guid AudioType = new(g: "73647561-0000-0010-8000-00aa00389b71");
+
+    private static readonly Guid Nv12 = new(g: "3231564e-0000-0010-8000-00aa00389b71");
+
+    private static readonly Guid Pcm = new(g: "00000001-0000-0010-8000-00aa00389b71");
+
+    private static readonly Guid FrameSize = new(g: "1652c33d-d6b2-4012-b834-72030849a37d");
+
+    private static readonly Guid FrameRateAttribute = new(g: "c459a2e8-3d2c-4e44-b132-fee5156c7bb0");
+
+    private static readonly Guid Channels = new(g: "37e48bf5-645e-4c5b-89de-ada9e29b696a");
+
+    private static readonly Guid SampleRate = new(g: "5faeeae7-0290-4c31-9e8a-c534f68d9dba");
+
+    private static readonly Guid BitsPerSample = new(g: "f2deb57f-40fa-4764-aa33-ed4f2d1ff669");
+
+    private static readonly Guid AverageBytesPerSecond = new(g: "1aab75c8-cfef-451c-ab95-ac034b8e1731");
+
+    private static readonly Guid BlockAlignment = new(g: "322de230-9eeb-43bd-ab7a-ff412251541d");
+
+    private static readonly Guid MinimumDisplayAperture = new(g: "d7388766-18fe-48c6-a177-ee894867c8c4");
+
+    private static readonly Guid GeometricAperture = new(g: "66758743-7e5f-400d-980a-aa8596c85696");
+
+    private static readonly Guid Buffer2D = new(g: "7dc9d5f9-9ed9-44ec-9bbf-0600bb589fbb");
+
+    public static DecodedClip Decode(
+        string inputPath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(inputPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(argument: inputPath);
 
         if (!OperatingSystem.IsWindows())
         {
-            throw new PlatformNotSupportedException("Media Foundation requires Windows.");
+            throw new PlatformNotSupportedException(message: "Media Foundation requires Windows.");
         }
 
-        var path = Path.GetFullPath(inputPath);
-        var root = Path.GetPathRoot(path);
+        var path = Path.GetFullPath(path: inputPath);
+        var root = Path.GetPathRoot(path: path);
 
-        if (root is null || root is not [_, ':', _] ||
-            !Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
-            new DriveInfo(root).DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.Ram) ||
-            !File.Exists(path))
+        if (root is null
+            || root is not [var _, ':', var _]
+            || !Path
+                .GetExtension(path: path)
+                .Equals(
+                    value: ".mp4",
+                    comparisonType: StringComparison.OrdinalIgnoreCase)
+            || new DriveInfo(driveName: root).DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.Ram)
+            || !File.Exists(path: path))
         {
-            throw new ArgumentException("Select a local MP4 file on a local drive.", nameof(inputPath));
+            throw new ArgumentException(
+                message: "Select a local MP4 file on a local drive.",
+                paramName: nameof(inputPath));
         }
 
-        Check(CoInitializeEx(0, 0), "CoInitializeEx");
+        Check(
+            resultCode: CoInitializeEx(
+                reserved: 0,
+                mode: 0),
+            operation: "CoInitializeEx");
 
         try
         {
-            Check(MFStartup(0x00020070, 0), "MFStartup");
+            Check(
+                resultCode: MFStartup(
+                    version: 0x00020070,
+                    flags: 0),
+                operation: "MFStartup");
 
             try
             {
-                var video = ReadVideo(path);
-                var audio = ReadAudio(path);
-                var pcm = AlignAudio(video, audio);
+                var video = ReadVideo(path: path);
+                var audio = ReadAudio(path: path);
+
+                var pcm = AlignAudio(
+                    video: video,
+                    audio: audio);
 
                 Console.Error.WriteLine(
-                    $"[media] IRX-R39.1: Media Foundation decoded {video.Frames.Length / video.FrameBytes} frames; " +
-                    $"size={video.Width}x{video.Height}; PCM samples={pcm.Length}.");
+                    value:
+                    $"[media] IRX-R39.1: Media Foundation decoded {video.Frames.Length / video.FrameBytes} frames; "
+                    + $"size={video.Width}x{video.Height}; PCM samples={pcm.Length}.");
 
-                return new DecodedClip(video.Width, video.Height, video.Frames, pcm, 48000, 2);
+                return new DecodedClip(
+                    Width: video.Width,
+                    Height: video.Height,
+                    Nv12: video.Frames,
+                    Pcm: pcm,
+                    SampleRate: 48000,
+                    Channels: 2);
             }
             finally
             {
-                Check(MFShutdown(), "MFShutdown");
+                Check(
+                    resultCode: MFShutdown(),
+                    operation: "MFShutdown");
             }
         }
         finally
@@ -93,7 +155,8 @@ public static unsafe partial class MediaFoundationDecoder
 
     // Keep the video timeline authoritative for the existing constant-rate player.
     // Only small edge corrections are supported; never conceal gaps inside a track.
-    private static short[] AlignAudio(MediaFoundationDecoderVideoPayload video,
+    private static short[] AlignAudio(
+        MediaFoundationDecoderVideoPayload video,
         MediaFoundationDecoderAudioPayload audio)
     {
         const int sampleRate = 48000;
@@ -104,30 +167,46 @@ public static unsafe partial class MediaFoundationDecoder
         var targetFrames = checked(videoFrames * (sampleRate / (int)FramesPerSecond));
         var audioFrames = audio.Samples.Length / channels;
         var startDeltaTicks = (decimal)audio.Start - video.Start;
-        var startDeltaFrames = decimal.Round(startDeltaTicks * sampleRate / TicksPerSecond,
-            0, MidpointRounding.AwayFromZero);
+
+        var startDeltaFrames = decimal.Round(
+            d: startDeltaTicks * sampleRate / TicksPerSecond,
+            decimals: 0,
+            mode: MidpointRounding.AwayFromZero);
+
         var endDeltaFrames = startDeltaFrames + audioFrames - targetFrames;
 
         Console.Error.WriteLine(
-            $"[media] IRX-R39.1: timeline videoStart={video.Start}; audioStart={audio.Start}; " +
-            $"videoFrames={videoFrames}; audioFrames={audioFrames}; targetAudioFrames={targetFrames}; " +
-            $"startDeltaFrames={startDeltaFrames}; endDeltaFrames={endDeltaFrames} (48 kHz frames).");
+            value: $"[media] IRX-R39.1: timeline videoStart={video.Start}; audioStart={audio.Start}; "
+            + $"videoFrames={videoFrames}; audioFrames={audioFrames}; targetAudioFrames={targetFrames}; "
+            + $"startDeltaFrames={startDeltaFrames}; endDeltaFrames={endDeltaFrames} (48 kHz frames).");
 
-        if (targetFrames <= 0 || audioFrames <= 0 || audio.Samples.Length % channels != 0 ||
-            Math.Abs(startDeltaFrames) > maxCorrectionFrames || Math.Abs(endDeltaFrames) > maxCorrectionFrames)
+        if (targetFrames <= 0
+            || audioFrames <= 0
+            || audio.Samples.Length % channels != 0
+            || Math.Abs(value: startDeltaFrames) > maxCorrectionFrames
+            || Math.Abs(value: endDeltaFrames) > maxCorrectionFrames)
         {
             throw new InvalidDataException(
-                "Audio/video alignment exceeds the bounded 100 ms edge-correction contract.");
+                message: "Audio/video alignment exceeds the bounded 100 ms edge-correction contract.");
         }
 
         var offset = (int)startDeltaFrames;
-        var sourceStart = Math.Max(0, -offset);
-        var destinationStart = Math.Max(0, offset);
-        var copyFrames = Math.Min(audioFrames - sourceStart, targetFrames - destinationStart);
+
+        var sourceStart = Math.Max(
+            val1: 0,
+            val2: -offset);
+
+        var destinationStart = Math.Max(
+            val1: 0,
+            val2: offset);
+
+        var copyFrames = Math.Min(
+            val1: audioFrames - sourceStart,
+            val2: targetFrames - destinationStart);
 
         if (copyFrames <= 0)
         {
-            throw new InvalidDataException("Audio and video timelines do not overlap.");
+            throw new InvalidDataException(message: "Audio and video timelines do not overlap.");
         }
 
         if (offset == 0 && audioFrames == targetFrames)
@@ -137,38 +216,50 @@ public static unsafe partial class MediaFoundationDecoder
 
         var aligned = new short[checked(targetFrames * channels)];
 
-        audio.Samples.AsSpan(sourceStart * channels, copyFrames * channels)
-            .CopyTo(aligned.AsSpan(destinationStart * channels));
+        audio
+            .Samples.AsSpan(
+                start: sourceStart * channels,
+                length: copyFrames * channels)
+            .CopyTo(destination: aligned.AsSpan(start: destinationStart * channels));
 
         var tailTrim = audioFrames - sourceStart - copyFrames;
         var tailPad = targetFrames - destinationStart - copyFrames;
 
         Console.Error.WriteLine(
-            $"[media] IRX-R39.1: alignment headTrim={sourceStart}; headPad={destinationStart}; " +
-            $"tailTrim={tailTrim}; tailPad={tailPad}; copied={copyFrames} (48 kHz frames).");
+            value: $"[media] IRX-R39.1: alignment headTrim={sourceStart}; headPad={destinationStart}; "
+            + $"tailTrim={tailTrim}; tailPad={tailPad}; copied={copyFrames} (48 kHz frames).");
 
         return aligned;
     }
 
-    private static MediaFoundationDecoderVideoPayload ReadVideo(string path)
+    private static MediaFoundationDecoderVideoPayload ReadVideo(
+        string path)
     {
-        var reader = Open(path, VideoStream, VideoType, Nv12);
+        var reader = Open(
+            path: path,
+            stream: VideoStream,
+            major: VideoType,
+            subtype: Nv12);
 
         try
         {
             // The output type is provisional until the first decoded sample.
-            var provisionalType = CurrentType(reader, VideoStream);
+            var provisionalType = CurrentType(
+                reader: reader,
+                stream: VideoStream);
 
             try
             {
-                var provisionalSize = GetUInt64(provisionalType, FrameSize);
+                var provisionalSize = GetUInt64(
+                    type: provisionalType,
+                    key: FrameSize);
 
                 Console.Error.WriteLine(
-                    $"[media] IRX-R39: provisional video {provisionalSize >> 32}x{(uint)provisionalSize}.");
+                    value: $"[media] IRX-R39: provisional video {provisionalSize >> 32}x{(uint)provisionalSize}.");
             }
             finally
             {
-                Release(provisionalType);
+                Release(instance: provisionalType);
             }
 
             var layout = default(MediaFoundationDecoderVideoLayout);
@@ -182,7 +273,12 @@ public static unsafe partial class MediaFoundationDecoder
 
             for (;;)
             {
-                var sample = ReadSample(reader, VideoStream, out var timestamp, out var end, out var formatFlags);
+                var sample = ReadSample(
+                    reader: reader,
+                    stream: VideoStream,
+                    timestamp: out var timestamp,
+                    end: out var end,
+                    formatFlags: out var formatFlags);
 
                 if (sample == 0)
                 {
@@ -191,14 +287,14 @@ public static unsafe partial class MediaFoundationDecoder
                         break;
                     }
 
-                    throw new InvalidDataException("Video sample is missing.");
+                    throw new InvalidDataException(message: "Video sample is missing.");
                 }
 
                 try
                 {
                     if (count == 0 || formatFlags != 0)
                     {
-                        var current = ValidateVideoType(reader);
+                        var current = ValidateVideoType(reader: reader);
 
                         if (count == 0)
                         {
@@ -206,52 +302,62 @@ public static unsafe partial class MediaFoundationDecoder
 
                             frame = new byte[layout.CodedBytes];
 
-                            cropped = layout.IsFullFrame ? Array.Empty<byte>() : new byte[layout.VisibleBytes];
+                            cropped = layout.IsFullFrame
+                                ? Array.Empty<byte>()
+                                : new byte[layout.VisibleBytes];
 
                             start = timestamp;
 
                             Console.Error.WriteLine(
-                                $"[media] IRX-R39: first sample negotiated {layout.CodedWidth}x{layout.CodedHeight}; " +
-                                $"display={layout.Width}x{layout.Height}; origin={layout.X},{layout.Y}; flags=0x{formatFlags:X}.");
+                                value:
+                                $"[media] IRX-R39: first sample negotiated {layout.CodedWidth}x{layout.CodedHeight}; "
+                                + $"display={layout.Width}x{layout.Height}; origin={layout.X},{layout.Y}; flags=0x{formatFlags:X}.");
                         }
                         else if (current != layout)
                         {
                             throw new InvalidDataException(
-                                $"Video layout changed after {count} frames: {layout} -> {current}.");
+                                message: $"Video layout changed after {count} frames: {layout} -> {current}.");
                         }
                         else
                         {
                             Console.Error.WriteLine(
-                                $"[media] IRX-R39: compatible video format notification 0x{formatFlags:X}.");
+                                value: $"[media] IRX-R39: compatible video format notification 0x{formatFlags:X}.");
                         }
                     }
 
                     var expected = (double)start + count * TicksPerSecond / FramesPerSecond;
 
-                    if (count >= 150 || output.Length + layout.VisibleBytes > MaxVideoBytes ||
-                        Math.Abs(timestamp - expected) > 166667)
+                    if (count >= 150
+                        || output.Length + layout.VisibleBytes > MaxVideoBytes
+                        || Math.Abs(value: timestamp - expected) > 166667)
                     {
-                        throw new InvalidDataException("Video exceeds the bounded constant-rate playback contract.");
+                        throw new InvalidDataException(
+                            message: "Video exceeds the bounded constant-rate playback contract.");
                     }
 
-                    CopyFrame(sample, frame);
+                    CopyFrame(
+                        sample: sample,
+                        destination: frame);
 
                     if (layout.IsFullFrame)
                     {
-                        output.Write(frame);
+                        output.Write(buffer: frame);
                     }
                     else
                     {
-                        CopyVisibleFrame(frame, layout, cropped);
+                        CopyVisibleFrame(
+                            source: frame,
+                            layout: layout,
+                            destination: cropped);
 
-                        output.Write(cropped);
+                        output.Write(buffer: cropped);
                     }
 
                     count++;
                 }
                 finally
                 {
-                    Release(sample);
+                    Release(instance: sample);
                 }
 
                 if (end)
@@ -262,21 +368,30 @@ public static unsafe partial class MediaFoundationDecoder
 
             if (count == 0)
             {
-                throw new InvalidDataException("No video frames decoded.");
+                throw new InvalidDataException(message: "No video frames decoded.");
             }
 
-            return new MediaFoundationDecoderVideoPayload(layout.Width, layout.Height, layout.VisibleBytes, start,
-                output.ToArray());
+            return new MediaFoundationDecoderVideoPayload(
+                Width: layout.Width,
+                Height: layout.Height,
+                FrameBytes: layout.VisibleBytes,
+                Start: start,
+                Frames: output.ToArray());
         }
         finally
         {
-            Release(reader);
+            Release(instance: reader);
         }
     }
 
-    private static MediaFoundationDecoderAudioPayload ReadAudio(string path)
+    private static MediaFoundationDecoderAudioPayload ReadAudio(
+        string path)
     {
-        var reader = Open(path, AudioStream, AudioType, Pcm);
+        var reader = Open(
+            path: path,
+            stream: AudioStream,
+            major: AudioType,
+            subtype: Pcm);
 
         try
         {
@@ -287,7 +402,12 @@ public static unsafe partial class MediaFoundationDecoder
 
             for (;;)
             {
-                var sample = ReadSample(reader, AudioStream, out var timestamp, out var end, out var formatFlags);
+                var sample = ReadSample(
+                    reader: reader,
+                    stream: AudioStream,
+                    timestamp: out var timestamp,
+                    end: out var end,
+                    formatFlags: out var formatFlags);
 
                 if (sample == 0)
                 {
@@ -296,14 +416,14 @@ public static unsafe partial class MediaFoundationDecoder
                         break;
                     }
 
-                    throw new InvalidDataException("Audio sample is missing.");
+                    throw new InvalidDataException(message: "Audio sample is missing.");
                 }
 
                 try
                 {
                     if (count == 0 || formatFlags != 0)
                     {
-                        ValidateAudioType(reader);
+                        ValidateAudioType(reader: reader);
 
                         if (count == 0)
                         {
@@ -313,24 +433,26 @@ public static unsafe partial class MediaFoundationDecoder
                         if (formatFlags != 0)
                         {
                             Console.Error.WriteLine(
-                                $"[media] IRX-R39: compatible audio format notification 0x{formatFlags:X}.");
+                                value: $"[media] IRX-R39: compatible audio format notification 0x{formatFlags:X}.");
                         }
                     }
 
                     var expected = (double)start + output.Length / 4 * TicksPerSecond / 48000;
 
-                    if (Math.Abs(timestamp - expected) > 333334 || count >= 10000)
+                    if (Math.Abs(value: timestamp - expected) > 333334 || count >= 10000)
                     {
-                        throw new InvalidDataException("Audio timeline is discontinuous.");
+                        throw new InvalidDataException(message: "Audio timeline is discontinuous.");
                     }
 
-                    CopyAudio(sample, output);
+                    CopyAudio(
+                        sample: sample,
+                        output: output);
 
                     count++;
                 }
                 finally
                 {
-                    Release(sample);
+                    Release(instance: sample);
                 }
 
                 if (end)
@@ -341,21 +463,30 @@ public static unsafe partial class MediaFoundationDecoder
 
             if (output.Length == 0)
             {
-                throw new InvalidDataException("No PCM audio decoded.");
+                throw new InvalidDataException(message: "No PCM audio decoded.");
             }
 
             var bytes = output.ToArray();
-            var pcm = MemoryMarshal.Cast<byte, short>(bytes.AsSpan()).ToArray();
 
-            return new MediaFoundationDecoderAudioPayload(start, pcm);
+            var pcm = MemoryMarshal
+                .Cast<byte, short>(span: bytes.AsSpan())
+                .ToArray();
+
+            return new MediaFoundationDecoderAudioPayload(
+                Start: start,
+                Samples: pcm);
         }
         finally
         {
-            Release(reader);
+            Release(instance: reader);
         }
     }
 
-    private static nint Open(string path, uint stream, Guid major, Guid subtype)
+    private static nint Open(
+        string path,
+        uint stream,
+        Guid major,
+        Guid subtype)
     {
         var byteStream = nint.Zero;
         var reader = nint.Zero;
@@ -363,38 +494,93 @@ public static unsafe partial class MediaFoundationDecoder
 
         try
         {
-            Check(MFCreateFile(1, 0, 0, path, out byteStream), "MFCreateFile");
+            Check(
+                resultCode: MfCreateFile(
+                    access: 1,
+                    openMode: 0,
+                    flags: 0,
+                    path: path,
+                    stream: out byteStream),
+                operation: "MFCreateFile");
 
-            Check(MFCreateSourceReaderFromByteStream(byteStream, 0, out reader), "MFCreateSourceReaderFromByteStream");
+            Check(
+                resultCode: MfCreateSourceReaderFromByteStream(
+                    stream: byteStream,
+                    attributes: 0,
+                    reader: out reader),
+                operation: "MFCreateSourceReaderFromByteStream");
 
-            var select = (delegate* unmanaged[Stdcall]<nint, uint, int, int>)Slot(reader, 4);
+            var select = (delegate* unmanaged[Stdcall]<nint, uint, int, int>)Slot(
+                instance: reader,
+                index: 4);
 
-            Check(select(reader, AllStreams, 0), "Disable streams");
+            Check(
+                resultCode: select(
+                    reader,
+                    AllStreams,
+                    0),
+                operation: "Disable streams");
 
-            Check(select(reader, stream, 1), "Select stream");
+            Check(
+                resultCode: select(
+                    reader,
+                    stream,
+                    1),
+                operation: "Select stream");
 
-            Check(MFCreateMediaType(out type), "MFCreateMediaType");
+            Check(
+                resultCode: MfCreateMediaType(type: out type),
+                operation: "MFCreateMediaType");
 
-            SetGuid(type, MajorType, major);
+            SetGuid(
+                type: type,
+                key: MajorType,
+                value: major);
 
-            SetGuid(type, Subtype, subtype);
+            SetGuid(
+                type: type,
+                key: Subtype,
+                value: subtype);
 
             if (stream == AudioStream)
             {
-                SetUInt32(type, Channels, 2);
+                SetUInt32(
+                    type: type,
+                    key: Channels,
+                    value: 2);
 
-                SetUInt32(type, SampleRate, 48000);
+                SetUInt32(
+                    type: type,
+                    key: SampleRate,
+                    value: 48000);
 
-                SetUInt32(type, BitsPerSample, 16);
+                SetUInt32(
+                    type: type,
+                    key: BitsPerSample,
+                    value: 16);
 
-                SetUInt32(type, BlockAlignment, 4);
+                SetUInt32(
+                    type: type,
+                    key: BlockAlignment,
+                    value: 4);
 
-                SetUInt32(type, AverageBytesPerSecond, 192000);
+                SetUInt32(
+                    type: type,
+                    key: AverageBytesPerSecond,
+                    value: 192000);
             }
 
-            var set = (delegate* unmanaged[Stdcall]<nint, uint, uint*, nint, int>)Slot(reader, 7);
+            var set = (delegate* unmanaged[Stdcall]<nint, uint, uint*, nint, int>)Slot(
+                instance: reader,
+                index: 7);
 
-            Check(set(reader, stream, null, type), "SetCurrentMediaType");
+            Check(
+                resultCode: set(
+                    reader,
+                    stream,
+                    null,
+                    type),
+                operation: "SetCurrentMediaType");
 
             var result = reader;
 
@@ -404,101 +590,177 @@ public static unsafe partial class MediaFoundationDecoder
         }
         finally
         {
-            Release(type);
+            Release(instance: type);
 
-            Release(reader);
+            Release(instance: reader);
 
-            Release(byteStream);
+            Release(instance: byteStream);
         }
     }
 
-    private static nint CurrentType(nint reader, uint stream)
+    private static nint CurrentType(
+        nint reader,
+        uint stream)
     {
         var type = nint.Zero;
-        var get = (delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)Slot(reader, 6);
 
-        Check(get(reader, stream, &type), "GetCurrentMediaType");
+        var get = (delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)Slot(
+            instance: reader,
+            index: 6);
+
+        Check(
+            resultCode: get(
+                reader,
+                stream,
+                &type),
+            operation: "GetCurrentMediaType");
 
         return type;
     }
 
-    private static MediaFoundationDecoderVideoLayout ValidateVideoType(nint reader)
+    private static MediaFoundationDecoderVideoLayout ValidateVideoType(
+        nint reader)
     {
-        var type = CurrentType(reader, VideoStream);
+        var type = CurrentType(
+            reader: reader,
+            stream: VideoStream);
 
         try
         {
-            RequireGuid(type, MajorType, VideoType);
+            RequireGuid(
+                type: type,
+                key: MajorType,
+                expected: VideoType);
 
-            RequireGuid(type, Subtype, Nv12);
+            RequireGuid(
+                type: type,
+                key: Subtype,
+                expected: Nv12);
 
-            var size = GetUInt64(type, FrameSize);
+            var size = GetUInt64(
+                type: type,
+                key: FrameSize);
+
             var width = checked((int)(size >> 32));
             var height = checked((int)(size & uint.MaxValue));
-            var frameRateRatio = GetUInt64(type, FrameRateAttribute);
+
+            var frameRateRatio = GetUInt64(
+                type: type,
+                key: FrameRateAttribute);
 
             var numerator = (uint)(frameRateRatio >> 32);
             var denominator = (uint)(frameRateRatio & uint.MaxValue);
 
-            if (width is < 2 or > 1920 || height is < 2 or > 1088 ||
-                (width & 1) != 0 || (height & 1) != 0 || denominator == 0 ||
-                numerator != (ulong)FramesPerSecond * denominator)
+            if (width is < 2 or > 1920
+                || height is < 2 or > 1088
+                || (width & 1) != 0
+                || (height & 1) != 0
+                || denominator == 0
+                || numerator != (ulong)FramesPerSecond * denominator)
             {
                 throw new InvalidDataException(
+                    message:
                     "Unsupported coded dimensions or frame rate; expected even NV12 up to 1920x1088 at 30 FPS.");
             }
 
             // Prefer the declared valid image area. Never infer a crop from padding alone.
-            if (!TryGetAperture(type, MinimumDisplayAperture, out var area) &&
-                !TryGetAperture(type, GeometricAperture, out area))
+            if (!TryGetAperture(
+                    type: type,
+                    key: MinimumDisplayAperture,
+                    area: out var area)
+                && !TryGetAperture(
+                    type: type,
+                    key: GeometricAperture,
+                    area: out area))
             {
                 area = (0, 0, width, height);
             }
 
-            var layout = new MediaFoundationDecoderVideoLayout(width, height, area.X, area.Y, area.Width, area.Height);
+            var layout = new MediaFoundationDecoderVideoLayout(
+                CodedWidth: width,
+                CodedHeight: height,
+                X: area.X,
+                Y: area.Y,
+                Width: area.Width,
+                Height: area.Height);
 
-            if (layout.X < 0 || layout.Y < 0 || layout.Width is < 2 or > 1920 ||
-                layout.Height is < 2 or > 1080 || (layout.X & 1) != 0 || (layout.Y & 1) != 0 ||
-                (layout.Width & 1) != 0 || (layout.Height & 1) != 0 ||
-                (long)layout.X + layout.Width > width || (long)layout.Y + layout.Height > height)
+            if (layout.X < 0
+                || layout.Y < 0
+                || layout.Width is < 2 or > 1920
+                || layout.Height is < 2 or > 1080
+                || (layout.X & 1) != 0
+                || (layout.Y & 1) != 0
+                || (layout.Width & 1) != 0
+                || (layout.Height & 1) != 0
+                || (long)layout.X + layout.Width > width
+                || (long)layout.Y + layout.Height > height)
             {
-                throw new InvalidDataException($"Unsupported NV12 display aperture: {layout}.");
+                throw new InvalidDataException(message: $"Unsupported NV12 display aperture: {layout}.");
             }
 
             return layout;
         }
         finally
         {
-            Release(type);
+            Release(instance: type);
         }
     }
 
-    private static void ValidateAudioType(nint reader)
+    private static void ValidateAudioType(
+        nint reader)
     {
-        var type = CurrentType(reader, AudioStream);
+        var type = CurrentType(
+            reader: reader,
+            stream: AudioStream);
 
         try
         {
-            RequireGuid(type, MajorType, AudioType);
+            RequireGuid(
+                type: type,
+                key: MajorType,
+                expected: AudioType);
 
-            RequireGuid(type, Subtype, Pcm);
+            RequireGuid(
+                type: type,
+                key: Subtype,
+                expected: Pcm);
 
-            if (GetUInt32(type, Channels) != 2 || GetUInt32(type, SampleRate) != 48000 ||
-                GetUInt32(type, BitsPerSample) != 16 || GetUInt32(type, BlockAlignment) != 4)
+            if (GetUInt32(
+                    type: type,
+                    key: Channels)
+                != 2
+                || GetUInt32(
+                    type: type,
+                    key: SampleRate)
+                != 48000
+                || GetUInt32(
+                    type: type,
+                    key: BitsPerSample)
+                != 16
+                || GetUInt32(
+                    type: type,
+                    key: BlockAlignment)
+                != 4)
             {
-                throw new InvalidDataException("The player requires stereo 48 kHz PCM16 audio.");
+                throw new InvalidDataException(message: "The player requires stereo 48 kHz PCM16 audio.");
             }
         }
         finally
         {
-            Release(type);
+            Release(instance: type);
         }
     }
 
-    private static nint ReadSample(nint reader, uint stream, out long timestamp, out bool end,
+    private static nint ReadSample(
+        nint reader,
+        uint stream,
+        out long timestamp,
+        out bool end,
         out uint formatFlags)
     {
-        var read = (delegate* unmanaged[Stdcall]<nint, uint, uint, uint*, uint*, long*, nint*, int>)Slot(reader, 9);
+        var read = (delegate* unmanaged[Stdcall]<nint, uint, uint, uint*, uint*, long*, nint*, int>)Slot(
+            instance: reader,
+            index: 9);
 
         formatFlags = 0;
 
@@ -511,13 +773,22 @@ public static unsafe partial class MediaFoundationDecoder
 
             try
             {
-                var resultCode = read(reader, stream, 0, &actual, &flags, &time, &sample);
+                var resultCode = read(
+                    reader,
+                    stream,
+                    0,
+                    &actual,
+                    &flags,
+                    &time,
+                    &sample);
 
-                Check(resultCode, "ReadSample");
+                Check(
+                    resultCode: resultCode,
+                    operation: "ReadSample");
 
                 if ((flags & ~SupportedFlags) != 0)
                 {
-                    throw new InvalidDataException($"Unsupported source-reader flags: 0x{flags:X}.");
+                    throw new InvalidDataException(message: $"Unsupported source-reader flags: 0x{flags:X}.");
                 }
 
                 // Retain notifications across sample-free reads. The caller inspects
@@ -539,57 +810,76 @@ public static unsafe partial class MediaFoundationDecoder
 
                 if ((flags & FormatChangeFlags) == 0)
                 {
-                    throw new InvalidDataException("Source reader returned no sample or supported event.");
+                    throw new InvalidDataException(message: "Source reader returned no sample or supported event.");
                 }
             }
             finally
             {
-                Release(sample);
+                Release(instance: sample);
             }
         }
 
-        throw new InvalidDataException("Too many consecutive source-reader format notifications without a sample.");
+        throw new InvalidDataException(
+            message: "Too many consecutive source-reader format notifications without a sample.");
     }
 
-    private static bool TryGetAperture(nint type, Guid key, out (int X, int Y, int Width, int Height) area)
+    private static bool TryGetAperture(
+        nint type,
+        Guid key,
+        out (int X, int Y, int Width, int Height) area)
     {
         // MFVideoArea: two MFOffset pairs (WORD fraction, SHORT value), then SIZE.
         var data = stackalloc byte[16];
         var length = 0U;
-        var get = (delegate* unmanaged[Stdcall]<nint, Guid*, byte*, uint, uint*, int>)Slot(type, 15);
-        var resultCode = get(type, &key, data, 16, &length);
+
+        var get = (delegate* unmanaged[Stdcall]<nint, Guid*, byte*, uint, uint*, int>)Slot(
+            instance: type,
+            index: 15);
+
+        var resultCode = get(
+            type,
+            &key,
+            data,
+            16,
+            &length);
 
         if (resultCode == unchecked((int)0xC00D36E6))
         {
-            area = default;
+            area = default((int X, int Y, int Width, int Height));
 
             return false;
         }
 
-        Check(resultCode, "GetBlob(display aperture)");
+        Check(
+            resultCode: resultCode,
+            operation: "GetBlob(display aperture)");
 
         if (length != 16)
         {
-            throw new InvalidDataException("Unexpected MFVideoArea size.");
+            throw new InvalidDataException(message: "Unexpected MFVideoArea size.");
         }
 
-        var bytes = new ReadOnlySpan<byte>(data, 16);
+        var bytes = new ReadOnlySpan<byte>(
+            pointer: data,
+            length: 16);
 
-        if (BinaryPrimitives.ReadUInt16LittleEndian(bytes) != 0 ||
-            BinaryPrimitives.ReadUInt16LittleEndian(bytes[4..]) != 0)
+        if (BinaryPrimitives.ReadUInt16LittleEndian(source: bytes) != 0
+            || BinaryPrimitives.ReadUInt16LittleEndian(source: bytes[4..]) != 0)
         {
-            throw new InvalidDataException("Fractional NV12 display apertures are not supported.");
+            throw new InvalidDataException(message: "Fractional NV12 display apertures are not supported.");
         }
 
-        area = (BinaryPrimitives.ReadInt16LittleEndian(bytes[2..]),
-            BinaryPrimitives.ReadInt16LittleEndian(bytes[6..]),
-            BinaryPrimitives.ReadInt32LittleEndian(bytes[8..]),
-            BinaryPrimitives.ReadInt32LittleEndian(bytes[12..]));
+        area = (BinaryPrimitives.ReadInt16LittleEndian(source: bytes[2..]),
+            BinaryPrimitives.ReadInt16LittleEndian(source: bytes[6..]),
+            BinaryPrimitives.ReadInt32LittleEndian(source: bytes[8..]),
+            BinaryPrimitives.ReadInt32LittleEndian(source: bytes[12..]));
 
         return true;
     }
 
-    private static void CopyVisibleFrame(ReadOnlySpan<byte> source, MediaFoundationDecoderVideoLayout layout,
+    private static void CopyVisibleFrame(
+        ReadOnlySpan<byte> source,
+        MediaFoundationDecoderVideoLayout layout,
         Span<byte> destination)
     {
         // The validated layout is even in both axes, preserving NV12 chroma pairs.
@@ -600,134 +890,204 @@ public static unsafe partial class MediaFoundationDecoder
         {
             var offset = checked((layout.Y + row) * layout.CodedWidth + layout.X);
 
-            source.Slice(offset, layout.Width).CopyTo(destination.Slice(row * layout.Width, layout.Width));
+            source
+                .Slice(
+                    start: offset,
+                    length: layout.Width)
+                .CopyTo(
+                    destination: destination.Slice(
+                        start: row * layout.Width,
+                        length: layout.Width));
         }
 
         for (var row = 0; row < layout.Height / 2; row++)
         {
             var offset = checked(sourceChroma + (layout.Y / 2 + row) * layout.CodedWidth + layout.X);
 
-            source.Slice(offset, layout.Width).CopyTo(
-                destination.Slice(destinationChroma + row * layout.Width, layout.Width));
+            source
+                .Slice(
+                    start: offset,
+                    length: layout.Width)
+                .CopyTo(
+                    destination: destination.Slice(
+                        start: destinationChroma + row * layout.Width,
+                        length: layout.Width));
         }
     }
 
-    private static nint ContiguousBuffer(nint sample)
+    private static nint ContiguousBuffer(
+        nint sample)
     {
         var buffer = nint.Zero;
-        var convert = (delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(sample, 41);
 
-        Check(convert(sample, &buffer), "ConvertToContiguousBuffer");
+        var convert = (delegate* unmanaged[Stdcall]<nint, nint*, int>)Slot(
+            instance: sample,
+            index: 41);
+
+        Check(
+            resultCode: convert(
+                sample,
+                &buffer),
+            operation: "ConvertToContiguousBuffer");
 
         return buffer;
     }
 
-    private static void CopyFrame(nint sample, byte[] destination)
+    private static void CopyFrame(
+        nint sample,
+        byte[] destination)
     {
-        var buffer = ContiguousBuffer(sample);
+        var buffer = ContiguousBuffer(sample: sample);
         var plane = nint.Zero;
 
         try
         {
             var iid = Buffer2D;
-            var query = (delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)Slot(buffer, 0);
-            var resultCode = query(buffer, &iid, &plane);
+
+            var query = (delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)Slot(
+                instance: buffer,
+                index: 0);
+
+            var resultCode = query(
+                buffer,
+                &iid,
+                &plane);
 
             if (resultCode >= 0)
             {
                 var length = 0U;
-                var get = (delegate* unmanaged[Stdcall]<nint, uint*, int>)Slot(plane, 7);
 
-                Check(get(plane, &length), "GetContiguousLength");
+                var get = (delegate* unmanaged[Stdcall]<nint, uint*, int>)Slot(
+                    instance: plane,
+                    index: 7);
+
+                Check(
+                    resultCode: get(
+                        plane,
+                        &length),
+                    operation: "GetContiguousLength");
 
                 if (length != destination.Length)
                 {
                     throw new InvalidDataException(
+                        message:
                         $"Unexpected contiguous NV12 extent: expected {destination.Length}, received {length}.");
                 }
 
-                var copy = (delegate* unmanaged[Stdcall]<nint, byte*, uint, int>)Slot(plane, 8);
+                var copy = (delegate* unmanaged[Stdcall]<nint, byte*, uint, int>)Slot(
+                    instance: plane,
+                    index: 8);
 
                 fixed (byte* target = destination)
                 {
-                    Check(copy(plane, target, length), "ContiguousCopyTo");
+                    Check(
+                        resultCode: copy(
+                            plane,
+                            target,
+                            length),
+                        operation: "ContiguousCopyTo");
                 }
             }
             else
             {
                 if (resultCode != unchecked((int)0x80004002))
                 {
-                    Check(resultCode, "QueryInterface(IMF2DBuffer)");
+                    Check(
+                        resultCode: resultCode,
+                        operation: "QueryInterface(IMF2DBuffer)");
                 }
 
-                var data = Lock(buffer, out var length);
+                var data = Lock(
+                    buffer: buffer,
+                    length: out var length);
 
                 try
                 {
                     if (length != destination.Length)
                     {
                         throw new InvalidDataException(
+                            message:
                             $"Unexpected linear NV12 extent: expected {destination.Length}, received {length}.");
                     }
 
-                    new ReadOnlySpan<byte>(data, length).CopyTo(destination);
+                    new ReadOnlySpan<byte>(
+                        pointer: data,
+                        length: length).CopyTo(destination: destination);
                 }
                 finally
                 {
-                    Unlock(buffer);
+                    Unlock(buffer: buffer);
                 }
             }
         }
         finally
         {
-            Release(plane);
+            Release(instance: plane);
 
-            Release(buffer);
+            Release(instance: buffer);
         }
     }
 
-    private static void CopyAudio(nint sample, MemoryStream output)
+    private static void CopyAudio(
+        nint sample,
+        MemoryStream output)
     {
-        var buffer = ContiguousBuffer(sample);
+        var buffer = ContiguousBuffer(sample: sample);
 
         try
         {
-            var data = Lock(buffer, out var length);
+            var data = Lock(
+                buffer: buffer,
+                length: out var length);
 
             try
             {
                 if (length == 0 || length % 4 != 0 || output.Length + length > MaxAudioBytes)
                 {
-                    throw new InvalidDataException("PCM payload exceeds its bounds or is misaligned.");
+                    throw new InvalidDataException(message: "PCM payload exceeds its bounds or is misaligned.");
                 }
 
-                output.Write(new ReadOnlySpan<byte>(data, length));
+                output.Write(
+                    buffer: new ReadOnlySpan<byte>(
+                        pointer: data,
+                        length: length));
             }
             finally
             {
-                Unlock(buffer);
+                Unlock(buffer: buffer);
             }
         }
         finally
         {
-            Release(buffer);
+            Release(instance: buffer);
         }
     }
 
-    private static byte* Lock(nint buffer, out int length)
+    private static byte* Lock(
+        nint buffer,
+        out int length)
     {
         var data = (byte*)null;
         var maximum = 0U;
         var current = 0U;
-        var call = (delegate* unmanaged[Stdcall]<nint, byte**, uint*, uint*, int>)Slot(buffer, 3);
 
-        Check(call(buffer, &data, &maximum, &current), "IMFMediaBuffer.Lock");
+        var call = (delegate* unmanaged[Stdcall]<nint, byte**, uint*, uint*, int>)Slot(
+            instance: buffer,
+            index: 3);
+
+        Check(
+            resultCode: call(
+                buffer,
+                &data,
+                &maximum,
+                &current),
+            operation: "IMFMediaBuffer.Lock");
 
         if (data == null || current > maximum || current > int.MaxValue)
         {
-            Unlock(buffer);
+            Unlock(buffer: buffer);
 
-            throw new InvalidDataException("Invalid native media buffer extent.");
+            throw new InvalidDataException(message: "Invalid native media buffer extent.");
         }
 
         length = (int)current;
@@ -735,113 +1095,184 @@ public static unsafe partial class MediaFoundationDecoder
         return data;
     }
 
-    private static void Unlock(nint buffer)
+    private static void Unlock(
+        nint buffer)
     {
-        var call = (delegate* unmanaged[Stdcall]<nint, int>)Slot(buffer, 4);
+        var call = (delegate* unmanaged[Stdcall]<nint, int>)Slot(
+            instance: buffer,
+            index: 4);
 
-        Check(call(buffer), "IMFMediaBuffer.Unlock");
+        Check(
+            resultCode: call(buffer),
+            operation: "IMFMediaBuffer.Unlock");
     }
 
-    private static uint GetUInt32(nint type, Guid key)
+    private static uint GetUInt32(
+        nint type,
+        Guid key)
     {
         var value = 0U;
-        var get = (delegate* unmanaged[Stdcall]<nint, Guid*, uint*, int>)Slot(type, 7);
 
-        Check(get(type, &key, &value), "GetUINT32");
+        var get = (delegate* unmanaged[Stdcall]<nint, Guid*, uint*, int>)Slot(
+            instance: type,
+            index: 7);
+
+        Check(
+            resultCode: get(
+                type,
+                &key,
+                &value),
+            operation: "GetUINT32");
 
         return value;
     }
 
-    private static ulong GetUInt64(nint type, Guid key)
+    private static ulong GetUInt64(
+        nint type,
+        Guid key)
     {
         var value = 0UL;
-        var get = (delegate* unmanaged[Stdcall]<nint, Guid*, ulong*, int>)Slot(type, 8);
 
-        Check(get(type, &key, &value), "GetUINT64");
+        var get = (delegate* unmanaged[Stdcall]<nint, Guid*, ulong*, int>)Slot(
+            instance: type,
+            index: 8);
+
+        Check(
+            resultCode: get(
+                type,
+                &key,
+                &value),
+            operation: "GetUINT64");
 
         return value;
     }
 
-    private static void RequireGuid(nint type, Guid key, Guid expected)
+    private static void RequireGuid(
+        nint type,
+        Guid key,
+        Guid expected)
     {
         var value = Guid.Empty;
-        var get = (delegate* unmanaged[Stdcall]<nint, Guid*, Guid*, int>)Slot(type, 10);
 
-        Check(get(type, &key, &value), "GetGUID");
+        var get = (delegate* unmanaged[Stdcall]<nint, Guid*, Guid*, int>)Slot(
+            instance: type,
+            index: 10);
+
+        Check(
+            resultCode: get(
+                type,
+                &key,
+                &value),
+            operation: "GetGUID");
 
         if (value != expected)
         {
-            throw new InvalidDataException("Unexpected negotiated media format.");
+            throw new InvalidDataException(message: "Unexpected negotiated media format.");
         }
     }
 
-    private static void SetGuid(nint type, Guid key, Guid value)
+    private static void SetGuid(
+        nint type,
+        Guid key,
+        Guid value)
     {
-        var set = (delegate* unmanaged[Stdcall]<nint, Guid*, Guid*, int>)Slot(type, 24);
+        var set = (delegate* unmanaged[Stdcall]<nint, Guid*, Guid*, int>)Slot(
+            instance: type,
+            index: 24);
 
-        Check(set(type, &key, &value), "SetGUID");
+        Check(
+            resultCode: set(
+                type,
+                &key,
+                &value),
+            operation: "SetGUID");
     }
 
-    private static void SetUInt32(nint type, Guid key, uint value)
+    private static void SetUInt32(
+        nint type,
+        Guid key,
+        uint value)
     {
-        var set = (delegate* unmanaged[Stdcall]<nint, Guid*, uint, int>)Slot(type, 21);
+        var set = (delegate* unmanaged[Stdcall]<nint, Guid*, uint, int>)Slot(
+            instance: type,
+            index: 21);
 
-        Check(set(type, &key, value), "SetUINT32");
+        Check(
+            resultCode: set(
+                type,
+                &key,
+                value),
+            operation: "SetUINT32");
     }
 
-    private static nint Slot(nint instance, int index)
+    private static nint Slot(
+        nint instance,
+        int index)
     {
         if (instance == 0)
         {
-            throw new InvalidOperationException("Media Foundation returned a null interface.");
+            throw new InvalidOperationException(message: "Media Foundation returned a null interface.");
         }
 
         return (*(nint**)instance)[index];
     }
 
-    private static void Release(nint instance)
+    private static void Release(
+        nint instance)
     {
         if (instance != 0)
         {
-            var release = (delegate* unmanaged[Stdcall]<nint, uint>)Slot(instance, 2);
+            var release = (delegate* unmanaged[Stdcall]<nint, uint>)Slot(
+                instance: instance,
+                index: 2);
 
             _ = release(instance);
         }
     }
 
-    private static void Check(int resultCode, string operation)
+    private static void Check(
+        int resultCode,
+        string operation)
     {
         if (resultCode < 0)
         {
-            throw new InvalidOperationException($"{operation} failed: 0x{resultCode:X8}.");
+            throw new InvalidOperationException(message: $"{operation} failed: 0x{resultCode:X8}.");
         }
     }
 
-    [LibraryImport("ole32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int CoInitializeEx(nint reserved, uint mode);
+    [LibraryImport(libraryName: "ole32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int CoInitializeEx(
+        nint reserved,
+        uint mode);
 
-    [LibraryImport("ole32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [LibraryImport(libraryName: "ole32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
     private static partial void CoUninitialize();
 
-    [LibraryImport("mfplat.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int MFStartup(uint version, uint flags);
+    [LibraryImport(libraryName: "mfplat.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int MFStartup(
+        uint version,
+        uint flags);
 
-    [LibraryImport("mfplat.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [LibraryImport(libraryName: "mfplat.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
     private static partial int MFShutdown();
 
-    [LibraryImport("mfplat.dll", StringMarshalling = StringMarshalling.Utf16)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int MFCreateFile(uint access, uint openMode, uint flags, string path, out nint stream);
+    [LibraryImport(
+         libraryName: "mfplat.dll",
+         StringMarshalling = StringMarshalling.Utf16), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int MfCreateFile(
+        uint access,
+        uint openMode,
+        uint flags,
+        string path,
+        out nint stream);
 
-    [LibraryImport("mfplat.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int MFCreateMediaType(out nint type);
+    [LibraryImport(libraryName: "mfplat.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int MfCreateMediaType(
+        out nint type);
 
-    [LibraryImport("mfreadwrite.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int MFCreateSourceReaderFromByteStream(nint stream, nint attributes, out nint reader);
+    [LibraryImport(libraryName: "mfreadwrite.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int MfCreateSourceReaderFromByteStream(
+        nint stream,
+        nint attributes,
+        out nint reader);
 }

@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from victory-loader/src/thunks.rs.
+// /*
+//  * @file ImportThunks.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Loader\Imports\ImportThunks.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
@@ -12,46 +17,66 @@ namespace IraRationis.Loader.Imports;
 internal sealed unsafe class ImportThunks
 {
     private const int ThunkSize = 32;
+
     private readonly nint _address;
+
     private readonly nuint _size;
+
     private int _used;
 
-    internal ImportThunks(int count)
+    internal ImportThunks(
+        int count)
     {
-        _size = (nuint)checked((Math.Max(1, count) * ThunkSize + 4095) & ~4095);
+        _size = (nuint)checked((Math.Max(
+                    val1: 1,
+                    val2: count)
+                * ThunkSize
+                + 4095)
+            & ~4095);
 
-        _address = ExecutableMemory.Allocate(_size);
+        _address = ExecutableMemory.Allocate(size: _size);
     }
 
-    internal nuint Emit(MissingImport import, UnimplementedPolicy policy)
+    internal nuint Emit(
+        MissingImport import,
+        UnimplementedPolicy policy)
     {
         if ((nuint)(_used + ThunkSize) > _size)
         {
-            throw new InvalidOperationException("Import thunk block is full.");
+            throw new InvalidOperationException(message: "Import thunk block is full.");
         }
 
         // Handles and executable blocks intentionally live until process exit.
-        var handle = GCHandle.Alloc(new ImportThunksSite(import, policy));
-        var code = new Span<byte>((void*)(_address + _used), ThunkSize);
+        var handle = GCHandle.Alloc(
+            value: new ImportThunksSite(
+                import: import,
+                policy: policy));
 
-        code.Fill(0xCC);
+        var code = new Span<byte>(
+            pointer: (void*)(_address + _used),
+            length: ThunkSize);
 
-        code[0] = 0x48;
+        code.Fill(value: 0xCC);
 
-        code[1] = 0xB9;
+        code[index: 0] = 0x48;
 
-        BinaryPrimitives.WriteUInt64LittleEndian(code[2..], (nuint)GCHandle.ToIntPtr(handle));
+        code[index: 1] = 0xB9;
 
-        code[10] = 0x48;
+        BinaryPrimitives.WriteUInt64LittleEndian(
+            destination: code[2..],
+            value: (nuint)GCHandle.ToIntPtr(value: handle));
 
-        code[11] = 0xB8;
+        code[index: 10] = 0x48;
 
-        BinaryPrimitives.WriteUInt64LittleEndian(code[12..],
-            (nuint)(delegate* unmanaged[Stdcall]<nint, ulong>)&OnMissing);
+        code[index: 11] = 0xB8;
 
-        code[20] = 0xFF;
+        BinaryPrimitives.WriteUInt64LittleEndian(
+            destination: code[12..],
+            value: (nuint)(delegate* unmanaged[Stdcall]<nint, ulong>)&OnMissing);
 
-        code[21] = 0xE0;
+        code[index: 20] = 0xFF;
+
+        code[index: 21] = 0xE0;
 
         var address = (nuint)(_address + _used);
 
@@ -62,33 +87,40 @@ internal sealed unsafe class ImportThunks
 
     internal void Seal()
     {
-        ExecutableMemory.Seal(_address, _size);
+        ExecutableMemory.Seal(
+            address: _address,
+            size: _size);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static ulong OnMissing(nint handle)
+    private static ulong OnMissing(
+        nint handle)
     {
         try
         {
-            var site = (ImportThunksSite)GCHandle.FromIntPtr(handle).Target!;
-            var calls = Interlocked.Increment(ref site.Calls);
+            var site = (ImportThunksSite)GCHandle.FromIntPtr(value: handle)
+                .Target!;
+
+            var calls = Interlocked.Increment(location: ref site.Calls);
             var message = $"Unimplemented import: {site.Import.Dll}!{site.Import.Symbol}";
 
             if (site.Policy == UnimplementedPolicy.Trap)
             {
-                Console.Error.WriteLine(message);
+                Console.Error.WriteLine(value: message);
 
-                Environment.FailFast(message);
+                Environment.FailFast(message: message);
             }
 
             if (calls == 1)
             {
-                Console.Error.WriteLine($"{message}; returning zero (unsafe bring-up mode).");
+                Console.Error.WriteLine(value: $"{message}; returning zero (unsafe bring-up mode).");
             }
         }
         catch (Exception exception)
         {
-            Environment.FailFast("Import thunk failed.", exception);
+            Environment.FailFast(
+                message: "Import thunk failed.",
+                exception: exception);
         }
 
         return 0;

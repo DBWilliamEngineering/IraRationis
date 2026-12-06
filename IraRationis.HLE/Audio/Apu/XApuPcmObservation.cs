@@ -1,14 +1,24 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file XApuPcmObservation.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Audio\Apu\XApuPcmObservation.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using IraRationis.Media.Audio;
 using XApu = IraRationis.HLE.Audio.Apu.XApuModule.XApuModule;
 
 namespace IraRationis.HLE.Audio.Apu;
 
-internal sealed class XApuPcmObservation(uint stream, IPcmPacketSink sink) : IDisposable
+internal sealed class XApuPcmObservation(
+    uint stream,
+    IPcmPacketSink sink) : IDisposable
 {
     private readonly Lock _gate = new();
+
     private bool _closed;
+
     private XApuConnection? _selected;
 
     public void Dispose()
@@ -20,10 +30,17 @@ internal sealed class XApuPcmObservation(uint stream, IPcmPacketSink sink) : IDi
             _selected = null;
         }
 
-        _ = Interlocked.CompareExchange(ref XApu._pcmObservation, null, this);
+        _ = Interlocked.CompareExchange(
+            location1: ref XApu.PcmObservation,
+            value: null,
+            comparand: this);
     }
 
-    internal void Observe(XApuConnection connection, uint index, ReadOnlySpan<short> samples, int channels)
+    internal void Observe(
+        XApuConnection connection,
+        uint index,
+        ReadOnlySpan<short> samples,
+        int channels)
     {
         if (index != stream)
         {
@@ -39,14 +56,18 @@ internal sealed class XApuPcmObservation(uint stream, IPcmPacketSink sink) : IDi
 
             _selected ??= connection;
 
-            if (!ReferenceEquals(_selected, connection))
+            if (!ReferenceEquals(
+                    objA: _selected,
+                    objB: connection))
             {
                 return;
             }
 
             try
             {
-                _ = sink.TrySubmit(samples, channels);
+                _ = sink.TrySubmit(
+                    samples: samples,
+                    channels: channels);
             }
             catch (Exception)
             {

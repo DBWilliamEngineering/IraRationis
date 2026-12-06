@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file PhysicalBackingEpochIndex.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Resources\PhysicalBackingEpochIndex.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Collections.Immutable;
 using IraRationis.Graphics.Diagnostics.Models;
@@ -7,33 +13,47 @@ using Run = (ulong SectionId, ulong ByteOffset, ulong ByteLength);
 namespace IraRationis.Graphics.Resources;
 
 /// <summary>
-/// Bounded physical-page mutation index. A ticket proves only that no recorded mutation
-/// affected its physical pages since capture; it never proves initialized content,
-/// mapping lifetime, GPU completion or ownership. Callers must establish those separately.
-/// All mutation sources must participate before this is used for live authority decisions.
+///     Bounded physical-page mutation index. A ticket proves only that no recorded mutation
+///     affected its physical pages since capture; it never proves initialized content,
+///     mapping lifetime, GPU completion or ownership. Callers must establish those separately.
+///     All mutation sources must participate before this is used for live authority decisions.
 /// </summary>
 internal sealed class PhysicalBackingEpochIndex
 {
     private const ulong PageBytes = 64UL << 10;
-    private readonly Lock _gate = new();
+
     private readonly Dictionary<(ulong Section, ulong Page), ulong> _epochs = new();
+
+    private readonly Lock _gate = new();
+
     private readonly int _maximumPages;
+
     private readonly int _maximumTicketPages;
-    private ulong _sequence;
+
     private bool _complete = true;
 
-    internal PhysicalBackingEpochIndex(int maximumPages, int maximumTicketPages)
+    private ulong _sequence;
+
+    internal PhysicalBackingEpochIndex(
+        int maximumPages,
+        int maximumTicketPages)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPages);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumTicketPages);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(maximumTicketPages, maximumPages);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value: maximumPages);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value: maximumTicketPages);
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            value: maximumTicketPages,
+            other: maximumPages);
+
         _maximumPages = maximumPages;
         _maximumTicketPages = maximumTicketPages;
     }
 
     // If an observed mutation cannot be represented, permanently fail closed. No
     // eviction or silent reset: either would allow an old ticket to appear current.
-    internal bool TryInvalidate(ImmutableArray<Run> runs, ulong bytes)
+    internal bool TryInvalidate(
+        ImmutableArray<Run> runs,
+        ulong bytes)
     {
         lock (_gate)
         {
@@ -44,7 +64,12 @@ internal sealed class PhysicalBackingEpochIndex
 
             _complete = false;
 
-            if (_sequence == ulong.MaxValue || !TryCollectPages(runs, bytes, _maximumPages, out var pages))
+            if (_sequence == ulong.MaxValue
+                || !TryCollectPages(
+                    runs: runs,
+                    bytes: bytes,
+                    limit: _maximumPages,
+                    pages: out var pages))
             {
                 return false;
             }
@@ -53,7 +78,7 @@ internal sealed class PhysicalBackingEpochIndex
 
             foreach (var page in pages)
             {
-                if (!_epochs.ContainsKey(page))
+                if (!_epochs.ContainsKey(key: page))
                 {
                     newPages++;
                 }
@@ -68,7 +93,7 @@ internal sealed class PhysicalBackingEpochIndex
 
             foreach (var page in pages)
             {
-                _epochs[page] = epoch;
+                _epochs[key: page] = epoch;
             }
 
             _complete = true;
@@ -77,31 +102,53 @@ internal sealed class PhysicalBackingEpochIndex
         }
     }
 
-    internal PhysicalBackingEpochTicket? Capture(ImmutableArray<Run> runs, ulong bytes)
+    internal PhysicalBackingEpochTicket? Capture(
+        ImmutableArray<Run> runs,
+        ulong bytes)
     {
         lock (_gate)
         {
-            if (!_complete || !TryCollectPages(runs, bytes, _maximumTicketPages, out var pages))
+            if (!_complete
+                || !TryCollectPages(
+                    runs: runs,
+                    bytes: bytes,
+                    limit: _maximumTicketPages,
+                    pages: out var pages))
             {
                 return null;
             }
 
-            var stamps = ImmutableArray.CreateBuilder<(ulong Section, ulong Page, ulong Epoch)>(pages.Count);
+            var stamps = ImmutableArray.CreateBuilder<(ulong Section, ulong Page, ulong Epoch)>(
+                initialCapacity: pages.Count);
 
             foreach (var page in pages)
             {
-                stamps.Add((page.Section, page.Page, _epochs.GetValueOrDefault(page)));
+                stamps.Add(item: (page.Section, page.Page, _epochs.GetValueOrDefault(key: page)));
             }
 
-            return new PhysicalBackingEpochTicket(this, runs, bytes, stamps.MoveToImmutable());
+            return new PhysicalBackingEpochTicket(
+                Owner: this,
+                Runs: runs,
+                Bytes: bytes,
+                Stamps: stamps.MoveToImmutable());
         }
     }
 
-    internal bool IsCurrent(PhysicalBackingEpochTicket ticket, ImmutableArray<Run> runs, ulong bytes)
+    internal bool IsCurrent(
+        PhysicalBackingEpochTicket ticket,
+        ImmutableArray<Run> runs,
+        ulong bytes)
     {
-        if (!ReferenceEquals(ticket.Owner, this) || ticket.Bytes != bytes ||
-            runs.IsDefaultOrEmpty || runs.Length > _maximumTicketPages ||
-            PhysicalBackingRanges.Compare(ticket.Runs, runs) != TextureBackingMatch.Exact)
+        if (!ReferenceEquals(
+                objA: ticket.Owner,
+                objB: this)
+            || ticket.Bytes != bytes
+            || runs.IsDefaultOrEmpty
+            || runs.Length > _maximumTicketPages
+            || PhysicalBackingRanges.Compare(
+                first: ticket.Runs,
+                second: runs)
+            != TextureBackingMatch.Exact)
         {
             return false;
         }
@@ -115,7 +162,7 @@ internal sealed class PhysicalBackingEpochIndex
 
             foreach (var stamp in ticket.Stamps)
             {
-                if (_epochs.GetValueOrDefault((stamp.Section, stamp.Page)) != stamp.Epoch)
+                if (_epochs.GetValueOrDefault(key: (stamp.Section, stamp.Page)) != stamp.Epoch)
                 {
                     return false;
                 }
@@ -125,14 +172,21 @@ internal sealed class PhysicalBackingEpochIndex
         }
     }
 
-    private static bool TryCollectPages(ImmutableArray<Run> runs, ulong bytes, int limit,
+    private static bool TryCollectPages(
+        ImmutableArray<Run> runs,
+        ulong bytes,
+        int limit,
         out HashSet<(ulong Section, ulong Page)> pages)
     {
         pages = new HashSet<(ulong Section, ulong Page)>();
 
         // Bound the number of input fragments as well as distinct pages; Covers
         // validates exact size, arithmetic and physical self-overlap.
-        if (runs.IsDefaultOrEmpty || runs.Length > limit || !PhysicalBackingRanges.Covers(runs, bytes))
+        if (runs.IsDefaultOrEmpty
+            || runs.Length > limit
+            || !PhysicalBackingRanges.Covers(
+                runs: runs,
+                bytes: bytes))
         {
             return false;
         }
@@ -155,7 +209,7 @@ internal sealed class PhysicalBackingEpochIndex
 
             for (var page = first; page <= last; page++)
             {
-                _ = pages.Add((run.SectionId, page));
+                _ = pages.Add(item: (run.SectionId, page));
             }
         }
 

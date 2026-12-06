@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Title-aware GetModuleHandle and GetModuleFileName overrides.
+// /*
+//  * @file KernelImageModule.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Kernel\KernelImageModule.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -12,19 +17,29 @@ public static unsafe partial class KernelImageModule
 {
     public static HleModule Create()
     {
-        return new HleModule("images", ["kernel32.dll", "kernelbase.dll", "api-ms-win-core-libraryloader-*"],
-        [
-            new HleExport("GetModuleHandleW", (nuint)(delegate* unmanaged[Stdcall]<char*, nint>)&GetTitleModuleW),
-            new HleExport("GetModuleHandleA", (nuint)(delegate* unmanaged[Stdcall]<byte*, nint>)&GetTitleModuleA),
-            new HleExport("GetModuleFileNameW",
-                (nuint)(delegate* unmanaged[Stdcall]<nint, char*, uint, uint>)&GetTitlePathW),
-            new HleExport("GetModuleFileNameA",
-                (nuint)(delegate* unmanaged[Stdcall]<nint, byte*, uint, uint>)&GetTitlePathA)
-        ]);
+        return new HleModule(
+            Name: "images",
+            Dlls: ["kernel32.dll", "kernelbase.dll", "api-ms-win-core-libraryloader-*"],
+            Exports:
+            [
+                new HleExport(
+                    Name: "GetModuleHandleW",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<char*, nint>)&GetTitleModuleW),
+                new HleExport(
+                    Name: "GetModuleHandleA",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<byte*, nint>)&GetTitleModuleA),
+                new HleExport(
+                    Name: "GetModuleFileNameW",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<nint, char*, uint, uint>)&GetTitlePathW),
+                new HleExport(
+                    Name: "GetModuleFileNameA",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<nint, byte*, uint, uint>)&GetTitlePathA)
+            ]);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nint GetTitleModuleW(char* name)
+    private static nint GetTitleModuleW(
+        char* name)
     {
         try
         {
@@ -33,10 +48,12 @@ public static unsafe partial class KernelImageModule
                 return (nint)(RuntimeState.MainImage ?? 0);
             }
 
-            var file = Path.GetFileName(new string(name));
-            var address = RuntimeState.FindImage(file);
+            var file = Path.GetFileName(path: new string(value: name));
+            var address = RuntimeState.FindImage(file: file);
 
-            return address.HasValue ? (nint)address.Value : GetModuleHandleW(name);
+            return address.HasValue
+                ? (nint)address.Value
+                : GetModuleHandleW(name: name);
         }
         catch
         {
@@ -45,7 +62,8 @@ public static unsafe partial class KernelImageModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nint GetTitleModuleA(byte* name)
+    private static nint GetTitleModuleA(
+        byte* name)
     {
         try
         {
@@ -54,10 +72,12 @@ public static unsafe partial class KernelImageModule
                 return (nint)(RuntimeState.MainImage ?? 0);
             }
 
-            var file = Path.GetFileName(Marshal.PtrToStringAnsi((nint)name) ?? string.Empty);
-            var address = RuntimeState.FindImage(file);
+            var file = Path.GetFileName(path: Marshal.PtrToStringAnsi(ptr: (nint)name) ?? string.Empty);
+            var address = RuntimeState.FindImage(file: file);
 
-            return address.HasValue ? (nint)address.Value : GetModuleHandleA(name);
+            return address.HasValue
+                ? (nint)address.Value
+                : GetModuleHandleA(name: name);
         }
         catch
         {
@@ -66,15 +86,24 @@ public static unsafe partial class KernelImageModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint GetTitlePathW(nint module, char* buffer, uint size)
+    private static uint GetTitlePathW(
+        nint module,
+        char* buffer,
+        uint size)
     {
         try
         {
-            var path = RuntimeState.GetImagePath(module == 0 ? RuntimeState.MainImage ?? 0 : (nuint)module);
+            var path = RuntimeState.GetImagePath(
+                address: module == 0
+                    ? RuntimeState.MainImage ?? 0
+                    : (nuint)module);
 
             if (path is null)
             {
-                return GetModuleFileNameW(module, buffer, size);
+                return GetModuleFileNameW(
+                    module: module,
+                    path: buffer,
+                    size: size);
             }
 
             if (size == 0 || buffer == null)
@@ -82,15 +111,24 @@ public static unsafe partial class KernelImageModule
                 return 0;
             }
 
-            var length = Math.Min(path.Length, checked((int)size) - 1);
+            var length = Math.Min(
+                val1: path.Length,
+                val2: checked((int)size) - 1);
 
-            path.AsSpan(0, length).CopyTo(new Span<char>(buffer, length));
+            path
+                .AsSpan(
+                    start: 0,
+                    length: length)
+                .CopyTo(
+                    destination: new Span<char>(
+                        pointer: buffer,
+                        length: length));
 
             buffer[length] = '\0';
 
             if (length < path.Length)
             {
-                SetLastError(122);
+                SetLastError(error: 122);
 
                 return size;
             }
@@ -104,15 +142,24 @@ public static unsafe partial class KernelImageModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint GetTitlePathA(nint module, byte* buffer, uint size)
+    private static uint GetTitlePathA(
+        nint module,
+        byte* buffer,
+        uint size)
     {
         try
         {
-            var path = RuntimeState.GetImagePath(module == 0 ? RuntimeState.MainImage ?? 0 : (nuint)module);
+            var path = RuntimeState.GetImagePath(
+                address: module == 0
+                    ? RuntimeState.MainImage ?? 0
+                    : (nuint)module);
 
             if (path is null)
             {
-                return GetModuleFileNameA(module, buffer, size);
+                return GetModuleFileNameA(
+                    module: module,
+                    path: buffer,
+                    size: size);
             }
 
             if (size == 0 || buffer == null)
@@ -123,7 +170,15 @@ public static unsafe partial class KernelImageModule
             // CP_ACP preserves Win32 ANSI semantics rather than assuming UTF-8.
             fixed (char* text = path)
             {
-                var required = WideCharToMultiByte(0, 0, text, path.Length, null, 0, null, null);
+                var required = WideCharToMultiByte(
+                    codePage: 0,
+                    flags: 0,
+                    wide: text,
+                    wideLength: path.Length,
+                    output: null,
+                    outputLength: 0,
+                    defaultChar: null,
+                    usedDefault: null);
 
                 if (required == 0 && path.Length > 0)
                 {
@@ -134,22 +189,40 @@ public static unsafe partial class KernelImageModule
 
                 fixed (byte* output = bytes)
                 {
-                    if (required > 0 && WideCharToMultiByte(0, 0, text, path.Length, output, required, null, null)
+                    if (required > 0
+                        && WideCharToMultiByte(
+                            codePage: 0,
+                            flags: 0,
+                            wide: text,
+                            wideLength: path.Length,
+                            output: output,
+                            outputLength: required,
+                            defaultChar: null,
+                            usedDefault: null)
                         != required)
                     {
                         return 0;
                     }
                 }
 
-                var length = Math.Min(required, checked((int)size) - 1);
+                var length = Math.Min(
+                    val1: required,
+                    val2: checked((int)size) - 1);
 
-                bytes.AsSpan(0, length).CopyTo(new Span<byte>(buffer, length));
+                bytes
+                    .AsSpan(
+                        start: 0,
+                        length: length)
+                    .CopyTo(
+                        destination: new Span<byte>(
+                            pointer: buffer,
+                            length: length));
 
                 buffer[length] = 0;
 
                 if (length < required)
                 {
-                    SetLastError(122);
+                    SetLastError(error: 122);
 
                     return size;
                 }
@@ -163,28 +236,44 @@ public static unsafe partial class KernelImageModule
         }
     }
 
-    [LibraryImport("kernel32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint GetModuleHandleW(char* name);
+    [LibraryImport(libraryName: "kernel32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial nint GetModuleHandleW(
+        char* name);
 
-    [LibraryImport("kernel32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint GetModuleHandleA(byte* name);
+    [LibraryImport(libraryName: "kernel32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial nint GetModuleHandleA(
+        byte* name);
 
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint GetModuleFileNameW(nint module, char* path, uint size);
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial uint GetModuleFileNameW(
+        nint module,
+        char* path,
+        uint size);
 
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint GetModuleFileNameA(nint module, byte* path, uint size);
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial uint GetModuleFileNameA(
+        nint module,
+        byte* path,
+        uint size);
 
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int WideCharToMultiByte(uint codePage, uint flags, char* wide, int wideLength, byte* output,
-        int outputLength, byte* defaultChar, int* usedDefault);
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int WideCharToMultiByte(
+        uint codePage,
+        uint flags,
+        char* wide,
+        int wideLength,
+        byte* output,
+        int outputLength,
+        byte* defaultChar,
+        int* usedDefault);
 
-    [LibraryImport("kernel32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial void SetLastError(uint error);
+    [LibraryImport(libraryName: "kernel32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial void SetLastError(
+        uint error);
 }

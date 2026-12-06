@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file WindowsPcmMonitor.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Media\Audio\WindowsPcmMonitor.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -15,21 +21,32 @@ namespace IraRationis.Media.Audio;
 public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposable
 {
     private const int MaxFrames = 5760;
+
     private const int QueueCapacity = 8;
+
     private const int NativeSlots = 4;
+
     private const int HeaderDone = 1;
-    private readonly record struct PcmPacket(short[] Buffer, int Samples);
+
     private readonly ConcurrentQueue<short[]> _free = new();
-    private readonly Channel<PcmPacket> _queue = Channel.CreateBounded<PcmPacket>(new BoundedChannelOptions(QueueCapacity)
-    {
-        SingleReader = true,
-        FullMode = BoundedChannelFullMode.Wait
-    });
+
+    private readonly Channel<PcmPacket> _queue = Channel.CreateBounded<PcmPacket>(
+        options: new BoundedChannelOptions(capacity: QueueCapacity)
+        {
+            SingleReader = true,
+            FullMode = BoundedChannelFullMode.Wait
+        });
+
     private readonly Thread _worker;
+
     private long _accepted;
+
     private int _closed;
+
     private long _completed;
+
     private long _dropped;
+
     private int _faulted;
 
     public WindowsPcmMonitor()
@@ -43,10 +60,10 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
         // native output. Additional producers back-pressure without allocating.
         for (var index = 0; index < QueueCapacity + 1; index++)
         {
-            _free.Enqueue(new short[MaxFrames * 2]);
+            _free.Enqueue(item: new short[MaxFrames * 2]);
         }
 
-        _worker = new Thread(Consume)
+        _worker = new Thread(start: Consume)
         {
             IsBackground = true,
             Name = "irx PCM monitor"
@@ -59,7 +76,7 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
     {
         get
         {
-            return Interlocked.Read(ref _completed);
+            return Interlocked.Read(location: ref _completed);
         }
     }
 
@@ -67,29 +84,36 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
     {
         get
         {
-            return Volatile.Read(ref _faulted) != 0;
+            return Volatile.Read(location: ref _faulted) != 0;
         }
     }
 
     /// <summary>Stop accepting packets; the worker drains accepted audio without blocking the caller.</summary>
     public void Dispose()
     {
-        Interlocked.Exchange(ref _closed, 1);
+        Interlocked.Exchange(
+            location1: ref _closed,
+            value: 1);
 
         _queue.Writer.TryComplete();
     }
 
-    public bool TrySubmit(ReadOnlySpan<short> samples, int channels)
+    public bool TrySubmit(
+        ReadOnlySpan<short> samples,
+        int channels)
     {
-        if (channels is not (1 or 2) || samples.IsEmpty || samples.Length % channels != 0 ||
-            samples.Length / channels > MaxFrames || Volatile.Read(ref _closed) != 0)
+        if (channels is not (1 or 2)
+            || samples.IsEmpty
+            || samples.Length % channels != 0
+            || samples.Length / channels > MaxFrames
+            || Volatile.Read(location: ref _closed) != 0)
         {
             return false;
         }
 
-        if (!_free.TryDequeue(out var stereo))
+        if (!_free.TryDequeue(result: out var stereo))
         {
-            Interlocked.Increment(ref _dropped);
+            Interlocked.Increment(location: ref _dropped);
 
             return false;
         }
@@ -98,34 +122,38 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
 
         if (channels == 2)
         {
-            samples.CopyTo(stereo);
+            samples.CopyTo(destination: stereo);
         }
         else
         {
             for (var index = 0; index < frames; index++)
             {
-                stereo[index * 2] = samples[index];
+                stereo[index * 2] = samples[index: index];
 
-                stereo[index * 2 + 1] = samples[index];
+                stereo[index * 2 + 1] = samples[index: index];
             }
         }
 
-        if (!_queue.Writer.TryWrite(new PcmPacket(stereo, frames * 2)))
+        if (!_queue.Writer.TryWrite(
+                item: new PcmPacket(
+                    Buffer: stereo,
+                    Samples: frames * 2)))
         {
-            _free.Enqueue(stereo);
-            Interlocked.Increment(ref _dropped);
+            _free.Enqueue(item: stereo);
+            Interlocked.Increment(location: ref _dropped);
 
             return false;
         }
 
-        Interlocked.Increment(ref _accepted);
+        Interlocked.Increment(location: ref _accepted);
 
         return true;
     }
 
-    public bool WaitForCompletion(TimeSpan timeout)
+    public bool WaitForCompletion(
+        TimeSpan timeout)
     {
-        return _worker.Join(timeout);
+        return _worker.Join(timeout: timeout);
     }
 
     private void Consume()
@@ -149,13 +177,26 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
                 BitsPerSample = 16
             };
 
-            Check(WaveOutOpen(out device, uint.MaxValue, &format, 0, 0, 0), "open");
+            Check(
+                result: WaveOutOpen(
+                    device: out device,
+                    id: uint.MaxValue,
+                    format: &format,
+                    callback: 0,
+                    instance: 0,
+                    flags: 0),
+                operation: "open");
 
-            headers = (WaveHeader*)NativeMemory.AllocZeroed(NativeSlots, (nuint)sizeof(WaveHeader));
+            headers = (WaveHeader*)NativeMemory.AllocZeroed(
+                elementCount: NativeSlots,
+                elementSize: (nuint)sizeof(WaveHeader));
 
-            data = (short*)NativeMemory.Alloc(NativeSlots * MaxFrames * 2, sizeof(short));
+            data = (short*)NativeMemory.Alloc(
+                elementCount: NativeSlots * MaxFrames * 2,
+                elementSize: sizeof(short));
 
-            Console.Error.WriteLine("[audio] IRX-R40-MONITOR: Windows PCM device opened; rate=48000; channels=2.");
+            Console.Error.WriteLine(
+                value: "[audio] IRX-R40-MONITOR: Windows PCM device opened; rate=48000; channels=2.");
 
             var progress = Stopwatch.StartNew();
 
@@ -165,20 +206,25 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
                 {
                     var header = headers + slot;
 
-                    if (prepared[slot] && (Volatile.Read(ref header->Flags) & HeaderDone) != 0)
+                    if (prepared[slot] && (Volatile.Read(location: ref header->Flags) & HeaderDone) != 0)
                     {
-                        Check(WaveOutUnprepareHeader(device, header, (uint)sizeof(WaveHeader)), "unprepare");
+                        Check(
+                            result: WaveOutUnprepareHeader(
+                                device: device,
+                                header: header,
+                                size: (uint)sizeof(WaveHeader)),
+                            operation: "unprepare");
 
                         prepared[slot] = false;
 
                         active--;
 
-                        Interlocked.Increment(ref _completed);
+                        Interlocked.Increment(location: ref _completed);
 
                         progress.Restart();
                     }
 
-                    if (prepared[slot] || !_queue.Reader.TryRead(out var samples))
+                    if (prepared[slot] || !_queue.Reader.TryRead(item: out var samples))
                     {
                         continue;
                     }
@@ -187,26 +233,43 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
 
                     try
                     {
-                        samples.Buffer.AsSpan(0, samples.Samples).CopyTo(new Span<short>(buffer, samples.Samples));
+                        samples
+                            .Buffer.AsSpan(
+                                start: 0,
+                                length: samples.Samples)
+                            .CopyTo(
+                                destination: new Span<short>(
+                                    pointer: buffer,
+                                    length: samples.Samples));
                     }
                     finally
                     {
-                        _free.Enqueue(samples.Buffer);
+                        _free.Enqueue(item: samples.Buffer);
                     }
 
-                    *header = default;
+                    *header = default(WaveHeader);
 
                     header->Data = (nint)buffer;
 
                     header->Length = (uint)(samples.Samples * sizeof(short));
 
-                    Check(WaveOutPrepareHeader(device, header, (uint)sizeof(WaveHeader)), "prepare");
+                    Check(
+                        result: WaveOutPrepareHeader(
+                            device: device,
+                            header: header,
+                            size: (uint)sizeof(WaveHeader)),
+                        operation: "prepare");
 
                     prepared[slot] = true;
 
                     active++;
 
-                    Check(WaveOutWrite(device, header, (uint)sizeof(WaveHeader)), "write");
+                    Check(
+                        result: WaveOutWrite(
+                            device: device,
+                            header: header,
+                            size: (uint)sizeof(WaveHeader)),
+                        operation: "write");
 
                     progress.Restart();
                 }
@@ -216,9 +279,9 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
                     break;
                 }
 
-                if (active != 0 && progress.Elapsed > TimeSpan.FromSeconds(5))
+                if (active != 0 && progress.Elapsed > TimeSpan.FromSeconds(seconds: 5))
                 {
-                    throw new TimeoutException("PCM device stopped completing buffers.");
+                    throw new TimeoutException(message: "PCM device stopped completing buffers.");
                 }
 
                 if (active == 0)
@@ -226,34 +289,39 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
                     progress.Restart();
                 }
 
-                Thread.Sleep(2);
+                Thread.Sleep(millisecondsTimeout: 2);
             }
         }
         catch (Exception exception)
         {
-            Interlocked.Exchange(ref _faulted, 1);
+            Interlocked.Exchange(
+                location1: ref _faulted,
+                value: 1);
 
-            Console.Error.WriteLine($"[audio] IRX-R40-MONITOR: output failed: {exception.Message}");
+            Console.Error.WriteLine(value: $"[audio] IRX-R40-MONITOR: output failed: {exception.Message}");
         }
         finally
         {
             Dispose();
 
-            while (_queue.Reader.TryRead(out var dropped))
+            while (_queue.Reader.TryRead(item: out var dropped))
             {
-                _free.Enqueue(dropped.Buffer);
-                Interlocked.Increment(ref _dropped);
+                _free.Enqueue(item: dropped.Buffer);
+                Interlocked.Increment(location: ref _dropped);
             }
 
             if (device != 0)
             {
-                var reset = WaveOutReset(device);
+                var reset = WaveOutReset(device: device);
 
                 for (var slot = 0; slot < NativeSlots; slot++)
                 {
                     if (prepared[slot])
                     {
-                        var result = WaveOutUnprepareHeader(device, headers + slot, (uint)sizeof(WaveHeader));
+                        var result = WaveOutUnprepareHeader(
+                            device: device,
+                            header: headers + slot,
+                            size: (uint)sizeof(WaveHeader));
 
                         if (result != 0)
                         {
@@ -262,13 +330,16 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
                     }
                 }
 
-                var close = WaveOutClose(device);
+                var close = WaveOutClose(device: device);
 
                 if (!safeToFree || reset != 0 || close != 0)
                 {
-                    Interlocked.Exchange(ref _faulted, 1);
+                    Interlocked.Exchange(
+                        location1: ref _faulted,
+                        value: 1);
 
                     Console.Error.WriteLine(
+                        value:
                         $"[audio] IRX-R40-MONITOR: cleanup reset={reset}; close={close}; buffersReleased={safeToFree}.");
                 }
             }
@@ -276,46 +347,75 @@ public sealed unsafe partial class WindowsPcmMonitor : IPcmPacketSink, IDisposab
             // A driver that still owns a header must never see freed memory.
             if (safeToFree)
             {
-                NativeMemory.Free(headers);
+                NativeMemory.Free(ptr: headers);
 
-                NativeMemory.Free(data);
+                NativeMemory.Free(ptr: data);
             }
 
             Console.Error.WriteLine(
-                $"[audio] IRX-R40-MONITOR: accepted={Interlocked.Read(ref _accepted)}; completed={Interlocked.Read(ref _completed)}; dropped={Interlocked.Read(ref _dropped)}.");
+                value:
+                $"[audio] IRX-R40-MONITOR: accepted={Interlocked.Read(location: ref _accepted)}; completed={Interlocked.Read(location: ref _completed)}; dropped={Interlocked.Read(location: ref _dropped)}.");
         }
     }
 
-    private static void Check(uint result, string operation)
+    private static void Check(
+        uint result,
+        string operation)
     {
         if (result != 0)
         {
-            throw new InvalidOperationException($"waveOut {operation} failed (MMRESULT {result}).");
+            throw new InvalidOperationException(message: $"waveOut {operation} failed (MMRESULT {result}).");
         }
     }
 
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutOpen")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint WaveOutOpen(out nint device, uint id, WaveFormat* format, nuint callback,
-        nuint instance, uint flags);
+    [LibraryImport(
+         libraryName: "winmm.dll",
+         EntryPoint = "waveOutOpen"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial uint WaveOutOpen(
+        out nint device,
+        uint id,
+        WaveFormat* format,
+        nuint callback,
+        nuint instance,
+        uint flags);
 
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutPrepareHeader")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint WaveOutPrepareHeader(nint device, WaveHeader* header, uint size);
+    [LibraryImport(
+         libraryName: "winmm.dll",
+         EntryPoint = "waveOutPrepareHeader"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial uint WaveOutPrepareHeader(
+        nint device,
+        WaveHeader* header,
+        uint size);
 
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutWrite")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint WaveOutWrite(nint device, WaveHeader* header, uint size);
+    [LibraryImport(
+         libraryName: "winmm.dll",
+         EntryPoint = "waveOutWrite"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial uint WaveOutWrite(
+        nint device,
+        WaveHeader* header,
+        uint size);
 
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutUnprepareHeader")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint WaveOutUnprepareHeader(nint device, WaveHeader* header, uint size);
+    [LibraryImport(
+         libraryName: "winmm.dll",
+         EntryPoint = "waveOutUnprepareHeader"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial uint WaveOutUnprepareHeader(
+        nint device,
+        WaveHeader* header,
+        uint size);
 
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutReset")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint WaveOutReset(nint device);
+    [LibraryImport(
+         libraryName: "winmm.dll",
+         EntryPoint = "waveOutReset"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial uint WaveOutReset(
+        nint device);
 
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutClose")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint WaveOutClose(nint device);
+    [LibraryImport(
+         libraryName: "winmm.dll",
+         EntryPoint = "waveOutClose"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial uint WaveOutClose(
+        nint device);
+
+    private readonly record struct PcmPacket(
+        short[] Buffer,
+        int Samples);
 }

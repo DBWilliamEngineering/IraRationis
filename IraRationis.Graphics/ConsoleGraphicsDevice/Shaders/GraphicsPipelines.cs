@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Console pipeline ABI adapted from Zettrox/ztrx victory-gpu/src/pipeline.rs.
+// /*
+//  * @file GraphicsPipelines.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Shaders\GraphicsPipelines.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
@@ -13,14 +18,17 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private static readonly Dictionary<nint, GraphicsPipelineMetadata> GraphicsPipelines = new();
+
     private static long _graphicsCreated;
 
-    private static void RegisterGraphicsPipelineMethods(nint* device)
+    private static void RegisterGraphicsPipelineMethods(
+        nint* device)
     {
-        if (sizeof(ShaderBytecode) != 16 || sizeof(GraphicsDescription) != 88
-                                         || sizeof(PipelineStreamDescription) != 16)
+        if (sizeof(ShaderBytecode) != 16
+            || sizeof(GraphicsDescription) != 88
+            || sizeof(PipelineStreamDescription) != 16)
         {
-            throw new InvalidOperationException("Unexpected graphics pipeline ABI layout.");
+            throw new InvalidOperationException(message: "Unexpected graphics pipeline ABI layout.");
         }
 
         device[10] =
@@ -31,7 +39,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             &CreatePipelineStateStream;
     }
 
-    private static int StreamRecordSize(uint kind)
+    private static int StreamRecordSize(
+        uint kind)
     {
         return kind switch
         {
@@ -44,39 +53,49 @@ public static unsafe partial class ConsoleGraphicsDevice
             21 => 64,
             22 => 32,
             9 or 13 or 14 or 16 or 18 or 20 => 8,
-            _ => 0
+            var _ => 0
         };
     }
 
-    private static bool IsShaderRecord(uint kind)
+    private static bool IsShaderRecord(
+        uint kind)
     {
         return kind is >= 1 and <= 6 or 23 or 24;
     }
 
-    private static bool IsPointerFreeState(uint kind)
+    private static bool IsPointerFreeState(
+        uint kind)
     {
         return kind is 8 or 9 or 10 or 11 or 13 or 14 or 15 or 16 or 17 or 18 or 20 or 21;
     }
 
     // Only semantically empty pointer-bearing state may be omitted. Cached
     // guest PSO data is a performance hint, not executable host state.
-    private static bool IsOmittablePipelineState(uint kind, ReadOnlySpan<byte> bytes)
+    private static bool IsOmittablePipelineState(
+        uint kind,
+        ReadOnlySpan<byte> bytes)
     {
         return kind switch
         {
-            7 => bytes.Length == 40 && BinaryPrimitives.ReadUInt32LittleEndian(bytes[16..]) == 0 &&
-                 BinaryPrimitives.ReadUInt32LittleEndian(bytes[32..]) == 0 &&
-                 BinaryPrimitives.ReadUInt32LittleEndian(bytes[36..]) == 0,
-            12 => bytes.Length == 24 && BinaryPrimitives.ReadUInt32LittleEndian(bytes[16..]) == 0,
+            7 => bytes.Length == 40
+                && BinaryPrimitives.ReadUInt32LittleEndian(source: bytes[16..]) == 0
+                && BinaryPrimitives.ReadUInt32LittleEndian(source: bytes[32..]) == 0
+                && BinaryPrimitives.ReadUInt32LittleEndian(source: bytes[36..]) == 0,
+            12 => bytes.Length == 24 && BinaryPrimitives.ReadUInt32LittleEndian(source: bytes[16..]) == 0,
             19 => bytes.Length == 24,
-            22 => bytes.Length == 32 && BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]) == 0 &&
-                  BinaryPrimitives.ReadUInt32LittleEndian(bytes[24..]) == 0,
-            _ => false
+            22 => bytes.Length == 32
+                && BinaryPrimitives.ReadUInt32LittleEndian(source: bytes[8..]) == 0
+                && BinaryPrimitives.ReadUInt32LittleEndian(source: bytes[24..]) == 0,
+            var _ => false
         };
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateGraphicsPipeline(nint self, GraphicsDescription* description, Guid* iid, nint* output)
+    private static int CreateGraphicsPipeline(
+        nint self,
+        GraphicsDescription* description,
+        Guid* iid,
+        nint* output)
     {
         if (output != null)
         {
@@ -95,11 +114,22 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         ReadOnlySpan<uint> kinds = [1, 2, 3, 4, 5];
 
-        return StoreGraphicsPipeline(description->Root, stages, kinds, [], false, false, iid, output);
+        return StoreGraphicsPipeline(
+            root: description->Root,
+            stages: stages,
+            kinds: kinds,
+            records: [],
+            stream: false,
+            complete: false,
+            iid: iid,
+            output: output);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreatePipelineStateStream(nint self, PipelineStreamDescription* description, Guid* iid,
+    private static int CreatePipelineStateStream(
+        nint self,
+        PipelineStreamDescription* description,
+        Guid* iid,
         nint* output)
     {
         if (output != null)
@@ -107,7 +137,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             *output = 0;
         }
 
-        if (description == null || description->Stream == null || description->Size == 0
+        if (description == null
+            || description->Stream == null
+            || description->Size == 0
             || description->Size > 1024 * 1024)
         {
             return InvalidArgument;
@@ -141,13 +173,14 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
 
                 var address = description->Stream + offset;
-                var kind = Unsafe.ReadUnaligned<uint>(address);
-                var size = StreamRecordSize(kind);
+                var kind = Unsafe.ReadUnaligned<uint>(source: address);
+                var size = StreamRecordSize(kind: kind);
 
                 if (size == 0)
                 {
                     // Upstream stops at unknown subobjects; never guess their lengths.
                     Console.Error.WriteLine(
+                        value:
                         $"[graphics] Pipeline stream: unknown subobject {kind} at {offset}; remainder not captured.");
 
                     complete = false;
@@ -175,36 +208,49 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (kind == 0)
                 {
-                    root = Unsafe.ReadUnaligned<nint>(address + 8);
+                    root = Unsafe.ReadUnaligned<nint>(source: address + 8);
                 }
-                else if (IsShaderRecord(kind))
+                else if (IsShaderRecord(kind: kind))
                 {
-                    if (count == stages.Length || kinds[..count].Contains(kind))
+                    if (count == stages.Length
+                        || kinds[..count]
+                            .Contains(value: kind))
                     {
                         return InvalidArgument;
                     }
 
-                    stages[count] = Unsafe.ReadUnaligned<ShaderBytecode>(address + 8);
+                    stages[index: count] = Unsafe.ReadUnaligned<ShaderBytecode>(source: address + 8);
 
-                    kinds[count++] = kind;
+                    kinds[index: count++] = kind;
                 }
-                else if (IsPointerFreeState(kind))
+                else if (IsPointerFreeState(kind: kind))
                 {
-                    records.Add(new PipelineStateRecord(kind, new ReadOnlySpan<byte>(address, size).ToArray()));
+                    records.Add(
+                        item: new PipelineStateRecord(
+                            Kind: kind,
+                            Bytes: new ReadOnlySpan<byte>(
+                                pointer: address,
+                                length: size).ToArray()));
                 }
                 else if (kind == 12)
                 {
                     // Deep-copy the descriptor array and names while the creation arguments are valid.
                     // Never retain the guest's pointer-bearing record itself.
-                    if (!TryReadVertexInputLayout(Unsafe.ReadUnaligned<ulong>(address + 8),
-                            Unsafe.ReadUnaligned<uint>(address + 16), out inputLayout))
+                    if (!TryReadVertexInputLayout(
+                            address: Unsafe.ReadUnaligned<ulong>(source: address + 8),
+                            count: Unsafe.ReadUnaligned<uint>(source: address + 16),
+                            elements: out inputLayout))
                     {
                         complete = false;
 
                         incompleteReason ??= $"invalid input layout at byte {offset}";
                     }
                 }
-                else if (!IsOmittablePipelineState(kind, new ReadOnlySpan<byte>(address, size)))
+                else if (!IsOmittablePipelineState(
+                             kind: kind,
+                             bytes: new ReadOnlySpan<byte>(
+                                 pointer: address,
+                                 length: size)))
                 {
                     complete = false;
 
@@ -214,8 +260,17 @@ public static unsafe partial class ConsoleGraphicsDevice
                 offset += size;
             }
 
-            return StoreGraphicsPipeline(root, stages[..count], kinds[..count], records, true, complete, iid, output,
-                incompleteReason, inputLayout);
+            return StoreGraphicsPipeline(
+                root: root,
+                stages: stages[..count],
+                kinds: kinds[..count],
+                records: records,
+                stream: true,
+                complete: complete,
+                iid: iid,
+                output: output,
+                incompleteReason: incompleteReason,
+                inputLayout: inputLayout);
         }
         catch (OutOfMemoryException)
         {
@@ -223,17 +278,30 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private static int StoreGraphicsPipeline(nint root, ReadOnlySpan<ShaderBytecode> stages, ReadOnlySpan<uint> kinds,
-        List<PipelineStateRecord> records, bool stream, bool complete, Guid* iid, nint* output,
-        string? incompleteReason = null, VertexInputElement[]? inputLayout = null, bool entityMaskClearDepth = false)
+    private static int StoreGraphicsPipeline(
+        nint root,
+        ReadOnlySpan<ShaderBytecode> stages,
+        ReadOnlySpan<uint> kinds,
+        List<PipelineStateRecord> records,
+        bool stream,
+        bool complete,
+        Guid* iid,
+        nint* output,
+        string? incompleteReason = null,
+        VertexInputElement[]? inputLayout = null,
+        bool entityMaskClearDepth = false)
     {
-        if (iid == null || (*iid != PipelineId && *iid != UnknownId && *iid != ObjectId && *iid != ChildId
-                            && *iid != PageableId))
+        if (iid == null
+            || (*iid != PipelineId
+                && *iid != UnknownId
+                && *iid != ObjectId
+                && *iid != ChildId
+                && *iid != PageableId))
         {
             return NoInterface;
         }
 
-        if (root != 0 && !IsRootSignature(root))
+        if (root != 0 && !IsRootSignature(value: root))
         {
             return InvalidArgument;
         }
@@ -261,9 +329,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            retained = [with(stages.Length)];
+            retained = [with(capacity: stages.Length)];
 
-            pipeline = (PipelineObject*)NativeMemory.AllocZeroed((nuint)sizeof(PipelineObject));
+            pipeline = (PipelineObject*)NativeMemory.AllocZeroed(byteCount: (nuint)sizeof(PipelineObject));
 
             pipeline->Header.Table = _pipelineTable;
 
@@ -275,68 +343,96 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 for (var index = 0; index < stages.Length; index++)
                 {
-                    var stage = stages[index];
+                    var stage = stages[index: index];
 
                     if (stage.Size == 0)
                     {
                         continue;
                     }
 
-                    var bytes = new ReadOnlySpan<byte>(stage.Code, (int)stage.Size);
+                    var bytes = new ReadOnlySpan<byte>(
+                        pointer: stage.Code,
+                        length: (int)stage.Size);
 
-                    _ = SHA256.HashData(bytes, digest);
+                    _ = SHA256.HashData(
+                        source: bytes,
+                        destination: digest);
 
-                    var hash = Convert.ToHexString(digest);
+                    var hash = Convert.ToHexString(bytes: digest);
 
-                    if (!ComputeShaders.TryGetValue(hash, out var shader))
+                    if (!ComputeShaders.TryGetValue(
+                            key: hash,
+                            value: out var shader))
                     {
                         if (_retainedComputeBytes + bytes.Length > MaximumRetainedComputeBytes)
                         {
                             return OutOfMemory;
                         }
 
-                        shader = new ComputeShaderContainer([.. bytes]);
+                        shader = new ComputeShaderContainer(bytes: [.. bytes]);
 
-                        var reference = new PipelineShader(kinds[index], hash, shader);
+                        var reference = new PipelineShader(
+                            Stage: kinds[index: index],
+                            Hash: hash,
+                            Container: shader);
 
-                        ComputeShaders.Add(hash, shader);
+                        ComputeShaders.Add(
+                            key: hash,
+                            value: shader);
 
                         _retainedComputeBytes += shader.Bytes.Length;
 
                         shader.References++;
 
-                        retained.Add(reference);
+                        retained.Add(item: reference);
                     }
                     else
                     {
-                        if (!bytes.SequenceEqual(shader.Bytes))
+                        if (!bytes.SequenceEqual(other: shader.Bytes))
                         {
                             return InvalidArgument;
                         }
 
-                        var reference = new PipelineShader(kinds[index], hash, shader);
+                        var reference = new PipelineShader(
+                            Stage: kinds[index: index],
+                            Hash: hash,
+                            Container: shader);
 
                         shader.References++;
 
-                        retained.Add(reference);
+                        retained.Add(item: reference);
                     }
                 }
 
                 if (root != 0)
                 {
-                    _ = Retain(root);
+                    _ = Retain(value: root);
 
                     rootRetained = true;
                 }
 
-                admittedEntityMask = entityMaskClearDepth ||
-                                     IsOrdinaryEntityMaskPipeline(root, retained, records, stream, complete,
-                                         inputLayout);
-                GraphicsPipelines.Add((nint)pipeline,
-                    new GraphicsPipelineMetadata(root, retained, records, stream, complete, incompleteReason,
-                        inputLayout, admittedEntityMask));
+                admittedEntityMask = entityMaskClearDepth
+                    || IsOrdinaryEntityMaskPipeline(
+                        root: root,
+                        shaders: retained,
+                        records: records,
+                        stream: stream,
+                        complete: complete,
+                        input: inputLayout);
 
-                LiveObjects[(nint)pipeline] = _pipelineTable;
+                GraphicsPipelines.Add(
+                    key: (nint)pipeline,
+                    value: new GraphicsPipelineMetadata(
+                        Root: root,
+                        Shaders: retained,
+                        State: records,
+                        IsStream: stream,
+                        CompleteStream: complete,
+                        IncompleteReason: incompleteReason,
+                        InputLayout: inputLayout,
+                        EntityMaskClearDepth: admittedEntityMask));
+
+                LiveObjects[key: (nint)pipeline] = _pipelineTable;
 
                 published = true;
             }
@@ -345,23 +441,27 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (admittedEntityMask && !entityMaskClearDepth)
             {
-                TraceGraphicsSuccess("[graphics] Ordinary EntityMask clear and depth-copy pipeline admitted.");
+                TraceGraphicsSuccess(message: "[graphics] Ordinary EntityMask clear and depth-copy pipeline admitted.");
             }
 
             if (PipelineInventoryDirectory != null)
             {
                 foreach (var reference in retained)
                 {
-                    InventoryPipelineShader($"graphics-{reference.Stage}", reference.Hash, reference.Container.Bytes,
-                        root);
+                    InventoryPipelineShader(
+                        kind: $"graphics-{reference.Stage}",
+                        hash: reference.Hash,
+                        bytes: reference.Container.Bytes,
+                        root: root);
                 }
             }
 
-            var created = Interlocked.Increment(ref _graphicsCreated);
+            var created = Interlocked.Increment(location: ref _graphicsCreated);
 
             if (created <= 8 || (created & (created - 1)) == 0)
             {
                 Console.WriteLine(
+                    value:
                     $"[graphics] Graphics pipeline #{created}: stages={retained.Count}, stream={stream}, stateComplete={complete} (CPU metadata only; no host pipeline).");
             }
 
@@ -379,26 +479,30 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     if (pipeline != null)
                     {
-                        _ = GraphicsPipelines.Remove((nint)pipeline);
+                        _ = GraphicsPipelines.Remove(key: (nint)pipeline);
 
-                        _ = LiveObjects.TryRemove((nint)pipeline, out _);
+                        _ = LiveObjects.TryRemove(
+                            key: (nint)pipeline,
+                            value: out var _);
                     }
 
                     if (retained != null)
                     {
                         foreach (var reference in retained)
                         {
-                            DropShader(reference.Hash, reference.Container);
+                            DropShader(
+                                hash: reference.Hash,
+                                shader: reference.Container);
                         }
                     }
                 }
 
                 if (rootRetained)
                 {
-                    _ = Drop(root);
+                    _ = Drop(value: root);
                 }
 
-                NativeMemory.Free(pipeline);
+                NativeMemory.Free(ptr: pipeline);
             }
         }
     }

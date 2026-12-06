@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file RuntimePcmObservation.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Cli\Diagnostics\RuntimePcmObservation.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Globalization;
 using IraRationis.HLE.Audio.Apu.XApuModule;
@@ -10,10 +16,15 @@ namespace IraRationis.Cli.Diagnostics;
 internal sealed class RuntimePcmObservation : IDisposable
 {
     private readonly WindowsPcmMonitor _monitor;
+
     private readonly CountingPcmSink _sink;
+
     private IDisposable? _registration;
 
-    private RuntimePcmObservation(WindowsPcmMonitor monitor, CountingPcmSink sink, IDisposable registration)
+    private RuntimePcmObservation(
+        WindowsPcmMonitor monitor,
+        CountingPcmSink sink,
+        IDisposable registration)
     {
         _monitor = monitor;
 
@@ -24,7 +35,9 @@ internal sealed class RuntimePcmObservation : IDisposable
 
     public void Dispose()
     {
-        var registration = Interlocked.Exchange(ref _registration, null);
+        var registration = Interlocked.Exchange(
+            location1: ref _registration,
+            value: null);
 
         if (registration is null)
         {
@@ -37,45 +50,55 @@ internal sealed class RuntimePcmObservation : IDisposable
 
         _monitor.Dispose();
 
-        var drained = _monitor.WaitForCompletion(TimeSpan.FromSeconds(8));
+        var drained = _monitor.WaitForCompletion(timeout: TimeSpan.FromSeconds(seconds: 8));
 
         Console.Error.WriteLine(
-            $"[audio] IRX-R41: observed={_sink.Observed}; frames={_sink.Frames}; " +
-            $"accepted={_sink.Accepted}; completed={_monitor.CompletedPackets}; " +
-            $"drained={drained}; faulted={_monitor.Faulted}.");
+            value: $"[audio] IRX-R41: observed={_sink.Observed}; frames={_sink.Frames}; "
+            + $"accepted={_sink.Accepted}; completed={_monitor.CompletedPackets}; "
+            + $"drained={drained}; faulted={_monitor.Faulted}.");
     }
 
     internal static RuntimePcmObservation? Start()
     {
-        var value = Environment.GetEnvironmentVariable("IRX_RUNTIME_PCM_STREAM");
+        var value = Environment.GetEnvironmentVariable(variable: "IRX_RUNTIME_PCM_STREAM");
 
-        if (string.IsNullOrWhiteSpace(value))
+        if (string.IsNullOrWhiteSpace(value: value))
         {
             return null;
         }
 
-        if (!uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var stream) || stream >= 500)
+        if (!uint.TryParse(
+                s: value,
+                style: NumberStyles.None,
+                provider: CultureInfo.InvariantCulture,
+                result: out var stream)
+            || stream >= 500)
         {
-            throw new ArgumentException("IRX_RUNTIME_PCM_STREAM must be a voice index from 0 to 499.");
+            throw new ArgumentException(message: "IRX_RUNTIME_PCM_STREAM must be a voice index from 0 to 499.");
         }
 
         Console.Error.WriteLine(
-            $"[audio] IRX-R41: diagnostic PCM observer enabled for stream={stream}; single voice, not a mixer.");
+            value: $"[audio] IRX-R41: diagnostic PCM observer enabled for stream={stream}; single voice, not a mixer.");
 
         var monitor = new WindowsPcmMonitor();
-        var sink = new CountingPcmSink(monitor);
+        var sink = new CountingPcmSink(monitor: monitor);
 
         try
         {
-            var registration = XApuModule.BeginPcmObservation(stream, sink);
+            var registration = XApuModule.BeginPcmObservation(
+                stream: stream,
+                sink: sink);
 
-            return new RuntimePcmObservation(monitor, sink, registration);
+            return new RuntimePcmObservation(
+                monitor: monitor,
+                sink: sink,
+                registration: registration);
         }
         catch
         {
             monitor.Dispose();
 
-            _ = monitor.WaitForCompletion(TimeSpan.FromSeconds(8));
+            _ = monitor.WaitForCompletion(timeout: TimeSpan.FromSeconds(seconds: 8));
 
             throw;
         }

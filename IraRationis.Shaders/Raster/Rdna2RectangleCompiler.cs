@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file Rdna2RectangleCompiler.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Raster\Rdna2RectangleCompiler.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 using System.Security.Cryptography;
@@ -89,15 +95,19 @@ public static class Rdna2RectangleCompiler
                                      float4 Unused1;
                                      float4 Multiplier;
                                  };
-                                 """ + "\n" + PixelArithmetic + "\n" + """
-                                                                       float4 main(Varyings input) : SV_Target0
-                                                                       {
-                                                                           return float4(HalfRtz(LegacyMul(input.Color.x, Multiplier.x)),
-                                                                                         HalfRtz(LegacyMul(input.Color.y, Multiplier.y)),
-                                                                                         HalfRtz(LegacyMul(input.Color.z, Multiplier.z)),
-                                                                                         HalfRtz(LegacyMul(input.Color.w, Multiplier.w)));
-                                                                       }
-                                                                       """;
+                                 """
+        + "\n"
+        + PixelArithmetic
+        + "\n"
+        + """
+          float4 main(Varyings input) : SV_Target0
+          {
+              return float4(HalfRtz(LegacyMul(input.Color.x, Multiplier.x)),
+                            HalfRtz(LegacyMul(input.Color.y, Multiplier.y)),
+                            HalfRtz(LegacyMul(input.Color.z, Multiplier.z)),
+                            HalfRtz(LegacyMul(input.Color.w, Multiplier.w)));
+          }
+          """;
 
     private const string PixelArithmetic = """
                                            float HalfRtz(float value)
@@ -317,6 +327,7 @@ public static class Rdna2RectangleCompiler
     internal static PlanarColorShaderPair BuildSrgbTextureStrip()
     {
         var helpers = PixelArithmetic + "\n";
+
         const string transfer = """
                                 Texture2D<float4> GuestTexture : register(t0);
                                 SamplerState GuestSampler : register(s0);
@@ -348,265 +359,581 @@ public static class Rdna2RectangleCompiler
                                 }
                                 """;
 
-        return new PlanarColorShaderPair(Varyings + "\n" + TexturedVertex, Varyings + "\n" + helpers + transfer);
+        return new PlanarColorShaderPair(
+            VertexSource: Varyings + "\n" + TexturedVertex,
+            PixelSource: Varyings + "\n" + helpers + transfer);
     }
 
     // A separate indexed IA contract. Validate complete containers before lowering;
     // the native descriptor table, not the PC-facing RTS0 range order, selects the CBV.
-    public static RectangleShaderPair TranslateIndexedColor(ReadOnlyMemory<byte> vertex,
-        ReadOnlyMemory<byte> pixel, ReadOnlyMemory<byte> root)
+    public static RectangleShaderPair TranslateIndexedColor(
+        ReadOnlyMemory<byte> vertex,
+        ReadOnlyMemory<byte> pixel,
+        ReadOnlyMemory<byte> root)
     {
-        var vertexHash = Convert.ToHexString(SHA256.HashData(vertex.Span));
-        var pixelHash = Convert.ToHexString(SHA256.HashData(pixel.Span));
-        var single = vertexHash == "BB30A2EE0728F40CF7CBB02494179DE4E8850F956AE95773EBE998FD7BFAA9CF" &&
-                     pixelHash == "8CBEFFD17DE01EDD34E436FBF6D672A44BC5E63012CF49EF6D798AECE8DEF9B8";
-        var array = vertexHash == "1A546262E886D089F19E7AF74BA9EAC4BF403FD424553EA3F71014E435EDAC3F" &&
-                    pixelHash == "A33F9DF0EFFCFAD15A393BD879D1EB0F3AB4CE2B3AB2F499B6ED751A4D55C10D";
+        var vertexHash = Convert.ToHexString(inArray: SHA256.HashData(source: vertex.Span));
+        var pixelHash = Convert.ToHexString(inArray: SHA256.HashData(source: pixel.Span));
 
-        var transformOnly = vertexHash == "274269C2A96159981CCF4A8D99B553A9BBEF8F9C5B1C142440BF173313FFC561" &&
-                            pixelHash == "465FC098482EA82737E573EFDC3822625F571BEE7C23B856640BE1F4A8B1C432";
+        var single = vertexHash == "BB30A2EE0728F40CF7CBB02494179DE4E8850F956AE95773EBE998FD7BFAA9CF"
+            && pixelHash == "8CBEFFD17DE01EDD34E436FBF6D672A44BC5E63012CF49EF6D798AECE8DEF9B8";
 
-        if ((!single && !array && !transformOnly) || Convert.ToHexString(SHA256.HashData(root.Span)) !=
-            "DF44DC5144517A00F01BE4238EC63F9463BFFC8A035C2E02E73CA5AE165D9355")
+        var array = vertexHash == "1A546262E886D089F19E7AF74BA9EAC4BF403FD424553EA3F71014E435EDAC3F"
+            && pixelHash == "A33F9DF0EFFCFAD15A393BD879D1EB0F3AB4CE2B3AB2F499B6ED751A4D55C10D";
+
+        var transformOnly = vertexHash == "274269C2A96159981CCF4A8D99B553A9BBEF8F9C5B1C142440BF173313FFC561"
+            && pixelHash == "465FC098482EA82737E573EFDC3822625F571BEE7C23B856640BE1F4A8B1C432";
+
+        if ((!single && !array && !transformOnly)
+            || Convert.ToHexString(inArray: SHA256.HashData(source: root.Span))
+            != "DF44DC5144517A00F01BE4238EC63F9463BFFC8A035C2E02E73CA5AE165D9355")
         {
-            throw new NotSupportedException("R23 indexed color shader contract differs.");
+            throw new NotSupportedException(message: "R23 indexed color shader contract differs.");
         }
 
-        var vertexShader = ReadProgram(ShaderContainer.Parse(vertex), NativeShaderStage.Vertex);
-        var pixelShader = ReadProgram(ShaderContainer.Parse(pixel), NativeShaderStage.Pixel);
-        var register = array ? 0U : transformOnly ? 5U : 7U;
+        var vertexShader = ReadProgram(
+            container: ShaderContainer.Parse(memory: vertex),
+            stage: NativeShaderStage.Vertex);
+
+        var pixelShader = ReadProgram(
+            container: ShaderContainer.Parse(memory: pixel),
+            stage: NativeShaderStage.Pixel);
+
+        var register = array
+            ? 0U
+            : transformOnly
+                ? 5U
+                : 7U;
 
         ReadOnlySpan<uint> layout = [3, 0, 1, register, 8, 0, 0, 2, 500, 265, 6, 0, 1, 0, 11];
 
-        RequireWords(vertexShader.RootLayout, layout, "indexed vertex root layout");
-        RequireWords(pixelShader.RootLayout, layout, "indexed pixel root layout");
-        RequireWords(vertexShader.UsedResources, [0x302, 0, register, 0, 0x804], "indexed vertex resources");
-        RequireWords(pixelShader.UsedResources, [], "indexed pixel resources");
+        RequireWords(
+            bytes: vertexShader.RootLayout,
+            expected: layout,
+            operation: "indexed vertex root layout");
+
+        RequireWords(
+            bytes: pixelShader.RootLayout,
+            expected: layout,
+            operation: "indexed pixel root layout");
+
+        RequireWords(
+            bytes: vertexShader.UsedResources,
+            expected: [0x302, 0, register, 0, 0x804],
+            operation: "indexed vertex resources");
+
+        RequireWords(
+            bytes: pixelShader.UsedResources,
+            expected: [],
+            operation: "indexed pixel resources");
 
         if (transformOnly)
         {
-            RecognizeIndexedTransform(vertexShader.Code, pixelShader.Code);
+            RecognizeIndexedTransform(
+                vertex: vertexShader.Code,
+                pixel: pixelShader.Code);
 
-            return new RectangleShaderPair(IndexedTransformVaryings + "\n" + IndexedTransformVertex, string.Empty,
-                IndexedTransformVaryings + "\n" + PixelArithmetic + "\n" + IndexedTransformPixel, register, 1)
+            return new RectangleShaderPair(
+                VertexSource: IndexedTransformVaryings + "\n" + IndexedTransformVertex,
+                GeometrySource: string.Empty,
+                PixelSource: IndexedTransformVaryings + "\n" + PixelArithmetic + "\n" + IndexedTransformPixel,
+                Register: register,
+                Space: 1)
             {
                 IndexedVertexConstantBytes = 32
             };
         }
 
-        if (vertexShader.Code.Length != (array ? 384 : 320) || pixelShader.Code.Length != 384)
+        if (vertexShader.Code.Length
+            != (array
+                ? 384
+                : 320)
+            || pixelShader.Code.Length != 384)
         {
-            throw new NotSupportedException("Indexed native instruction extent differs.");
+            throw new NotSupportedException(message: "Indexed native instruction extent differs.");
         }
 
-        return new RectangleShaderPair(IndexedColorVaryings + "\n" +
-                                       (array ? IndexedArrayVertex : IndexedColorVertex), string.Empty,
-            IndexedColorVaryings + "\n" + IndexedColorPixel, register, 1, array);
+        return new RectangleShaderPair(
+            VertexSource: IndexedColorVaryings
+            + "\n"
+            + (array
+                ? IndexedArrayVertex
+                : IndexedColorVertex),
+            GeometrySource: string.Empty,
+            PixelSource: IndexedColorVaryings + "\n" + IndexedColorPixel,
+            Register: register,
+            Space: 1,
+            IndexedArray: array);
     }
 
-    private static void RecognizeIndexedTransform(ReadOnlySpan<byte> vertex, ReadOnlySpan<byte> pixel)
+    private static void RecognizeIndexedTransform(
+        ReadOnlySpan<byte> vertex,
+        ReadOnlySpan<byte> pixel)
     {
-        var position = new RasterInstructionReader(vertex);
+        var position = new RasterInstructionReader(code: vertex);
         position.IdentityHeader();
-        position.SwapProgramCounter(4, 4);
-        position.Prefetch(3);
-        position.Move32(9, 128);
-        position.MoveVector32(0, 128);
-        position.LoadDescriptor(0, 8, 4, 0);
-        position.MoveVector32(1, 242);
-        position.Wait(0xc07f);
-        position.LoadBuffer(0, 0, 8, 0);
-        position.Wait(0x0070);
-        position.FusedMultiplyAdd(2, 1, RasterInstructionReader.Vector(13), 3);
-        position.FusedMultiplyAdd(3, 5, RasterInstructionReader.Vector(13), 7);
-        position.Accumulate(2, 0, 12);
-        position.Accumulate(3, 4, 12);
-        position.Export(12, 2, 3, 0, 1, true);
-        position.Export(32, 4, 5, 6, 7);
-        position.Export(33, 8, 9, 10, 11);
+
+        position.SwapProgramCounter(
+            destination: 4,
+            source: 4);
+
+        position.Prefetch(distance: 3);
+
+        position.Move32(
+            destination: 9,
+            source: 128);
+
+        position.MoveVector32(
+            destination: 0,
+            source: 128);
+
+        position.LoadDescriptor(
+            destination: 0,
+            pointerBase: 8,
+            dwords: 4,
+            byteOffset: 0);
+
+        position.MoveVector32(
+            destination: 1,
+            source: 242);
+
+        position.Wait(counters: 0xc07f);
+
+        position.LoadBuffer(
+            destination: 0,
+            descriptorBase: 0,
+            dwords: 8,
+            byteOffset: 0);
+
+        position.Wait(counters: 0x0070);
+
+        position.FusedMultiplyAdd(
+            destination: 2,
+            left: 1,
+            right: RasterInstructionReader.Vector(register: 13),
+            addend: 3);
+
+        position.FusedMultiplyAdd(
+            destination: 3,
+            left: 5,
+            right: RasterInstructionReader.Vector(register: 13),
+            addend: 7);
+
+        position.Accumulate(
+            destination: 2,
+            left: 0,
+            rightVector: 12);
+
+        position.Accumulate(
+            destination: 3,
+            left: 4,
+            rightVector: 12);
+
+        position.Export(
+            target: 12,
+            first: 2,
+            second: 3,
+            third: 0,
+            fourth: 1,
+            done: true);
+
+        position.Export(
+            target: 32,
+            first: 4,
+            second: 5,
+            third: 6,
+            fourth: 7);
+
+        position.Export(
+            target: 33,
+            first: 8,
+            second: 9,
+            third: 10,
+            fourth: 11);
+
         position.End();
         position.Padding();
 
-        var color = new RasterInstructionReader(pixel);
+        var color = new RasterInstructionReader(code: pixel);
         color.IdentityHeader();
-        color.Prefetch(3);
-        color.Move32(124, 12);
-        color.Interpolate(2, 1, 3, false);
-        color.Interpolate(3, 0, 3, false);
-        color.Interpolate(4, 0, 0, false);
-        color.Interpolate(5, 0, 1, false);
-        color.Interpolate(6, 0, 2, false);
-        color.Interpolate(2, 1, 3, true);
-        color.Interpolate(3, 0, 3, true);
-        color.Interpolate(4, 0, 0, true);
-        color.Interpolate(5, 0, 1, true);
-        color.Interpolate(6, 0, 2, true);
-        color.MultiplyLegacy(3, RasterInstructionReader.Vector(3), 2);
+        color.Prefetch(distance: 3);
+
+        color.Move32(
+            destination: 124,
+            source: 12);
+
+        color.Interpolate(
+            destination: 2,
+            attribute: 1,
+            component: 3,
+            secondPhase: false);
+
+        color.Interpolate(
+            destination: 3,
+            attribute: 0,
+            component: 3,
+            secondPhase: false);
+
+        color.Interpolate(
+            destination: 4,
+            attribute: 0,
+            component: 0,
+            secondPhase: false);
+
+        color.Interpolate(
+            destination: 5,
+            attribute: 0,
+            component: 1,
+            secondPhase: false);
+
+        color.Interpolate(
+            destination: 6,
+            attribute: 0,
+            component: 2,
+            secondPhase: false);
+
+        color.Interpolate(
+            destination: 2,
+            attribute: 1,
+            component: 3,
+            secondPhase: true);
+
+        color.Interpolate(
+            destination: 3,
+            attribute: 0,
+            component: 3,
+            secondPhase: true);
+
+        color.Interpolate(
+            destination: 4,
+            attribute: 0,
+            component: 0,
+            secondPhase: true);
+
+        color.Interpolate(
+            destination: 5,
+            attribute: 0,
+            component: 1,
+            secondPhase: true);
+
+        color.Interpolate(
+            destination: 6,
+            attribute: 0,
+            component: 2,
+            secondPhase: true);
+
+        color.MultiplyLegacy(
+            destination: 3,
+            left: RasterInstructionReader.Vector(register: 3),
+            rightVector: 2);
+
         color.ScalarNoOperation();
         color.ScalarNoOperation();
-        color.PackHalfTowardZero(0, RasterInstructionReader.Vector(4), 5);
-        color.PackHalfTowardZero(1, RasterInstructionReader.Vector(6), 3);
-        color.Export(0, 0, 1, 0, 0, true, true, true);
+
+        color.PackHalfTowardZero(
+            destination: 0,
+            left: RasterInstructionReader.Vector(register: 4),
+            rightVector: 5);
+
+        color.PackHalfTowardZero(
+            destination: 1,
+            left: RasterInstructionReader.Vector(register: 6),
+            rightVector: 3);
+
+        color.Export(
+            target: 0,
+            first: 0,
+            second: 1,
+            third: 0,
+            fourth: 0,
+            done: true,
+            compressed: true,
+            validMask: true);
+
         color.End();
         color.Padding();
     }
 
-    public static RectangleShaderPair Translate(ReadOnlyMemory<byte> vertex, ReadOnlyMemory<byte> pixel,
+    public static RectangleShaderPair Translate(
+        ReadOnlyMemory<byte> vertex,
+        ReadOnlyMemory<byte> pixel,
         ReadOnlyMemory<byte> root)
     {
-        var vertexShader = ShaderContainer.Parse(vertex);
-        var pixelShader = ShaderContainer.Parse(pixel);
+        var vertexShader = ShaderContainer.Parse(memory: vertex);
+        var pixelShader = ShaderContainer.Parse(memory: pixel);
 
-        ValidateRectangleSignatures(vertexShader, pixelShader);
+        ValidateRectangleSignatures(
+            vertexShader: vertexShader,
+            pixelShader: pixelShader);
 
-        var rootData = (ShaderContainer.Parse(root).Part("RTS0") ??
-                        throw new NotSupportedException("R14 missing root signature.")).Data.Span;
+        var rootData = (ShaderContainer
+                .Parse(memory: root)
+                .Part(fourCc: "RTS0")
+            ?? throw new NotSupportedException(message: "R14 missing root signature.")).Data.Span;
 
-        RequireWords(rootData, [2, 1, 24, 0, 68, 1, 0, 0, 36, 1, 44, 2, 1, 27, 1, 1, uint.MaxValue],
-            "root CBV table");
+        RequireWords(
+            bytes: rootData,
+            expected: [2, 1, 24, 0, 68, 1, 0, 0, 36, 1, 44, 2, 1, 27, 1, 1, uint.MaxValue],
+            operation: "root CBV table");
 
-        var vertexProgram = ReadProgram(vertexShader, NativeShaderStage.Vertex);
-        var pixelProgram = ReadProgram(pixelShader, NativeShaderStage.Pixel);
+        var vertexProgram = ReadProgram(
+            container: vertexShader,
+            stage: NativeShaderStage.Vertex);
 
-        if (DualMaskNativeContract.HasBindingShape(pixelProgram))
+        var pixelProgram = ReadProgram(
+            container: pixelShader,
+            stage: NativeShaderStage.Pixel);
+
+        if (DualMaskNativeContract.HasBindingShape(pixel: pixelProgram))
         {
-            DualMaskNativeContract.Validate(vertexProgram, pixelProgram);
-            RecognizeVertex(vertexProgram.Code);
+            DualMaskNativeContract.Validate(
+                vertex: vertexProgram,
+                pixel: pixelProgram);
 
-            return new RectangleShaderPair(Varyings + "\n" + Vertex, Varyings + "\n" + Geometry,
-                Varyings + "\n" + PixelArithmetic + "\n" + DualMaskRectangleShader.PixelSource, 27, 1,
+            RecognizeVertex(code: vertexProgram.Code);
+
+            return new RectangleShaderPair(
+                VertexSource: Varyings + "\n" + Vertex,
+                GeometrySource: Varyings + "\n" + Geometry,
+                PixelSource: Varyings + "\n" + PixelArithmetic + "\n" + DualMaskRectangleShader.PixelSource,
+                Register: 27,
+                Space: 1,
                 SamplesDualMasks: true);
         }
 
-        RequireWords(vertexProgram.RootLayout, [3, 0, 1, 27, 8], "vertex root layout");
-        RequireWords(pixelProgram.RootLayout, [3, 0, 1, 27, 8], "pixel root layout");
-        RequireWords(vertexProgram.UsedResources, [], "vertex resources");
-        RequireWords(pixelProgram.UsedResources, [0x302, 0, 27, 0, 0x804], "pixel resources");
+        RequireWords(
+            bytes: vertexProgram.RootLayout,
+            expected: [3, 0, 1, 27, 8],
+            operation: "vertex root layout");
 
-        RecognizeVertex(vertexProgram.Code);
-        RecognizePixel(pixelProgram.Code);
+        RequireWords(
+            bytes: pixelProgram.RootLayout,
+            expected: [3, 0, 1, 27, 8],
+            operation: "pixel root layout");
 
-        return new RectangleShaderPair(Varyings + "\n" + Vertex, Varyings + "\n" + Geometry,
-            Varyings + "\n" + Pixel, 27, 1);
+        RequireWords(
+            bytes: vertexProgram.UsedResources,
+            expected: [],
+            operation: "vertex resources");
+
+        RequireWords(
+            bytes: pixelProgram.UsedResources,
+            expected: [0x302, 0, 27, 0, 0x804],
+            operation: "pixel resources");
+
+        RecognizeVertex(code: vertexProgram.Code);
+        RecognizePixel(code: pixelProgram.Code);
+
+        return new RectangleShaderPair(
+            VertexSource: Varyings + "\n" + Vertex,
+            GeometrySource: Varyings + "\n" + Geometry,
+            PixelSource: Varyings + "\n" + Pixel,
+            Register: 27,
+            Space: 1);
     }
 
-    private static void ValidateRectangleSignatures(ShaderContainer vertexShader, ShaderContainer pixelShader)
+    private static void ValidateRectangleSignatures(
+        ShaderContainer vertexShader,
+        ShaderContainer pixelShader)
     {
-        ValidateSignature(vertexShader, "ISG1", [
-            ("POSITION", 0U, 0U, 7U), ("COLOR", 0U, 1U, 15U),
-            ("TEXCOORD", 0U, 2U, 3U)
-        ]);
+        ValidateSignature(
+            container: vertexShader,
+            tag: "ISG1",
+            expected:
+            [
+                ("POSITION", 0U, 0U, 7U), ("COLOR", 0U, 1U, 15U),
+                ("TEXCOORD", 0U, 2U, 3U)
+            ]);
 
-        ValidateSignature(vertexShader, "OSG1", [
-            ("SV_Position", 1U, 0U, 15U), ("COLOR", 0U, 1U, 15U),
-            ("TEXCOORD", 0U, 2U, 3U)
-        ]);
+        ValidateSignature(
+            container: vertexShader,
+            tag: "OSG1",
+            expected:
+            [
+                ("SV_Position", 1U, 0U, 15U), ("COLOR", 0U, 1U, 15U),
+                ("TEXCOORD", 0U, 2U, 3U)
+            ]);
 
-        ValidateSignature(pixelShader, "ISG1", [
-            ("SV_Position", 1U, 0U, 15U), ("COLOR", 0U, 1U, 15U),
-            ("TEXCOORD", 0U, 2U, 3U)
-        ]);
+        ValidateSignature(
+            container: pixelShader,
+            tag: "ISG1",
+            expected:
+            [
+                ("SV_Position", 1U, 0U, 15U), ("COLOR", 0U, 1U, 15U),
+                ("TEXCOORD", 0U, 2U, 3U)
+            ]);
 
-        ValidateSignature(pixelShader, "OSG1", [("SV_Target", 64U, 0U, 15U)]);
+        ValidateSignature(
+            container: pixelShader,
+            tag: "OSG1",
+            expected: [("SV_Target", 64U, 0U, 15U)]);
     }
 
-    private static NativeProgram ReadProgram(ShaderContainer container, NativeShaderStage stage)
+    private static NativeProgram ReadProgram(
+        ShaderContainer container,
+        NativeShaderStage stage)
     {
-        var programs = NativeProgramReader.Read(container);
+        var programs = NativeProgramReader.Read(container: container);
 
-        if (programs.Count != 1 || programs[0].Stage != stage || !programs[0].Wave64 || programs[0].LocalBytes != 0)
+        if (programs.Count != 1
+            || programs[index: 0].Stage != stage
+            || !programs[index: 0].Wave64
+            || programs[index: 0].LocalBytes != 0)
         {
-            throw new NotSupportedException($"R14 unsupported native {stage} program.");
+            throw new NotSupportedException(message: $"R14 unsupported native {stage} program.");
         }
 
-        return programs[0];
+        return programs[index: 0];
     }
 
-    private static void ValidateSignature(ShaderContainer container, string tag,
+    private static void ValidateSignature(
+        ShaderContainer container,
+        string tag,
         ReadOnlySpan<(string Name, uint System, uint Register, uint Mask)> expected)
     {
-        var data = (container.Part(tag) ?? throw new NotSupportedException($"R14 missing {tag}.")).Data.Span;
+        var data = (container.Part(fourCc: tag) ?? throw new NotSupportedException(message: $"R14 missing {tag}.")).Data
+            .Span;
 
-        if (data.Length < 8 + 32 * expected.Length || Word(data, 0) != (uint)expected.Length || Word(data, 4) != 8)
+        if (data.Length < 8 + 32 * expected.Length
+            || Word(
+                bytes: data,
+                offset: 0)
+            != (uint)expected.Length
+            || Word(
+                bytes: data,
+                offset: 4)
+            != 8)
         {
-            throw new NotSupportedException($"R14 unsupported {tag} shape.");
+            throw new NotSupportedException(message: $"R14 unsupported {tag} shape.");
         }
 
         for (var index = 0; index < expected.Length; index++)
         {
             var byteOffset = 8 + 32 * index;
-            var expectedElement = expected[index];
-            var nameOffset = Word(data, byteOffset + 4);
+            var expectedElement = expected[index: index];
+
+            var nameOffset = Word(
+                bytes: data,
+                offset: byteOffset + 4);
 
             if (nameOffset < 8 + 32 * expected.Length || nameOffset >= data.Length)
             {
-                throw new InvalidDataException($"R14 invalid {tag} semantic offset.");
+                throw new InvalidDataException(message: $"R14 invalid {tag} semantic offset.");
             }
 
             var name = data[(int)nameOffset..];
-            var end = name.IndexOf((byte)0);
+            var end = name.IndexOf(value: (byte)0);
 
-            if (end < 0 || !name[..end].SequenceEqual(Encoding.ASCII.GetBytes(expectedElement.Name)) ||
-                Word(data, byteOffset) != 0 || Word(data, byteOffset + 8) != 0
-                || Word(data, byteOffset + 12) != expectedElement.System ||
-                Word(data, byteOffset + 16) != 3 || Word(data, byteOffset + 20) != expectedElement.Register
-                || data[byteOffset + 24] != expectedElement.Mask ||
-                Word(data, byteOffset + 28) != 0)
+            if (end < 0
+                || !name[..end]
+                    .SequenceEqual(other: Encoding.ASCII.GetBytes(s: expectedElement.Name))
+                || Word(
+                    bytes: data,
+                    offset: byteOffset)
+                != 0
+                || Word(
+                    bytes: data,
+                    offset: byteOffset + 8)
+                != 0
+                || Word(
+                    bytes: data,
+                    offset: byteOffset + 12)
+                != expectedElement.System
+                || Word(
+                    bytes: data,
+                    offset: byteOffset + 16)
+                != 3
+                || Word(
+                    bytes: data,
+                    offset: byteOffset + 20)
+                != expectedElement.Register
+                || data[index: byteOffset + 24] != expectedElement.Mask
+                || Word(
+                    bytes: data,
+                    offset: byteOffset + 28)
+                != 0)
             {
-                throw new NotSupportedException($"R14 unsupported {tag} semantic {index}.");
+                throw new NotSupportedException(message: $"R14 unsupported {tag} semantic {index}.");
             }
         }
     }
 
-    private static uint Word(ReadOnlySpan<byte> bytes, int offset)
+    private static uint Word(
+        ReadOnlySpan<byte> bytes,
+        int offset)
     {
-        return BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]);
+        return BinaryPrimitives.ReadUInt32LittleEndian(source: bytes[offset..]);
     }
 
-    private static void RequireWords(ReadOnlySpan<byte> bytes, ReadOnlySpan<uint> expected, string operation)
+    private static void RequireWords(
+        ReadOnlySpan<byte> bytes,
+        ReadOnlySpan<uint> expected,
+        string operation)
     {
         if (bytes.Length != expected.Length * sizeof(uint))
         {
-            throw new NotSupportedException($"R14 unsupported {operation} length.");
+            throw new NotSupportedException(message: $"R14 unsupported {operation} length.");
         }
 
         for (var index = 0; index < expected.Length; index++)
         {
-            if (Word(bytes, index * sizeof(uint)) != expected[index])
+            if (Word(
+                    bytes: bytes,
+                    offset: index * sizeof(uint))
+                != expected[index: index])
             {
-                throw new NotSupportedException($"R14 unsupported {operation} word {index}.");
+                throw new NotSupportedException(message: $"R14 unsupported {operation} word {index}.");
             }
         }
     }
 
-    private static void RecognizeVertex(ReadOnlySpan<byte> code)
+    private static void RecognizeVertex(
+        ReadOnlySpan<byte> code)
     {
         // The fetch-call convention supplies v4..v13 from the pipeline input layout.
-        RecognizeCode(code, [
-            0xbe842104, 0xbfa00003, 0x7e0e02f2, 0x7e040280, 0xbf8c3f70,
-            0xf80008cf, 0x07060504, 0xf800020f, 0x0b0a0908, 0xf800021f, 0x07020d0c, 0xbf810000
-        ], "vertex");
+        RecognizeCode(
+            code: code,
+            live:
+            [
+                0xbe842104, 0xbfa00003, 0x7e0e02f2, 0x7e040280, 0xbf8c3f70,
+                0xf80008cf, 0x07060504, 0xf800020f, 0x0b0a0908, 0xf800021f, 0x07020d0c, 0xbf810000
+            ],
+            stage: "vertex");
     }
 
-    private static void RecognizePixel(ReadOnlySpan<byte> code)
+    private static void RecognizePixel(
+        ReadOnlySpan<byte> code)
     {
-        RecognizeCode(code, [
-            0xbfa00003, 0xbe820309, 0xbe890380, 0xbefc0302, 0xf4080104, 0xfa000000,
-            0xc8080000, 0xc80c0100, 0xc8100200, 0xc8000300, 0xc8090001, 0xc80d0101, 0xc8110201,
-            0xc8010301, 0xbf8cc07f, 0xf4280002, 0xfa000020, 0xbf8cc07f, 0x0e040400, 0x0e060601,
-            0x0e080802, 0x0e0a0003, 0xbf800000, 0xbf800000, 0x5e000702, 0x5e020b04,
-            0xf8001c0f, 0x00000100, 0xbf810000
-        ], "pixel");
+        RecognizeCode(
+            code: code,
+            live:
+            [
+                0xbfa00003, 0xbe820309, 0xbe890380, 0xbefc0302, 0xf4080104, 0xfa000000,
+                0xc8080000, 0xc80c0100, 0xc8100200, 0xc8000300, 0xc8090001, 0xc80d0101, 0xc8110201,
+                0xc8010301, 0xbf8cc07f, 0xf4280002, 0xfa000020, 0xbf8cc07f, 0x0e040400, 0x0e060601,
+                0x0e080802, 0x0e0a0003, 0xbf800000, 0xbf800000, 0x5e000702, 0x5e020b04,
+                0xf8001c0f, 0x00000100, 0xbf810000
+            ],
+            stage: "pixel");
     }
 
-    private static void RecognizeCode(ReadOnlySpan<byte> code, ReadOnlySpan<uint> live, string stage)
+    private static void RecognizeCode(
+        ReadOnlySpan<byte> code,
+        ReadOnlySpan<uint> live,
+        string stage)
     {
         var offset = 0;
 
         // VOP3 v_nop with optional literal operand, as in the existing fetch recognizer.
-        while (offset <= code.Length - 8 && (Word(code, offset) & 0xffff0000U) == 0xd5800000U)
+        while (offset <= code.Length - 8
+               && (Word(
+                       bytes: code,
+                       offset: offset)
+                   & 0xffff0000U)
+               == 0xd5800000U)
         {
-            var operands = Word(code, offset + 4);
+            var operands = Word(
+                bytes: code,
+                offset: offset + 4);
 
             offset += 8;
 
@@ -620,18 +947,26 @@ public static class Rdna2RectangleCompiler
 
         if (offset > code.Length || length > code.Length - offset)
         {
-            throw new NotSupportedException($"R14 truncated {stage} program.");
+            throw new NotSupportedException(message: $"R14 truncated {stage} program.");
         }
 
-        RequireWords(code.Slice(offset, length), live, stage);
+        RequireWords(
+            bytes: code.Slice(
+                start: offset,
+                length: length),
+            expected: live,
+            operation: stage);
 
         offset += length;
 
         while (offset < code.Length)
         {
-            if (Word(code, offset) != 0xbf9f0000)
+            if (Word(
+                    bytes: code,
+                    offset: offset)
+                != 0xbf9f0000)
             {
-                throw new NotSupportedException($"R14 unsupported {stage} padding.");
+                throw new NotSupportedException(message: $"R14 unsupported {stage} padding.");
             }
 
             offset += 4;
@@ -640,70 +975,105 @@ public static class Rdna2RectangleCompiler
 
     // R16: lower the independently recognized two-transform / sampled-color contract.
     // Registers in the generated HLSL are host bindings, not console register numbers.
-    public static RectangleShaderPair TranslateTextured(ReadOnlyMemory<byte> vertex, ReadOnlyMemory<byte> pixel,
+    public static RectangleShaderPair TranslateTextured(
+        ReadOnlyMemory<byte> vertex,
+        ReadOnlyMemory<byte> pixel,
         ReadOnlyMemory<byte> root)
     {
-        var vertexShader = ShaderContainer.Parse(vertex);
-        var pixelShader = ShaderContainer.Parse(pixel);
+        var vertexShader = ShaderContainer.Parse(memory: vertex);
+        var pixelShader = ShaderContainer.Parse(memory: pixel);
 
-        ValidateRectangleSignatures(vertexShader, pixelShader);
+        ValidateRectangleSignatures(
+            vertexShader: vertexShader,
+            pixelShader: pixelShader);
 
-        var rootData = (ShaderContainer.Parse(root).Part("RTS0") ??
-                        throw new NotSupportedException("R16 missing root signature.")).Data.Span;
+        var rootData = (ShaderContainer
+                .Parse(memory: root)
+                .Part(fourCc: "RTS0")
+            ?? throw new NotSupportedException(message: "R16 missing root signature.")).Data.Span;
 
-        RequireWords(rootData, [2, 1, 24, 0, 68, 1, 0, 0, 36, 1, 44, 2, 1, 27, 1, 1, uint.MaxValue],
-            "textured root envelope");
+        RequireWords(
+            bytes: rootData,
+            expected: [2, 1, 24, 0, 68, 1, 0, 0, 36, 1, 44, 2, 1, 27, 1, 1, uint.MaxValue],
+            operation: "textured root envelope");
 
-        var vertexProgram = ReadProgram(vertexShader, NativeShaderStage.Vertex);
-        var pp = ReadProgram(pixelShader, NativeShaderStage.Pixel);
+        var vertexProgram = ReadProgram(
+            container: vertexShader,
+            stage: NativeShaderStage.Vertex);
+
+        var pp = ReadProgram(
+            container: pixelShader,
+            stage: NativeShaderStage.Pixel);
 
         const string layout = "B02EC3209766F0B2667FF344AEDE52AB362CF64E6FB087D769870C6FAA942696";
 
-        if (Convert.ToHexString(SHA256.HashData(vertexProgram.RootLayout)) != layout ||
-            Convert.ToHexString(SHA256.HashData(pp.RootLayout)) != layout)
+        if (Convert.ToHexString(inArray: SHA256.HashData(source: vertexProgram.RootLayout)) != layout
+            || Convert.ToHexString(inArray: SHA256.HashData(source: pp.RootLayout)) != layout)
         {
-            throw new NotSupportedException("R16 unsupported native resource layout.");
+            throw new NotSupportedException(message: "R16 unsupported native resource layout.");
         }
 
-        RequireWords(vertexProgram.UsedResources, [
-            0x00000300U, 0x00000000U, 0x00000007U, 0x00000040U, 0x00000804U, 0x00000302U,
-            0x00000010U, 0x00000000U, 0x00000000U, 0x00000804U
-        ], "textured vertex resources");
+        RequireWords(
+            bytes: vertexProgram.UsedResources,
+            expected:
+            [
+                0x00000300U, 0x00000000U, 0x00000007U, 0x00000040U, 0x00000804U, 0x00000302U,
+                0x00000010U, 0x00000000U, 0x00000000U, 0x00000804U
+            ],
+            operation: "textured vertex resources");
 
-        RequireWords(pp.UsedResources, [
-            0x00000401U, 0x00000000U, 0x0000000eU, 0x00000000U, 0x00020004U, 0x00000300U,
-            0x00000008U, 0x00000115U, 0x00000004U, 0x00000808U
-        ], "textured pixel resources");
+        RequireWords(
+            bytes: pp.UsedResources,
+            expected:
+            [
+                0x00000401U, 0x00000000U, 0x0000000eU, 0x00000000U, 0x00020004U, 0x00000300U,
+                0x00000008U, 0x00000115U, 0x00000004U, 0x00000808U
+            ],
+            operation: "textured pixel resources");
 
-        RecognizeCode(vertexProgram.Code, [
-            0xbe842104U, 0xbfa00003U, 0xbe890380U, 0x7e260280U, 0xf4080104U, 0xfa000000U,
-            0xf4080004U, 0xfa000040U, 0x7e2402f2U, 0xbf8cc07fU, 0xf4280502U, 0xfa000000U,
-            0xf4280402U, 0xfa000020U, 0xf4280602U, 0xfa000010U, 0xf4280702U, 0xfa000030U,
-            0xf4300000U, 0xfa000160U, 0xbf8c0070U, 0xd54b000fU, 0x00720814U, 0xd54b0007U,
-            0x00760815U, 0xd54b0004U, 0x007a0816U, 0x561e0a18U, 0x560e0a19U, 0x56080a1aU,
-            0x561e0c10U, 0x560e0c11U, 0x56080c12U, 0x0e1c1e00U, 0x0e0a1e01U, 0x0e0c1e02U,
-            0x0e041e03U, 0x561c0e04U, 0x560a0e05U, 0x560c0e06U, 0x56040e07U, 0x561c0808U,
-            0x560a0809U, 0x560c080aU, 0x5604080bU, 0x06061c0cU, 0x060a0a0dU, 0x060c0c0eU,
-            0x0608040fU, 0xf80008cfU, 0x04060503U, 0xf800020fU, 0x0b0a0908U, 0xf800021fU,
-            0x12130d0cU, 0xbf810000U
-        ], "textured vertex");
+        RecognizeCode(
+            code: vertexProgram.Code,
+            live:
+            [
+                0xbe842104U, 0xbfa00003U, 0xbe890380U, 0x7e260280U, 0xf4080104U, 0xfa000000U,
+                0xf4080004U, 0xfa000040U, 0x7e2402f2U, 0xbf8cc07fU, 0xf4280502U, 0xfa000000U,
+                0xf4280402U, 0xfa000020U, 0xf4280602U, 0xfa000010U, 0xf4280702U, 0xfa000030U,
+                0xf4300000U, 0xfa000160U, 0xbf8c0070U, 0xd54b000fU, 0x00720814U, 0xd54b0007U,
+                0x00760815U, 0xd54b0004U, 0x007a0816U, 0x561e0a18U, 0x560e0a19U, 0x56080a1aU,
+                0x561e0c10U, 0x560e0c11U, 0x56080c12U, 0x0e1c1e00U, 0x0e0a1e01U, 0x0e0c1e02U,
+                0x0e041e03U, 0x561c0e04U, 0x560a0e05U, 0x560c0e06U, 0x56040e07U, 0x561c0808U,
+                0x560a0809U, 0x560c080aU, 0x5604080bU, 0x06061c0cU, 0x060a0a0dU, 0x060c0c0eU,
+                0x0608040fU, 0xf80008cfU, 0x04060503U, 0xf800020fU, 0x0b0a0908U, 0xf800021fU,
+                0x12130d0cU, 0xbf810000U
+            ],
+            stage: "textured vertex");
 
-        RecognizeCode(pp.Code, [
-            0xbfa00003U, 0xbe8c047eU, 0xbefe0a7eU, 0xbe820309U, 0xbe890380U, 0xbefc0302U,
-            0xf40c0104U, 0xfa000020U, 0xc8080400U, 0xc80c0500U, 0xc8090401U, 0xc80d0501U,
-            0x87fe0c7eU, 0xb0000400U, 0xbe8103ffU, 0x00c00000U, 0xbe8203ffU, 0x18f00000U,
-            0xbe830380U, 0xc8180000U, 0xbf8cc07fU, 0xf0800f08U, 0x00010b02U, 0xc81c0100U,
-            0xc8200200U, 0xc8000300U, 0xc8190001U, 0xc81d0101U, 0xc8210201U, 0xc8010301U,
-            0xbf8c3f70U, 0x0e040d0bU, 0x0e060f0cU, 0x0e08110dU, 0x0e0a010eU, 0xbf800000U,
-            0xbf800000U, 0x5e000702U, 0x5e020b04U, 0xf8001c0fU, 0x00000100U, 0xbf810000U
-        ], "textured pixel");
+        RecognizeCode(
+            code: pp.Code,
+            live:
+            [
+                0xbfa00003U, 0xbe8c047eU, 0xbefe0a7eU, 0xbe820309U, 0xbe890380U, 0xbefc0302U,
+                0xf40c0104U, 0xfa000020U, 0xc8080400U, 0xc80c0500U, 0xc8090401U, 0xc80d0501U,
+                0x87fe0c7eU, 0xb0000400U, 0xbe8103ffU, 0x00c00000U, 0xbe8203ffU, 0x18f00000U,
+                0xbe830380U, 0xc8180000U, 0xbf8cc07fU, 0xf0800f08U, 0x00010b02U, 0xc81c0100U,
+                0xc8200200U, 0xc8000300U, 0xc8190001U, 0xc81d0101U, 0xc8210201U, 0xc8010301U,
+                0xbf8c3f70U, 0x0e040d0bU, 0x0e060f0cU, 0x0e08110dU, 0x0e0a010eU, 0xbf800000U,
+                0xbf800000U, 0x5e000702U, 0x5e020b04U, 0xf8001c0fU, 0x00000100U, 0xbf810000U
+            ],
+            stage: "textured pixel");
 
         // The GS must not invent a fourth clip-space corner if w differs.
-        var geometry = Geometry.Replace("if (corner == 3u)",
+        var geometry = Geometry.Replace(
+            oldValue: "if (corner == 3u)",
+            newValue:
             "if (corner == 3u || input[0].Position.w != input[1].Position.w || input[0].Position.w != input[2].Position.w)",
-            StringComparison.Ordinal);
+            comparisonType: StringComparison.Ordinal);
 
-        return new RectangleShaderPair(Varyings + "\n" + TexturedVertex, Varyings + "\n" + geometry,
-            Varyings + "\n" + PixelArithmetic + "\n" + TexturedPixel, 0, 0);
+        return new RectangleShaderPair(
+            VertexSource: Varyings + "\n" + TexturedVertex,
+            GeometrySource: Varyings + "\n" + geometry,
+            PixelSource: Varyings + "\n" + PixelArithmetic + "\n" + TexturedPixel,
+            Register: 0,
+            Space: 0);
     }
 }

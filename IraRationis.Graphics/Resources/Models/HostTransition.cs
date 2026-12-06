@@ -1,16 +1,29 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file HostTransition.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Resources\Models\HostTransition.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Runtime.InteropServices;
 
 namespace IraRationis.Graphics.Resources.Models;
 
-[StructLayout(LayoutKind.Explicit, Size = 32)]
+[StructLayout(
+    layoutKind: LayoutKind.Explicit,
+    Size = 32)]
 internal struct HostTransition
 {
-    [FieldOffset(0)] public uint Type;
-    [FieldOffset(4)] public uint Flags;
-    [FieldOffset(8)] public nint Resource;
-    [FieldOffset(16)] public uint Subresource;
-    [FieldOffset(20)] public uint Before;
-    [FieldOffset(24)] public uint After;
+    [FieldOffset(offset: 0)] public uint Type;
+
+    [FieldOffset(offset: 4)] public uint Flags;
+
+    [FieldOffset(offset: 8)] public nint Resource;
+
+    [FieldOffset(offset: 16)] public uint Subresource;
+
+    [FieldOffset(offset: 20)] public uint Before;
+
+    [FieldOffset(offset: 24)] public uint After;
 }

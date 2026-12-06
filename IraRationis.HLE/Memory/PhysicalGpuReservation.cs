@@ -1,3 +1,11 @@
+// /*
+//  * @file PhysicalGpuReservation.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Memory\PhysicalGpuReservation.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
+
 /*
  * @file        PhysicalGpuReservation.cs
  * @description Connects physical GPU exclusions to the tracked mapping lifecycle.
@@ -15,31 +23,48 @@ using Run = (ulong SectionId, ulong ByteOffset, ulong ByteLength);
 
 namespace IraRationis.HLE.Memory;
 
-public static unsafe partial class PhysicalPageModule
+public static partial class PhysicalPageModule
 {
     private const int MaximumPhysicalGpuReservations = 65536;
-    private static readonly MappedGpuReservationHistory PhysicalGpuReservations = new(MaximumPhysicalGpuReservations);
+
+    private static readonly MappedGpuReservationHistory PhysicalGpuReservations
+        = new(capacity: MaximumPhysicalGpuReservations);
 
     // Graphics reservation lock -> ViewGate. Map/unmap paths never acquire graphics locks.
-    public static bool RegisterGpuWritablePhysicalBacking(ulong address, ulong bytes)
+    public static bool RegisterGpuWritablePhysicalBacking(
+        ulong address,
+        ulong bytes)
     {
         lock (ViewGate)
         {
             try
             {
-                if (!PhysicalGpuReservations.ReserveVirtual(address, bytes))
+                if (!PhysicalGpuReservations.ReserveVirtual(
+                        address: address,
+                        bytes: bytes))
                 {
                     return false;
                 }
 
                 var end = address + bytes;
 
-                foreach (var entry in Views.SnapshotOverlaps(address, bytes))
+                foreach (var entry in Views.SnapshotOverlaps(
+                             address: address,
+                             size: bytes))
                 {
-                    var start = Math.Max(address, entry.Key);
-                    var stop = Math.Min(end, entry.Key + entry.Value.Size);
+                    var start = Math.Max(
+                        val1: address,
+                        val2: entry.Key);
 
-                    if (!ObserveGpuMapping(start, stop - start, entry.Value.Slice, start - entry.Key))
+                    var stop = Math.Min(
+                        val1: end,
+                        val2: entry.Key + entry.Value.Size);
+
+                    if (!ObserveGpuMapping(
+                            address: start,
+                            bytes: stop - start,
+                            slice: entry.Value.Slice,
+                            delta: start - entry.Key))
                     {
                         return false;
                     }
@@ -56,21 +81,31 @@ public static unsafe partial class PhysicalPageModule
         }
     }
 
-    private static bool ObserveGpuMapping(ulong address, ulong bytes, PhysicalPageSlice slice, ulong delta = 0)
+    private static bool ObserveGpuMapping(
+        ulong address,
+        ulong bytes,
+        PhysicalPageSlice slice,
+        ulong delta = 0)
     {
-        Debug.Assert(Monitor.IsEntered(ViewGate));
+        Debug.Assert(condition: Monitor.IsEntered(obj: ViewGate));
 
-        if (!PhysicalGpuReservations.NeedsMappingObservation(address, bytes))
+        if (!PhysicalGpuReservations.NeedsMappingObservation(
+                address: address,
+                bytes: bytes))
         {
             return true;
         }
 
         try
         {
-            var section = GetBackingSectionIdentity(slice.Section);
+            var section = GetBackingSectionIdentity(section: slice.Section);
             var offset = checked(slice.Index * PageSize + delta);
 
-            return PhysicalGpuReservations.ObserveMapping(address, bytes, section, offset);
+            return PhysicalGpuReservations.ObserveMapping(
+                address: address,
+                bytes: bytes,
+                section: section,
+                offset: offset);
         }
         catch (Exception exception) when (exception is OutOfMemoryException or OverflowException)
         {
@@ -80,12 +115,18 @@ public static unsafe partial class PhysicalPageModule
         }
     }
 
-    private static void ObserveTextureGpuMapping(ulong address, ulong bytes, PhysicalPageSlice slice)
+    private static void ObserveTextureGpuMapping(
+        ulong address,
+        ulong bytes,
+        PhysicalPageSlice slice)
     {
         try
         {
-            TextureGpuReservations.ObserveMapping(address, bytes, GetBackingSectionIdentity(slice.Section),
-                checked(slice.Index * PageSize));
+            TextureGpuReservations.ObserveMapping(
+                address: address,
+                bytes: bytes,
+                section: GetBackingSectionIdentity(section: slice.Section),
+                offset: checked(slice.Index * PageSize));
         }
         catch (Exception exception) when (exception is OutOfMemoryException or OverflowException)
         {
@@ -95,10 +136,16 @@ public static unsafe partial class PhysicalPageModule
 
     // No GPU or storage waits in this callback. The caller must hold its reservation lock
     // and supply a synchronous, already validated write operation (or null for admission).
-    public static bool TryUseMappedBufferBacking(ulong address, ulong bytes, ImmutableArray<Run> expected,
+    public static bool TryUseMappedBufferBacking(
+        ulong address,
+        ulong bytes,
+        ImmutableArray<Run> expected,
         Action? publish)
     {
-        if (!IsBackingRangeValid(address, bytes) || expected.IsDefaultOrEmpty)
+        if (!IsBackingRangeValid(
+                address: address,
+                size: bytes)
+            || expected.IsDefaultOrEmpty)
         {
             return false;
         }
@@ -108,17 +155,30 @@ public static unsafe partial class PhysicalPageModule
 
         try
         {
-            Monitor.TryEnter(ViewGate, TransferSnapshotWaitMilliseconds, ref entered);
+            Monitor.TryEnter(
+                obj: ViewGate,
+                millisecondsTimeout: TransferSnapshotWaitMilliseconds,
+                lockTaken: ref entered);
 
             if (!entered)
             {
                 return false;
             }
 
-            var current = ReadMappedBacking(address, bytes, MaximumTransferSnapshotViews, MaximumTransferSnapshotRuns);
+            var current = ReadMappedBacking(
+                address: address,
+                size: bytes,
+                maximumViews: MaximumTransferSnapshotViews,
+                maximumRuns: MaximumTransferSnapshotRuns);
 
-            if (current.Status != "complete" || !current.Runs.AsSpan().SequenceEqual(expected.AsSpan()) ||
-                !PhysicalGpuReservations.AllowsWrite(address, bytes, current.Runs))
+            if (current.Status != "complete"
+                || !current
+                    .Runs.AsSpan()
+                    .SequenceEqual(other: expected.AsSpan())
+                || !PhysicalGpuReservations.AllowsWrite(
+                    address: address,
+                    bytes: bytes,
+                    runs: current.Runs))
             {
                 return false;
             }
@@ -131,10 +191,10 @@ public static unsafe partial class PhysicalPageModule
         {
             if (entered)
             {
-                Monitor.Exit(ViewGate);
+                Monitor.Exit(obj: ViewGate);
             }
 
-            Marshal.SetLastSystemError(lastError);
+            Marshal.SetLastSystemError(error: lastError);
         }
     }
 }

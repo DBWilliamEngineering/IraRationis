@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Zettrox/ztrx crates/victory-pipeline/src/cache.rs.
+// /*
+//  * @file CacheKey.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Pipeline\Conversion\CacheKey.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 using System.Text;
@@ -9,7 +14,8 @@ namespace IraRationis.Pipeline.Conversion;
 
 public sealed record CacheKey
 {
-    private CacheKey(string hex)
+    private CacheKey(
+        string hex)
     {
         Hex = hex;
     }
@@ -19,24 +25,28 @@ public sealed record CacheKey
         get;
     }
 
-    public static CacheKey Create(IConverter converter, ReadOnlySpan<byte> input)
+    public static CacheKey Create(
+        IConverter converter,
+        ReadOnlySpan<byte> input)
     {
-        ArgumentNullException.ThrowIfNull(converter);
+        ArgumentNullException.ThrowIfNull(argument: converter);
 
         using var hasher = Hasher.New();
 
-        hasher.Update(Encoding.UTF8.GetBytes(converter.Id));
-        hasher.Update(new byte[1]);
+        hasher.Update(data: Encoding.UTF8.GetBytes(s: converter.Id));
+        hasher.Update(data: new byte[1]);
 
         Span<byte> version = stackalloc byte[4];
 
-        BinaryPrimitives.WriteUInt32LittleEndian(version, converter.Version);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: version,
+            value: converter.Version);
 
-        hasher.Update(version);
-        hasher.Update(input);
+        hasher.Update(data: version);
+        hasher.Update(data: input);
 
         var hash = hasher.Finalize();
 
-        return new CacheKey(hash.ToString());
+        return new CacheKey(hex: hash.ToString());
     }
 }

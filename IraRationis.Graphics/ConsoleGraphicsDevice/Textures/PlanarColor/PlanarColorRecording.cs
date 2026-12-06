@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file PlanarColorRecording.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Textures\PlanarColor\PlanarColorRecording.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Descriptors.Models;
@@ -13,18 +19,24 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static bool TryRecordPlanarColorGuestDraw(nint self, uint vertices, uint instances,
-        uint first, uint firstInstance)
+    private static bool TryRecordPlanarColorGuestDraw(
+        nint self,
+        uint vertices,
+        uint instances,
+        uint first,
+        uint firstInstance)
     {
-        using var stageTiming = BeginTiming(GraphicsStage.RecordTexture);
+        using var stageTiming = BeginTiming(stage: GraphicsStage.RecordTexture);
 
-        var state = StateFor(self);
+        var state = StateFor(self: self);
 
         GraphicsPipelineMetadata? metadata;
 
         lock (PipelineGate)
         {
-            _ = GraphicsPipelines.TryGetValue(state.Pipeline, out metadata);
+            _ = GraphicsPipelines.TryGetValue(
+                key: state.Pipeline,
+                value: out metadata);
         }
 
         if (metadata == null)
@@ -32,73 +44,135 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        var srgbTexture = IsSrgbTextureStrip(metadata);
+        var srgbTexture = IsSrgbTextureStrip(metadata: metadata);
 
-        if (!ExecuteGuestVertexFetch || _host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 ||
-            vertices is < 3 or > PlanarColorVertexRange.MaximumVertices || instances != 1 || firstInstance != 0 ||
-            state.Topology != TriangleStripTopology ||
-            state.Viewports is not { Length: 1 } || state.Scissors is not { Length: 1 } || state.Targets.Length != 1 ||
-            (state.Depth.HasValue && !srgbTexture) || state.Vertices.Count != 1
-            || !state.Vertices.TryGetValue(0, out var vertex) ||
-            state.Graphics.Tables.Count != 1 || !state.Graphics.Tables.TryGetValue(0, out var table) ||
-            state.Graphics.Views.Count != 0 || state.Graphics.Constants.Count != 0)
+        if (!ExecuteGuestVertexFetch
+            || _host == null
+            || Host(value: self) == 0
+            || *(uint*)(self + 0x10) != 0
+            || vertices is < 3 or > PlanarColorVertexRange.MaximumVertices
+            || instances != 1
+            || firstInstance != 0
+            || state.Topology != TriangleStripTopology
+            || state.Viewports is not { Length: 1 }
+            || state.Scissors is not { Length: 1 }
+            || state.Targets.Length != 1
+            || (state.Depth.HasValue && !srgbTexture)
+            || state.Vertices.Count != 1
+            || !state.Vertices.TryGetValue(
+                key: 0,
+                value: out var vertex)
+            || state.Graphics.Tables.Count != 1
+            || !state.Graphics.Tables.TryGetValue(
+                key: 0,
+                value: out var table)
+            || state.Graphics.Views.Count != 0
+            || state.Graphics.Constants.Count != 0)
         {
             return RejectPlanarColorDraw(
-                "requires a supported triangle strip, one vertex stream/table, and compatible depth state");
+                reason: "requires a supported triangle strip, one vertex stream/table, and compatible depth state");
         }
 
-        if (!PlanarColorVertexRange.TryPlan(vertices, first, vertex.FormatOrStride, vertex.Address, vertex.Size,
-                PlanarColorVertexOffset, state.UploadBytes, UploadBudget, out var vertexAddress,
-                out var vertexBytes, out var capacity) || table == 0 || table > (ulong)nint.MaxValue - 0xD0 ||
-            state.MemoryBoundaries.Count > MaximumMemoryOperations - 2 ||
-            state.HostViews.Count > MaximumCommandHostViews - 5)
+        if (!PlanarColorVertexRange.TryPlan(
+                vertices: vertices,
+                first: first,
+                stride: vertex.FormatOrStride,
+                address: vertex.Address,
+                available: vertex.Size,
+                prefix: PlanarColorVertexOffset,
+                used: state.UploadBytes,
+                budget: UploadBudget,
+                source: out var vertexAddress,
+                bytes: out var vertexBytes,
+                capacity: out var capacity)
+            || table == 0
+            || table > (ulong)nint.MaxValue - 0xD0
+            || state.MemoryBoundaries.Count > MaximumMemoryOperations - 2
+            || state.HostViews.Count > MaximumCommandHostViews - 5)
         {
-            return RejectPlanarColorDraw("vertex extent, descriptor table, or command budget invalid");
+            return RejectPlanarColorDraw(reason: "vertex extent, descriptor table, or command budget invalid");
         }
 
-        var pipeline = GetPlanarColorPipeline(state, metadata, srgbTexture);
+        var pipeline = GetPlanarColorPipeline(
+            state: state,
+            metadata: metadata,
+            srgbTexture: srgbTexture);
 
         if (pipeline == null)
         {
-            return RejectPlanarColorDraw("verified host shader pipeline unavailable");
+            return RejectPlanarColorDraw(reason: "verified host shader pipeline unavailable");
         }
 
-        if (!TryGetPlanarColorSources(state, table, srgbTexture, out var transform, out var textures)
+        if (!TryGetPlanarColorSources(
+                state: state,
+                table: table,
+                srgbTexture: srgbTexture,
+                transform: out var transform,
+                textures: out var textures)
             || transform == null)
         {
             return false;
         }
 
-        if (!TryResolveClear(self, state.Targets[0], 20, out var color, out var renderTargetView, out var colorFormat,
-                out var target, true))
+        if (!TryResolveClear(
+                self: self,
+                handle: state.Targets[0],
+                kind: 20,
+                host: out var color,
+                cpuHandle: out var renderTargetView,
+                viewFormat: out var colorFormat,
+                guestResource: out var target,
+                reportFailure: true))
         {
-            return RejectPlanarColorDraw("could not resolve a compatible native render target view");
+            return RejectPlanarColorDraw(reason: "could not resolve a compatible native render target view");
         }
 
         // CreatePipelineCandidate accepts exactly one UNORM RTV for this PSO.
         // Keep the typed view check; the backing allocation may be typeless.
         if (colorFormat != HostTextureViewFormats.Rgba8Unorm)
         {
-            return RejectPlanarColorDraw($"RTV format {colorFormat} does not match the UNORM pipeline");
+            return RejectPlanarColorDraw(reason: $"RTV format {colorFormat} does not match the UNORM pipeline");
         }
 
-        if (textures.Any(binding => binding.Host == color))
+        if (textures.Any(predicate: binding => binding.Host == color))
         {
-            return RejectPlanarColorDraw("a sampled texture aliases the host render target");
+            return RejectPlanarColorDraw(reason: "a sampled texture aliases the host render target");
         }
 
         var targetDescription = ((ResourceObject*)target)->Description;
 
-        TraceGraphicsSuccess($"[graphics] planar-color target RESOLVED: guestFormat={targetDescription.Format}; " +
-                             $"hostFormat={HostTextureViewFormats.BackingFormat(targetDescription)}; viewFormat={colorFormat}.");
+        TraceGraphicsSuccess(
+            message: $"[graphics] planar-color target RESOLVED: guestFormat={targetDescription.Format}; "
+            + $"hostFormat={HostTextureViewFormats.BackingFormat(guest: targetDescription)}; viewFormat={colorFormat}.");
 
-        return RecordPlanarColorBindings(self, state, pipeline, transform, textures, table,
-            vertexAddress, vertexBytes, capacity, color, renderTargetView, target);
+        return RecordPlanarColorBindings(
+            self: self,
+            state: state,
+            pipeline: pipeline,
+            transform: transform,
+            textures: textures,
+            table: table,
+            vertex: vertexAddress,
+            vertexBytes: vertexBytes,
+            capacity: capacity,
+            color: color,
+            renderTargetView: renderTargetView,
+            target: target);
     }
 
-    private static bool RecordPlanarColorBindings(nint self, RecordedCommandState state, PlanarColorPipeline pipeline,
-        TextureSource transform, PlanarColorTextureBinding[] textures, ulong table, ulong vertex,
-        int vertexBytes, int capacity, nint color, nuint renderTargetView, nint target)
+    private static bool RecordPlanarColorBindings(
+        nint self,
+        RecordedCommandState state,
+        PlanarColorPipeline pipeline,
+        TextureSource transform,
+        PlanarColorTextureBinding[] textures,
+        ulong table,
+        ulong vertex,
+        int vertexBytes,
+        int capacity,
+        nint color,
+        nuint renderTargetView,
+        nint target)
     {
         nint upload = 0;
         nint heap = 0;
@@ -108,23 +182,35 @@ public static unsafe partial class ConsoleGraphicsDevice
             var heapDescription = new DescriptorHeapDescription { Kind = 0, Count = 4, Flags = 1 };
             var heapId = DescriptorHeapId;
             var hostDevice = (nint)_host;
+
             var resultCode =
-                ((delegate* unmanaged[Stdcall]<nint, DescriptorHeapDescription*, Guid*, nint*, int>)Slot(hostDevice,
-                    14))
-                (hostDevice, &heapDescription, &heapId, &heap);
+                ((delegate* unmanaged[Stdcall]<nint, DescriptorHeapDescription*, Guid*, nint*, int>)Slot(
+                    value: hostDevice,
+                    index: 14))(
+                    hostDevice,
+                    &heapDescription,
+                    &heapId,
+                    &heap);
 
             if (resultCode < 0 || heap == 0)
             {
-                return RejectPlanarColorDraw($"shader-visible descriptor heap HRESULT=0x{resultCode:X8}");
+                return RejectPlanarColorDraw(reason: $"shader-visible descriptor heap HRESULT=0x{resultCode:X8}");
             }
 
-            WritePlanarColorViews(heap, textures, pipeline.SrgbTexture);
+            WritePlanarColorViews(
+                heap: heap,
+                textures: textures,
+                srgbTexture: pipeline.SrgbTexture);
 
-            resultCode = CreateHostResource(HostBufferDescription((ulong)capacity), 2, GenericRead, &upload);
+            resultCode = CreateHostResource(
+                description: HostBufferDescription(bytes: (ulong)capacity),
+                heapKind: 2,
+                state: GenericRead,
+                output: &upload);
 
             if (resultCode < 0 || upload == 0)
             {
-                return RejectPlanarColorDraw($"vertex and constant upload HRESULT=0x{resultCode:X8}");
+                return RejectPlanarColorDraw(reason: $"vertex and constant upload HRESULT=0x{resultCode:X8}");
             }
 
             var gpuAddress = ((ID3D12Resource*)upload)->GetGPUVirtualAddress();
@@ -132,17 +218,26 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (gpuAddress == 0 || (gpuAddress & 255UL) != 0 || descriptors.ptr == 0)
             {
-                return RejectPlanarColorDraw("invalid host upload or descriptor address");
+                return RejectPlanarColorDraw(reason: "invalid host upload or descriptor address");
             }
 
-            var deferred = new PlanarColorDrawUpload(transform, textures, table, vertex, vertexBytes, capacity,
-                upload, target, ((ResourceObject*)target)->Generation, pipeline.SrgbTexture);
+            var deferred = new PlanarColorDrawUpload(
+                transform: transform,
+                textures: textures,
+                table: table,
+                vertex: vertex,
+                vertexBytes: vertexBytes,
+                capacity: capacity,
+                host: upload,
+                target: target,
+                targetGeneration: ((ResourceObject*)target)->Generation,
+                srgbTexture: pipeline.SrgbTexture);
 
-            state.HostViews.Add(upload);
+            state.HostViews.Add(item: upload);
 
             upload = 0;
 
-            state.HostViews.Add(heap);
+            state.HostViews.Add(item: heap);
 
             var nativeHeap = heap;
 
@@ -150,21 +245,45 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             state.UploadBytes += (ulong)capacity;
 
-            SealMemoryBoundary(self, state, null, null, planarColor: new PlanarColorDrawBoundary(deferred, false));
+            SealMemoryBoundary(
+                self: self,
+                state: state,
+                write: null,
+                wait: null,
+                planarColor: new PlanarColorDrawBoundary(
+                    Upload: deferred,
+                    Complete: false));
 
-            RecordPlanarColorCommands(self, pipeline, textures, nativeHeap, gpuAddress, descriptors,
-                (uint)vertexBytes, color, renderTargetView);
+            RecordPlanarColorCommands(
+                self: self,
+                pipeline: pipeline,
+                textures: textures,
+                heap: nativeHeap,
+                gpuAddress: gpuAddress,
+                descriptors: descriptors,
+                vertexBytes: (uint)vertexBytes,
+                color: color,
+                renderTargetView: renderTargetView);
 
-            SealMemoryBoundary(self, state, null, null, planarColor: new PlanarColorDrawBoundary(deferred, true));
+            SealMemoryBoundary(
+                self: self,
+                state: state,
+                write: null,
+                wait: null,
+                planarColor: new PlanarColorDrawBoundary(
+                    Upload: deferred,
+                    Complete: true));
 
             if (pipeline.SrgbTexture)
             {
                 TraceGraphicsSuccess(
+                    message:
                     $"[graphics] srgb-texture-strip RECORDED: vertices={vertexBytes / 24}; textures=1; depthInactive=True; awaiting submission.");
             }
             else
             {
                 TraceGraphicsSuccess(
+                    message:
                     $"[graphics] planar-color RECORDED: vertices={vertexBytes / 24}; planes=3; lookupView={textures.Length == 4}; awaiting submission.");
             }
 
@@ -174,24 +293,32 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (upload != 0)
             {
-                _ = HostRelease(upload);
+                _ = HostRelease(value: upload);
             }
 
             if (heap != 0)
             {
-                _ = HostRelease(heap);
+                _ = HostRelease(value: heap);
             }
         }
     }
 
-    private static void RecordPlanarColorCommands(nint self, PlanarColorPipeline pipeline,
-        PlanarColorTextureBinding[] textures, nint heap, ulong gpuAddress,
-        D3D12_GPU_DESCRIPTOR_HANDLE descriptors, uint vertexBytes, nint color, nuint renderTargetView)
+    private static void RecordPlanarColorCommands(
+        nint self,
+        PlanarColorPipeline pipeline,
+        PlanarColorTextureBinding[] textures,
+        nint heap,
+        ulong gpuAddress,
+        D3D12_GPU_DESCRIPTOR_HANDLE descriptors,
+        uint vertexBytes,
+        nint color,
+        nuint renderTargetView)
     {
-        var list = Host(self);
+        var list = Host(value: self);
         var commands = (ID3D12GraphicsCommandList*)list;
         var nativeHeap = (ID3D12DescriptorHeap*)heap;
         var colorView = new D3D12_CPU_DESCRIPTOR_HANDLE { ptr = renderTargetView };
+
         var vertexView = new D3D12_VERTEX_BUFFER_VIEW
         {
             BufferLocation = gpuAddress + PlanarColorVertexOffset,
@@ -199,27 +326,78 @@ public static unsafe partial class ConsoleGraphicsDevice
             StrideInBytes = 24
         };
 
-        TransitionHostResource(list, color, 0, 4);
+        TransitionHostResource(
+            list: list,
+            resource: color,
+            before: 0,
+            after: 4);
 
-        TransitionPlanarColorTextures(list, textures, 0, 0x80);
+        TransitionPlanarColorTextures(
+            list: list,
+            textures: textures,
+            before: 0,
+            after: 0x80);
 
-        commands->SetDescriptorHeaps(1, &nativeHeap);
-        commands->SetPipelineState((ID3D12PipelineState*)pipeline.Pipeline);
-        commands->SetGraphicsRootSignature((ID3D12RootSignature*)pipeline.Root);
-        commands->SetGraphicsRootConstantBufferView(0, gpuAddress);
-        commands->SetGraphicsRootConstantBufferView(1, gpuAddress + 256);
-        commands->SetGraphicsRootConstantBufferView(2, gpuAddress + 512);
-        commands->SetGraphicsRootDescriptorTable(3, descriptors);
-        commands->IASetVertexBuffers(0, 1, &vertexView);
-        commands->OMSetRenderTargets(1, &colorView, false, null);
+        commands->SetDescriptorHeaps(
+            NumDescriptorHeaps: 1,
+            ppDescriptorHeaps: &nativeHeap);
 
-        RecordHostGpuCommand(self, "planar-color triangle-strip DrawInstanced");
+        commands->SetPipelineState(pPipelineState: (ID3D12PipelineState*)pipeline.Pipeline);
+        commands->SetGraphicsRootSignature(pRootSignature: (ID3D12RootSignature*)pipeline.Root);
 
-        commands->DrawInstanced(vertexBytes / 24, 1, 0, 0);
-        commands->OMSetRenderTargets(0, null, false, null);
+        commands->SetGraphicsRootConstantBufferView(
+            RootParameterIndex: 0,
+            BufferLocation: gpuAddress);
 
-        TransitionPlanarColorTextures(list, textures, 0x80, 0);
+        commands->SetGraphicsRootConstantBufferView(
+            RootParameterIndex: 1,
+            BufferLocation: gpuAddress + 256);
 
-        TransitionHostResource(list, color, 4, 0);
+        commands->SetGraphicsRootConstantBufferView(
+            RootParameterIndex: 2,
+            BufferLocation: gpuAddress + 512);
+
+        commands->SetGraphicsRootDescriptorTable(
+            RootParameterIndex: 3,
+            BaseDescriptor: descriptors);
+
+        commands->IASetVertexBuffers(
+            StartSlot: 0,
+            NumViews: 1,
+            pViews: &vertexView);
+
+        commands->OMSetRenderTargets(
+            NumRenderTargetDescriptors: 1,
+            pRenderTargetDescriptors: &colorView,
+            RTsSingleHandleToDescriptorRange: false,
+            pDepthStencilDescriptor: null);
+
+        RecordHostGpuCommand(
+            self: self,
+            operation: "planar-color triangle-strip DrawInstanced");
+
+        commands->DrawInstanced(
+            VertexCountPerInstance: vertexBytes / 24,
+            InstanceCount: 1,
+            StartVertexLocation: 0,
+            StartInstanceLocation: 0);
+
+        commands->OMSetRenderTargets(
+            NumRenderTargetDescriptors: 0,
+            pRenderTargetDescriptors: null,
+            RTsSingleHandleToDescriptorRange: false,
+            pDepthStencilDescriptor: null);
+
+        TransitionPlanarColorTextures(
+            list: list,
+            textures: textures,
+            before: 0x80,
+            after: 0);
+
+        TransitionHostResource(
+            list: list,
+            resource: color,
+            before: 4,
+            after: 0);
     }
 }

@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file ShaderPrecompileCommand.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Cli\Commands\ShaderPrecompileCommand.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
@@ -12,48 +18,72 @@ namespace IraRationis.Cli.Commands;
 internal static class ShaderPrecompileCommand
 {
     private const int MaximumFiles = 100000;
+
     private const int MaximumArchiveBytes = 512 * 1024 * 1024;
+
     private const long MaximumDecodedBytes = 8L << 30;
+
     private const int MaximumRecords = 65536;
 
-    private static int Priority(string identity)
+    private static int Priority(
+        string identity)
     {
-        return NativeBlockProgramCompiler.IsSupportedContainer(identity)
-               || identity == Bc7BlockEncoderCompiler.ContainerHash ||
-               identity == CapturedBlockEncoderCompiler.ContainerHash ||
-               RegionSampleCompiler.IsSupportedContainer(identity)
-            ? 0
-            : 1;
+        return NativeBlockProgramCompiler.IsSupportedContainer(hash: identity)
+            || identity == Bc7BlockEncoderCompiler.ContainerHash
+            || identity == CapturedBlockEncoderCompiler.ContainerHash
+            || RegionSampleCompiler.IsSupportedContainer(identity: identity)
+                ? 0
+                : 1;
     }
 
-    internal static int Execute(string[] args, TextWriter output)
+    internal static int Execute(
+        string[] args,
+        TextWriter output)
     {
         if (args.Length != 3)
         {
-            output.WriteLine("Usage: irx shader-precompile <archive-or-directory> <cache-root> <report.tsv>");
+            output.WriteLine(value: "Usage: irx shader-precompile <archive-or-directory> <cache-root> <report.tsv>");
 
             return 2;
         }
 
-        var input = Path.GetFullPath(args[0]);
-        var cache = Path.GetFullPath(args[1]);
-        var reportPath = Path.GetFullPath(args[2]);
+        var input = Path.GetFullPath(path: args[0]);
+        var cache = Path.GetFullPath(path: args[1]);
+        var reportPath = Path.GetFullPath(path: args[2]);
 
-        if (string.Equals(input, reportPath, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(
+                a: input,
+                b: reportPath,
+                comparisonType: StringComparison.OrdinalIgnoreCase))
         {
-            throw new ArgumentException("Corpus input and report must be distinct.");
+            throw new ArgumentException(message: "Corpus input and report must be distinct.");
         }
 
-        Environment.SetEnvironmentVariable("IRX_HOST_SHADER_DISK_CACHE", "1");
-        Environment.SetEnvironmentVariable("IRX_SHADER_WORK_CACHE_ROOT", cache);
-        Environment.SetEnvironmentVariable("IRX_HOST_SHADER_CACHE_DIR", Path.Combine(cache, "host-shaders-v1"));
-        Directory.CreateDirectory(cache);
-        Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
-        var report = TextWriter.Synchronized(output);
-        using var manifest = new StreamWriter(reportPath, false);
-        manifest.WriteLine("containerSha256\tstatus\tsource");
+        Environment.SetEnvironmentVariable(
+            variable: "IRX_HOST_SHADER_DISK_CACHE",
+            value: "1");
+
+        Environment.SetEnvironmentVariable(
+            variable: "IRX_SHADER_WORK_CACHE_ROOT",
+            value: cache);
+
+        Environment.SetEnvironmentVariable(
+            variable: "IRX_HOST_SHADER_CACHE_DIR",
+            value: Path.Combine(
+                path1: cache,
+                path2: "host-shaders-v1"));
+
+        Directory.CreateDirectory(path: cache);
+        Directory.CreateDirectory(path: Path.GetDirectoryName(path: reportPath)!);
+        var report = TextWriter.Synchronized(writer: output);
+
+        using var manifest = new StreamWriter(
+            path: reportPath,
+            append: false);
+
+        manifest.WriteLine(value: "containerSha256\tstatus\tsource");
         var gate = new Lock();
-        var seen = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+        var seen = new ConcurrentDictionary<string, byte>(comparer: StringComparer.Ordinal);
         var prepared = 0;
         var refused = 0;
         var duplicates = 0;
@@ -61,33 +91,46 @@ internal static class ShaderPrecompileCommand
         var processed = 0;
         var unique = 0;
         using var cancellation = new CancellationTokenSource();
+
         ConsoleCancelEventHandler handler = (_, eventArgs) =>
         {
             eventArgs.Cancel = true;
             cancellation.Cancel();
         };
+
         Console.CancelKeyPress += handler;
+
         var options = new ParallelOptions
         {
             MaxDegreeOfParallelism = GraphicsDevice.ShaderCompilerWorkers,
             CancellationToken = cancellation.Token
         };
+
         report.WriteLine(
+            value:
             $"[shader-precompile] workers={options.MaxDegreeOfParallelism}; bytecode readiness only, not guest equivalence or PSO validation.");
 
-        void Record(string identity, string status, string source)
+        void Record(
+            string identity,
+            string status,
+            string source)
         {
-            var complete = Interlocked.Increment(ref processed);
+            var complete = Interlocked.Increment(location: ref processed);
 
             if ((complete & 127) == 0 || status == "bytecode-ready")
             {
-                ShaderWork.BatchProgress("Corpus", complete, 0, Volatile.Read(ref prepared));
+                ShaderWork.BatchProgress(
+                    batch: "Corpus",
+                    done: complete,
+                    total: 0,
+                    ready: Volatile.Read(location: ref prepared));
             }
 
             lock (gate)
             {
                 manifest.WriteLine(
-                    $"{identity}\t{status}\t{source.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ')}");
+                    value:
+                    $"{identity}\t{status}\t{source.Replace(oldChar: '\t', newChar: ' ').Replace(oldChar: '\r', newChar: ' ').Replace(oldChar: '\n', newChar: ' ')}");
 
                 // Only new unique containers are recorded; periodic flush avoids per-item fsync.
                 if ((complete & 255) == 0 || status == "bytecode-ready")
@@ -97,72 +140,102 @@ internal static class ShaderPrecompileCommand
             }
         }
 
-        void Process(string source, byte[]? bytes)
+        void Process(
+            string source,
+            byte[]? bytes)
         {
             options.CancellationToken.ThrowIfCancellationRequested();
 
-            if (bytes is null || !bytes.AsSpan().StartsWith("DXBC"u8))
+            if (bytes is null
+                || !bytes
+                    .AsSpan()
+                    .StartsWith(value: "DXBC"u8))
             {
-                Interlocked.Increment(ref failures);
-                Record("-", "unrecognized-or-unpack-failed", source);
+                Interlocked.Increment(location: ref failures);
+
+                Record(
+                    identity: "-",
+                    status: "unrecognized-or-unpack-failed",
+                    source: source);
 
                 return;
             }
 
-            var identity = Convert.ToHexString(SHA256.HashData(bytes));
+            var identity = Convert.ToHexString(inArray: SHA256.HashData(source: bytes));
 
-            if (!seen.TryAdd(identity, 0))
+            if (!seen.TryAdd(
+                    key: identity,
+                    value: 0))
             {
-                Interlocked.Increment(ref duplicates);
+                Interlocked.Increment(location: ref duplicates);
 
                 return;
             }
 
-            if (Interlocked.Increment(ref unique) > MaximumFiles)
+            if (Interlocked.Increment(location: ref unique) > MaximumFiles)
             {
-                throw new InvalidDataException("Corpus container count exceeds budget.");
+                throw new InvalidDataException(message: "Corpus container count exceeds budget.");
             }
 
             try
             {
-                var status = GraphicsDevice.PrepareCorpusShader(identity, bytes, report);
+                var status = GraphicsDevice.PrepareCorpusShader(
+                    identity: identity,
+                    bytes: bytes,
+                    report: report);
 
                 if (status == "bytecode-ready")
                 {
-                    Interlocked.Increment(ref prepared);
+                    Interlocked.Increment(location: ref prepared);
                 }
                 else if (status == "no-admitted-stage-translator")
                 {
-                    Interlocked.Increment(ref refused);
+                    Interlocked.Increment(location: ref refused);
                 }
                 else
                 {
-                    Interlocked.Increment(ref failures);
+                    Interlocked.Increment(location: ref failures);
                 }
 
-                Record(identity, status, source);
+                Record(
+                    identity: identity,
+                    status: status,
+                    source: source);
             }
-            catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or IOException
-                                                  or ArgumentException or OverflowException)
+            catch (Exception exception) when (exception is InvalidDataException
+                                                  or NotSupportedException
+                                                  or IOException
+                                                  or ArgumentException
+                                                  or OverflowException)
             {
-                Interlocked.Increment(ref failures);
-                Record(identity, "failed", source);
-                report.WriteLine($"[shader-precompile] {identity}: {exception.Message}");
+                Interlocked.Increment(location: ref failures);
+
+                Record(
+                    identity: identity,
+                    status: "failed",
+                    source: source);
+
+                report.WriteLine(value: $"[shader-precompile] {identity}: {exception.Message}");
             }
         }
 
-        void ProcessFile(string file)
+        void ProcessFile(
+            string file)
         {
-            if (new FileInfo(file).Length > MaximumArchiveBytes)
+            if (new FileInfo(fileName: file).Length > MaximumArchiveBytes)
             {
-                throw new InvalidDataException($"Input exceeds archive budget: {file}");
+                throw new InvalidDataException(message: $"Input exceeds archive budget: {file}");
             }
 
-            var data = File.ReadAllBytes(file);
+            var data = File.ReadAllBytes(path: file);
 
-            if (data.AsSpan().StartsWith("DXBC"u8))
+            if (data
+                .AsSpan()
+                .StartsWith(value: "DXBC"u8))
             {
-                Process(file, data);
+                Process(
+                    source: file,
+                    bytes: data);
 
                 return;
             }
@@ -170,83 +243,130 @@ internal static class ShaderPrecompileCommand
             var records = new List<Sgd5Record>();
             long unpacked = 0;
 
-            foreach (var record in Sgd5.Records(data))
+            foreach (var record in Sgd5.Records(file: data))
             {
                 options.CancellationToken.ThrowIfCancellationRequested();
                 unpacked += record.UnpackedSize;
 
                 if (records.Count == MaximumRecords || unpacked > MaximumDecodedBytes)
                 {
-                    throw new InvalidDataException("Shader archive record/decompression budget exceeded.");
+                    throw new InvalidDataException(message: "Shader archive record/decompression budget exceeded.");
                 }
 
-                records.Add(record);
+                records.Add(item: record);
             }
 
             if (records.Count == 0)
             {
-                Interlocked.Increment(ref failures);
-                Record("-", "no-sgd5-records", file);
+                Interlocked.Increment(location: ref failures);
+
+                Record(
+                    identity: "-",
+                    status: "no-sgd5-records",
+                    source: file);
             }
 
-            Parallel.ForEach(records, options, record => Process(file, record.Unpack()));
+            Parallel.ForEach(
+                source: records,
+                parallelOptions: options,
+                body: record => Process(
+                    source: file,
+                    bytes: record.Unpack()));
         }
 
         try
         {
-            if (File.Exists(input))
+            if (File.Exists(path: input))
             {
-                ProcessFile(input);
+                ProcessFile(file: input);
             }
             else
             {
-                var files = Directory.EnumerateFiles(input, "*", new EnumerationOptions
-                    {
-                        RecurseSubdirectories = true,
-                        AttributesToSkip = FileAttributes.ReparsePoint,
-                        IgnoreInaccessible = false
-                    }).Where(static file =>
-                        Path.GetExtension(file).ToLowerInvariant() is ".cdxil" or ".dxbc" or ".dxil" or ".sgd"
-                            or ".sgd5")
-                    .Take(MaximumFiles + 1).Order(StringComparer.Ordinal).ToArray();
+                var files = Directory
+                    .EnumerateFiles(
+                        path: input,
+                        searchPattern: "*",
+                        enumerationOptions: new EnumerationOptions
+                        {
+                            RecurseSubdirectories = true,
+                            AttributesToSkip = FileAttributes.ReparsePoint,
+                            IgnoreInaccessible = false
+                        })
+                    .Where(
+                        predicate: static file =>
+                            Path
+                                    .GetExtension(path: file)
+                                    .ToLowerInvariant() is ".cdxil"
+                                or ".dxbc"
+                                or ".dxil"
+                                or ".sgd"
+                                or ".sgd5")
+                    .Take(count: MaximumFiles + 1)
+                    .Order(comparer: StringComparer.Ordinal)
+                    .ToArray();
 
                 if (files.Length == 0 || files.Length > MaximumFiles)
                 {
-                    throw new InvalidDataException("Invalid corpus file count.");
+                    throw new InvalidDataException(message: "Invalid corpus file count.");
                 }
 
                 // Archive processing owns its own parallelism; do not nest worker pools.
-                var direct = files.Where(static file =>
-                    Path.GetExtension(file).ToLowerInvariant() is ".cdxil" or ".dxbc" or ".dxil");
+                var direct = files.Where(
+                    predicate: static file =>
+                        Path
+                            .GetExtension(path: file)
+                            .ToLowerInvariant() is ".cdxil" or ".dxbc" or ".dxil");
+
                 // Names are scheduling hints only; content digests always determine identity.
-                var prioritized = direct.OrderBy(static file => Priority(Path.GetFileNameWithoutExtension(file)))
-                    .ThenBy(static file => file, StringComparer.Ordinal);
-                Parallel.ForEach(prioritized, options, file =>
-                {
-                    if (new FileInfo(file).Length > 16 * 1024 * 1024)
+                var prioritized = direct
+                    .OrderBy(
+                        keySelector: static file => Priority(identity: Path.GetFileNameWithoutExtension(path: file)))
+                    .ThenBy(
+                        keySelector: static file => file,
+                        comparer: StringComparer.Ordinal);
+
+                Parallel.ForEach(
+                    source: prioritized,
+                    parallelOptions: options,
+                    body: file =>
                     {
-                        throw new InvalidDataException($"Container exceeds size budget: {file}");
-                    }
+                        if (new FileInfo(fileName: file).Length > 16 * 1024 * 1024)
+                        {
+                            throw new InvalidDataException(message: $"Container exceeds size budget: {file}");
+                        }
 
-                    Process(file, File.ReadAllBytes(file));
-                });
+                        Process(
+                            source: file,
+                            bytes: File.ReadAllBytes(path: file));
+                    });
 
-                foreach (var file in files.Where(static file =>
-                             Path.GetExtension(file).ToLowerInvariant() is ".sgd" or ".sgd5"))
+                foreach (var file in files.Where(
+                             predicate: static file =>
+                                 Path
+                                     .GetExtension(path: file)
+                                     .ToLowerInvariant() is ".sgd" or ".sgd5"))
                 {
-                    ProcessFile(file);
+                    ProcessFile(file: file);
                 }
             }
 
-            ShaderWork.BatchProgress("Corpus complete", processed, processed, prepared);
+            ShaderWork.BatchProgress(
+                batch: "Corpus complete",
+                done: processed,
+                total: processed,
+                ready: prepared);
+
             report.WriteLine(
+                value:
                 $"[shader-precompile] unique={unique}; duplicate={duplicates}; bytecode-ready={prepared}; no-admitted-translator={refused}; failed={failures}; GPU-executed=not-measured");
 
-            return failures == 0 && prepared > 0 ? 0 : 1;
+            return failures == 0 && prepared > 0
+                ? 0
+                : 1;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            report.WriteLine("Cancelled: persisted artifacts remain available for resume.");
+            report.WriteLine(value: "Cancelled: persisted artifacts remain available for resume.");
 
             return 130;
         }

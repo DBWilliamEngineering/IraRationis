@@ -1,3 +1,11 @@
+// /*
+//  * @file PhysicalGpuWriteHistory.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Resources\PhysicalGpuWriteHistory.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file PhysicalGpuWriteHistory.cs
  * @description Indexes reserved physical byte ranges by section identity.
@@ -11,33 +19,45 @@ using Run = (ulong SectionId, ulong ByteOffset, ulong ByteLength);
 
 namespace IraRationis.Graphics.Resources;
 
-internal sealed class PhysicalGpuWriteHistory(int capacity)
+internal sealed class PhysicalGpuWriteHistory(
+    int capacity)
 {
     private readonly Dictionary<ulong, GpuWriteRangeHistory> _sections = new();
+
     private int _intervals;
 
-    internal bool TryAdd(ulong section, ulong offset, ulong bytes)
+    internal bool TryAdd(
+        ulong section,
+        ulong offset,
+        ulong bytes)
     {
         if (section == 0 || offset == ulong.MaxValue || bytes == 0 || bytes > ulong.MaxValue - offset - 1)
         {
             return false;
         }
 
-        if (!_sections.TryGetValue(section, out var history))
+        if (!_sections.TryGetValue(
+                key: section,
+                value: out var history))
         {
             if (_sections.Count >= capacity)
             {
                 return false;
             }
 
-            history = new GpuWriteRangeHistory(capacity);
-            _sections.Add(section, history);
+            history = new GpuWriteRangeHistory(capacity: capacity);
+
+            _sections.Add(
+                key: section,
+                value: history);
         }
 
         var before = history.Count;
 
         // The interval index reserves zero as an invalid address. Physical offsets start at zero.
-        if (!history.TryAdd(offset + 1, bytes))
+        if (!history.TryAdd(
+                start: offset + 1,
+                bytes: bytes))
         {
             return false;
         }
@@ -47,13 +67,19 @@ internal sealed class PhysicalGpuWriteHistory(int capacity)
         return _intervals <= capacity;
     }
 
-    internal bool HasOverlap(ImmutableArray<Run> runs)
+    internal bool HasOverlap(
+        ImmutableArray<Run> runs)
     {
         foreach (var run in runs)
         {
-            if (run.ByteOffset == ulong.MaxValue || run.ByteLength > ulong.MaxValue - run.ByteOffset - 1 ||
-                (_sections.TryGetValue(run.SectionId, out var history) &&
-                 history.Overlaps(run.ByteOffset + 1, run.ByteLength)))
+            if (run.ByteOffset == ulong.MaxValue
+                || run.ByteLength > ulong.MaxValue - run.ByteOffset - 1
+                || (_sections.TryGetValue(
+                        key: run.SectionId,
+                        value: out var history)
+                    && history.Overlaps(
+                        start: run.ByteOffset + 1,
+                        bytes: run.ByteLength)))
             {
                 return true;
             }

@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file IndexedInput.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Drawing\IndexedInput.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
@@ -11,8 +17,13 @@ public static partial class ConsoleGraphicsDevice
 {
     private const int MaximumIndexedUpload = 8 * 1024 * 1024;
 
-    private static bool TryPlanIndexedUpload(RecordedBufferView vertex, RecordedBufferView index,
-        uint count, uint first, int baseVertex, [NotNullWhen(true)] out IndexedUploadPlan? plan)
+    private static bool TryPlanIndexedUpload(
+        RecordedBufferView vertex,
+        RecordedBufferView index,
+        uint count,
+        uint first,
+        int baseVertex,
+        [NotNullWhen(returnValue: true)] out IndexedUploadPlan? plan)
     {
         plan = null;
 
@@ -20,13 +31,18 @@ public static partial class ConsoleGraphicsDevice
         {
             57U => 2UL,
             42U => 4UL,
-            _ => 0UL
+            var _ => 0UL
         };
 
-        if (indexSize == 0 || count == 0 || vertex.FormatOrStride is 0 or > 256 ||
-            vertex.Size < vertex.FormatOrStride || vertex.Size > MaximumIndexedUpload ||
-            vertex.Address == 0 || index.Address == 0 || index.Address % indexSize != 0 ||
-            vertex.Address > ulong.MaxValue - vertex.Size)
+        if (indexSize == 0
+            || count == 0
+            || vertex.FormatOrStride is 0 or > 256
+            || vertex.Size < vertex.FormatOrStride
+            || vertex.Size > MaximumIndexedUpload
+            || vertex.Address == 0
+            || index.Address == 0
+            || index.Address % indexSize != 0
+            || vertex.Address > ulong.MaxValue - vertex.Size)
         {
             return false;
         }
@@ -34,8 +50,10 @@ public static partial class ConsoleGraphicsDevice
         var start = first * indexSize;
         var bytes = count * indexSize;
 
-        if (start > index.Size || bytes > index.Size - start ||
-            start > ulong.MaxValue - index.Address || bytes > ulong.MaxValue - (index.Address + start))
+        if (start > index.Size
+            || bytes > index.Size - start
+            || start > ulong.MaxValue - index.Address
+            || bytes > ulong.MaxValue - (index.Address + start))
         {
             return false;
         }
@@ -48,21 +66,37 @@ public static partial class ConsoleGraphicsDevice
             return false;
         }
 
-        plan = new IndexedUploadPlan(index.Address + start, index.FormatOrStride, (int)vertex.Size,
-            vertex.FormatOrStride, (int)offset, (int)bytes, (int)capacity, baseVertex);
+        plan = new IndexedUploadPlan(
+            IndexAddress: index.Address + start,
+            IndexFormat: index.FormatOrStride,
+            VertexBytes: (int)vertex.Size,
+            VertexStride: vertex.FormatOrStride,
+            IndexOffset: (int)offset,
+            IndexBytes: (int)bytes,
+            Capacity: (int)capacity,
+            BaseVertex: baseVertex);
 
         return true;
     }
 
-    private static bool ValidateIndices(IndexedUploadPlan plan, ReadOnlySpan<byte> indices)
+    private static bool ValidateIndices(
+        IndexedUploadPlan plan,
+        ReadOnlySpan<byte> indices)
     {
-        return TryGetVertexRange(plan, indices, out _, out _);
+        return TryGetVertexRange(
+            plan: plan,
+            indices: indices,
+            byteOffset: out var _,
+            byteCount: out var _);
     }
 
     // Preserve the original vertex-buffer origin and base-vertex arithmetic.
     // The range is relative to the original vertex view, not the selected indices.
-    private static bool TryGetVertexRange(IndexedUploadPlan plan, ReadOnlySpan<byte> indices,
-        out int byteOffset, out int byteCount)
+    private static bool TryGetVertexRange(
+        IndexedUploadPlan plan,
+        ReadOnlySpan<byte> indices,
+        out int byteOffset,
+        out int byteCount)
     {
         byteOffset = 0;
 
@@ -72,11 +106,15 @@ public static partial class ConsoleGraphicsDevice
         {
             57U => 2,
             42U => 4,
-            _ => 0
+            var _ => 0
         };
 
-        if (size == 0 || plan.VertexStride == 0 || plan.VertexBytes <= 0 || indices.IsEmpty ||
-            indices.Length != plan.IndexBytes || indices.Length % size != 0)
+        if (size == 0
+            || plan.VertexStride == 0
+            || plan.VertexBytes <= 0
+            || indices.IsEmpty
+            || indices.Length != plan.IndexBytes
+            || indices.Length % size != 0)
         {
             return false;
         }
@@ -88,8 +126,9 @@ public static partial class ConsoleGraphicsDevice
         for (var offset = 0; offset < indices.Length; offset += size)
         {
             var raw = size == 2
-                ? BinaryPrimitives.ReadUInt16LittleEndian(indices[offset..])
-                : BinaryPrimitives.ReadUInt32LittleEndian(indices[offset..]);
+                ? BinaryPrimitives.ReadUInt16LittleEndian(source: indices[offset..])
+                : BinaryPrimitives.ReadUInt32LittleEndian(source: indices[offset..]);
+
             var effective = raw + plan.BaseVertex;
 
             if (effective < 0 || effective >= vertexCount)
@@ -97,9 +136,13 @@ public static partial class ConsoleGraphicsDevice
                 return false;
             }
 
-            minimum = Math.Min(minimum, effective);
+            minimum = Math.Min(
+                val1: minimum,
+                val2: effective);
 
-            maximum = Math.Max(maximum, effective);
+            maximum = Math.Max(
+                val1: maximum,
+                val2: effective);
         }
 
         byteOffset = checked((int)(minimum * plan.VertexStride));
@@ -114,38 +157,91 @@ public static partial class ConsoleGraphicsDevice
         var vertex = new RecordedBufferView { Address = 0x1000, Size = 96, FormatOrStride = 24 };
         var index = new RecordedBufferView { Address = 0x2000, Size = 16, FormatOrStride = 57 };
 
-        if (!TryPlanIndexedUpload(vertex, index, 3, 2, -1, out var plan) ||
-            plan.IndexAddress != 0x2004 || plan.IndexBytes != 6 || plan.IndexOffset != 352 ||
-            !ValidateIndices(plan, [1, 0, 2, 0, 4, 0]) ||
-            ValidateIndices(plan, [0, 0, 2, 0, 4, 0]) ||
-            ValidateIndices(plan, [1, 0, 2, 0, 5, 0]) ||
-            TryPlanIndexedUpload(vertex, index, 3, 7, 0, out _))
+        if (!TryPlanIndexedUpload(
+                vertex: vertex,
+                index: index,
+                count: 3,
+                first: 2,
+                baseVertex: -1,
+                plan: out var plan)
+            || plan.IndexAddress != 0x2004
+            || plan.IndexBytes != 6
+            || plan.IndexOffset != 352
+            || !ValidateIndices(
+                plan: plan,
+                indices: [1, 0, 2, 0, 4, 0])
+            || ValidateIndices(
+                plan: plan,
+                indices: [0, 0, 2, 0, 4, 0])
+            || ValidateIndices(
+                plan: plan,
+                indices: [1, 0, 2, 0, 5, 0])
+            || TryPlanIndexedUpload(
+                vertex: vertex,
+                index: index,
+                count: 3,
+                first: 7,
+                baseVertex: 0,
+                plan: out var _))
         {
-            throw new InvalidOperationException("R20 16-bit indexed staging regression failed.");
+            throw new InvalidOperationException(message: "R20 16-bit indexed staging regression failed.");
         }
 
         index.FormatOrStride = 42;
 
-        if (!TryPlanIndexedUpload(vertex, index, 3, 1, 0, out var wide) ||
-            wide.IndexAddress != 0x2004 || wide.IndexBytes != 12 ||
-            !ValidateIndices(wide, [0, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0]) ||
-            ValidateIndices(wide, [0, 0, 0, 0, 1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]))
+        if (!TryPlanIndexedUpload(
+                vertex: vertex,
+                index: index,
+                count: 3,
+                first: 1,
+                baseVertex: 0,
+                plan: out var wide)
+            || wide.IndexAddress != 0x2004
+            || wide.IndexBytes != 12
+            || !ValidateIndices(
+                plan: wide,
+                indices: [0, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0])
+            || ValidateIndices(
+                plan: wide,
+                indices: [0, 0, 0, 0, 1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]))
         {
-            throw new InvalidOperationException("R20 32-bit indexed staging regression failed.");
+            throw new InvalidOperationException(message: "R20 32-bit indexed staging regression failed.");
         }
 
-        var narrow = new IndexedUploadPlan(0x2000, 57, 1024, 16, 1280, 6, 1286, -1);
+        var narrow = new IndexedUploadPlan(
+            IndexAddress: 0x2000,
+            IndexFormat: 57,
+            VertexBytes: 1024,
+            VertexStride: 16,
+            IndexOffset: 1280,
+            IndexBytes: 6,
+            Capacity: 1286,
+            BaseVertex: -1);
 
-        if (!TryGetVertexRange(narrow, [3, 0, 5, 0, 4, 0], out var offset, out var count) ||
-            offset != 32 || count != 48 ||
-            TryGetVertexRange(narrow, [0, 0, 5, 0, 4, 0], out _, out _) ||
-            !TryGetVertexRange(wide, [1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0], out offset, out count) ||
-            offset != 24 || count != 48)
+        if (!TryGetVertexRange(
+                plan: narrow,
+                indices: [3, 0, 5, 0, 4, 0],
+                byteOffset: out var offset,
+                byteCount: out var count)
+            || offset != 32
+            || count != 48
+            || TryGetVertexRange(
+                plan: narrow,
+                indices: [0, 0, 5, 0, 4, 0],
+                byteOffset: out var _,
+                byteCount: out var _)
+            || !TryGetVertexRange(
+                plan: wide,
+                indices: [1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0],
+                byteOffset: out offset,
+                byteCount: out count)
+            || offset != 24
+            || count != 48)
         {
-            throw new InvalidOperationException("R26 referenced vertex range regression failed.");
+            throw new InvalidOperationException(message: "R26 referenced vertex range regression failed.");
         }
 
         Console.Error.WriteLine(
-            "[graphics-probe] R20/R26 indexed staging bounds, range and base-vertex tests passed (CPU only).");
+            value: "[graphics-probe] R20/R26 indexed staging bounds, range and base-vertex tests passed (CPU only).");
     }
 }

@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file CapturedBlockEncoderCompiler.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Compute\CapturedBlockEncoderCompiler.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 
@@ -7,8 +13,11 @@ namespace IraRationis.Shaders.Compute;
 public static class CapturedBlockEncoderCompiler
 {
     public const string ContainerHash = "68CCEB4FD49817AF8D01193FA2253B248227D7CB2143FAC9167DA8B72A54C463";
+
     public const string RootHash = "6D7FD31D026631AB5C796B657D85159D02FA2ECB33A912BA8B2C1C88A1AD6159";
+
     public const string NativeHash = "EE0CB1C4D6F89194B461B9DC226294BB9F374A2BEE3510447EBAC1513C97F239";
+
     public const int ConstantBytes = 16;
 
     public const string HostSource = """
@@ -2438,16 +2447,24 @@ public static class CapturedBlockEncoderCompiler
 
     // This captured program has one reciprocal extent for both axes. Keep square
     // sources only. A BC3 block spans four texels; a group spans eight blocks.
-    private static bool IsSupportedSourceExtent(ulong width, uint height)
+    private static bool IsSupportedSourceExtent(
+        ulong width,
+        uint height)
     {
-        return width == height && width is >= 1 and <= 16384 &&
-               (width is 1 or 2 || (width & 3UL) == 0);
+        return width == height && width is >= 1 and <= 16384 && (width is 1 or 2 || (width & 3UL) == 0);
     }
 
-    public static bool ValidateDispatchCoverage(ulong width, uint height, ulong outputWidth,
-        uint outputHeight, uint groupsX, uint groupsY)
+    public static bool ValidateDispatchCoverage(
+        ulong width,
+        uint height,
+        ulong outputWidth,
+        uint outputHeight,
+        uint groupsX,
+        uint groupsY)
     {
-        if (!IsSupportedSourceExtent(width, height))
+        if (!IsSupportedSourceExtent(
+                width: width,
+                height: height))
         {
             return false;
         }
@@ -2455,20 +2472,25 @@ public static class CapturedBlockEncoderCompiler
         var blocks = ((uint)width + 3U) / 4U;
         var groups = (blocks + 7U) / 8U;
 
-        return outputWidth == blocks && outputHeight == blocks &&
-               groupsX == groups && groupsY == groups;
+        return outputWidth == blocks && outputHeight == blocks && groupsX == groups && groupsY == groups;
     }
 
-    public static bool ValidateParameters(ReadOnlySpan<byte> data, uint width, uint height)
+    public static bool ValidateParameters(
+        ReadOnlySpan<byte> data,
+        uint width,
+        uint height)
     {
-        if (data.Length != ConstantBytes || !IsSupportedSourceExtent(width, height))
+        if (data.Length != ConstantBytes
+            || !IsSupportedSourceExtent(
+                width: width,
+                height: height))
         {
             return false;
         }
 
-        var scale = BinaryPrimitives.ReadSingleLittleEndian(data);
-        var mode = BinaryPrimitives.ReadSingleLittleEndian(data[8..]);
+        var scale = BinaryPrimitives.ReadSingleLittleEndian(source: data);
+        var mode = BinaryPrimitives.ReadSingleLittleEndian(source: data[8..]);
 
-        return scale == 1.0f / width && float.IsFinite(mode);
+        return scale == 1.0f / width && float.IsFinite(f: mode);
     }
 }

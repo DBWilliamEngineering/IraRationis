@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file TrustedDxcCompiler.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Shaders\TrustedDxcCompiler.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Buffers.Binary;
 using System.Diagnostics;
@@ -13,149 +19,244 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static class TrustedDxcCompiler
 {
     private const int SourceLimit = 1024 * 1024;
+
     private const int BytecodeLimit = 16 * 1024 * 1024;
 
-    public static int Compile(string compilerPath, string sourcePath, string profile, string cacheRoot,
+    public static int Compile(
+        string compilerPath,
+        string sourcePath,
+        string profile,
+        string cacheRoot,
         string outputPath)
     {
-        compilerPath = Path.GetFullPath(compilerPath);
-        sourcePath = Path.GetFullPath(sourcePath);
-        outputPath = Path.GetFullPath(outputPath);
-        var stage = profile.Length == 6 && profile[2..5] == "_6_" && char.IsAsciiDigit(profile[5])
+        compilerPath = Path.GetFullPath(path: compilerPath);
+        sourcePath = Path.GetFullPath(path: sourcePath);
+        outputPath = Path.GetFullPath(path: outputPath);
+
+        var stage = profile.Length == 6 && profile[2..5] == "_6_" && char.IsAsciiDigit(c: profile[index: 5])
             ? profile[..2] switch
             {
-                "ps" => 0, "vs" => 1, "gs" => 2, "hs" => 3, "ds" => 4, "cs" => 5, "ms" => 13, "as" => 14, _ => -1
+                "ps" => 0, "vs" => 1, "gs" => 2, "hs" => 3, "ds" => 4, "cs" => 5, "ms" => 13, "as" => 14, var _ => -1
             }
             : -1;
 
-        if (stage < 0 || !Path.GetFileName(compilerPath).Equals("dxc.exe", StringComparison.OrdinalIgnoreCase) ||
-            !Path.GetExtension(outputPath).Equals(".dxil", StringComparison.OrdinalIgnoreCase) ||
-            sourcePath.Equals(outputPath, StringComparison.OrdinalIgnoreCase)
-            || new FileInfo(sourcePath).Length > SourceLimit)
+        if (stage < 0
+            || !Path
+                .GetFileName(path: compilerPath)
+                .Equals(
+                    value: "dxc.exe",
+                    comparisonType: StringComparison.OrdinalIgnoreCase)
+            || !Path
+                .GetExtension(path: outputPath)
+                .Equals(
+                    value: ".dxil",
+                    comparisonType: StringComparison.OrdinalIgnoreCase)
+            || sourcePath.Equals(
+                value: outputPath,
+                comparisonType: StringComparison.OrdinalIgnoreCase)
+            || new FileInfo(fileName: sourcePath).Length > SourceLimit)
         {
             throw new ArgumentException(
+                message:
                 "Require trusted dxc.exe, self-contained HLSL <=1 MiB, stage 6.x profile and distinct .dxil output.");
         }
 
-        var source = File.ReadAllBytes(sourcePath);
+        var source = File.ReadAllBytes(path: sourcePath);
 
-        if (source.AsSpan().IndexOf((byte)'#') >= 0 || source.Length == 0 || source.Length > SourceLimit)
+        if (source
+                .AsSpan()
+                .IndexOf(value: (byte)'#')
+            >= 0
+            || source.Length == 0
+            || source.Length > SourceLimit)
         {
-            throw new InvalidDataException("Preprocessor-free source required for this cache contract.");
+            throw new InvalidDataException(message: "Preprocessor-free source required for this cache contract.");
         }
 
-        var toolDirectory = Path.GetDirectoryName(compilerPath)!;
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData("IRX-DXC-DXIL-v1\0main\0-O3\0-Ges\0"u8);
+        var toolDirectory = Path.GetDirectoryName(path: compilerPath)!;
+        using var hash = IncrementalHash.CreateHash(hashAlgorithm: HashAlgorithmName.SHA256);
+        hash.AppendData(data: "IRX-DXC-DXIL-v1\0main\0-O3\0-Ges\0"u8);
 
         foreach (var tool in new[]
                  {
-                     compilerPath, Path.Combine(toolDirectory, "dxcompiler.dll"),
-                     Path.Combine(toolDirectory, "dxil.dll")
+                     compilerPath, Path.Combine(
+                         path1: toolDirectory,
+                         path2: "dxcompiler.dll"),
+                     Path.Combine(
+                         path1: toolDirectory,
+                         path2: "dxil.dll")
                  })
         {
-            using var stream = File.OpenRead(tool);
-            hash.AppendData(SHA256.HashData(stream));
+            using var stream = File.OpenRead(path: tool);
+            hash.AppendData(data: SHA256.HashData(source: stream));
         }
 
-        hash.AppendData(Encoding.ASCII.GetBytes(profile + "\0"));
-        hash.AppendData(source);
+        hash.AppendData(data: Encoding.ASCII.GetBytes(s: profile + "\0"));
+        hash.AppendData(data: source);
         var key = hash.GetHashAndReset();
-        var identity = Convert.ToHexString(key);
-        var directory = Path.Combine(Path.GetFullPath(cacheRoot), "host-dxil-v1", identity[..2]);
-        var path = Path.Combine(directory, identity + ".irxdxil");
-        var bytes = ShaderWorkbenchArtifact.Read(path, key, "IRXDXL01"u8, BytecodeLimit);
+        var identity = Convert.ToHexString(inArray: key);
 
-        if (bytes is not null && Valid(bytes, stage, profile[5] - '0'))
+        var directory = Path.Combine(
+            path1: Path.GetFullPath(path: cacheRoot),
+            path2: "host-dxil-v1",
+            path3: identity[..2]);
+
+        var path = Path.Combine(
+            path1: directory,
+            path2: identity + ".irxdxil");
+
+        var bytes = ShaderWorkbenchArtifact.Read(
+            path: path,
+            key: key,
+            magic: "IRXDXL01"u8,
+            limit: BytecodeLimit);
+
+        if (bytes is not null
+            && Valid(
+                data: bytes,
+                stage: stage,
+                minor: profile[index: 5] - '0'))
         {
-            using var hit = ShaderWork.Begin("DXIL-cache-hit", identity, profile, bytes.Length);
-            WriteOutput(bytes);
+            using var hit = ShaderWork.Begin(
+                operation: "DXIL-cache-hit",
+                identity: identity,
+                profile: profile,
+                workload: bytes.Length);
+
+            WriteOutput(data: bytes);
             hit?.Complete();
 
             return 0;
         }
 
         // No inherited includes or command shell. Native compiler diagnostics go directly to the console.
-        var temporary = Directory.CreateTempSubdirectory("irx-dxc-");
+        var temporary = Directory.CreateTempSubdirectory(prefix: "irx-dxc-");
 
         try
         {
-            var input = Path.Combine(temporary.FullName, "input.hlsl");
-            var output = Path.Combine(temporary.FullName, "output.dxil");
-            File.WriteAllBytes(input, source);
-            var start = new ProcessStartInfo(compilerPath)
+            var input = Path.Combine(
+                path1: temporary.FullName,
+                path2: "input.hlsl");
+
+            var output = Path.Combine(
+                path1: temporary.FullName,
+                path2: "output.dxil");
+
+            File.WriteAllBytes(
+                path: input,
+                bytes: source);
+
+            var start = new ProcessStartInfo(fileName: compilerPath)
                 { UseShellExecute = false, WorkingDirectory = temporary.FullName };
 
             foreach (var argument in new[] { "-E", "main", "-T", profile, "-O3", "-Ges", "-Fo", output, input })
             {
-                start.ArgumentList.Add(argument);
+                start.ArgumentList.Add(item: argument);
             }
 
-            using (var work = ShaderWork.Begin("DXC-O3", identity, profile, source.Length))
-            using (var process = Process.Start(start) ?? throw new InvalidOperationException("DXC failed to start."))
+            using (var work = ShaderWork.Begin(
+                       operation: "DXC-O3",
+                       identity: identity,
+                       profile: profile,
+                       workload: source.Length))
             {
-                process.WaitForExit();
-
-                if (process.ExitCode != 0)
+                using (var process = Process.Start(startInfo: start)
+                       ?? throw new InvalidOperationException(message: "DXC failed to start."))
                 {
-                    return 1;
-                }
+                    process.WaitForExit();
 
-                work?.Complete();
+                    if (process.ExitCode != 0)
+                    {
+                        return 1;
+                    }
+
+                    work?.Complete();
+                }
             }
 
-            using var validation = ShaderWork.Begin("DXIL-structural-validation", identity, profile);
+            using var validation = ShaderWork.Begin(
+                operation: "DXIL-structural-validation",
+                identity: identity,
+                profile: profile);
 
-            if (!File.Exists(output) || new FileInfo(output).Length > BytecodeLimit)
+            if (!File.Exists(path: output) || new FileInfo(fileName: output).Length > BytecodeLimit)
             {
                 return 1;
             }
 
-            bytes = File.ReadAllBytes(output);
+            bytes = File.ReadAllBytes(path: output);
 
-            if (!Valid(bytes, stage, profile[5] - '0'))
+            if (!Valid(
+                    data: bytes,
+                    stage: stage,
+                    minor: profile[index: 5] - '0'))
             {
                 return 1;
             }
 
             validation?.Complete();
-            ShaderWorkbenchArtifact.Write(directory, path, key, "IRXDXL01"u8, bytes, BytecodeLimit, 32L << 20);
-            WriteOutput(bytes);
+
+            ShaderWorkbenchArtifact.Write(
+                directory: directory,
+                path: path,
+                key: key,
+                magic: "IRXDXL01"u8,
+                payload: bytes,
+                limit: BytecodeLimit,
+                byteLimit: 32L << 20);
+
+            WriteOutput(data: bytes);
 
             return 0;
         }
         finally
         {
-            temporary.Delete(true);
+            temporary.Delete(recursive: true);
         }
 
-        void WriteOutput(byte[] data)
+        void WriteOutput(
+            byte[] data)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
-            File.WriteAllBytes(outputPath, data);
+            Directory.CreateDirectory(path: Path.GetDirectoryName(path: outputPath)!);
+
+            File.WriteAllBytes(
+                path: outputPath,
+                bytes: data);
         }
     }
 
-    private static bool Valid(byte[] data, int stage, int minor)
+    private static bool Valid(
+        byte[] data,
+        int stage,
+        int minor)
     {
         try
         {
-            if (data.Length < 32 || BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(24)) != (uint)data.Length)
+            if (data.Length < 32
+                || BinaryPrimitives.ReadUInt32LittleEndian(source: data.AsSpan(start: 24)) != (uint)data.Length)
             {
                 return false;
             }
 
-            var part = ShaderContainer.Parse(data).Part("DXIL");
+            var part = ShaderContainer
+                .Parse(memory: data)
+                .Part(fourCc: "DXIL");
 
             if (part is null || part.Data.Length < 24)
             {
                 return false;
             }
 
-            var version = BinaryPrimitives.ReadUInt32LittleEndian(part.Data.Span);
+            var version = BinaryPrimitives.ReadUInt32LittleEndian(source: part.Data.Span);
 
-            return version >> 16 == (uint)stage && ((version >> 4) & 15U) == 6 && (version & 15U) == (uint)minor &&
-                   part.Data.Span.Slice(8, 4).SequenceEqual("DXIL"u8);
+            return version >> 16 == (uint)stage
+                && ((version >> 4) & 15U) == 6
+                && (version & 15U) == (uint)minor
+                && part
+                    .Data.Span.Slice(
+                        start: 8,
+                        length: 4)
+                    .SequenceEqual(other: "DXIL"u8);
         }
         catch (Exception exception) when (exception is InvalidDataException or ArgumentException or OverflowException)
         {

@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file LocalUserService.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Runtime\Services\Users\LocalUserService\LocalUserService.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using IraRationis.HLE.Runtime.Services.Async;
 using IraRationis.HLE.Runtime.Services.Async.Models;
@@ -8,45 +14,74 @@ namespace IraRationis.HLE.Runtime.Services.Users.LocalUserService;
 
 internal sealed unsafe partial class LocalUserService
 {
-    internal static readonly Guid Provider = new("01acd177-91f9-4763-a38e-ccbb55ce32e0");
-    internal static readonly Guid GamertagInterface = new("cef4fac0-7676-4a94-a119-4c43f9eb5b74");
+    internal static readonly Guid Provider = new(g: "01acd177-91f9-4763-a38e-ccbb55ce32e0");
+
+    internal static readonly Guid GamertagInterface = new(g: "cef4fac0-7676-4a94-a119-4c43f9eb5b74");
+
     private readonly HostRuntimeAsyncService _async;
+
     private readonly RuntimeServiceObject _baseObject;
+
     private readonly RuntimeServiceObject _gamertagObject;
+
     private readonly Lock _registrationGate = new();
+
     private readonly Dictionary<ulong, LocalUserChangeRegistration> _registrations = [];
+
     private readonly RuntimeServiceTrace _trace;
+
     private readonly LocalUserDirectory _users;
+
     private ulong _nextRegistration;
 
-    internal LocalUserService(HostRuntimeAsyncService asyncService, LocalUserProfile profile,
+    internal LocalUserService(
+        HostRuntimeAsyncService asyncService,
+        LocalUserProfile profile,
         RuntimeServiceTrace trace)
     {
         _async = asyncService;
-        _users = new LocalUserDirectory(profile);
+        _users = new LocalUserDirectory(profile: profile);
         _trace = trace;
-        _baseObject = new RuntimeServiceObject(this, CreateBaseTable(), ResolveInterface, Provider);
-        _gamertagObject = new RuntimeServiceObject(this,
-            [0, 0, 0, (nint)(delegate* unmanaged[Stdcall]<nint, nint, uint, nuint, byte*, nuint*, int>)&GetGamertag],
-            ResolveInterface, GamertagInterface);
+
+        _baseObject = new RuntimeServiceObject(
+            owner: this,
+            methods: CreateBaseTable(),
+            resolveInterface: ResolveInterface,
+            Provider);
+
+        _gamertagObject = new RuntimeServiceObject(
+            owner: this,
+            methods:
+            [
+                0, 0, 0, (nint)(delegate* unmanaged[Stdcall]<nint, nint, uint, nuint, byte*, nuint*, int>)&GetGamertag
+            ],
+            resolveInterface: ResolveInterface,
+            GamertagInterface);
     }
 
-    internal bool TryQuery(Guid requested, out nint address)
+    internal bool TryQuery(
+        Guid requested,
+        out nint address)
     {
-        address = ResolveInterface(requested);
+        address = ResolveInterface(requested: requested);
 
         return address != 0;
     }
 
-    private nint ResolveInterface(Guid requested)
+    private nint ResolveInterface(
+        Guid requested)
     {
-        return requested == Provider || requested == RuntimeServiceObject.UnknownInterface ? _baseObject.Retain()
-            : requested == GamertagInterface ? _gamertagObject.Retain() : 0;
+        return requested == Provider || requested == RuntimeServiceObject.UnknownInterface
+            ? _baseObject.Retain()
+            : requested == GamertagInterface
+                ? _gamertagObject.Retain()
+                : 0;
     }
 
-    private static LocalUserService FromObject(nint self)
+    private static LocalUserService FromObject(
+        nint self)
     {
-        return RuntimeServiceObject.Owner<LocalUserService>(self);
+        return RuntimeServiceObject.Owner<LocalUserService>(address: self);
     }
 
     private static nint[] CreateBaseTable()

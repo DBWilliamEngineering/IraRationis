@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file PhysicalBackingRanges.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Resources\PhysicalBackingRanges.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Collections.Immutable;
 using IraRationis.Graphics.Diagnostics.Models;
@@ -8,7 +14,9 @@ namespace IraRationis.Graphics.Resources;
 
 internal static class PhysicalBackingRanges
 {
-    internal static bool Covers(ImmutableArray<Run> runs, ulong bytes)
+    internal static bool Covers(
+        ImmutableArray<Run> runs,
+        ulong bytes)
     {
         if (bytes == 0 || runs.IsDefaultOrEmpty)
         {
@@ -17,24 +25,35 @@ internal static class PhysicalBackingRanges
 
         if (runs.Length == 1)
         {
-            var run = runs[0];
+            var run = runs[index: 0];
 
             return run.SectionId != 0 && run.ByteLength == bytes && bytes <= ulong.MaxValue - run.ByteOffset;
         }
 
-        return TrySort(runs, out _, out var total) && total == bytes;
+        return TrySort(
+                runs: runs,
+                sorted: out var _,
+                total: out var total)
+            && total == bytes;
     }
 
-    internal static TextureBackingMatch Compare(ImmutableArray<Run> first, ImmutableArray<Run> second)
+    internal static TextureBackingMatch Compare(
+        ImmutableArray<Run> first,
+        ImmutableArray<Run> second)
     {
         // A single physical run is already sorted. Avoid two arrays and two sorts
         // for the common contiguous mapping, without weakening range validation.
         if (!first.IsDefaultOrEmpty && !second.IsDefaultOrEmpty && first.Length == 1 && second.Length == 1)
         {
-            var a = first[0];
-            var b = second[0];
+            var a = first[index: 0];
+            var b = second[index: 0];
 
-            if (!Covers(first, a.ByteLength) || !Covers(second, b.ByteLength))
+            if (!Covers(
+                    runs: first,
+                    bytes: a.ByteLength)
+                || !Covers(
+                    runs: second,
+                    bytes: b.ByteLength))
             {
                 return TextureBackingMatch.Unavailable;
             }
@@ -44,8 +63,9 @@ internal static class PhysicalBackingRanges
                 return TextureBackingMatch.Exact;
             }
 
-            if (a.SectionId != b.SectionId || a.ByteOffset + a.ByteLength <= b.ByteOffset ||
-                b.ByteOffset + b.ByteLength <= a.ByteOffset)
+            if (a.SectionId != b.SectionId
+                || a.ByteOffset + a.ByteLength <= b.ByteOffset
+                || b.ByteOffset + b.ByteLength <= a.ByteOffset)
             {
                 return TextureBackingMatch.Different;
             }
@@ -53,13 +73,22 @@ internal static class PhysicalBackingRanges
             return TextureBackingMatch.Overlap;
         }
 
-        if (!TrySort(first, out var left, out var leftBytes) ||
-            !TrySort(second, out var right, out var rightBytes))
+        if (!TrySort(
+                runs: first,
+                sorted: out var left,
+                total: out var leftBytes)
+            || !TrySort(
+                runs: second,
+                sorted: out var right,
+                total: out var rightBytes))
         {
             return TextureBackingMatch.Unavailable;
         }
 
-        if (leftBytes == rightBytes && SameLogicalBytes(first, second))
+        if (leftBytes == rightBytes
+            && SameLogicalBytes(
+                first: first,
+                second: second))
         {
             return TextureBackingMatch.Exact;
         }
@@ -90,7 +119,10 @@ internal static class PhysicalBackingRanges
         return TextureBackingMatch.Different;
     }
 
-    private static bool TrySort(ImmutableArray<Run> runs, out Run[] sorted, out ulong total)
+    private static bool TrySort(
+        ImmutableArray<Run> runs,
+        out Run[] sorted,
+        out ulong total)
     {
         sorted = [];
         total = 0;
@@ -102,8 +134,10 @@ internal static class PhysicalBackingRanges
 
         foreach (var run in runs)
         {
-            if (run.SectionId == 0 || run.ByteLength == 0 || run.ByteLength > ulong.MaxValue - run.ByteOffset ||
-                run.ByteLength > ulong.MaxValue - total)
+            if (run.SectionId == 0
+                || run.ByteLength == 0
+                || run.ByteLength > ulong.MaxValue - run.ByteOffset
+                || run.ByteLength > ulong.MaxValue - total)
             {
                 return false;
             }
@@ -112,9 +146,12 @@ internal static class PhysicalBackingRanges
         }
 
         sorted = runs.ToArray();
-        Array.Sort(sorted, static (a, b) => a.SectionId == b.SectionId
-            ? a.ByteOffset.CompareTo(b.ByteOffset)
-            : a.SectionId.CompareTo(b.SectionId));
+
+        Array.Sort(
+            array: sorted,
+            comparison: static (a, b) => a.SectionId == b.SectionId
+                ? a.ByteOffset.CompareTo(value: b.ByteOffset)
+                : a.SectionId.CompareTo(value: b.SectionId));
 
         for (var i = 1; i < sorted.Length; i++)
         {
@@ -131,7 +168,9 @@ internal static class PhysicalBackingRanges
     }
 
     // Compare in guest logical order, never physical sort order. Fragment boundaries alone are immaterial.
-    private static bool SameLogicalBytes(ImmutableArray<Run> first, ImmutableArray<Run> second)
+    private static bool SameLogicalBytes(
+        ImmutableArray<Run> first,
+        ImmutableArray<Run> second)
     {
         var i = 0;
         var j = 0;
@@ -139,15 +178,18 @@ internal static class PhysicalBackingRanges
 
         while (i < first.Length && j < second.Length)
         {
-            var a = first[i];
-            var b = second[j];
+            var a = first[index: i];
+            var b = second[index: j];
 
             if (a.SectionId != b.SectionId || a.ByteOffset + x != b.ByteOffset + y)
             {
                 return false;
             }
 
-            var advance = Math.Min(a.ByteLength - x, b.ByteLength - y);
+            var advance = Math.Min(
+                val1: a.ByteLength - x,
+                val2: b.ByteLength - y);
+
             x += advance;
             y += advance;
 

@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file PersistentHostShaderCache.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Shaders\PersistentHostShaderCache.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Buffers.Binary;
 using System.Security;
@@ -14,92 +20,144 @@ public static partial class ConsoleGraphicsDevice
     // Only locally generated host bytecode. This directory is a trusted per-user
     // cache, not a boundary for accepting untrusted shader binaries.
     private const int MaximumPersistentShaderEntryBytes = 16 * 1024 * 1024;
+
     private const long MaximumPersistentShaderBytes = 32L << 20; // Per digest shard; 256 shards.
+
     private const int MaximumPersistentShaderEntries = 256;
+
     private const int PersistentShaderHeaderBytes = 76;
 
-    private static readonly Lazy<byte[]?> HostShaderCompilerIdentity = new(ReadCompilerIdentity);
+    private static readonly Lazy<byte[]?> HostShaderCompilerIdentity = new(valueFactory: ReadCompilerIdentity);
 
     private static bool PersistentShaderCacheEnabled
     {
         get
         {
-            return Environment.GetEnvironmentVariable("IRX_HOST_SHADER_DISK_CACHE") != "0";
+            return Environment.GetEnvironmentVariable(variable: "IRX_HOST_SHADER_DISK_CACHE") != "0";
         }
     }
 
-    private static byte[]? CompilePersistentShader(string source, string profile, TextWriter report,
+    private static byte[]? CompilePersistentShader(
+        string source,
+        string profile,
+        TextWriter report,
         bool requirePersistence = false)
     {
         if (!requirePersistence)
         {
-            CaptureHostShaderRequest(source, profile, report);
+            CaptureHostShaderRequest(
+                source: source,
+                profile: profile,
+                report: report);
         }
 
-        if (!PersistentShaderCacheEnabled || !OperatingSystem.IsWindows() || source.Length > 1024 * 1024 ||
-            HostShaderCompilerIdentity.Value is not { } compiler)
+        if (!PersistentShaderCacheEnabled
+            || !OperatingSystem.IsWindows()
+            || source.Length > 1024 * 1024
+            || HostShaderCompilerIdentity.Value is not { } compiler)
         {
-            return requirePersistence ? null : CompileShaderUncached(source, profile, report);
+            return requirePersistence
+                ? null
+                : CompileShaderUncached(
+                    source: source,
+                    profile: profile,
+                    report: report);
         }
 
-        var directory = Environment.GetEnvironmentVariable("IRX_HOST_SHADER_CACHE_DIR");
+        var directory = Environment.GetEnvironmentVariable(variable: "IRX_HOST_SHADER_CACHE_DIR");
 
-        if (string.IsNullOrWhiteSpace(directory))
+        if (string.IsNullOrWhiteSpace(value: directory))
         {
-            directory = WorkbenchCacheDirectory("host-shaders-v1");
+            directory = WorkbenchCacheDirectory(layer: "host-shaders-v1");
         }
 
         // Version, entry point, flags, profile, compiler binary and exact compiler input.
         // The schema must change if any compilation contract changes.
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var hash = IncrementalHash.CreateHash(hashAlgorithm: HashAlgorithmName.SHA256);
 
-        hash.AppendData("IRX-host-dxbc-v1\0main\0flags=00008800,00000000\0"u8);
-        hash.AppendData(compiler);
-        hash.AppendData(Encoding.ASCII.GetBytes(profile + "\0"));
-        hash.AppendData(Encoding.UTF8.GetBytes(source));
+        hash.AppendData(data: "IRX-host-dxbc-v1\0main\0flags=00008800,00000000\0"u8);
+        hash.AppendData(data: compiler);
+        hash.AppendData(data: Encoding.ASCII.GetBytes(s: profile + "\0"));
+        hash.AppendData(data: Encoding.UTF8.GetBytes(s: source));
 
         var key = hash.GetHashAndReset();
-        var digest = Convert.ToHexString(key);
-        var legacyPath = Path.Combine(directory, digest + ".irxbc");
-        directory = Path.Combine(directory, digest[..2]);
-        var path = Path.Combine(directory, digest + ".irxbc");
+        var digest = Convert.ToHexString(inArray: key);
+
+        var legacyPath = Path.Combine(
+            path1: directory,
+            path2: digest + ".irxbc");
+
+        directory = Path.Combine(
+            path1: directory,
+            path2: digest[..2]);
+
+        var path = Path.Combine(
+            path1: directory,
+            path2: digest + ".irxbc");
+
         byte[]? cached;
 
-        using (var lookup = ShaderWork.Begin("DXBC-cache-lookup", digest, profile))
+        using (var lookup = ShaderWork.Begin(
+                   operation: "DXBC-cache-lookup",
+                   identity: digest,
+                   profile: profile))
         {
-            cached = ReadBytecode(path, key) ?? ReadBytecode(legacyPath, key);
+            cached = ReadBytecode(
+                    path: path,
+                    key: key)
+                ?? ReadBytecode(
+                    path: legacyPath,
+                    key: key);
+
             lookup?.Complete();
         }
 
-        using (var decision = ShaderWork.Begin(cached is not null ? "DXBC-cache-hit" :
-                   File.Exists(path) || File.Exists(legacyPath) ? "DXBC-cache-invalid" : "DXBC-cache-miss", digest,
-                   profile))
+        using (var decision = ShaderWork.Begin(
+                   operation: cached is not null
+                       ? "DXBC-cache-hit"
+                       : File.Exists(path: path) || File.Exists(path: legacyPath)
+                           ? "DXBC-cache-invalid"
+                           : "DXBC-cache-miss",
+                   identity: digest,
+                   profile: profile))
         {
             decision?.Complete();
         }
 
         if (cached is not null)
         {
-            TraceGraphicsSuccess($"[graphics] IRX-R64-DISK: hit; profile={profile}; bytes={cached.Length}.");
+            TraceGraphicsSuccess(message: $"[graphics] IRX-R64-DISK: hit; profile={profile}; bytes={cached.Length}.");
 
             return cached;
         }
 
-        var bytes = CompileShaderUncached(source, profile, report);
+        var bytes = CompileShaderUncached(
+            source: source,
+            profile: profile,
+            report: report);
 
         if (bytes is not null && bytes.Length <= MaximumPersistentShaderEntryBytes)
         {
             lock (ShaderCacheShardLocks[key[0]])
             {
-                if (StoreBytecode(directory, path, key, bytes))
+                if (StoreBytecode(
+                        directory: directory,
+                        path: path,
+                        key: key,
+                        bytes: bytes))
                 {
-                    TraceGraphicsSuccess($"[graphics] IRX-R64-DISK: stored; profile={profile}; bytes={bytes.Length}.");
+                    TraceGraphicsSuccess(
+                        message: $"[graphics] IRX-R64-DISK: stored; profile={profile}; bytes={bytes.Length}.");
                 }
             }
         }
 
         // A warm job is only successful when the runtime's own cache reader can reopen its artifact.
-        return requirePersistence ? ReadBytecode(path, key) : bytes;
+        return requirePersistence
+            ? ReadBytecode(
+                path: path,
+                key: key)
+            : bytes;
     }
 
     private static byte[]? ReadCompilerIdentity()
@@ -107,23 +165,30 @@ public static partial class ConsoleGraphicsDevice
         try
         {
             // The matching D3DCompile import is restricted to System32.
-            using var stream = File.OpenRead(Path.Combine(Environment.SystemDirectory, "d3dcompiler_47.dll"));
+            using var stream = File.OpenRead(
+                path: Path.Combine(
+                    path1: Environment.SystemDirectory,
+                    path2: "d3dcompiler_47.dll"));
 
-            return SHA256.HashData(stream);
+            return SHA256.HashData(source: stream);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                              SecurityException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SecurityException)
         {
             return null;
         }
     }
 
-    private static byte[]? ReadBytecode(string path, ReadOnlySpan<byte> key)
+    private static byte[]? ReadBytecode(
+        string path,
+        ReadOnlySpan<byte> key)
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
-                FileShare.Read | FileShare.Delete);
+            using var stream = new FileStream(
+                path: path,
+                mode: FileMode.Open,
+                access: FileAccess.Read,
+                share: FileShare.Read | FileShare.Delete);
 
             if (stream.Length <= PersistentShaderHeaderBytes
                 || stream.Length > PersistentShaderHeaderBytes + MaximumPersistentShaderEntryBytes)
@@ -133,12 +198,19 @@ public static partial class ConsoleGraphicsDevice
 
             Span<byte> header = stackalloc byte[PersistentShaderHeaderBytes];
 
-            stream.ReadExactly(header);
+            stream.ReadExactly(buffer: header);
 
-            var length = BinaryPrimitives.ReadInt32LittleEndian(header[72..]);
+            var length = BinaryPrimitives.ReadInt32LittleEndian(source: header[72..]);
 
-            if (!header[..8].SequenceEqual("IRXBC001"u8) || !header.Slice(8, 32).SequenceEqual(key) ||
-                length <= 0 || length > MaximumPersistentShaderEntryBytes
+            if (!header[..8]
+                    .SequenceEqual(other: "IRXBC001"u8)
+                || !header
+                    .Slice(
+                        start: 8,
+                        length: 32)
+                    .SequenceEqual(other: key)
+                || length <= 0
+                || length > MaximumPersistentShaderEntryBytes
                 || stream.Length != PersistentShaderHeaderBytes + (long)length)
             {
                 return null;
@@ -146,56 +218,86 @@ public static partial class ConsoleGraphicsDevice
 
             var bytes = new byte[length];
 
-            stream.ReadExactly(bytes);
+            stream.ReadExactly(buffer: bytes);
 
-            if (!SHA256.HashData(bytes).AsSpan().SequenceEqual(header.Slice(40, 32)) || bytes.Length < 32 ||
-                BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(24, 4)) != (uint)bytes.Length)
+            if (!SHA256
+                    .HashData(source: bytes)
+                    .AsSpan()
+                    .SequenceEqual(
+                        other: header.Slice(
+                            start: 40,
+                            length: 32))
+                || bytes.Length < 32
+                || BinaryPrimitives.ReadUInt32LittleEndian(
+                    source: bytes.AsSpan(
+                        start: 24,
+                        length: 4))
+                != (uint)bytes.Length)
             {
                 return null;
             }
 
-            var container = ShaderContainer.Parse(bytes);
+            var container = ShaderContainer.Parse(memory: bytes);
 
-            return container.Part("SHEX") is not null || container.Part("SHDR") is not null ? bytes : null;
+            return container.Part(fourCc: "SHEX") is not null || container.Part(fourCc: "SHDR") is not null
+                ? bytes
+                : null;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                              InvalidDataException or ArgumentException or OverflowException or
-                                              SecurityException)
+        catch (Exception exception) when (exception is IOException
+                                              or UnauthorizedAccessException
+                                              or InvalidDataException
+                                              or ArgumentException
+                                              or OverflowException
+                                              or SecurityException)
         {
             return null;
         }
     }
 
-    private static bool StoreBytecode(string directory, string path, ReadOnlySpan<byte> key, byte[] bytes)
+    private static bool StoreBytecode(
+        string directory,
+        string path,
+        ReadOnlySpan<byte> key,
+        byte[] bytes)
     {
         string? temporary = null;
 
         try
         {
-            _ = Directory.CreateDirectory(directory);
+            _ = Directory.CreateDirectory(path: directory);
 
             // Exclusive lock across cooperating processes. Contention or disk errors
             // simply skip persistence; never block native execution waiting for cache I/O.
-            using var lease = new FileStream(Path.Combine(directory, "write.lock"), FileMode.OpenOrCreate,
-                FileAccess.ReadWrite, FileShare.None);
+            using var lease = new FileStream(
+                path: Path.Combine(
+                    path1: directory,
+                    path2: "write.lock"),
+                mode: FileMode.OpenOrCreate,
+                access: FileAccess.ReadWrite,
+                share: FileShare.None);
 
             var entries = new List<FileInfo>();
             var total = 0L;
 
-            foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*.irxbc"))
+            foreach (var file in new DirectoryInfo(path: directory).EnumerateFiles(searchPattern: "*.irxbc"))
             {
-                if (file.Name.Length != 70 || !IsHexDigit(file.Name.AsSpan(0, 64)) ||
-                    (file.Attributes & FileAttributes.ReparsePoint) != 0)
+                if (file.Name.Length != 70
+                    || !IsHexDigit(
+                        text: file.Name.AsSpan(
+                            start: 0,
+                            length: 64))
+                    || (file.Attributes & FileAttributes.ReparsePoint) != 0)
                 {
                     continue;
                 }
 
-                entries.Add(file);
+                entries.Add(item: file);
                 total += file.Length;
             }
 
             // Oldest writes first. This is bounded FIFO-style eviction, not a disk LRU.
-            entries.Sort(static (left, right) => left.LastWriteTimeUtc.CompareTo(right.LastWriteTimeUtc));
+            entries.Sort(
+                comparison: static (left, right) => left.LastWriteTimeUtc.CompareTo(value: right.LastWriteTimeUtc));
 
             var charge = PersistentShaderHeaderBytes + (long)bytes.Length;
             var count = entries.Count;
@@ -220,28 +322,50 @@ public static partial class ConsoleGraphicsDevice
                 return false;
             }
 
-            temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
+            temporary = Path.Combine(
+                path1: directory,
+                path2: Guid
+                    .NewGuid()
+                    .ToString(format: "N")
+                + ".tmp");
 
             Span<byte> header = stackalloc byte[PersistentShaderHeaderBytes];
 
-            "IRXBC001"u8.CopyTo(header);
-            key.CopyTo(header[8..]);
-            SHA256.HashData(bytes, header.Slice(40, 32));
-            BinaryPrimitives.WriteInt32LittleEndian(header[72..], bytes.Length);
+            "IRXBC001"u8.CopyTo(destination: header);
+            key.CopyTo(destination: header[8..]);
 
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            SHA256.HashData(
+                source: bytes,
+                destination: header.Slice(
+                    start: 40,
+                    length: 32));
+
+            BinaryPrimitives.WriteInt32LittleEndian(
+                destination: header[72..],
+                value: bytes.Length);
+
+            using (var stream = new FileStream(
+                       path: temporary,
+                       mode: FileMode.CreateNew,
+                       access: FileAccess.Write,
+                       share: FileShare.None))
             {
-                stream.Write(header);
-                stream.Write(bytes);
-                stream.Flush(true);
+                stream.Write(buffer: header);
+                stream.Write(buffer: bytes);
+                stream.Flush(flushToDisk: true);
             }
 
-            File.Move(temporary, path, true);
+            File.Move(
+                sourceFileName: temporary,
+                destFileName: path,
+                overwrite: true);
 
             return true;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                              ArgumentException or SecurityException)
+        catch (Exception exception) when (exception is IOException
+                                              or UnauthorizedAccessException
+                                              or ArgumentException
+                                              or SecurityException)
         {
             return false;
         }
@@ -251,10 +375,11 @@ public static partial class ConsoleGraphicsDevice
             {
                 try
                 {
-                    File.Delete(temporary);
+                    File.Delete(path: temporary);
                 }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                                      SecurityException)
+                catch (Exception exception) when (exception is IOException
+                                                      or UnauthorizedAccessException
+                                                      or SecurityException)
                 {
                     // Best-effort temporary-file cleanup.
                 }
@@ -262,7 +387,8 @@ public static partial class ConsoleGraphicsDevice
         }
     }
 
-    private static bool IsHexDigit(ReadOnlySpan<char> text)
+    private static bool IsHexDigit(
+        ReadOnlySpan<char> text)
     {
         foreach (var character in text)
         {

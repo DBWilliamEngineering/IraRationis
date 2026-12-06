@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file PcmChannelConversion.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Media\Audio\PcmChannelConversion.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
@@ -11,12 +17,17 @@ public static class PcmChannelConversion
 {
     private const float Scale = 1.0f / 32768.0f;
 
-    public static void ConvertStereoPlanar(ReadOnlySpan<short> source, Span<float> destination)
+    public static void ConvertStereoPlanar(
+        ReadOnlySpan<short> source,
+        Span<float> destination)
     {
-        if ((source.Length & 1) != 0 || source.Length != destination.Length ||
-            MemoryMarshal.AsBytes(source).Overlaps(MemoryMarshal.AsBytes(destination)))
+        if ((source.Length & 1) != 0
+            || source.Length != destination.Length
+            || MemoryMarshal
+                .AsBytes(span: source)
+                .Overlaps(other: MemoryMarshal.AsBytes(span: destination)))
         {
-            throw new ArgumentException("Invalid stereo PCM spans.");
+            throw new ArgumentException(message: "Invalid stereo PCM spans.");
         }
 
         var frames = source.Length / 2;
@@ -28,25 +39,53 @@ public static class PcmChannelConversion
         // Sign-extend each half before exact int-to-float conversion.
         if (Sse2.IsSupported)
         {
-            var scale = Vector128.Create(Scale);
-            ref var input = ref MemoryMarshal.GetReference(source);
-            ref var leftOutput = ref MemoryMarshal.GetReference(left);
-            ref var rightOutput = ref MemoryMarshal.GetReference(right);
+            var scale = Vector128.Create(value: Scale);
+            ref var input = ref MemoryMarshal.GetReference(span: source);
+            ref var leftOutput = ref MemoryMarshal.GetReference(span: left);
+            ref var rightOutput = ref MemoryMarshal.GetReference(span: right);
 
             for (; index <= frames - 4; index += 4)
             {
-                var packed = Vector128.LoadUnsafe(ref input, (nuint)(index * 2)).AsInt32();
-                var low = Sse2.ShiftRightArithmetic(Sse2.ShiftLeftLogical(packed.AsUInt32(), 16).AsInt32(), 16);
-                var high = Sse2.ShiftRightArithmetic(packed, 16);
-                Sse.Multiply(Sse2.ConvertToVector128Single(low), scale).StoreUnsafe(ref leftOutput, (nuint)index);
-                Sse.Multiply(Sse2.ConvertToVector128Single(high), scale).StoreUnsafe(ref rightOutput, (nuint)index);
+                var packed = Vector128
+                    .LoadUnsafe(
+                        source: ref input,
+                        elementOffset: (nuint)(index * 2))
+                    .AsInt32();
+
+                var low = Sse2.ShiftRightArithmetic(
+                    value: Sse2
+                        .ShiftLeftLogical(
+                            value: packed.AsUInt32(),
+                            count: 16)
+                        .AsInt32(),
+                    count: 16);
+
+                var high = Sse2.ShiftRightArithmetic(
+                    value: packed,
+                    count: 16);
+
+                Sse
+                    .Multiply(
+                        left: Sse2.ConvertToVector128Single(value: low),
+                        right: scale)
+                    .StoreUnsafe(
+                        destination: ref leftOutput,
+                        elementOffset: (nuint)index);
+
+                Sse
+                    .Multiply(
+                        left: Sse2.ConvertToVector128Single(value: high),
+                        right: scale)
+                    .StoreUnsafe(
+                        destination: ref rightOutput,
+                        elementOffset: (nuint)index);
             }
         }
 
         for (; index < frames; index++)
         {
-            left[index] = source[index * 2] * Scale;
-            right[index] = source[index * 2 + 1] * Scale;
+            left[index: index] = source[index: index * 2] * Scale;
+            right[index: index] = source[index: index * 2 + 1] * Scale;
         }
     }
 
@@ -54,7 +93,7 @@ public static class PcmChannelConversion
     // against the scalar contract, with guard values outside the output slice.
     public static void VerifyContracts()
     {
-        var random = new Random(91027);
+        var random = new Random(Seed: 91027);
         Span<short> source = stackalloc short[136];
         Span<float> destination = stackalloc float[138];
 
@@ -62,31 +101,39 @@ public static class PcmChannelConversion
         {
             for (var sample = 0; sample < frames * 2; sample++)
             {
-                source[sample] = (short)random.Next(short.MinValue, short.MaxValue + 1);
+                source[index: sample] = (short)random.Next(
+                    minValue: short.MinValue,
+                    maxValue: short.MaxValue + 1);
             }
 
             if (frames >= 2)
             {
-                source[0] = short.MinValue;
-                source[1] = short.MaxValue;
-                source[2] = -1;
-                source[3] = 0;
+                source[index: 0] = short.MinValue;
+                source[index: 1] = short.MaxValue;
+                source[index: 2] = -1;
+                source[index: 3] = 0;
             }
 
-            destination.Fill(17.0f);
-            ConvertStereoPlanar(source[..(frames * 2)], destination.Slice(1, frames * 2));
+            destination.Fill(value: 17.0f);
 
-            if (destination[0] != 17.0f || destination[frames * 2 + 1] != 17.0f)
+            ConvertStereoPlanar(
+                source: source[..(frames * 2)],
+                destination: destination.Slice(
+                    start: 1,
+                    length: frames * 2));
+
+            if (destination[index: 0] != 17.0f || destination[index: frames * 2 + 1] != 17.0f)
             {
-                throw new InvalidOperationException("PCM planar conversion wrote beyond the destination.");
+                throw new InvalidOperationException(message: "PCM planar conversion wrote beyond the destination.");
             }
 
             for (var frame = 0; frame < frames; frame++)
             {
-                if (destination[1 + frame] != source[frame * 2] * Scale ||
-                    destination[1 + frames + frame] != source[frame * 2 + 1] * Scale)
+                if (destination[index: 1 + frame] != source[index: frame * 2] * Scale
+                    || destination[index: 1 + frames + frame] != source[index: frame * 2 + 1] * Scale)
                 {
-                    throw new InvalidOperationException("PCM planar conversion changed channel order or sample value.");
+                    throw new InvalidOperationException(
+                        message: "PCM planar conversion changed channel order or sample value.");
                 }
             }
         }

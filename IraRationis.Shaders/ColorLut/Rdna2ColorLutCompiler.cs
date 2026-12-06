@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file Rdna2ColorLutCompiler.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\ColorLut\Rdna2ColorLutCompiler.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Security.Cryptography;
 using IraRationis.Shaders.Containers;
@@ -17,6 +23,7 @@ namespace IraRationis.Shaders.ColorLut;
 public static class Rdna2ColorLutCompiler
 {
     public const string ContainerHash = "FF6532D17D7306F09264F8255B03CEEAB9809C3DDA5D58491814986BFCD43EE6";
+
     private const string ProgramHash = "973BDC7322EB2F76A1163D549F21466FB8A216CB5043C763D28B19FAF72772D8";
 
     // 1,925 decoded instructions (including wait/prefetch/end operations), 73
@@ -2486,14 +2493,16 @@ public static class Rdna2ColorLutCompiler
         return Source;
     }
 
-    public static string Translate(ReadOnlyMemory<byte> shader)
+    public static string Translate(
+        ReadOnlyMemory<byte> shader)
     {
-        if (shader.Length != 8332 || Convert.ToHexString(SHA256.HashData(shader.Span)) != ContainerHash)
+        if (shader.Length != 8332
+            || Convert.ToHexString(inArray: SHA256.HashData(source: shader.Span)) != ContainerHash)
         {
-            throw new NotSupportedException("Unsupported color-transform shader container.");
+            throw new NotSupportedException(message: "Unsupported color-transform shader container.");
         }
 
-        var programs = NativeProgramReader.Read(ShaderContainer.Parse(shader));
+        var programs = NativeProgramReader.Read(container: ShaderContainer.Parse(memory: shader));
 
         if (programs is not
             [
@@ -2505,9 +2514,9 @@ public static class Rdna2ColorLutCompiler
             || program.Code.Length != 12928
             || program.RootLayout.Length != 920
             || program.UsedResources.Length != 80
-            || Convert.ToHexString(SHA256.HashData(program.Code)) != ProgramHash)
+            || Convert.ToHexString(inArray: SHA256.HashData(source: program.Code)) != ProgramHash)
         {
-            throw new NotSupportedException("Unsupported native compute layout or instruction stream.");
+            throw new NotSupportedException(message: "Unsupported native compute layout or instruction stream.");
         }
 
         return GetHostSource();

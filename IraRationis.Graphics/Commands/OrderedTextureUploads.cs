@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file OrderedTextureUploads.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Commands\OrderedTextureUploads.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Runtime.InteropServices;
 using IraRationis.Graphics.Synchronization;
@@ -7,13 +13,21 @@ using GraphicsDevice = IraRationis.Graphics.ConsoleGraphicsDevice.ConsoleGraphic
 namespace IraRationis.Graphics.Commands;
 
 /// <summary>Owns texture uploads and an ordered LUT dispatch until a subsequent same-queue segment fence.</summary>
-internal sealed class OrderedTextureUploads(nint queue, bool batchIndependentUploads = false) : IDisposable
+internal sealed class OrderedTextureUploads(
+    nint queue,
+    bool batchIndependentUploads = false) : IDisposable
 {
     internal const int MaximumPending = 8;
+
     private readonly List<UtilityContext> _pending = [];
+
     private readonly List<nint>? _queuedDestinations =
-        batchIndependentUploads ? [with(MaximumPending)] : null;
+        batchIndependentUploads
+            ? [with(capacity: MaximumPending)]
+            : null;
+
     private (UtilityContext Context, string CompletionMessage)? _pendingLutDispatch;
+
     private int _submittedCount;
 
     internal bool HasPendingUploads
@@ -37,7 +51,9 @@ internal sealed class OrderedTextureUploads(nint queue, bool batchIndependentUpl
         Flush();
     }
 
-    internal void Submit(UtilityContext context, nint destination = 0)
+    internal void Submit(
+        UtilityContext context,
+        nint destination = 0)
     {
         if (_pending.Count >= MaximumPending)
         {
@@ -47,29 +63,29 @@ internal sealed class OrderedTextureUploads(nint queue, bool batchIndependentUpl
         if (_queuedDestinations is { } destinations && destination != 0)
         {
             // Separate submissions maintain ordering if a destination repeats in one batch.
-            if (destinations.Contains(destination))
+            if (destinations.Contains(item: destination))
             {
                 SubmitBeforeConsumer();
             }
 
-            _pending.Add(context);
+            _pending.Add(item: context);
 
-            destinations.Add(destination);
+            destinations.Add(item: destination);
 
             return;
         }
 
         SubmitBeforeConsumer();
-        _pending.Add(context);
+        _pending.Add(item: context);
 
         try
         {
-            context.SubmitOrdered(queue);
+            context.SubmitOrdered(queue: queue);
             _submittedCount++;
         }
         catch
         {
-            _pending.RemoveAt(_pending.Count - 1);
+            _pending.RemoveAt(index: _pending.Count - 1);
 
             throw;
         }
@@ -86,17 +102,24 @@ internal sealed class OrderedTextureUploads(nint queue, bool batchIndependentUpl
 
         try
         {
-            UtilityContext.SubmitIndependentUploads(queue, CollectionsMarshal.AsSpan(_pending)[_submittedCount..]);
+            UtilityContext.SubmitIndependentUploads(
+                queue: queue,
+                contexts: CollectionsMarshal
+                    .AsSpan(list: _pending)[_submittedCount..]);
         }
         catch
         {
             // Submission preparation failed. Discard these lists without pooling them.
             for (var index = _submittedCount; index < _pending.Count; index++)
             {
-                _pending[index].Dispose();
+                _pending[index: index]
+                    .Dispose();
             }
 
-            _pending.RemoveRange(_submittedCount, queued);
+            _pending.RemoveRange(
+                index: _submittedCount,
+                count: queued);
+
             _queuedDestinations!.Clear();
 
             throw;
@@ -105,29 +128,35 @@ internal sealed class OrderedTextureUploads(nint queue, bool batchIndependentUpl
         _submittedCount = _pending.Count;
         _queuedDestinations!.Clear();
 
-        GraphicsDevice.RecordTextureUploadSubmitsSaved(queued - 1);
+        GraphicsDevice.RecordTextureUploadSubmitsSaved(saved: queued - 1);
     }
 
-    internal void SubmitLutDispatch(UtilityContext context, string completionMessage)
+    internal void SubmitLutDispatch(
+        UtilityContext context,
+        string completionMessage)
     {
         if (_pendingLutDispatch.HasValue)
         {
-            throw new InvalidOperationException("A LUT dispatch is already waiting for its segment fence.");
+            throw new InvalidOperationException(message: "A LUT dispatch is already waiting for its segment fence.");
         }
 
         SubmitBeforeConsumer();
-        context.SubmitOrdered(queue);
+        context.SubmitOrdered(queue: queue);
         _pendingLutDispatch = (context, completionMessage);
     }
 
-    internal void CompleteAfterFence(bool reusedSegmentFence = true)
+    internal void CompleteAfterFence(
+        bool reusedSegmentFence = true)
     {
         if (_pendingLutDispatch is { } dispatch)
         {
             dispatch.Context.CompleteOrdered();
             dispatch.Context.Dispose();
             _pendingLutDispatch = null;
-            GraphicsDevice.ReportOrderedLutDispatch(dispatch.CompletionMessage, reusedSegmentFence);
+
+            GraphicsDevice.ReportOrderedLutDispatch(
+                completionMessage: dispatch.CompletionMessage,
+                reusedSegmentFence: reusedSegmentFence);
         }
 
         if (_pending.Count == 0)
@@ -139,7 +168,7 @@ internal sealed class OrderedTextureUploads(nint queue, bool batchIndependentUpl
 
         if (_submittedCount != count)
         {
-            throw new InvalidOperationException("Texture upload completion is missing a submission.");
+            throw new InvalidOperationException(message: "Texture upload completion is missing a submission.");
         }
 
         foreach (var context in _pending)
@@ -151,7 +180,7 @@ internal sealed class OrderedTextureUploads(nint queue, bool batchIndependentUpl
         _pending.Clear();
         _submittedCount = 0;
 
-        GraphicsDevice.ReportOrderedTextureUploads(count);
+        GraphicsDevice.ReportOrderedTextureUploads(count: count);
     }
 
     private void Flush()
@@ -165,8 +194,8 @@ internal sealed class OrderedTextureUploads(nint queue, bool batchIndependentUpl
 
         using var completion = new HostCompletionFence();
 
-        completion.Wait(queue);
+        completion.Wait(queue: queue);
 
-        CompleteAfterFence(false);
+        CompleteAfterFence(reusedSegmentFence: false);
     }
 }

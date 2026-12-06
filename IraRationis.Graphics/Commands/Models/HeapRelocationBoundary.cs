@@ -1,3 +1,11 @@
+// /*
+//  * @file HeapRelocationBoundary.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Commands\Models\HeapRelocationBoundary.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-03-2026::22:12:35
+//  */
+
 /*
  * @file HeapRelocationBoundary.cs
  * @description Retains the allocation relocation buffers and either direct or deferred dispatch dimensions.

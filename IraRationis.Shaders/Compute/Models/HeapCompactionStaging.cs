@@ -1,3 +1,11 @@
+// /*
+//  * @file HeapCompactionStaging.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Compute\Models\HeapCompactionStaging.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
+
 /*
  * @file HeapCompactionStaging.cs
  * @description Lays out deferred heap compaction buffers and constants in one staging allocation.
@@ -7,7 +15,10 @@
 
 namespace IraRationis.Shaders.Compute.Models;
 
-public readonly record struct HeapCompactionStaging(int HeapWords, int StatusWords, int MoveWords)
+public readonly record struct HeapCompactionStaging(
+    int HeapWords,
+    int StatusWords,
+    int MoveWords)
 {
     internal const int BitsPerWriteMask = sizeof(ulong) * 8;
 
@@ -15,7 +26,7 @@ public readonly record struct HeapCompactionStaging(int HeapWords, int StatusWor
     {
         get
         {
-            return MaskAligned(HeapWords);
+            return MaskAligned(words: HeapWords);
         }
     }
 
@@ -23,7 +34,7 @@ public readonly record struct HeapCompactionStaging(int HeapWords, int StatusWor
     {
         get
         {
-            return StatusStart + MaskAligned(StatusWords);
+            return StatusStart + MaskAligned(words: StatusWords);
         }
     }
 
@@ -31,7 +42,7 @@ public readonly record struct HeapCompactionStaging(int HeapWords, int StatusWor
     {
         get
         {
-            return MoveStart + MaskAligned(MoveWords);
+            return MoveStart + MaskAligned(words: MoveWords);
         }
     }
 
@@ -51,7 +62,8 @@ public readonly record struct HeapCompactionStaging(int HeapWords, int StatusWor
         }
     }
 
-    private static int MaskAligned(int words)
+    private static int MaskAligned(
+        int words)
     {
         return (words + BitsPerWriteMask - 1) & ~(BitsPerWriteMask - 1);
     }

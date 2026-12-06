@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from apps/victory/src/run.rs; runtime bring-up, not gameplay parity.
+// /*
+//  * @file RunCommand.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Cli\Commands\RunCommand.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using IraRationis.Cli.Diagnostics;
 using IraRationis.Cli.Diagnostics.Models;
@@ -33,42 +38,57 @@ namespace IraRationis.Cli.Commands;
 
 internal static class RunCommand
 {
-    internal static int Execute(string executable, bool bindOnly, bool strict, ConsoleModel console,
+    internal static int Execute(
+        string executable,
+        bool bindOnly,
+        bool strict,
+        ConsoleModel console,
         UnimplementedPolicy policy)
     {
         if (!OperatingSystem.IsWindows())
         {
-            throw new PlatformNotSupportedException("Title execution requires Windows x64.");
+            throw new PlatformNotSupportedException(message: "Title execution requires Windows x64.");
         }
 
         using var startup = RuntimeStartupObservation.Begin();
-        using var runtimeBridge = RuntimeBridgeDiagnostics.Begin(Console.Error);
-        var runtimeServices = RuntimeServiceHost.CreateFromEnvironment(Console.Error);
+        using var runtimeBridge = RuntimeBridgeDiagnostics.Begin(writer: Console.Error);
+        var runtimeServices = RuntimeServiceHost.CreateFromEnvironment(writer: Console.Error);
 
-        HardwareCapabilityReport.WriteTo(Console.Error, HardwareCapabilityProbe.Capture());
+        HardwareCapabilityReport.WriteTo(
+            writer: Console.Error,
+            capabilities: HardwareCapabilityProbe.Capture());
 
-        var path = Path.GetFullPath(executable);
-        runtimeBridge?.DescribeContext(path);
+        var path = Path.GetFullPath(path: executable);
+        runtimeBridge?.DescribeContext(titlePath: path);
+
         var titleDirectory =
-            Path.GetDirectoryName(path) ?? throw new InvalidDataException("Title directory not found.");
+            Path.GetDirectoryName(path: path) ?? throw new InvalidDataException(message: "Title directory not found.");
 
         var config = RuntimeConfig.Load();
-        var cache = config.CacheSubdirectory("images");
+        var cache = config.CacheSubdirectory(name: "images");
 
         ConsoleConfiguration.Current = console;
 
         if (!bindOnly)
         {
-            ConsoleGraphicsDevice.ConfigureSampledTextureAuthority(PhysicalPageModule.ReserveTextureGpuBacking,
-                PhysicalPageModule.RetireTextureGpuBacking, PhysicalPageModule.CaptureSampledTextureBacking);
+            ConsoleGraphicsDevice.ConfigureSampledTextureAuthority(
+                reserve: PhysicalPageModule.ReserveTextureGpuBacking,
+                retire: PhysicalPageModule.RetireTextureGpuBacking,
+                capture: PhysicalPageModule.CaptureSampledTextureBacking);
         }
 
-        var main = LoadMain(path, cache, config);
+        var main = LoadMain(
+            path: path,
+            cache: cache,
+            config: config);
 
-        startup?.Mark(StartupPhase.ImageLoaded);
+        startup?.Mark(phase: StartupPhase.ImageLoaded);
 
-        RuntimeState.SetMainImage(main.BaseAddress);
-        RuntimeState.SetImagePath(main.BaseAddress, path);
+        RuntimeState.SetMainImage(address: main.BaseAddress);
+
+        RuntimeState.SetImagePath(
+            address: main.BaseAddress,
+            path: path);
 
         var threads = new TitleThreads();
 
@@ -76,7 +96,7 @@ internal static class RunCommand
 
         var modules = new List<HleModule>
         {
-            KernelThreadModule.Create(threads),
+            KernelThreadModule.Create(threads: threads),
             KernelImageModule.Create(),
             XMemModule.Create(),
             DspModule.Create(),
@@ -93,152 +113,214 @@ internal static class RunCommand
 
         if (mediaSample is not null)
         {
-            modules.Add(RuntimeMediaSample.CreateModule());
+            modules.Add(item: RuntimeMediaSample.CreateModule());
         }
 
         if (runtimeServices is not null)
         {
-            modules.Add(RuntimeServiceModule.Create());
+            modules.Add(item: RuntimeServiceModule.Create());
         }
 
-        var registry = new HleRegistry(modules);
-        var host = strict ? new HostPolicy([]) : new HostPolicy();
-        var resolver = new HleResolver(registry, host, runtimeBridge);
-        var dependencies = new TitleImages(titleDirectory, cache,
-            dll => !host.Allows(dll) && !modules.Any(module => module.Serves(dll)), resolver);
+        var registry = new HleRegistry(modules: modules);
 
-        dependencies.MapDependencies(main.Info);
+        var host = strict
+            ? new HostPolicy(allow: [])
+            : new HostPolicy();
 
-        startup?.Mark(StartupPhase.DependenciesMapped);
+        var resolver = new HleResolver(
+            registry: registry,
+            host: host,
+            observer: runtimeBridge);
+
+        var dependencies = new TitleImages(
+            titleDirectory: titleDirectory,
+            cacheDirectory: cache,
+            wanted: dll => !host.Allows(dll: dll) && !modules.Any(predicate: module => module.Serves(dll: dll)),
+            inner: resolver);
+
+        dependencies.MapDependencies(info: main.Info);
+
+        startup?.Mark(phase: StartupPhase.DependenciesMapped);
 
         var traceMovieAudio = MovieAudioImportTrace.Requested;
         LoadedImage? movieLibrary = null;
 
         foreach (var image in dependencies.Ordered)
         {
-            var original = dependencies.GetOriginalPath(image);
+            var original = dependencies.GetOriginalPath(image: image);
 
-            RuntimeState.SetImagePath(image.BaseAddress, original);
+            RuntimeState.SetImagePath(
+                address: image.BaseAddress,
+                path: original);
 
-            if (traceMovieAudio && string.Equals(Path.GetFileName(original), MovieAudioImportTrace.LibraryName,
-                    StringComparison.OrdinalIgnoreCase))
+            if (traceMovieAudio
+                && string.Equals(
+                    a: Path.GetFileName(path: original),
+                    b: MovieAudioImportTrace.LibraryName,
+                    comparisonType: StringComparison.OrdinalIgnoreCase))
             {
                 movieLibrary = image;
             }
 
-            Console.WriteLine($"Mapped {original} at 0x{image.BaseAddress:X}");
+            Console.WriteLine(value: $"Mapped {original} at 0x{image.BaseAddress:X}");
         }
 
-        var manifestPath = Path.Combine(titleDirectory, "MicrosoftGame.config");
-        var title =
-            Title.FromManifest(File.Exists(manifestPath) ? File.ReadAllText(manifestPath) : string.Empty);
+        var manifestPath = Path.Combine(
+            path1: titleDirectory,
+            path2: "MicrosoftGame.config");
 
-        var storage = config.DataSubdirectory($"{title.Id:X8}/storage");
+        var title =
+            Title.FromManifest(
+                text: File.Exists(path: manifestPath)
+                    ? File.ReadAllText(path: manifestPath)
+                    : string.Empty);
+
+        var storage = config.DataSubdirectory(name: $"{title.Id:X8}/storage");
 
         RuntimeState.CurrentTitle = title with
         {
             Storage = storage
         };
 
-        FileSystemModule.Mount('G', titleDirectory);
-        FileSystemModule.Mount('T', config.DataSubdirectory($"{title.Id:X8}/temp"));
+        FileSystemModule.Mount(
+            letter: 'G',
+            root: titleDirectory);
+
+        FileSystemModule.Mount(
+            letter: 'T',
+            root: config.DataSubdirectory(name: $"{title.Id:X8}/temp"));
 
         ConsoleConfiguration.Current = console;
 
-        Console.WriteLine($"Console: {ConsoleConfiguration.GetName(console)}");
-        Console.WriteLine($"Title: {title.Id:X8}; storage: {storage}");
+        Console.WriteLine(value: $"Console: {ConsoleConfiguration.GetName(model: console)}");
+        Console.WriteLine(value: $"Title: {title.Id:X8}; storage: {storage}");
 
-        runtimeBridge?.RegisterImages(dependencies.Ordered.Append(main));
+        runtimeBridge?.RegisterImages(images: dependencies.Ordered.Append(element: main));
 
-        using var movieAudio = MovieAudioImportTrace.Begin(dependencies, main, movieLibrary);
+        using var movieAudio = MovieAudioImportTrace.Begin(
+            resolver: dependencies,
+            title: main,
+            library: movieLibrary);
 
-        foreach (var image in dependencies.Ordered.Append(main))
+        foreach (var image in dependencies.Ordered.Append(element: main))
         {
             var report = image.BindImports(
-                ReferenceEquals(image, main) && movieAudio is not null ? movieAudio : dependencies,
-                policy);
+                resolver: ReferenceEquals(
+                    objA: image,
+                    objB: main)
+                && movieAudio is not null
+                    ? movieAudio
+                    : dependencies,
+                policy: policy);
 
-            startup?.RecordBinding(report.Missing.Count);
+            startup?.RecordBinding(missing: report.Missing.Count);
 
-            PrintReport(image, report);
+            PrintReport(
+                image: image,
+                report: report);
         }
 
-        startup?.Mark(StartupPhase.ImportsBound);
+        startup?.Mark(phase: StartupPhase.ImportsBound);
 
         if (bindOnly)
         {
-            Console.WriteLine("Binding completed. No title code executed.");
+            Console.WriteLine(value: "Binding completed. No title code executed.");
 
-            startup?.Mark(StartupPhase.BindOnlyComplete);
+            startup?.Mark(phase: StartupPhase.BindOnlyComplete);
 
             return 0;
         }
 
-        CachedComputeArchivePreparation.Prepare(titleDirectory, Console.Error);
-        EntityMaskArchivePreparation.Prepare(titleDirectory, Console.Error);
-        ConsoleGraphicsDevice.ConfigureMappedBufferAuthority(PhysicalPageModule.RegisterGpuWritablePhysicalBacking,
-            PhysicalPageModule.TryUseMappedBufferBacking);
-        ConsoleGraphicsDevice.SetTextureBackingTraceImage(main.BaseAddress, main.Info.SizeOfImage,
-            PhysicalPageModule.CaptureMappedBacking, PhysicalPageModule.DescribeMappedBacking,
-            PhysicalPageModule.DescribeTransferBackingPair);
+        CachedComputeArchivePreparation.Prepare(
+            titleDirectory: titleDirectory,
+            writer: Console.Error);
+
+        EntityMaskArchivePreparation.Prepare(
+            titleDirectory: titleDirectory,
+            writer: Console.Error);
+
+        ConsoleGraphicsDevice.ConfigureMappedBufferAuthority(
+            register: PhysicalPageModule.RegisterGpuWritablePhysicalBacking,
+            use: PhysicalPageModule.TryUseMappedBufferBacking);
+
+        ConsoleGraphicsDevice.SetTextureBackingTraceImage(
+            imageBase: main.BaseAddress,
+            imageBytes: main.Info.SizeOfImage,
+            captureMappedBacking: PhysicalPageModule.CaptureMappedBacking,
+            describeMappedBacking: PhysicalPageModule.DescribeMappedBacking,
+            describeMappedBackingPair: PhysicalPageModule.DescribeTransferBackingPair);
 
         Console.WriteLine(
-            "Entering native title code (experimental runtime; unresolved calls may terminate execution).");
+            value: "Entering native title code (experimental runtime; unresolved calls may terminate execution).");
 
-        Console.WriteLine("Platform HLE and graphics translation are not yet complete.");
+        Console.WriteLine(value: "Platform HLE and graphics translation are not yet complete.");
 
         using var timers = new ConsoleTimers();
-        using var handler = new ConsoleInstructionHandler(dependencies.Ordered.Append(main));
+        using var handler = new ConsoleInstructionHandler(images: dependencies.Ordered.Append(element: main));
 
-        Console.WriteLine("[launch] Native CPU exception handler installed.");
+        Console.WriteLine(value: "[launch] Native CPU exception handler installed.");
 
         using var audioObservation = RuntimePcmObservation.Start();
 
-        startup?.Mark(StartupPhase.EnteringNative);
+        startup?.Mark(phase: StartupPhase.EnteringNative);
 
-        var result = threads.RunMain(main, dependencies.Ordered);
+        var result = threads.RunMain(
+            main: main,
+            dependencies: dependencies.Ordered);
 
-        startup?.Mark(StartupPhase.NativeReturned);
+        startup?.Mark(phase: StartupPhase.NativeReturned);
 
-        Console.WriteLine($"Title entry returned {result} (0x{result:X8}).");
+        Console.WriteLine(value: $"Title entry returned {result} (0x{result:X8}).");
 
         return unchecked((int)result);
     }
 
-    private static LoadedImage LoadMain(string path, string cache, RuntimeConfig config)
+    private static LoadedImage LoadMain(
+        string path,
+        string cache,
+        RuntimeConfig config)
     {
-        var prepared = ImagePreparation.Prepare(File.ReadAllBytes(path));
+        var prepared = ImagePreparation.Prepare(original: File.ReadAllBytes(path: path));
 
         if (prepared.Info.IsDll || prepared.Info.EntryRva == 0)
         {
-            throw new InvalidDataException("Select an x64 executable with an entry point.");
+            throw new InvalidDataException(message: "Select an x64 executable with an entry point.");
         }
 
-        Console.WriteLine($"Build: {prepared.OriginalHash}");
+        Console.WriteLine(value: $"Build: {prepared.OriginalHash}");
 
         Console.WriteLine(
-            $"[abi] Main image: {prepared.Info.ImportCount} regular import slots; {prepared.Info.DelayImports.Sum(module => module.Entries.Count)} delay import slots.");
+            value:
+            $"[abi] Main image: {prepared.Info.ImportCount} regular import slots; {prepared.Info.DelayImports.Sum(selector: module => module.Entries.Count)} delay import slots.");
 
-        ConsoleGraphicsDevice.Preflight(Console.Out,
-            config.CacheSubdirectory($"compatibility/{prepared.OriginalHash}"));
+        ConsoleGraphicsDevice.Preflight(
+            writer: Console.Out,
+            reportDirectory: config.CacheSubdirectory(name: $"compatibility/{prepared.OriginalHash}"));
 
-        var main = LoadedImage.Load(prepared, cache);
+        var main = LoadedImage.Load(
+            prepared: prepared,
+            directory: cache);
 
-        AudioMixerScheduling.Configure(main.BaseAddress, prepared.OriginalHash);
+        AudioMixerScheduling.Configure(
+            image: main.BaseAddress,
+            hash: prepared.OriginalHash);
 
-        Console.WriteLine($"Mapped {path} at 0x{main.BaseAddress:X} (preferred 0x{main.Info.ImageBase:X})");
+        Console.WriteLine(value: $"Mapped {path} at 0x{main.BaseAddress:X} (preferred 0x{main.Info.ImageBase:X})");
 
         return main;
     }
 
-    private static void PrintReport(LoadedImage image, BindReport report)
+    private static void PrintReport(
+        LoadedImage image,
+        BindReport report)
     {
         Console.WriteLine(
-            $"Bound {Path.GetFileName(image.Path)}: {report.Hle} HLE, {report.Host} host, {report.Title} title, {report.Missing.Count} missing.");
+            value:
+            $"Bound {Path.GetFileName(path: image.Path)}: {report.Hle} HLE, {report.Host} host, {report.Title} title, {report.Missing.Count} missing.");
 
         foreach (var missing in report.Missing)
         {
-            Console.WriteLine($"  Missing: {missing.Dll}!{missing.Symbol}");
+            Console.WriteLine(value: $"  Missing: {missing.Dll}!{missing.Symbol}");
         }
     }
 }

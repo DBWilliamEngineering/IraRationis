@@ -1,4 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+// * @file GuardedPublication.h
+// * @path D:\Projects\Emulator\IraRationis\IraRationis.Native\Memory\GuardedPublication.h
+// * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+// * @author Damon William
+// * @date 12-06-2026::16:12:40
+// */
+
 #pragma once
 
 #include <Windows.h>
@@ -16,7 +23,8 @@ namespace irx
     // native admission paths call this routine only after a fresh resident-page query.
     inline bool TryStoreValidatedScalar(std::uintptr_t address, std::uint64_t value, unsigned bytes) noexcept
     {
-        if ((bytes != GuardedScalar32Bytes && bytes != GuardedScalar64Bytes) || address == 0 || address % bytes != 0 || address > UINTPTR_MAX - bytes)
+        if ((bytes != GuardedScalar32Bytes && bytes != GuardedScalar64Bytes) || address == 0 || address % bytes != 0 ||
+            address > UINTPTR_MAX - bytes)
         {
             return false;
         }
@@ -41,7 +49,8 @@ namespace irx
 
     inline bool TryPublishResidentScalar(std::uintptr_t address, std::uint64_t value, unsigned bytes) noexcept
     {
-        if ((bytes != GuardedScalar32Bytes && bytes != GuardedScalar64Bytes) || address == 0 || address % bytes != 0 || address > UINTPTR_MAX - bytes)
+        if ((bytes != GuardedScalar32Bytes && bytes != GuardedScalar64Bytes) || address == 0 || address % bytes != 0 ||
+            address > UINTPTR_MAX - bytes)
         {
             return false;
         }

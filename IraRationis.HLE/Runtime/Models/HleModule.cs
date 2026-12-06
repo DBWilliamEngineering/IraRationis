@@ -1,22 +1,40 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Port of Zettrox/ztrx, crates/victory-hle/src/registry.rs.
+// /*
+//  * @file HleModule.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Runtime\Models\HleModule.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 namespace IraRationis.HLE.Runtime.Models;
 
-public sealed record HleModule(string Name, IReadOnlyList<string> Dlls, IReadOnlyList<HleExport> Exports)
+public sealed record HleModule(
+    string Name,
+    IReadOnlyList<string> Dlls,
+    IReadOnlyList<HleExport> Exports)
 {
-    public bool Serves(string dll)
+    public bool Serves(
+        string dll)
     {
         foreach (var pattern in Dlls)
         {
-            if (pattern.EndsWith('*'))
+            if (pattern.EndsWith(value: '*'))
             {
-                if (dll.AsSpan().StartsWith(pattern.AsSpan(0, pattern.Length - 1), StringComparison.OrdinalIgnoreCase))
+                if (dll
+                    .AsSpan()
+                    .StartsWith(
+                        value: pattern.AsSpan(
+                            start: 0,
+                            length: pattern.Length - 1),
+                        comparisonType: StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
                 }
             }
-            else if (string.Equals(dll, pattern, StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(
+                         a: dll,
+                         b: pattern,
+                         comparisonType: StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

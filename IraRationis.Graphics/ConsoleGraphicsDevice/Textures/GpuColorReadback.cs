@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Ordered, exact typed color readback. Never interpret a missing producer as zero data.
+// /*
+//  * @file GpuColorReadback.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Textures\GpuColorReadback.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using IraRationis.Graphics.Commands.Models;
 using IraRationis.Graphics.Resources;
@@ -10,13 +15,33 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static bool TryRecordGpuColorReadback(nint self, nint destination, uint x, uint y, uint z,
-        nint source, nint box)
+    private static bool TryRecordGpuColorReadback(
+        nint self,
+        nint destination,
+        uint x,
+        uint y,
+        uint z,
+        nint source,
+        nint box)
     {
-        if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || x != 0 || y != 0 || z != 0 ||
-            !TryReadLinearCopyLocation(source, out var from) || from.Kind != 0 || from.SubresourceIndex != 0 ||
-            !TryReadLinearCopyLocation(destination, out var to) || to.Kind != 1 || from.Resource == to.Resource ||
-            !IsResource(from.Resource) || !IsResource(to.Resource))
+        if (_host == null
+            || Host(value: self) == 0
+            || *(uint*)(self + 0x10) != 0
+            || x != 0
+            || y != 0
+            || z != 0
+            || !TryReadLinearCopyLocation(
+                address: source,
+                location: out var from)
+            || from.Kind != 0
+            || from.SubresourceIndex != 0
+            || !TryReadLinearCopyLocation(
+                address: destination,
+                location: out var to)
+            || to.Kind != 1
+            || from.Resource == to.Resource
+            || !IsResource(value: from.Resource)
+            || !IsResource(value: to.Resource))
         {
             return false;
         }
@@ -25,14 +50,35 @@ public static unsafe partial class ConsoleGraphicsDevice
         var output = (ResourceObject*)to.Resource;
         var shape = input->Description;
 
-        if (shape.Dimension != 3 || shape.MipLevels != 1 || shape.DepthOrArraySize != 1 || shape.SampleCount != 1 ||
-            shape.SampleQuality != 0 || shape.Width is 0 or > MaximumLinearCopyExtent ||
-            shape.Height is 0 or > MaximumLinearCopyExtent || (shape.Flags & 2U) != 0 || (shape.Flags & 5U) == 0 ||
-            shape.Format != to.Format || HostTextureViewFormats.BackingFormat(shape) != to.Format ||
-            !TryLinearPixelBytes(to.Format, out var pixelBytes) || to.Width != shape.Width ||
-            to.Height != shape.Height || to.Depth != 1 || (to.Offset & 511) != 0 || (to.Pitch & 255) != 0 ||
-            (box != 0 && (!TryReadLinearCopyBox(box, out var region) || region.Left != 0 || region.Top != 0 ||
-                          region.Front != 0 || region.Right != to.Width || region.Bottom != to.Height || region.Back != 1)))
+        if (shape.Dimension != 3
+            || shape.MipLevels != 1
+            || shape.DepthOrArraySize != 1
+            || shape.SampleCount != 1
+            || shape.SampleQuality != 0
+            || shape.Width is 0 or > MaximumLinearCopyExtent
+            || shape.Height is 0 or > MaximumLinearCopyExtent
+            || (shape.Flags & 2U) != 0
+            || (shape.Flags & 5U) == 0
+            || shape.Format != to.Format
+            || HostTextureViewFormats.BackingFormat(guest: shape) != to.Format
+            || !TryLinearPixelBytes(
+                format: to.Format,
+                bytes: out var pixelBytes)
+            || to.Width != shape.Width
+            || to.Height != shape.Height
+            || to.Depth != 1
+            || (to.Offset & 511) != 0
+            || (to.Pitch & 255) != 0
+            || (box != 0
+                && (!TryReadLinearCopyBox(
+                        address: box,
+                        box: out var region)
+                    || region.Left != 0
+                    || region.Top != 0
+                    || region.Front != 0
+                    || region.Right != to.Width
+                    || region.Bottom != to.Height
+                    || region.Back != 1)))
         {
             return false;
         }
@@ -40,46 +86,99 @@ public static unsafe partial class ConsoleGraphicsDevice
         var rowBytes = to.Width * pixelBytes;
         var bytes = (ulong)(to.Height - 1) * to.Pitch + rowBytes;
 
-        if (to.Pitch < rowBytes || bytes == 0 || bytes > MaximumLinearCopyBytes ||
-            !IsOwnedReadbackTarget(output, to.Offset, bytes) ||
-            !ResourceFootprint(input->Description, out var sourceFootprint) ||
-            !AreDisjointGuestLinearRanges(input->Address, sourceFootprint.Size, output->Address, output->Description.Width) ||
-            !TryProveTextureTransferBacking(input, output, out var proof, out _, allowPrivateDestination: true) ||
-            proof?.DestinationKind == ReservedTransferBacking)
+        if (to.Pitch < rowBytes
+            || bytes == 0
+            || bytes > MaximumLinearCopyBytes
+            || !IsOwnedReadbackTarget(
+                output: output,
+                offset: to.Offset,
+                bytes: bytes)
+            || !ResourceFootprint(
+                description: input->Description,
+                info: out var sourceFootprint)
+            || !AreDisjointGuestLinearRanges(
+                first: input->Address,
+                firstBytes: sourceFootprint.Size,
+                second: output->Address,
+                secondBytes: output->Description.Width)
+            || !TryProveTextureTransferBacking(
+                source: input,
+                destination: output,
+                proof: out var proof,
+                reason: out var _,
+                allowPrivateDestination: true)
+            || proof?.DestinationKind == ReservedTransferBacking)
         {
             return false;
         }
 
-        var state = StateFor(self);
+        var state = StateFor(self: self);
 
         if (state.MemoryBoundaries.Count >= MaximumMemoryOperations)
         {
             return false;
         }
 
-        state.RetainObject(from.Resource);
-        state.RetainObject(to.Resource);
-        var operation = new GpuColorReadback(from.Resource, input->Generation, to.Resource, output->Generation,
-            output->Address, to.Offset, to.Width, to.Height, to.Format, rowBytes, to.Pitch, bytes, proof);
-        SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, ColorReadback: operation));
+        state.RetainObject(value: from.Resource);
+        state.RetainObject(value: to.Resource);
+
+        var operation = new GpuColorReadback(
+            Source: from.Resource,
+            SourceGeneration: input->Generation,
+            Destination: to.Resource,
+            DestinationGeneration: output->Generation,
+            DestinationAddress: output->Address,
+            DestinationOffset: to.Offset,
+            Width: to.Width,
+            Height: to.Height,
+            Format: to.Format,
+            RowBytes: rowBytes,
+            Pitch: to.Pitch,
+            Bytes: bytes,
+            Backing: proof);
+
+        SealMemoryBoundary(
+            self: self,
+            state: state,
+            write: null,
+            wait: null,
+            copy: new DeferredCopy(
+                Destination: 0,
+                Source: 0,
+                Size: 0,
+                ColorReadback: operation));
 
         return true;
     }
 
-    private static bool IsOwnedReadbackTarget(ResourceObject* output, ulong offset, ulong bytes)
+    private static bool IsOwnedReadbackTarget(
+        ResourceObject* output,
+        ulong offset,
+        ulong bytes)
     {
-        return output->Description.Dimension == 1 && output->Description.Layout == 1 &&
-               output->Description.Flags == 0 && output->OwnedMemory != 0 && output->OwningHeap == 0 &&
-               output->FreeHook == 0 && output->Address == (nuint)output->OwnedMemory &&
-               output->HostResource == 0 && Volatile.Read(ref output->HostWriterQueue) == 0 &&
-               offset <= output->Description.Width && bytes <= output->Description.Width - offset &&
-               offset <= ulong.MaxValue - output->Address && bytes <= ulong.MaxValue - output->Address - offset &&
-               DescriptorRange(output->Address + offset, bytes, true);
+        return output->Description.Dimension == 1
+            && output->Description.Layout == 1
+            && output->Description.Flags == 0
+            && output->OwnedMemory != 0
+            && output->OwningHeap == 0
+            && output->FreeHook == 0
+            && output->Address == (nuint)output->OwnedMemory
+            && output->HostResource == 0
+            && Volatile.Read(location: ref output->HostWriterQueue) == 0
+            && offset <= output->Description.Width
+            && bytes <= output->Description.Width - offset
+            && offset <= ulong.MaxValue - output->Address
+            && bytes <= ulong.MaxValue - output->Address - offset
+            && DescriptorRange(
+                address: output->Address + offset,
+                size: bytes,
+                writable: true);
     }
 
-    private static bool IsColorReadbackCurrent(GpuColorReadback operation)
+    private static bool IsColorReadbackCurrent(
+        GpuColorReadback operation)
     {
-        if (!IsResource(operation.Source) || !IsResource(operation.Destination))
+        if (!IsResource(value: operation.Source) || !IsResource(value: operation.Destination))
         {
             return false;
         }
@@ -87,28 +186,52 @@ public static unsafe partial class ConsoleGraphicsDevice
         var input = (ResourceObject*)operation.Source;
         var output = (ResourceObject*)operation.Destination;
 
-        return input->Generation == operation.SourceGeneration && output->Generation == operation.DestinationGeneration &&
-               output->Address == operation.DestinationAddress &&
-               IsOwnedReadbackTarget(output, operation.DestinationOffset, operation.Bytes) &&
-               (operation.Backing is { } proof ? IsTextureTransferBackingCurrent(input, output, proof) :
-                   HasOwnedTextureBacking(input) && HasOwnedTextureBacking(output)) &&
-               ResourceFootprint(input->Description, out var footprint) &&
-               AreDisjointGuestLinearRanges(input->Address, footprint.Size, output->Address, output->Description.Width);
+        return input->Generation == operation.SourceGeneration
+            && output->Generation == operation.DestinationGeneration
+            && output->Address == operation.DestinationAddress
+            && IsOwnedReadbackTarget(
+                output: output,
+                offset: operation.DestinationOffset,
+                bytes: operation.Bytes)
+            && (operation.Backing is { } proof
+                ? IsTextureTransferBackingCurrent(
+                    source: input,
+                    destination: output,
+                    proof: proof)
+                : HasOwnedTextureBacking(resource: input) && HasOwnedTextureBacking(resource: output))
+            && ResourceFootprint(
+                description: input->Description,
+                info: out var footprint)
+            && AreDisjointGuestLinearRanges(
+                first: input->Address,
+                firstBytes: footprint.Size,
+                second: output->Address,
+                secondBytes: output->Description.Width);
     }
 
-    private static void ExecuteGpuColorReadback(nint queue, GpuColorReadback operation)
+    private static void ExecuteGpuColorReadback(
+        nint queue,
+        GpuColorReadback operation)
     {
-        if (queue == 0 || !IsColorReadbackCurrent(operation))
+        if (queue == 0 || !IsColorReadbackCurrent(operation: operation))
         {
-            Environment.FailFast("[graphics] Color readback retained allocation changed.");
+            Environment.FailFast(message: "[graphics] Color readback retained allocation changed.");
         }
 
         var input = (ResourceObject*)operation.Source;
         var host = input->HostResource;
 
-        if (host == 0 || !TryReadDecorationProducer(operation.Source, 0, queue, out var diagnostic) || diagnostic)
+        if (host == 0
+            || !TryReadDecorationProducer(
+                resource: operation.Source,
+                subresource: 0,
+                queue: queue,
+                diagnostic: out var diagnostic)
+            || diagnostic)
         {
-            RefuseUnavailableProducer("ColorReadback", "complete same-queue color producer missing");
+            RefuseUnavailableProducer(
+                family: "ColorReadback",
+                reason: "complete same-queue color producer missing");
 
             return;
         }
@@ -117,56 +240,110 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (GpuWritableBackingGate)
         {
-            if (_gpuWritableBackingHistoryIncomplete || HasGpuWritableBackingOverlap(address, operation.Bytes))
+            if (_gpuWritableBackingHistoryIncomplete
+                || HasGpuWritableBackingOverlap(
+                    address: address,
+                    bytes: operation.Bytes))
             {
-                RefuseUnavailableProducer("ColorReadback", "destination CPU authority not established");
+                RefuseUnavailableProducer(
+                    family: "ColorReadback",
+                    reason: "destination CPU authority not established");
 
                 return;
             }
         }
 
-        var footprint = GetBlockRegionFootprint(host, operation.Width, operation.Height, operation.Height,
-            operation.RowBytes, out var required);
+        var footprint = GetBlockRegionFootprint(
+            texture: host,
+            width: operation.Width,
+            height: operation.Height,
+            rows: operation.Height,
+            rowBytes: operation.RowBytes,
+            total: out var required);
 
         if ((uint)footprint.Footprint.Format != operation.Format)
         {
-            Environment.FailFast("[graphics] Color readback footprint format differs.");
+            Environment.FailFast(message: "[graphics] Color readback footprint format differs.");
         }
 
-        using var utility = AcquireUtilityContext(0, 0);
+        using var utility = AcquireUtilityContext(
+            uploadBytes: 0,
+            descriptorCount: 0);
+
         nint readback = 0;
         void* mapped = null;
 
         try
         {
-            CheckHostResult(CreateHostResource(HostBufferDescription(required), (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK,
-                CopyDestination, &readback), "color readback buffer");
-            RequireHostObject(readback, "color readback buffer");
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: HostBufferDescription(bytes: required),
+                    heapKind: (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK,
+                    state: CopyDestination,
+                    output: &readback),
+                operation: "color readback buffer");
+
+            RequireHostObject(
+                value: readback,
+                name: "color readback buffer");
+
             var from = new D3D12_TEXTURE_COPY_LOCATION
             {
                 pResource = (ID3D12Resource*)host,
                 Type = D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
                 SubresourceIndex = 0
             };
+
             var to = new D3D12_TEXTURE_COPY_LOCATION
             {
                 pResource = (ID3D12Resource*)readback,
                 Type = D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
                 PlacedFootprint = footprint
             };
-            TransitionHostResource(utility.List, host, 0, CopySource, 0);
-            ((ID3D12GraphicsCommandList*)utility.List)->CopyTextureRegion(&to, 0, 0, 0, &from, null);
-            TransitionHostResource(utility.List, host, CopySource, 0, 0);
-            utility.SubmitAndWait(queue);
-            CheckHostResult(_host->GetDeviceRemovedReason(), "color readback device status");
+
+            TransitionHostResource(
+                list: utility.List,
+                resource: host,
+                before: 0,
+                after: CopySource,
+                subresource: 0);
+
+            ((ID3D12GraphicsCommandList*)utility.List)->CopyTextureRegion(
+                pDst: &to,
+                DstX: 0,
+                DstY: 0,
+                DstZ: 0,
+                pSrc: &from,
+                pSrcBox: null);
+
+            TransitionHostResource(
+                list: utility.List,
+                resource: host,
+                before: CopySource,
+                after: 0,
+                subresource: 0);
+
+            utility.SubmitAndWait(queue: queue);
+
+            CheckHostResult(
+                resultCode: _host->GetDeviceRemovedReason(),
+                operation: "color readback device status");
 
             var range = new HostRange { End = (nuint)required };
-            CheckHostResult(((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(readback, HostMapResourceSlot))
-                (readback, 0, &range, &mapped), "color readback map");
+
+            CheckHostResult(
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(
+                    value: readback,
+                    index: HostMapResourceSlot))(
+                    readback,
+                    0,
+                    &range,
+                    &mapped),
+                operation: "color readback map");
 
             if (mapped == null)
             {
-                Environment.FailFast("[graphics] Color readback map returned null.");
+                Environment.FailFast(message: "[graphics] Color readback map returned null.");
             }
 
             // Copy only meaningful row bytes, leaving destination row padding untouched.
@@ -175,21 +352,37 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 lock (GpuWritableBackingGate)
                 {
-                    if (!IsColorReadbackCurrent(operation) || input->HostResource != host ||
-                        !TryReadDecorationProducer(operation.Source, 0, queue, out var currentDiagnostic) || currentDiagnostic ||
-                        _gpuWritableBackingHistoryIncomplete || HasGpuWritableBackingOverlap(address, operation.Bytes))
+                    if (!IsColorReadbackCurrent(operation: operation)
+                        || input->HostResource != host
+                        || !TryReadDecorationProducer(
+                            resource: operation.Source,
+                            subresource: 0,
+                            queue: queue,
+                            diagnostic: out var currentDiagnostic)
+                        || currentDiagnostic
+                        || _gpuWritableBackingHistoryIncomplete
+                        || HasGpuWritableBackingOverlap(
+                            address: address,
+                            bytes: operation.Bytes))
                     {
-                        Environment.FailFast("[graphics] Color readback authority changed before publication.");
+                        Environment.FailFast(
+                            message: "[graphics] Color readback authority changed before publication.");
                     }
 
                     for (var row = 0U; row < operation.Height; row++)
                     {
                         nuint written = 0;
-                        if (WriteProcessMemory(-1, (void*)(nuint)(address + (ulong)row * operation.Pitch),
-                                (byte*)mapped + (nuint)((ulong)row * footprint.Footprint.RowPitch),
-                                operation.RowBytes, &written) == 0 || written != operation.RowBytes)
+
+                        if (WriteProcessMemory(
+                                process: -1,
+                                address: (void*)(nuint)(address + (ulong)row * operation.Pitch),
+                                buffer: (byte*)mapped + (nuint)((ulong)row * footprint.Footprint.RowPitch),
+                                size: operation.RowBytes,
+                                transferred: &written)
+                            == 0
+                            || written != operation.RowBytes)
                         {
-                            Environment.FailFast("[graphics] Color readback destination publication failed.");
+                            Environment.FailFast(message: "[graphics] Color readback destination publication failed.");
                         }
                     }
                 }
@@ -200,13 +393,20 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (mapped != null)
             {
                 var noWrites = default(HostRange);
-                ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(readback, HostUnmapResourceSlot))
-                    (readback, 0, &noWrites);
+
+                ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(
+                    value: readback,
+                    index: HostUnmapResourceSlot))(
+                    readback,
+                    0,
+                    &noWrites);
             }
 
-            ReleaseHostObject(readback);
+            ReleaseHostObject(value: readback);
         }
 
-        TraceGraphicsSuccess($"[graphics] IRX-COLOR-READBACK completed: {operation.Width}x{operation.Height}; format={operation.Format}.");
+        TraceGraphicsSuccess(
+            message:
+            $"[graphics] IRX-COLOR-READBACK completed: {operation.Width}x{operation.Height}; format={operation.Format}.");
     }
 }

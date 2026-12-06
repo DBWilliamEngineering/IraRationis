@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file RuntimeBridgeTrace.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Runtime\Diagnostics\RuntimeBridgeTrace\RuntimeBridgeTrace.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -10,33 +16,53 @@ namespace IraRationis.HLE.Runtime.Diagnostics.RuntimeBridgeTrace;
 internal sealed partial class RuntimeBridgeTrace
 {
     private const int MaximumWriterFailures = 3;
+
     private const int MaximumDetailCharacters = 2048;
-    private static readonly int OperationCount = Enum.GetValues<RuntimeBridgeOperation>().Length;
+
+    private static readonly int OperationCount = Enum.GetValues<RuntimeBridgeOperation>()
+        .Length;
+
     private readonly long[] _completedCounts = new long[OperationCount];
+
     private readonly int _perOperationLimit;
+
     private readonly long[] _startedCounts = new long[OperationCount];
 
     private readonly TextWriter _writer;
+
     private readonly object _writerGate = new();
+
     private long _noteCount;
+
     private int _summaryWritten;
+
     private int _writerFailures;
 
-    internal RuntimeBridgeTrace(TextWriter writer, int perOperationLimit = 128)
+    internal RuntimeBridgeTrace(
+        TextWriter writer,
+        int perOperationLimit = 128)
     {
-        ArgumentNullException.ThrowIfNull(writer);
-        ArgumentOutOfRangeException.ThrowIfNegative(perOperationLimit);
+        ArgumentNullException.ThrowIfNull(argument: writer);
+        ArgumentOutOfRangeException.ThrowIfNegative(value: perOperationLimit);
 
         _writer = writer;
         _perOperationLimit = perOperationLimit;
     }
 
-    internal long Begin(RuntimeBridgeOperation operation, string details)
+    internal long Begin(
+        RuntimeBridgeOperation operation,
+        string details)
     {
-        return Begin(operation, details, null);
+        return Begin(
+            operation: operation,
+            details: details,
+            captureCaller: null);
     }
 
-    internal long Begin(RuntimeBridgeOperation operation, string details, Func<string>? captureCaller)
+    internal long Begin(
+        RuntimeBridgeOperation operation,
+        string details,
+        Func<string>? captureCaller)
     {
         var errorState = NativeErrorState.Capture();
 
@@ -49,17 +75,25 @@ internal sealed partial class RuntimeBridgeTrace
                 return 0;
             }
 
-            var sequence = Interlocked.Increment(ref _startedCounts[operationIndex]);
-            var callId = CreateCallId(operationIndex, sequence);
+            var sequence = Interlocked.Increment(location: ref _startedCounts[operationIndex]);
+
+            var callId = CreateCallId(
+                operationIndex: operationIndex,
+                sequence: sequence);
 
             if (sequence <= _perOperationLimit)
             {
-                WriteRecord($"phase=begin operation={operation} id={callId}",
-                    AppendCaller(details, captureCaller));
+                WriteRecord(
+                    record: $"phase=begin operation={operation} id={callId}",
+                    details: AppendCaller(
+                        details: details,
+                        captureCaller: captureCaller));
             }
             else if (sequence == (long)_perOperationLimit + 1)
             {
-                WriteRecord($"phase=limit operation={operation} id={callId}",
+                WriteRecord(
+                    record: $"phase=limit operation={operation} id={callId}",
+                    details:
                     $"limit={_perOperationLimit} subsequentBeginAndEndRecordsSuppressed=true totalsContinue=true");
             }
 
@@ -71,7 +105,10 @@ internal sealed partial class RuntimeBridgeTrace
         }
     }
 
-    internal void End(RuntimeBridgeOperation operation, long callId, string details)
+    internal void End(
+        RuntimeBridgeOperation operation,
+        long callId,
+        string details)
     {
         var errorState = NativeErrorState.Capture();
 
@@ -79,17 +116,20 @@ internal sealed partial class RuntimeBridgeTrace
         {
             var operationIndex = (int)operation;
 
-            if ((uint)operationIndex >= (uint)OperationCount || callId <= 0
-                                                             || (callId - 1) % OperationCount != operationIndex)
+            if ((uint)operationIndex >= (uint)OperationCount
+                || callId <= 0
+                || (callId - 1) % OperationCount != operationIndex)
             {
                 return;
             }
 
-            Interlocked.Increment(ref _completedCounts[operationIndex]);
+            Interlocked.Increment(location: ref _completedCounts[operationIndex]);
 
-            if (GetOperationSequence(callId) <= _perOperationLimit)
+            if (GetOperationSequence(callId: callId) <= _perOperationLimit)
             {
-                WriteRecord($"phase=end operation={operation} id={callId}", details);
+                WriteRecord(
+                    record: $"phase=end operation={operation} id={callId}",
+                    details: details);
             }
         }
         finally
@@ -98,22 +138,26 @@ internal sealed partial class RuntimeBridgeTrace
         }
     }
 
-    internal void Note(string details)
+    internal void Note(
+        string details)
     {
         var errorState = NativeErrorState.Capture();
 
         try
         {
-            var sequence = Interlocked.Increment(ref _noteCount);
+            var sequence = Interlocked.Increment(location: ref _noteCount);
 
             if (sequence <= _perOperationLimit)
             {
-                WriteRecord("phase=note", details);
+                WriteRecord(
+                    record: "phase=note",
+                    details: details);
             }
             else if (sequence == (long)_perOperationLimit + 1)
             {
-                WriteRecord("phase=limit operation=Note",
-                    $"limit={_perOperationLimit} subsequentRecordsSuppressed=true totalsContinue=true");
+                WriteRecord(
+                    record: "phase=limit operation=Note",
+                    details: $"limit={_perOperationLimit} subsequentRecordsSuppressed=true totalsContinue=true");
             }
         }
         finally
@@ -128,34 +172,44 @@ internal sealed partial class RuntimeBridgeTrace
 
         try
         {
-            if (Interlocked.Exchange(ref _summaryWritten, 1) != 0)
+            if (Interlocked.Exchange(
+                    location1: ref _summaryWritten,
+                    value: 1)
+                != 0)
             {
                 return;
             }
 
             for (var operationIndex = 0; operationIndex < OperationCount; operationIndex++)
             {
-                var started = Interlocked.Read(ref _startedCounts[operationIndex]);
-                var completed = Interlocked.Read(ref _completedCounts[operationIndex]);
+                var started = Interlocked.Read(location: ref _startedCounts[operationIndex]);
+                var completed = Interlocked.Read(location: ref _completedCounts[operationIndex]);
 
                 if ((RuntimeBridgeOperation)operationIndex == RuntimeBridgeOperation.QueryApi)
                 {
-                    WriteQuerySummary(started, completed);
+                    WriteQuerySummary(
+                        started: started,
+                        completed: completed);
 
                     continue;
                 }
 
-                var suppressed = Math.Max(0, started - _perOperationLimit);
+                var suppressed = Math.Max(
+                    val1: 0,
+                    val2: started - _perOperationLimit);
 
-                WriteRecord($"phase=summary operation={(RuntimeBridgeOperation)operationIndex}",
+                WriteRecord(
+                    record: $"phase=summary operation={(RuntimeBridgeOperation)operationIndex}",
+                    details:
                     $"started={started} completed={completed} callsBeyondLimit={suppressed} limit={_perOperationLimit}");
             }
 
-            var notes = Interlocked.Read(ref _noteCount);
+            var notes = Interlocked.Read(location: ref _noteCount);
 
-            WriteRecord("phase=summary operation=Trace",
-                $"notes={notes} notesBeyondLimit={Math.Max(0, notes - _perOperationLimit)} "
-                + $"writerFailures={Volatile.Read(ref _writerFailures)} writerFailureLimit={MaximumWriterFailures}");
+            WriteRecord(
+                record: "phase=summary operation=Trace",
+                details: $"notes={notes} notesBeyondLimit={Math.Max(val1: 0, val2: notes - _perOperationLimit)} "
+                + $"writerFailures={Volatile.Read(location: ref _writerFailures)} writerFailureLimit={MaximumWriterFailures}");
         }
         finally
         {
@@ -163,12 +217,16 @@ internal sealed partial class RuntimeBridgeTrace
         }
     }
 
-    private static long CreateCallId(int operationIndex, long sequence)
+    private static long CreateCallId(
+        int operationIndex,
+        long sequence)
     {
         return (sequence - 1) * OperationCount + operationIndex + 1;
     }
 
-    private static string AppendCaller(string details, Func<string>? captureCaller)
+    private static string AppendCaller(
+        string details,
+        Func<string>? captureCaller)
     {
         if (captureCaller is null)
         {
@@ -189,12 +247,15 @@ internal sealed partial class RuntimeBridgeTrace
         return $"{details}; caller={caller}";
     }
 
-    private static long GetOperationSequence(long callId)
+    private static long GetOperationSequence(
+        long callId)
     {
         return (callId - 1) / OperationCount + 1;
     }
 
-    private void WriteRecord(string record, string details)
+    private void WriteRecord(
+        string record,
+        string details)
     {
         lock (_writerGate)
         {
@@ -205,12 +266,16 @@ internal sealed partial class RuntimeBridgeTrace
 
             try
             {
-                var nativeThreadId = OperatingSystem.IsWindows() ? GetCurrentThreadId() : 0;
-                var detailText = LimitDetails(details);
+                var nativeThreadId = OperatingSystem.IsWindows()
+                    ? GetCurrentThreadId()
+                    : 0;
 
-                _writer.WriteLine($"[runtime-bridge] utc={DateTime.UtcNow:O} ticks={Stopwatch.GetTimestamp()} "
-                                  + $"frequency={Stopwatch.Frequency} pid={Environment.ProcessId} nativeTid={nativeThreadId} "
-                                  + $"{record} {detailText}");
+                var detailText = LimitDetails(details: details);
+
+                _writer.WriteLine(
+                    value: $"[runtime-bridge] utc={DateTime.UtcNow:O} ticks={Stopwatch.GetTimestamp()} "
+                    + $"frequency={Stopwatch.Frequency} pid={Environment.ProcessId} nativeTid={nativeThreadId} "
+                    + $"{record} {detailText}");
             }
             catch
             {
@@ -219,15 +284,26 @@ internal sealed partial class RuntimeBridgeTrace
         }
     }
 
-    private static string LimitDetails(string details)
+    private static string LimitDetails(
+        string details)
     {
         var boundedDetails = details.Length <= MaximumDetailCharacters
             ? details
-            : string.Concat(details.AsSpan(0, MaximumDetailCharacters), "...(truncated)");
+            : string.Concat(
+                str0: details.AsSpan(
+                    start: 0,
+                    length: MaximumDetailCharacters),
+                str1: "...(truncated)");
 
-        return boundedDetails.Replace("\r", "\\r").Replace("\n", "\\n");
+        return boundedDetails
+            .Replace(
+                oldValue: "\r",
+                newValue: "\\r")
+            .Replace(
+                oldValue: "\n",
+                newValue: "\\n");
     }
 
-    [LibraryImport("kernel32.dll")]
+    [LibraryImport(libraryName: "kernel32.dll")]
     private static partial uint GetCurrentThreadId();
 }

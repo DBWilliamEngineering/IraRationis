@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file RectangleGuestDraw.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Drawing\RectangleGuestDraw.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Buffers;
 using System.Buffers.Binary;
@@ -21,25 +27,40 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int RectangleConstantArrayBytes = 256 * 64;
+
     internal const int RectangleConstantBytes = 48;
+
     private const int RectangleVertexOffset = 256;
+
     private const int RectangleStackSnapshotLimit = 1024;
+
     private const int MaximumNonIndexedRectangleUpload = 4 * 1024 * 1024;
+
     private static int _rectangleInputReports;
+
     private static int _indexedLayoutReports;
+
     private static int _indexedConstantReports;
+
     private static readonly bool EnableNarrowVertexReads =
-        Environment.GetEnvironmentVariable("IRX_NARROW_VERTEX_READS") != "0";
+        Environment.GetEnvironmentVariable(variable: "IRX_NARROW_VERTEX_READS") != "0";
+
     private static int _vertexReads;
+
     private static readonly bool EnableSparseUpload =
-        Environment.GetEnvironmentVariable("IRX_SPARSE_INDEX_UPLOAD") == "1";
+        Environment.GetEnvironmentVariable(variable: "IRX_SPARSE_INDEX_UPLOAD") == "1";
+
     private static int _sparseUploads;
+
     private static readonly ConditionalWeakTable<RecordedCommandState,
             Dictionary<(nint Pipeline, nint Root, uint Stride, bool IndexedColor, bool DepthBound, uint ColorFormat),
                 RectanglePipeline>>
         RectanglePipelines = new();
 
-    private static bool TryReadVertexInputLayout(ulong address, uint count, out VertexInputElement[]? elements)
+    private static bool TryReadVertexInputLayout(
+        ulong address,
+        uint count,
+        out VertexInputElement[]? elements)
     {
         elements = null;
 
@@ -50,7 +71,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             return true;
         }
 
-        if (count > 32 || address == 0 || 32UL * count > ulong.MaxValue - address
+        if (count > 32
+            || address == 0
+            || 32UL * count > ulong.MaxValue - address
             || sizeof(NativeVertexInputElement) != 32)
         {
             return false;
@@ -63,12 +86,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         for (var index = 0; index < result.Length; index++)
         {
-            if (!TryReadGuestMemory(address + (ulong)index * 32, record))
+            if (!TryReadGuestMemory(
+                    address: address + (ulong)index * 32,
+                    destination: record))
             {
                 return false;
             }
 
-            var pointer = BinaryPrimitives.ReadUInt64LittleEndian(record);
+            var pointer = BinaryPrimitives.ReadUInt64LittleEndian(source: record);
             var length = 0;
 
             if (pointer == 0 || pointer > ulong.MaxValue - (ulong)name.Length)
@@ -78,17 +103,21 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             for (; length < name.Length; length++)
             {
-                if (!TryReadGuestMemory(pointer + (ulong)length, name.Slice(length, 1)))
+                if (!TryReadGuestMemory(
+                        address: pointer + (ulong)length,
+                        destination: name.Slice(
+                            start: length,
+                            length: 1)))
                 {
                     return false;
                 }
 
-                if (name[length] == 0)
+                if (name[index: length] == 0)
                 {
                     break;
                 }
 
-                if (name[length] is < 32 or > 126)
+                if (name[index: length] is < 32 or > 126)
                 {
                     return false;
                 }
@@ -99,13 +128,14 @@ public static unsafe partial class ConsoleGraphicsDevice
                 return false;
             }
 
-            result[index] = new VertexInputElement(Encoding.ASCII.GetString(name[..length]),
-                BinaryPrimitives.ReadUInt32LittleEndian(record[8..]),
-                BinaryPrimitives.ReadUInt32LittleEndian(record[12..]),
-                BinaryPrimitives.ReadUInt32LittleEndian(record[16..]),
-                BinaryPrimitives.ReadUInt32LittleEndian(record[20..]),
-                BinaryPrimitives.ReadUInt32LittleEndian(record[24..]),
-                BinaryPrimitives.ReadUInt32LittleEndian(record[28..]));
+            result[index] = new VertexInputElement(
+                Name: Encoding.ASCII.GetString(bytes: name[..length]),
+                Index: BinaryPrimitives.ReadUInt32LittleEndian(source: record[8..]),
+                Format: BinaryPrimitives.ReadUInt32LittleEndian(source: record[12..]),
+                Slot: BinaryPrimitives.ReadUInt32LittleEndian(source: record[16..]),
+                Offset: BinaryPrimitives.ReadUInt32LittleEndian(source: record[20..]),
+                Class: BinaryPrimitives.ReadUInt32LittleEndian(source: record[24..]),
+                Step: BinaryPrimitives.ReadUInt32LittleEndian(source: record[28..]));
         }
 
         elements = result;
@@ -113,7 +143,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private static uint RectangleElementBytes(VertexInputElement element)
+    private static uint RectangleElementBytes(
+        VertexInputElement element)
     {
         return (element.Name.ToUpperInvariant(), element.Format) switch
         {
@@ -124,11 +155,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             ("COLOR", 24 or 28 or 87) => 4,
             ("TEXCOORD", 16) => 8,
             ("TEXCOORD", 34 or 35) => 4,
-            _ => 0
+            var _ => 0
         };
     }
 
-    private static bool TryNormalizeRectangleLayout(VertexInputElement[]? input, uint stride,
+    private static bool TryNormalizeRectangleLayout(
+        VertexInputElement[]? input,
+        uint stride,
         out VertexInputElement[] elements)
     {
         elements = [];
@@ -145,18 +178,30 @@ public static unsafe partial class ConsoleGraphicsDevice
         for (var index = 0; index < input.Length; index++)
         {
             var element = input[index];
+
             var semantic = element.Name.ToUpperInvariant() switch
             {
                 "POSITION" => 1U,
                 "COLOR" => 2U,
                 "TEXCOORD" => 4U,
-                _ => 0U
+                var _ => 0U
             };
-            var width = RectangleElementBytes(element);
-            var offset = element.Offset == uint.MaxValue ? next : element.Offset;
 
-            if (semantic == 0 || (seen & semantic) != 0 || element.Index != 0 || element.Slot != 0 ||
-                element.Class != 0 || element.Step != 0 || width == 0 || offset > stride || width > stride - offset)
+            var width = RectangleElementBytes(element: element);
+
+            var offset = element.Offset == uint.MaxValue
+                ? next
+                : element.Offset;
+
+            if (semantic == 0
+                || (seen & semantic) != 0
+                || element.Index != 0
+                || element.Slot != 0
+                || element.Class != 0
+                || element.Step != 0
+                || width == 0
+                || offset > stride
+                || width > stride - offset)
             {
                 return false;
             }
@@ -176,7 +221,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         return seen == 7;
     }
 
-    private static bool TryNormalizeIndexedRectangleLayout(VertexInputElement[]? input, uint stride,
+    private static bool TryNormalizeIndexedRectangleLayout(
+        VertexInputElement[]? input,
+        uint stride,
         out VertexInputElement[] elements)
     {
         elements = [];
@@ -188,16 +235,38 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         VertexInputElement[] expected =
         [
-            new("COLOR", 0, 28, 0, 0, 0, 0),
-            new("COLOR", 1, 28, 0, 4, 0, 0),
-            new("POSITION", 0, 16, 0, 8, 0, 0)
+            new(
+                Name: "COLOR",
+                Index: 0,
+                Format: 28,
+                Slot: 0,
+                Offset: 0,
+                Class: 0,
+                Step: 0),
+            new(
+                Name: "COLOR",
+                Index: 1,
+                Format: 28,
+                Slot: 0,
+                Offset: 4,
+                Class: 0,
+                Step: 0),
+            new(
+                Name: "POSITION",
+                Index: 0,
+                Format: 16,
+                Slot: 0,
+                Offset: 8,
+                Class: 0,
+                Step: 0)
         ];
 
         for (var index = 0; index < expected.Length; index++)
         {
             var element = input[index] with
             {
-                Name = input[index].Name.ToUpperInvariant()
+                Name = input[index]
+                    .Name.ToUpperInvariant()
             };
 
             if (element != expected[index])
@@ -211,63 +280,93 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private static bool RejectRectangleDraw(string reason)
+    private static bool RejectRectangleDraw(
+        string reason)
     {
-        if (ShouldReportGraphicsRefusal(ref _rectangleContractRefusals, out var count))
+        if (ShouldReportGraphicsRefusal(
+                counter: ref _rectangleContractRefusals,
+                count: out var count))
         {
-            Console.Error.WriteLine($"[graphics] IRX-GFX-DRAW-R14: REFUSED: {reason}; observations={count}.");
+            Console.Error.WriteLine(value: $"[graphics] IRX-GFX-DRAW-R14: REFUSED: {reason}; observations={count}.");
         }
 
         return false;
     }
 
-    private static bool SupportsRectangleTargets(uint colorFormat, bool indexedColor, bool depthBound)
+    private static bool SupportsRectangleTargets(
+        uint colorFormat,
+        bool indexedColor,
+        bool depthBound)
     {
         return colorFormat switch
         {
             HostTextureViewFormats.A8Unorm => indexedColor && !depthBound,
             HostTextureViewFormats.Rgba8Unorm => !indexedColor || depthBound,
-            _ => false
+            var _ => false
         };
     }
 
-    private static bool TryPrepareRectangleHostState(GraphicsPipelineMetadata guest, uint colorFormat,
-        bool indexedColor, bool depthBound, out GraphicsPipelineMetadata host)
+    private static bool TryPrepareRectangleHostState(
+        GraphicsPipelineMetadata guest,
+        uint colorFormat,
+        bool indexedColor,
+        bool depthBound,
+        out GraphicsPipelineMetadata host)
     {
         host = guest;
 
-        if (!SupportsRectangleTargets(colorFormat, indexedColor, depthBound) ||
-            !DepthTargetPolicy.TryGetHostState(guest, depthBound, out host) ||
-            (colorFormat == HostTextureViewFormats.A8Unorm && !ReferenceEquals(guest, host)))
+        if (!SupportsRectangleTargets(
+                colorFormat: colorFormat,
+                indexedColor: indexedColor,
+                depthBound: depthBound)
+            || !DepthTargetPolicy.TryGetHostState(
+                guest: guest,
+                depthBound: depthBound,
+                host: out host)
+            || (colorFormat == HostTextureViewFormats.A8Unorm
+                && !ReferenceEquals(
+                    objA: guest,
+                    objB: host)))
         {
             return false;
         }
 
-        var targets = host.State.SingleOrDefault(static record => record.Kind == 15);
+        var targets = host.State.SingleOrDefault(predicate: static record => record.Kind == 15);
 
-        return targets is { Bytes.Length: 40 } &&
-               BinaryPrimitives.ReadUInt32LittleEndian(targets.Bytes) == 15 &&
-               IsPipelineStateCompatible(targets, !indexedColor, !depthBound, colorFormat);
+        return targets is { Bytes.Length: 40 }
+            && BinaryPrimitives.ReadUInt32LittleEndian(source: targets.Bytes) == 15
+            && IsPipelineStateCompatible(
+                record: targets,
+                rectangle: !indexedColor,
+                allowDepthless: !depthBound,
+                colorFormat: colorFormat);
     }
 
-    private static RectanglePipeline? GetRectanglePipeline(RecordedCommandState state, uint stride, bool indexedColor,
-        bool depthBound, uint colorFormat)
+    private static RectanglePipeline? GetRectanglePipeline(
+        RecordedCommandState state,
+        uint stride,
+        bool indexedColor,
+        bool depthBound,
+        uint colorFormat)
     {
         var rootSignature = state.Graphics.Signature;
 
-        if (!IsRootSignature(rootSignature))
+        if (!IsRootSignature(value: rootSignature))
         {
-            _ = RejectRectangleDraw("missing or invalid bound root signature");
+            _ = RejectRectangleDraw(reason: "missing or invalid bound root signature");
 
             return null;
         }
 
-        var cache = RectanglePipelines.GetOrCreateValue(state);
+        var cache = RectanglePipelines.GetOrCreateValue(key: state);
+
         var key = (state.Pipeline, Root: rootSignature, Stride: stride, IndexedColor: indexedColor,
             DepthBound: depthBound,
             ColorFormat: colorFormat);
 
-        if (cache.TryGetValue(key, out var cached))
+        if (cache.TryGetValue(
+                key: key,
+                value: out var cached))
         {
             return cached;
         }
@@ -276,42 +375,62 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (PipelineGate)
         {
-            _ = GraphicsPipelines.TryGetValue(state.Pipeline, out metadata);
+            _ = GraphicsPipelines.TryGetValue(
+                key: state.Pipeline,
+                value: out metadata);
         }
 
         VertexInputElement[] elements;
 
-        if (metadata == null || metadata.Root != rootSignature ||
-            !metadata.IsStream || !metadata.CompleteStream || metadata.Shaders.Count != 2 ||
-            !(indexedColor
-                ? TryNormalizeIndexedRectangleLayout(metadata.InputLayout, stride, out elements)
-                : TryNormalizeRectangleLayout(metadata.InputLayout, stride, out elements)))
+        if (metadata == null
+            || metadata.Root != rootSignature
+            || !metadata.IsStream
+            || !metadata.CompleteStream
+            || metadata.Shaders.Count != 2
+            || !(indexedColor
+                ? TryNormalizeIndexedRectangleLayout(
+                    input: metadata.InputLayout,
+                    stride: stride,
+                    elements: out elements)
+                : TryNormalizeRectangleLayout(
+                    input: metadata.InputLayout,
+                    stride: stride,
+                    elements: out elements)))
         {
-            _ = RejectRectangleDraw("pipeline incomplete or unsupported input elements (see draw report)");
+            _ = RejectRectangleDraw(reason: "pipeline incomplete or unsupported input elements (see draw report)");
 
             return null;
         }
 
-        if (!TryPrepareRectangleHostState(metadata, colorFormat, indexedColor, depthBound, out var hostMetadata))
+        if (!TryPrepareRectangleHostState(
+                guest: metadata,
+                colorFormat: colorFormat,
+                indexedColor: indexedColor,
+                depthBound: depthBound,
+                host: out var hostMetadata))
         {
-            _ = RejectRectangleDraw("pipeline output state is unsupported for the bound targets");
+            _ = RejectRectangleDraw(reason: "pipeline output state is unsupported for the bound targets");
 
             return null;
         }
 
-        var vertex = metadata.Shaders.SingleOrDefault(static stage => stage.Stage == 1);
-        var pixel = metadata.Shaders.SingleOrDefault(static stage => stage.Stage == 2);
+        var vertex = metadata.Shaders.SingleOrDefault(predicate: static stage => stage.Stage == 1);
+        var pixel = metadata.Shaders.SingleOrDefault(predicate: static stage => stage.Stage == 2);
 
         if (vertex == null || pixel == null)
         {
-            _ = RejectRectangleDraw("shader stages unsupported");
+            _ = RejectRectangleDraw(reason: "shader stages unsupported");
 
             return null;
         }
 
-        if (SharedRectanglePipelines.Acquire(metadata, state) is { } shared)
+        if (SharedRectanglePipelines.Acquire(
+                metadata: metadata,
+                state: state) is { } shared)
         {
-            cache.Add(key, shared);
+            cache.Add(
+                key: key,
+                value: shared);
 
             return shared;
         }
@@ -323,39 +442,77 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             var report = Console.Error;
-            var rootBytes = RootSignatureBlob(metadata.Root).ToArray();
+
+            var rootBytes = RootSignatureBlob(value: metadata.Root)
+                .ToArray();
+
             var pair = indexedColor
-                ? Rdna2RectangleCompiler.TranslateIndexedColor(vertex.Container.Bytes, pixel.Container.Bytes, rootBytes)
-                : Rdna2RectangleCompiler.Translate(vertex.Container.Bytes, pixel.Container.Bytes, rootBytes);
+                ? Rdna2RectangleCompiler.TranslateIndexedColor(
+                    vertex: vertex.Container.Bytes,
+                    pixel: pixel.Container.Bytes,
+                    root: rootBytes)
+                : Rdna2RectangleCompiler.Translate(
+                    vertex: vertex.Container.Bytes,
+                    pixel: pixel.Container.Bytes,
+                    root: rootBytes);
+
             var dualMask = pair.SamplesDualMasks;
 
-            if (dualMask && !IsPositionColorUvLayout(elements))
+            if (dualMask && !IsPositionColorUvLayout(elements: elements))
             {
-                _ = RejectRectangleDraw("dual-mask shader requires POSITION float3, COLOR RGBA8 and TEXCOORD float2");
+                _ = RejectRectangleDraw(
+                    reason: "dual-mask shader requires POSITION float3, COLOR RGBA8 and TEXCOORD float2");
 
                 return null;
             }
 
-            report.WriteLine(dualMask
-                ? "[graphics] Recognized rectangle with two sampled alpha masks."
-                : indexedColor
-                    ? pair.IndexedArray
-                        ? "[graphics] IRX-GFX-SHADER-R23: recognized indexed array color transform; up to 256 parameter blocks."
-                        : $"[graphics] IRX-GFX-SHADER-R22: recognized indexed triangle color transform; {pair.IndexedVertexConstantBytes}-byte vertex CBV."
-                    : "[graphics] IRX-GFX-SHADER-R14: recognized rectangle IA fetch / perspective COLOR / CBV modulation; b27, space1.");
+            report.WriteLine(
+                value: dualMask
+                    ? "[graphics] Recognized rectangle with two sampled alpha masks."
+                    : indexedColor
+                        ? pair.IndexedArray
+                            ? "[graphics] IRX-GFX-SHADER-R23: recognized indexed array color transform; up to 256 parameter blocks."
+                            : $"[graphics] IRX-GFX-SHADER-R22: recognized indexed triangle color transform; {pair.IndexedVertexConstantBytes}-byte vertex CBV."
+                        : "[graphics] IRX-GFX-SHADER-R14: recognized rectangle IA fetch / perspective COLOR / CBV modulation; b27, space1.");
 
-            var vertexShader = CompileHostShader(pair.VertexSource, "vs_5_1", report);
-            var geometryShader = indexedColor ? null : CompileHostShader(pair.GeometrySource, "gs_5_1", report);
-            var pixelShader = CompileHostShader(pair.PixelSource, "ps_5_1", report);
+            var vertexShader = CompileHostShader(
+                source: pair.VertexSource,
+                profile: "vs_5_1",
+                report: report);
+
+            var geometryShader = indexedColor
+                ? null
+                : CompileHostShader(
+                    source: pair.GeometrySource,
+                    profile: "gs_5_1",
+                    report: report);
+
+            var pixelShader = CompileHostShader(
+                source: pair.PixelSource,
+                profile: "ps_5_1",
+                report: report);
+
             // The descriptor table is lowered to a root CBV. It is populated only after the preceding guest work.
-            var contract = new VertexFetchShaderPair(string.Empty, string.Empty, pair.Register, pair.Space, default,
-                default);
-            var blob = SerializeHostRoot(contract, report, true, dualMask);
+            var contract = new VertexFetchShaderPair(
+                VertexSource: string.Empty,
+                PixelSource: string.Empty,
+                Register: pair.Register,
+                Space: pair.Space,
+                Position: default(VertexFetchField),
+                Attribute: default(VertexFetchField));
 
-            if (vertexShader == null || (!indexedColor && geometryShader == null) || pixelShader == null
+            var blob = SerializeHostRoot(
+                pair: contract,
+                report: report,
+                rectangle: true,
+                dualMask: dualMask);
+
+            if (vertexShader == null
+                || (!indexedColor && geometryShader == null)
+                || pixelShader == null
                 || blob == null)
             {
-                _ = RejectRectangleDraw("host shader compilation or root serialization failed");
+                _ = RejectRectangleDraw(reason: "host shader compilation or root serialization failed");
 
                 return null;
             }
@@ -364,11 +521,16 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* bytes = blob)
             {
-                var resultCode = CreateWorkbenchRootSignature(0, bytes, (nuint)blob.Length, &iid, &root);
+                var resultCode = CreateWorkbenchRootSignature(
+                    nodes: 0,
+                    data: bytes,
+                    size: (nuint)blob.Length,
+                    iid: &iid,
+                    root: &root);
 
                 if (resultCode < 0 || root == null)
                 {
-                    _ = RejectRectangleDraw($"host root creation HRESULT=0x{resultCode:X8}");
+                    _ = RejectRectangleDraw(reason: $"host root creation HRESULT=0x{resultCode:X8}");
 
                     return null;
                 }
@@ -377,67 +539,93 @@ public static unsafe partial class ConsoleGraphicsDevice
             var native = stackalloc NativeVertexInputElement[3];
 
             fixed (byte* position = "POSITION\0"u8)
-            fixed (byte* color = "COLOR\0"u8)
-            fixed (byte* textureCoordinateSemantic = "TEXCOORD\0"u8)
             {
-                for (var index = 0; index < elements.Length; index++)
+                fixed (byte* color = "COLOR\0"u8)
                 {
-                    var element = elements[index];
-
-                    native[index] = new NativeVertexInputElement
+                    fixed (byte* textureCoordinateSemantic = "TEXCOORD\0"u8)
                     {
-                        Name = element.Name.ToUpperInvariant() switch
+                        for (var index = 0; index < elements.Length; index++)
                         {
-                            "POSITION" => (nint)position,
-                            "COLOR" => (nint)color,
-                            _ => (nint)textureCoordinateSemantic
-                        },
-                        Index = element.Index,
-                        Format = element.Format,
-                        Slot = element.Slot,
-                        Offset = element.Offset,
-                        Class = element.Class,
-                        Step = element.Step
-                    };
+                            var element = elements[index];
 
-                    report.WriteLine(
-                        $"[graphics] R14 input {element.Name}: format={element.Format}, offset={element.Offset}.");
+                            native[index] = new NativeVertexInputElement
+                            {
+                                Name = element.Name.ToUpperInvariant() switch
+                                {
+                                    "POSITION" => (nint)position,
+                                    "COLOR" => (nint)color,
+                                    var _ => (nint)textureCoordinateSemantic
+                                },
+                                Index = element.Index,
+                                Format = element.Format,
+                                Slot = element.Slot,
+                                Offset = element.Offset,
+                                Class = element.Class,
+                                Step = element.Step
+                            };
+
+                            report.WriteLine(
+                                value:
+                                $"[graphics] R14 input {element.Name}: format={element.Format}, offset={element.Offset}.");
+                        }
+
+                        pipeline = CreatePipelineCandidate(
+                            root: root,
+                            vertexShader: vertexShader,
+                            pixelShader: pixelShader,
+                            pipeline: hostMetadata,
+                            report: report,
+                            geometryShader: geometryShader,
+                            inputElements: native,
+                            inputCount: (uint)elements.Length,
+                            allowDepthless: !depthBound,
+                            colorFormat: colorFormat);
+                    }
                 }
-
-                pipeline = CreatePipelineCandidate(root, vertexShader, pixelShader, hostMetadata, report,
-                    geometryShader,
-                    native, (uint)elements.Length, !depthBound, colorFormat);
             }
 
             if (pipeline == 0)
             {
-                _ = RejectRectangleDraw("host rectangle PSO creation failed");
+                _ = RejectRectangleDraw(reason: "host rectangle PSO creation failed");
 
                 return null;
             }
 
-            var result = new RectanglePipeline((nint)root, pipeline, elements, pair.IndexedArray, dualMask,
-                pair.IndexedVertexConstantBytes, depthBound && DepthTargetPolicy.WritesDepth(hostMetadata));
+            var result = new RectanglePipeline(
+                Root: (nint)root,
+                Pipeline: pipeline,
+                Elements: elements,
+                IndexedArray: pair.IndexedArray,
+                DualMask: dualMask,
+                IndexedVertexConstantBytes: pair.IndexedVertexConstantBytes,
+                WritesDepth: depthBound && DepthTargetPolicy.WritesDepth(pipeline: hostMetadata));
 
-            state.HostViews.Add((nint)root);
+            state.HostViews.Add(item: (nint)root);
 
             root = null;
 
-            state.HostViews.Add(pipeline);
+            state.HostViews.Add(item: pipeline);
 
             pipeline = 0;
 
-            cache.Add(key, result);
+            cache.Add(
+                key: key,
+                value: result);
 
-            SharedRectanglePipelines.Publish(metadata, result);
+            SharedRectanglePipelines.Publish(
+                metadata: metadata,
+                value: result);
 
             return result;
         }
-        catch (Exception exception) when (exception is InvalidDataException or ArgumentException or
-                                              NotSupportedException or OverflowException or DllNotFoundException or
-                                              EntryPointNotFoundException)
+        catch (Exception exception) when (exception is InvalidDataException
+                                              or ArgumentException
+                                              or NotSupportedException
+                                              or OverflowException
+                                              or DllNotFoundException
+                                              or EntryPointNotFoundException)
         {
-            _ = RejectRectangleDraw(exception.Message);
+            _ = RejectRectangleDraw(reason: exception.Message);
 
             return null;
         }
@@ -445,31 +633,39 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (pipeline != 0)
             {
-                _ = HostRelease(pipeline);
+                _ = HostRelease(value: pipeline);
             }
 
             if (root != null)
             {
-                _ = HostRelease((nint)root);
+                _ = HostRelease(value: (nint)root);
             }
         }
     }
 
-    private static bool TryGetRectangleVertexRange(RecordedBufferView vertex, uint first, uint count,
+    private static bool TryGetRectangleVertexRange(
+        RecordedBufferView vertex,
+        uint first,
+        uint count,
         out (ulong Address, int Bytes) range)
     {
-        range = default;
+        range = default((ulong Address, int Bytes));
 
         var stride = vertex.FormatOrStride;
         var start = (ulong)first * stride;
         var bytes = (ulong)count * stride;
         var addressLimit = (ulong)nint.MaxValue;
 
-        if (stride is 0 or > 256 || count == 0 || count % 3 != 0 || vertex.Address == 0 ||
-            start > vertex.Size || bytes > vertex.Size - start ||
-            bytes > MaximumNonIndexedRectangleUpload - RectangleVertexOffset ||
-            vertex.Address > addressLimit || start > addressLimit - vertex.Address ||
-            bytes > addressLimit - vertex.Address - start)
+        if (stride is 0 or > 256
+            || count == 0
+            || count % 3 != 0
+            || vertex.Address == 0
+            || start > vertex.Size
+            || bytes > vertex.Size - start
+            || bytes > MaximumNonIndexedRectangleUpload - RectangleVertexOffset
+            || vertex.Address > addressLimit
+            || start > addressLimit - vertex.Address
+            || bytes > addressLimit - vertex.Address - start)
         {
             return false;
         }
@@ -479,34 +675,50 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private static bool TryRecordRectangleGuestDraw(nint self, uint vertices, uint instances, uint first,
+    private static bool TryRecordRectangleGuestDraw(
+        nint self,
+        uint vertices,
+        uint instances,
+        uint first,
         uint firstInstance,
-        bool indexed = false, int baseVertex = 0)
+        bool indexed = false,
+        int baseVertex = 0)
     {
-        using var stageTiming = BeginTiming(GraphicsStage.RecordRectangle);
+        using var stageTiming = BeginTiming(stage: GraphicsStage.RecordRectangle);
 
         if (!ExecuteGuestVertexFetch)
         {
-            return RejectRectangleDraw("guest execution explicitly disabled");
+            return RejectRectangleDraw(reason: "guest execution explicitly disabled");
         }
 
-        var state = StateFor(self);
+        var state = StateFor(self: self);
         var indexedColor = indexed && state.Topology == 4;
         var depthHandle = state.Depth;
 
-        if (_host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 || instances != 1 ||
-            firstInstance != 0
-            || (!indexedColor && state.Topology != RectangleRectangleTopology) ||
-            state.Viewports is not { Length: 1 } || state.Scissors is not { Length: 1 } ||
-            state.Targets.Length != 1 || (indexed && !indexedColor && !depthHandle.HasValue)
-            || state.Vertices.Count != 1 ||
-            !state.Vertices.TryGetValue(0, out var vertex) || state.Graphics.Tables.Count != 1 ||
-            !state.Graphics.Tables.TryGetValue(0, out var table) || state.Graphics.Views.Count != 0 ||
-            (indexedColor
-                ? state.Graphics.Constants.Count != 1 || !state.Graphics.Constants.ContainsKey(1)
+        if (_host == null
+            || Host(value: self) == 0
+            || *(uint*)(self + 0x10) != 0
+            || instances != 1
+            || firstInstance != 0
+            || (!indexedColor && state.Topology != RectangleRectangleTopology)
+            || state.Viewports is not { Length: 1 }
+            || state.Scissors is not { Length: 1 }
+            || state.Targets.Length != 1
+            || (indexed && !indexedColor && !depthHandle.HasValue)
+            || state.Vertices.Count != 1
+            || !state.Vertices.TryGetValue(
+                key: 0,
+                value: out var vertex)
+            || state.Graphics.Tables.Count != 1
+            || !state.Graphics.Tables.TryGetValue(
+                key: 0,
+                value: out var table)
+            || state.Graphics.Views.Count != 0
+            || (indexedColor
+                ? state.Graphics.Constants.Count != 1 || !state.Graphics.Constants.ContainsKey(key: 1)
                 : state.Graphics.Constants.Count != 0))
         {
-            return RejectRectangleDraw("unsupported rectangle draw or binding shape");
+            return RejectRectangleDraw(reason: "unsupported rectangle draw or binding shape");
         }
 
         var stride = vertex.FormatOrStride;
@@ -516,34 +728,63 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (indexed)
         {
-            if (vertices == 0 || vertices % 3 != 0 || state.Index is not { } index ||
-                !TryPlanIndexedUpload(vertex, index, vertices, first, baseVertex, out plan))
+            if (vertices == 0
+                || vertices % 3 != 0
+                || state.Index is not { } index
+                || !TryPlanIndexedUpload(
+                    vertex: vertex,
+                    index: index,
+                    count: vertices,
+                    first: first,
+                    baseVertex: baseVertex,
+                    plan: out plan))
             {
-                return RejectRectangleDraw("invalid or unsupported indexed input assembly extent");
+                return RejectRectangleDraw(reason: "invalid or unsupported indexed input assembly extent");
             }
         }
-        else if (!TryGetRectangleVertexRange(vertex, first, vertices, out vertexRange))
+        else if (!TryGetRectangleVertexRange(
+                     vertex: vertex,
+                     first: first,
+                     count: vertices,
+                     range: out vertexRange))
         {
-            return RejectRectangleDraw("invalid non-indexed rectangle vertex range");
+            return RejectRectangleDraw(reason: "invalid non-indexed rectangle vertex range");
         }
 
         var capacity = plan?.Capacity ?? RectangleVertexOffset + vertexRange.Bytes;
 
-        if (stride is 0 or > 256 || vertex.Size < stride * 3U || vertex.Address == 0 || table == 0 ||
-            state.MemoryBoundaries.Count > MaximumMemoryOperations - 2 ||
-            state.HostViews.Count > MaximumCommandHostViews - 5)
+        if (stride is 0 or > 256
+            || vertex.Size < stride * 3U
+            || vertex.Address == 0
+            || table == 0
+            || state.MemoryBoundaries.Count > MaximumMemoryOperations - 2
+            || state.HostViews.Count > MaximumCommandHostViews - 5)
         {
-            return RejectRectangleDraw("vertex extent, descriptor or command-list budget invalid");
+            return RejectRectangleDraw(reason: "vertex extent, descriptor or command-list budget invalid");
         }
 
-        if (!TryResolveClear(self, state.Targets[0], 20, out var color, out var rtv, out var colorFormat,
-                out var target) ||
-            !SupportsRectangleTargets(colorFormat, indexedColor, depthHandle.HasValue))
+        if (!TryResolveClear(
+                self: self,
+                handle: state.Targets[0],
+                kind: 20,
+                host: out var color,
+                cpuHandle: out var rtv,
+                viewFormat: out var colorFormat,
+                guestResource: out var target)
+            || !SupportsRectangleTargets(
+                colorFormat: colorFormat,
+                indexedColor: indexedColor,
+                depthBound: depthHandle.HasValue))
         {
-            return RejectRectangleDraw("unsupported color target view");
+            return RejectRectangleDraw(reason: "unsupported color target view");
         }
 
-        var translated = GetRectanglePipeline(state, stride, indexedColor, depthHandle.HasValue, colorFormat);
+        var translated = GetRectanglePipeline(
+            state: state,
+            stride: stride,
+            indexedColor: indexedColor,
+            depthBound: depthHandle.HasValue,
+            colorFormat: colorFormat);
 
         if (translated == null)
         {
@@ -552,7 +793,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (translated.DualMask && indexed)
         {
-            return RejectRectangleDraw("sampled mask rectangle requires non-indexed input");
+            return RejectRectangleDraw(reason: "sampled mask rectangle requires non-indexed input");
         }
 
         var constantOffset = 0;
@@ -561,7 +802,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (plan == null || !indexedColor)
             {
-                return RejectRectangleDraw("indexed array pipeline requires indexed triangle input");
+                return RejectRectangleDraw(reason: "indexed array pipeline requires indexed triangle input");
             }
 
             constantOffset = checked((capacity + 255) & ~255);
@@ -570,7 +811,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (capacity > MaximumIndexedUpload)
             {
-                return RejectRectangleDraw("indexed array upload exceeds budget");
+                return RejectRectangleDraw(reason: "indexed array upload exceeds budget");
             }
         }
 
@@ -578,32 +819,58 @@ public static unsafe partial class ConsoleGraphicsDevice
         nint depthTarget = 0;
         nuint dsv = 0;
 
-        if (depthHandle is { } boundDepth &&
-            (!TryResolveClear(self, boundDepth, 21, out depth, out dsv, out var depthFormat, out depthTarget) ||
-             depthFormat != 20 || color == depth))
+        if (depthHandle is { } boundDepth
+            && (!TryResolveClear(
+                    self: self,
+                    handle: boundDepth,
+                    kind: 21,
+                    host: out depth,
+                    cpuHandle: out dsv,
+                    viewFormat: out var depthFormat,
+                    guestResource: out depthTarget)
+                || depthFormat != 20
+                || color == depth))
         {
-            return RejectRectangleDraw("unsupported depth target view");
+            return RejectRectangleDraw(reason: "unsupported depth target view");
         }
 
         DualMaskRectangleBindings? bindings = null;
 
-        if (translated.DualMask && !TryBindDualMaskTextures(state, table, color, out bindings))
+        if (translated.DualMask
+            && !TryBindDualMaskTextures(
+                state: state,
+                table: table,
+                target: color,
+                bindings: out bindings))
         {
             return false;
         }
 
-        if (!TryReserveRectangleUpload(state, capacity, out var upload))
+        if (!TryReserveRectangleUpload(
+                state: state,
+                bytes: capacity,
+                slice: out var upload))
         {
-            return RejectRectangleDraw("could not reserve recorded rectangle upload storage");
+            return RejectRectangleDraw(reason: "could not reserve recorded rectangle upload storage");
         }
 
         var gpu = upload.GpuAddress;
 
-        var constants = table + (translated.DualMask ? DualMaskConstantsOffset : 0UL);
-        var deferred = new RectangleUpload(constants, vertexRange.Address, stride, upload)
+        var constants = table
+            + (translated.DualMask
+                ? DualMaskConstantsOffset
+                : 0UL);
+
+        var deferred = new RectangleUpload(
+            table: constants,
+            vertex: vertexRange.Address,
+            stride: stride,
+            slice: upload)
         {
             Target = target,
-            DepthTarget = translated.WritesDepth ? depthTarget : 0,
+            DepthTarget = translated.WritesDepth
+                ? depthTarget
+                : 0,
             AlphaOnlyTarget = colorFormat == HostTextureViewFormats.A8Unorm,
             Indexed = plan,
             IndexedColor = indexedColor,
@@ -612,53 +879,94 @@ public static unsafe partial class ConsoleGraphicsDevice
             ConstantOffset = constantOffset,
             NonIndexedVertexBytes = vertexRange.Bytes,
             Capacity = capacity,
-            ConstantBytes = translated.IndexedArray ? RectangleConstantArrayBytes :
-                translated.DualMask ? DualMaskConstantBytes :
-                indexedColor ? translated.IndexedVertexConstantBytes : RectangleConstantBytes
+            ConstantBytes = translated.IndexedArray
+                ? RectangleConstantArrayBytes
+                : translated.DualMask
+                    ? DualMaskConstantBytes
+                    : indexedColor
+                        ? translated.IndexedVertexConstantBytes
+                        : RectangleConstantBytes
         };
 
-        SealMemoryBoundary(self, state, null, null, rectangle: new RectangleDrawBoundary(deferred, false));
+        SealMemoryBoundary(
+            self: self,
+            state: state,
+            write: null,
+            wait: null,
+            rectangle: new RectangleDrawBoundary(
+                Upload: deferred,
+                Complete: false));
 
-        var list = Host(self);
+        var list = Host(value: self);
         var commands = (ID3D12GraphicsCommandList*)list;
+
         var vertexBufferView = new D3D12_VERTEX_BUFFER_VIEW
         {
             BufferLocation = gpu + RectangleVertexOffset,
             SizeInBytes = (uint)(plan?.VertexBytes ?? vertexRange.Bytes),
             StrideInBytes = stride
         };
+
         var colorView = new D3D12_CPU_DESCRIPTOR_HANDLE { ptr = rtv };
         var depthView = new D3D12_CPU_DESCRIPTOR_HANDLE { ptr = dsv };
 
-        TransitionHostResource(list, color, 0, 4);
+        TransitionHostResource(
+            list: list,
+            resource: color,
+            before: 0,
+            after: 4);
 
         if (depth != 0)
         {
-            TransitionHostResource(list, depth, 0, 0x10);
+            TransitionHostResource(
+                list: list,
+                resource: depth,
+                before: 0,
+                after: 0x10);
         }
 
         if (bindings is not null)
         {
-            TransitionDualMaskTextures(list, bindings, 0, 0x80);
+            TransitionDualMaskTextures(
+                list: list,
+                bindings: bindings,
+                before: 0,
+                after: 0x80);
 
             var heap = (ID3D12DescriptorHeap*)bindings.Heap;
-            commands->SetDescriptorHeaps(1, &heap);
+
+            commands->SetDescriptorHeaps(
+                NumDescriptorHeaps: 1,
+                ppDescriptorHeaps: &heap);
         }
 
-        commands->SetPipelineState((ID3D12PipelineState*)translated.Pipeline);
+        commands->SetPipelineState(pPipelineState: (ID3D12PipelineState*)translated.Pipeline);
 
-        commands->SetGraphicsRootSignature((ID3D12RootSignature*)translated.Root);
+        commands->SetGraphicsRootSignature(pRootSignature: (ID3D12RootSignature*)translated.Root);
 
-        commands->SetGraphicsRootConstantBufferView(0, gpu + (ulong)constantOffset);
+        commands->SetGraphicsRootConstantBufferView(
+            RootParameterIndex: 0,
+            BufferLocation: gpu + (ulong)constantOffset);
 
         if (bindings is not null)
         {
-            commands->SetGraphicsRootDescriptorTable(1, new D3D12_GPU_DESCRIPTOR_HANDLE { ptr = bindings.GpuTable });
+            commands->SetGraphicsRootDescriptorTable(
+                RootParameterIndex: 1,
+                BaseDescriptor: new D3D12_GPU_DESCRIPTOR_HANDLE { ptr = bindings.GpuTable });
         }
 
-        commands->IASetVertexBuffers(0, 1, &vertexBufferView);
+        commands->IASetVertexBuffers(
+            StartSlot: 0,
+            NumViews: 1,
+            pViews: &vertexBufferView);
 
-        commands->OMSetRenderTargets(1, &colorView, false, depth != 0 ? &depthView : null);
+        commands->OMSetRenderTargets(
+            NumRenderTargetDescriptors: 1,
+            pRenderTargetDescriptors: &colorView,
+            RTsSingleHandleToDescriptorRange: false,
+            pDepthStencilDescriptor: depth != 0
+                ? &depthView
+                : null);
 
         if (plan != null)
         {
@@ -669,109 +977,175 @@ public static unsafe partial class ConsoleGraphicsDevice
                 Format = (DXGI_FORMAT)plan.IndexFormat
             };
 
-            commands->IASetIndexBuffer(&indexBufferView);
+            commands->IASetIndexBuffer(pView: &indexBufferView);
 
-            RecordHostGpuCommand(self,
-                indexedColor ? "R22 triangle DrawIndexedInstanced" : "R20 rectangle DrawIndexedInstanced");
+            RecordHostGpuCommand(
+                self: self,
+                operation: indexedColor
+                    ? "R22 triangle DrawIndexedInstanced"
+                    : "R20 rectangle DrawIndexedInstanced");
+
             // The staged index view starts at the requested first index.
-            commands->DrawIndexedInstanced(vertices, instances, 0, baseVertex, firstInstance);
+            commands->DrawIndexedInstanced(
+                IndexCountPerInstance: vertices,
+                InstanceCount: instances,
+                StartIndexLocation: 0,
+                BaseVertexLocation: baseVertex,
+                StartInstanceLocation: firstInstance);
         }
         else
         {
-            RecordHostGpuCommand(self, "R14 rectangle DrawInstanced");
+            RecordHostGpuCommand(
+                self: self,
+                operation: "R14 rectangle DrawInstanced");
 
-            commands->DrawInstanced(vertices, instances, 0, firstInstance);
+            commands->DrawInstanced(
+                VertexCountPerInstance: vertices,
+                InstanceCount: instances,
+                StartVertexLocation: 0,
+                StartInstanceLocation: firstInstance);
         }
 
-        commands->OMSetRenderTargets(0, null, false, null);
+        commands->OMSetRenderTargets(
+            NumRenderTargetDescriptors: 0,
+            pRenderTargetDescriptors: null,
+            RTsSingleHandleToDescriptorRange: false,
+            pDepthStencilDescriptor: null);
 
         if (depth != 0)
         {
-            TransitionHostResource(list, depth, 0x10, 0);
+            TransitionHostResource(
+                list: list,
+                resource: depth,
+                before: 0x10,
+                after: 0);
         }
 
         if (bindings is not null)
         {
-            TransitionDualMaskTextures(list, bindings, 0x80, 0);
+            TransitionDualMaskTextures(
+                list: list,
+                bindings: bindings,
+                before: 0x80,
+                after: 0);
         }
 
-        TransitionHostResource(list, color, 4, 0);
+        TransitionHostResource(
+            list: list,
+            resource: color,
+            before: 4,
+            after: 0);
 
-        SealMemoryBoundary(self, state, null, null, rectangle: new RectangleDrawBoundary(deferred, true));
+        SealMemoryBoundary(
+            self: self,
+            state: state,
+            write: null,
+            wait: null,
+            rectangle: new RectangleDrawBoundary(
+                Upload: deferred,
+                Complete: true));
 
-        TraceGraphicsSuccess(indexedColor
-            ? $"[graphics] IRX-GFX-INDEX-{(translated.IndexedArray ? "R23" : "R22")}: RECORDED indexed triangle; count={vertices}, first={first}, baseVertex={baseVertex}, awaiting submission."
-            : plan == null
-                ? "[graphics] IRX-GFX-DRAW-R14: RECORDED guest rectangle; awaiting submission."
-                : $"[graphics] IRX-GFX-INDEX-R20: RECORDED indexed rectangle; count={vertices}, first={first}, baseVertex={baseVertex}, awaiting submission.");
+        TraceGraphicsSuccess(
+            message: indexedColor
+                ? $"[graphics] IRX-GFX-INDEX-{(translated.IndexedArray ? "R23" : "R22")}: RECORDED indexed triangle; count={vertices}, first={first}, baseVertex={baseVertex}, awaiting submission."
+                : plan == null
+                    ? "[graphics] IRX-GFX-DRAW-R14: RECORDED guest rectangle; awaiting submission."
+                    : $"[graphics] IRX-GFX-INDEX-R20: RECORDED indexed rectangle; count={vertices}, first={first}, baseVertex={baseVertex}, awaiting submission.");
 
         return true;
     }
 
-    private static void ExecuteRectangleDrawBoundary(nint queue, RectangleDrawBoundary boundary,
+    private static void ExecuteRectangleDrawBoundary(
+        nint queue,
+        RectangleDrawBoundary boundary,
         OrderedTextureUploads? ordered = null)
     {
-        using var stageTiming = BeginTiming(GraphicsStage.ExecuteRectangle);
+        using var stageTiming = BeginTiming(stage: GraphicsStage.ExecuteRectangle);
 
         var upload = boundary.Upload;
 
         if (boundary.Complete)
         {
-            if (CompleteSkippedDeferredDraw(ref upload.Phase))
+            if (CompleteSkippedDeferredDraw(phase: ref upload.Phase))
             {
                 return;
             }
 
-            if (Interlocked.CompareExchange(ref upload.Phase, 2, 1) != 1)
+            if (Interlocked.CompareExchange(
+                    location1: ref upload.Phase,
+                    value: 2,
+                    comparand: 1)
+                != 1)
             {
-                Environment.FailFast("[graphics] R14 completion before source preparation.");
+                Environment.FailFast(message: "[graphics] R14 completion before source preparation.");
             }
 
-            MarkGpuWrite(upload.Target, queue);
+            MarkGpuWrite(
+                resource: upload.Target,
+                queue: queue);
 
             if (upload.DepthTarget != 0)
             {
-                MarkGpuWrite(upload.DepthTarget, queue);
+                MarkGpuWrite(
+                    resource: upload.DepthTarget,
+                    queue: queue);
             }
 
-            Interlocked.Increment(ref _draws);
+            Interlocked.Increment(location: ref _draws);
 
             if (upload.DualMask is not null)
             {
-                TraceGraphicsSuccess("[graphics] Dual-mask guest rectangle GPU completed.");
+                TraceGraphicsSuccess(message: "[graphics] Dual-mask guest rectangle GPU completed.");
             }
             else if (!upload.IndexedColor)
             {
                 TraceGraphicsSuccess(
-                    "[graphics] IRX-GFX-DRAW-R14: GPU COMPLETED guest rectangle (presentation unverified).");
+                    message: "[graphics] IRX-GFX-DRAW-R14: GPU COMPLETED guest rectangle (presentation unverified).");
             }
 
-            TraceColor(queue, upload.Target, upload.IndexedArray ? "R23-indexed-output" :
-                upload.IndexedColor ? "R22-indexed-output" :
-                upload.Indexed == null ? "R14-output" : "R20-indexed-output");
+            TraceColor(
+                queue: queue,
+                target: upload.Target,
+                stage: upload.IndexedArray
+                    ? "R23-indexed-output"
+                    : upload.IndexedColor
+                        ? "R22-indexed-output"
+                        : upload.Indexed == null
+                            ? "R14-output"
+                            : "R20-indexed-output");
 
             if (upload.AlphaOnlyTarget)
             {
-                TraceGraphicsSuccess("[graphics] Depthless A8 indexed color draw GPU completed.");
+                TraceGraphicsSuccess(message: "[graphics] Depthless A8 indexed color draw GPU completed.");
             }
             else if (upload.Indexed != null)
             {
-                TraceGraphicsSuccess(upload.IndexedColor
-                    ? $"[graphics] IRX-GFX-INDEX-{(upload.IndexedArray ? "R23" : "R22")}: GPU COMPLETED indexed triangle; vertexConstantBytes={upload.ConstantBytes} (content unverified)."
-                    : "[graphics] IRX-GFX-INDEX-R20: GPU COMPLETED indexed rectangle (content unverified).");
+                TraceGraphicsSuccess(
+                    message: upload.IndexedColor
+                        ? $"[graphics] IRX-GFX-INDEX-{(upload.IndexedArray ? "R23" : "R22")}: GPU COMPLETED indexed triangle; vertexConstantBytes={upload.ConstantBytes} (content unverified)."
+                        : "[graphics] IRX-GFX-INDEX-R20: GPU COMPLETED indexed rectangle (content unverified).");
             }
 
             return;
         }
 
-        if (Interlocked.CompareExchange(ref upload.Phase, 1, 0) != 0)
+        if (Interlocked.CompareExchange(
+                location1: ref upload.Phase,
+                value: 1,
+                comparand: 0)
+            != 0)
         {
-            Environment.FailFast("[graphics] R14 experimental draw cannot be resubmitted without reset.");
+            Environment.FailFast(message: "[graphics] R14 experimental draw cannot be resubmitted without reset.");
         }
 
-        if (EnableCompactIndexedUpload && EnableNarrowVertexReads && !EnableColorFlow &&
-            upload.IndexedColor && upload.Indexed is { } compactPlan &&
-            TryPrepareCompactIndexedColorUpload(upload, compactPlan))
+        if (EnableCompactIndexedUpload
+            && EnableNarrowVertexReads
+            && !EnableColorFlow
+            && upload.IndexedColor
+            && upload.Indexed is { } compactPlan
+            && TryPrepareCompactIndexedColorUpload(
+                upload: upload,
+                plan: compactPlan))
         {
             return;
         }
@@ -781,8 +1155,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var plan = upload.Indexed;
         var capacity = upload.Capacity;
+
         var rented = capacity is > RectangleStackSnapshotLimit and <= 4 * 1024 * 1024
-            ? ArrayPool<byte>.Shared.Rent(capacity)
+            ? ArrayPool<byte>.Shared.Rent(minimumLength: capacity)
             : null;
 
         try
@@ -791,7 +1166,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                 ? stackalloc byte[capacity]
                 : rented == null
                     ? new byte[capacity]
-                    : rented.AsSpan(0, capacity);
+                    : rented.AsSpan(
+                        start: 0,
+                        length: capacity);
 
             snapshot.Clear();
 
@@ -799,31 +1176,46 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             token.Clear();
 
-            if (!TryReadGuestMemory(upload.Table, token)
-                || BinaryPrimitives.ReadUInt32LittleEndian(token) != ConstantTag)
+            if (!TryReadGuestMemory(
+                    address: upload.Table,
+                    destination: token)
+                || BinaryPrimitives.ReadUInt32LittleEndian(source: token) != ConstantTag)
             {
-                RefuseDeferredDraw($"R14/R22/R23 submission-time descriptor is not an IRXC CBV token; " +
-                                   $"tag=0x{BinaryPrimitives.ReadUInt32LittleEndian(token):X8}.");
+                RefuseDeferredDraw(
+                    reason: $"R14/R22/R23 submission-time descriptor is not an IRXC CBV token; "
+                    + $"tag=0x{BinaryPrimitives.ReadUInt32LittleEndian(source: token):X8}.");
             }
 
-            var constants = BinaryPrimitives.ReadUInt64LittleEndian(token[8..]);
-            var vertices = snapshot.Slice(RectangleVertexOffset, vertexBytes);
+            var constants = BinaryPrimitives.ReadUInt64LittleEndian(source: token[8..]);
+
+            var vertices = snapshot.Slice(
+                start: RectangleVertexOffset,
+                length: vertexBytes);
+
             var readOffset = 0;
             var readBytes = vertexBytes;
 
             if (plan != null)
             {
-                var indices = snapshot.Slice(plan.IndexOffset, plan.IndexBytes);
+                var indices = snapshot.Slice(
+                    start: plan.IndexOffset,
+                    length: plan.IndexBytes);
 
-                if (!TryReadGuestMemory(plan.IndexAddress, indices))
+                if (!TryReadGuestMemory(
+                        address: plan.IndexAddress,
+                        destination: indices))
                 {
-                    RefuseDeferredDraw("R26 submission-time index source unreadable.");
+                    RefuseDeferredDraw(reason: "R26 submission-time index source unreadable.");
                 }
 
-                if (!TryGetVertexRange(plan, indices, out var referencedOffset, out var referencedBytes))
+                if (!TryGetVertexRange(
+                        plan: plan,
+                        indices: indices,
+                        byteOffset: out var referencedOffset,
+                        byteCount: out var referencedBytes))
                 {
                     RefuseDeferredDraw(
-                        "R26 submission-time index source unreadable or index out of range.");
+                        reason: "R26 submission-time index source unreadable or index out of range.");
                 }
 
                 // Only the recognized indexed-color shaders use this narrower read.
@@ -837,79 +1229,113 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
             }
 
-            if (!TryReadGuestMemory(upload.Vertex + (ulong)readOffset, vertices.Slice(readOffset, readBytes)))
+            if (!TryReadGuestMemory(
+                    address: upload.Vertex + (ulong)readOffset,
+                    destination: vertices.Slice(
+                        start: readOffset,
+                        length: readBytes)))
             {
-                RefuseDeferredDraw("R26 submission-time vertex source unreadable.");
+                RefuseDeferredDraw(reason: "R26 submission-time vertex source unreadable.");
             }
 
             var requiredBytes = upload.ConstantBytes;
 
             if (upload.IndexedArray)
             {
-                if (plan == null || !TryConstantExtent(plan, vertices,
-                        snapshot.Slice(plan.IndexOffset, plan.IndexBytes),
-                        out requiredBytes))
+                if (plan == null
+                    || !TryConstantExtent(
+                        plan: plan,
+                        vertices: vertices,
+                        indices: snapshot.Slice(
+                            start: plan.IndexOffset,
+                            length: plan.IndexBytes),
+                        bytes: out requiredBytes))
                 {
-                    RefuseDeferredDraw("R23 cannot determine indexed constant extent.");
+                    RefuseDeferredDraw(reason: "R23 cannot determine indexed constant extent.");
                 }
             }
 
-            var declaredBytes = BinaryPrimitives.ReadUInt32LittleEndian(token[4..]);
+            var declaredBytes = BinaryPrimitives.ReadUInt32LittleEndian(source: token[4..]);
 
-            if (constants == 0 || declaredBytes < (uint)requiredBytes ||
-                constants > ulong.MaxValue - (ulong)requiredBytes ||
-                !TryReadGuestMemory(constants, snapshot.Slice(upload.ConstantOffset, requiredBytes)) ||
-                !TryReadGuestMemory(upload.Table, recheck) || !token.SequenceEqual(recheck))
+            if (constants == 0
+                || declaredBytes < (uint)requiredBytes
+                || constants > ulong.MaxValue - (ulong)requiredBytes
+                || !TryReadGuestMemory(
+                    address: constants,
+                    destination: snapshot.Slice(
+                        start: upload.ConstantOffset,
+                        length: requiredBytes))
+                || !TryReadGuestMemory(
+                    address: upload.Table,
+                    destination: recheck)
+                || !token.SequenceEqual(other: recheck))
             {
-                RefuseDeferredDraw($"R14/R22/R23 constant source unreadable or changed; " +
-                                   $"declared={declaredBytes}, required={requiredBytes}.");
+                RefuseDeferredDraw(
+                    reason: $"R14/R22/R23 constant source unreadable or changed; "
+                    + $"declared={declaredBytes}, required={requiredBytes}.");
             }
 
             if (EnableColorFlow && plan == null && upload.DualMask == null)
             {
-                var observation = Interlocked.Increment(ref _rectangleInputReports);
+                var observation = Interlocked.Increment(location: ref _rectangleInputReports);
 
                 if (observation <= 4 || (observation <= 64 && (observation & (observation - 1)) == 0))
                 {
-                    var sampledTexelBlock = snapshot.Slice(32, 16);
+                    var sampledTexelBlock = snapshot.Slice(
+                        start: 32,
+                        length: 16);
+
                     var multiplier = FormattableString.Invariant(
-                        $"({BinaryPrimitives.ReadSingleLittleEndian(sampledTexelBlock):G9}, {BinaryPrimitives.ReadSingleLittleEndian(sampledTexelBlock[4..]):G9}, {BinaryPrimitives.ReadSingleLittleEndian(sampledTexelBlock[8..]):G9}, {BinaryPrimitives.ReadSingleLittleEndian(sampledTexelBlock[12..]):G9})");
-                    var sampleBytes = Math.Min(vertexBytes, (int)upload.Stride * 3);
+                        formattable:
+                        $"({BinaryPrimitives.ReadSingleLittleEndian(source: sampledTexelBlock):G9}, {BinaryPrimitives.ReadSingleLittleEndian(source: sampledTexelBlock[4..]):G9}, {BinaryPrimitives.ReadSingleLittleEndian(source: sampledTexelBlock[8..]):G9}, {BinaryPrimitives.ReadSingleLittleEndian(source: sampledTexelBlock[12..]):G9})");
+
+                    var sampleBytes = Math.Min(
+                        val1: vertexBytes,
+                        val2: (int)upload.Stride * 3);
 
                     Console.Error.WriteLine(
-                        $"[graphics] IRX-GFX-INPUT-R21: R14 observation={observation}, CBV multiplier={multiplier}, stride={upload.Stride}, firstRectangle={Convert.ToHexString(vertices[..sampleBytes])}.");
+                        value:
+                        $"[graphics] IRX-GFX-INPUT-R21: R14 observation={observation}, CBV multiplier={multiplier}, stride={upload.Stride}, firstRectangle={Convert.ToHexString(bytes: vertices[..sampleBytes])}.");
                 }
             }
 
             if (upload.IndexedColor && !upload.IndexedArray && plan != null && EnableColorFlow)
             {
-                var observation = Interlocked.Increment(ref _indexedLayoutReports);
+                var observation = Interlocked.Increment(location: ref _indexedLayoutReports);
 
                 if (observation <= 4 || (observation <= 64 && (observation & (observation - 1)) == 0))
                 {
-                    var indices = snapshot.Slice(plan.IndexOffset, plan.IndexBytes);
+                    var indices = snapshot.Slice(
+                        start: plan.IndexOffset,
+                        length: plan.IndexBytes);
+
                     var firstIndex = plan.IndexFormat == 57
-                        ? BinaryPrimitives.ReadUInt16LittleEndian(indices)
-                        : BinaryPrimitives.ReadUInt32LittleEndian(indices);
+                        ? BinaryPrimitives.ReadUInt16LittleEndian(source: indices)
+                        : BinaryPrimitives.ReadUInt32LittleEndian(source: indices);
+
                     var effective = firstIndex + plan.BaseVertex;
                     var vertexOffset = checked(RectangleVertexOffset + (int)(effective * plan.VertexStride));
-                    var firstVertex = snapshot.Slice(vertexOffset, 16);
 
-                    Console.Error.WriteLine($"[graphics] IRX-GFX-INPUT-R22: observation={observation}, " +
-                                            $"firstIndex={firstIndex}, effectiveVertex={effective}, firstVertex={Convert.ToHexString(firstVertex)}, "
-                                            +
-                                            $"CBV{requiredBytes}={Convert.ToHexString(snapshot[..requiredBytes])}.");
+                    var firstVertex = snapshot.Slice(
+                        start: vertexOffset,
+                        length: 16);
+
+                    Console.Error.WriteLine(
+                        value: $"[graphics] IRX-GFX-INPUT-R22: observation={observation}, "
+                        + $"firstIndex={firstIndex}, effectiveVertex={effective}, firstVertex={Convert.ToHexString(bytes: firstVertex)}, "
+                        + $"CBV{requiredBytes}={Convert.ToHexString(bytes: snapshot[..requiredBytes])}.");
                 }
             }
 
             if (upload.IndexedArray && EnableColorFlow)
             {
-                var observation = Interlocked.Increment(ref _indexedConstantReports);
+                var observation = Interlocked.Increment(location: ref _indexedConstantReports);
 
                 if (observation <= 4 || (observation <= 64 && (observation & (observation - 1)) == 0))
                 {
-                    Console.Error.WriteLine($"[graphics] IRX-GFX-INPUT-R23: observation={observation}, " +
-                                            $"CBV declared={declaredBytes}, referencedExtent={requiredBytes}, blocks={requiredBytes / 64}.");
+                    Console.Error.WriteLine(
+                        value: $"[graphics] IRX-GFX-INPUT-R23: observation={observation}, "
+                        + $"CBV declared={declaredBytes}, referencedExtent={requiredBytes}, blocks={requiredBytes / 64}.");
                 }
             }
 
@@ -918,22 +1344,29 @@ public static unsafe partial class ConsoleGraphicsDevice
             void* mapped = null;
 
             var hostUpload = upload.Slice.Host;
-            var resultCode = ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(hostUpload, 8))
-                (hostUpload, 0, &noRead, &mapped);
+
+            var resultCode = ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(
+                value: hostUpload,
+                index: 8))(
+                hostUpload,
+                0,
+                &noRead,
+                &mapped);
 
             if (resultCode < 0 || mapped == null)
             {
-                Environment.FailFast($"[graphics] R14 host upload Map HRESULT=0x{resultCode:X8}.");
+                Environment.FailFast(message: $"[graphics] R14 host upload Map HRESULT=0x{resultCode:X8}.");
             }
 
             var written = default(HostRange);
             var copiedBytes = capacity;
-            var sparse = EnableSparseUpload && EnableNarrowVertexReads &&
-                         upload.IndexedColor && plan != null;
+            var sparse = EnableSparseUpload && EnableNarrowVertexReads && upload.IndexedColor && plan != null;
 
             try
             {
-                var destination = new Span<byte>((byte*)mapped + upload.Slice.Offset, capacity);
+                var destination = new Span<byte>(
+                    pointer: (byte*)mapped + upload.Slice.Offset,
+                    length: capacity);
 
                 if (sparse && plan != null)
                 {
@@ -943,19 +1376,38 @@ public static unsafe partial class ConsoleGraphicsDevice
                     var constantExtent = upload.ConstantBytes;
                     var vertexOffset = checked(RectangleVertexOffset + readOffset);
 
-                    snapshot.Slice(vertexOffset, readBytes).CopyTo(destination.Slice(vertexOffset, readBytes));
+                    snapshot
+                        .Slice(
+                            start: vertexOffset,
+                            length: readBytes)
+                        .CopyTo(
+                            destination: destination.Slice(
+                                start: vertexOffset,
+                                length: readBytes));
 
-                    snapshot.Slice(plan.IndexOffset, plan.IndexBytes)
-                        .CopyTo(destination.Slice(plan.IndexOffset, plan.IndexBytes));
+                    snapshot
+                        .Slice(
+                            start: plan.IndexOffset,
+                            length: plan.IndexBytes)
+                        .CopyTo(
+                            destination: destination.Slice(
+                                start: plan.IndexOffset,
+                                length: plan.IndexBytes));
 
-                    snapshot.Slice(upload.ConstantOffset, constantExtent)
-                        .CopyTo(destination.Slice(upload.ConstantOffset, constantExtent));
+                    snapshot
+                        .Slice(
+                            start: upload.ConstantOffset,
+                            length: constantExtent)
+                        .CopyTo(
+                            destination: destination.Slice(
+                                start: upload.ConstantOffset,
+                                length: constantExtent));
 
                     copiedBytes = checked(readBytes + plan.IndexBytes + constantExtent);
                 }
                 else
                 {
-                    snapshot.CopyTo(destination);
+                    snapshot.CopyTo(destination: destination);
                 }
 
                 // D3D12 Unmap takes one contiguous written range, so conservatively
@@ -965,45 +1417,60 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
             finally
             {
-                ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(hostUpload, 9))
-                    (hostUpload, 0, &written);
+                ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(
+                    value: hostUpload,
+                    index: 9))(
+                    hostUpload,
+                    0,
+                    &written);
             }
 
             if (upload.DualMask is { } dualMask)
             {
-                PrepareDualMaskTextures(queue, dualMask, ordered);
+                PrepareDualMaskTextures(
+                    queue: queue,
+                    bindings: dualMask,
+                    ordered: ordered);
             }
 
             if (sparse)
             {
-                var observation = Interlocked.Increment(ref _sparseUploads);
+                var observation = Interlocked.Increment(location: ref _sparseUploads);
 
                 if (observation <= 4 || (observation & (observation - 1)) == 0)
                 {
                     Console.Error.WriteLine(
+                        value:
                         $"[performance] IRX-R29-UPLOAD: observation={observation}; copiedBytes={copiedBytes}; allocatedBytes={capacity}.");
                 }
             }
 
             if (plan != null && upload.IndexedColor && EnableNarrowVertexReads)
             {
-                var observation = Interlocked.Increment(ref _vertexReads);
+                var observation = Interlocked.Increment(location: ref _vertexReads);
 
                 if (observation <= 4 || (observation & (observation - 1)) == 0)
                 {
                     Console.Error.WriteLine(
+                        value:
                         $"[performance] IRX-R26-VERTEX: observation={observation}; guestReadBytes={readBytes}; fullViewBytes={vertexBytes}; offset={readOffset}; hostUploadBytes={capacity}.");
                 }
             }
 
             TraceGraphicsSuccess(
+                message:
                 $"[graphics] IRX-GFX-DRAW-R14: UPLOADED {vertexBytes} vertex bytes and {requiredBytes} CBV bytes.");
 
             if (plan != null)
             {
-                var stage = upload.IndexedArray ? "R23" : upload.IndexedColor ? "R22" : "R20";
+                var stage = upload.IndexedArray
+                    ? "R23"
+                    : upload.IndexedColor
+                        ? "R22"
+                        : "R20";
 
                 TraceGraphicsSuccess(
+                    message:
                     $"[graphics] IRX-GFX-INDEX-{stage}: UPLOADED {plan.IndexBytes} index bytes; all referenced vertices within view.");
             }
         }
@@ -1011,30 +1478,44 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (rented != null)
             {
-                ArrayPool<byte>.Shared.Return(rented, true);
+                ArrayPool<byte>.Shared.Return(
+                    array: rented,
+                    clearArray: true);
             }
         }
     }
 
-    private static bool TryConstantExtent(IndexedUploadPlan plan, ReadOnlySpan<byte> vertices,
-        ReadOnlySpan<byte> indices, out int bytes, int vertexOffset = 0)
+    private static bool TryConstantExtent(
+        IndexedUploadPlan plan,
+        ReadOnlySpan<byte> vertices,
+        ReadOnlySpan<byte> indices,
+        out int bytes,
+        int vertexOffset = 0)
     {
         bytes = 0;
 
-        if (plan.VertexStride != 16 || vertexOffset < 0 || vertexOffset > plan.VertexBytes ||
-            vertexOffset % 16 != 0 || vertices.Length > plan.VertexBytes - vertexOffset ||
-            !ValidateIndices(plan, indices))
+        if (plan.VertexStride != 16
+            || vertexOffset < 0
+            || vertexOffset > plan.VertexBytes
+            || vertexOffset % 16 != 0
+            || vertices.Length > plan.VertexBytes - vertexOffset
+            || !ValidateIndices(
+                plan: plan,
+                indices: indices))
         {
             return false;
         }
 
-        var size = plan.IndexFormat == 57 ? 2 : 4;
+        var size = plan.IndexFormat == 57
+            ? 2
+            : 4;
 
         for (var offset = 0; offset < indices.Length; offset += size)
         {
             var raw = size == 2
-                ? BinaryPrimitives.ReadUInt16LittleEndian(indices[offset..])
-                : BinaryPrimitives.ReadUInt32LittleEndian(indices[offset..]);
+                ? BinaryPrimitives.ReadUInt16LittleEndian(source: indices[offset..])
+                : BinaryPrimitives.ReadUInt32LittleEndian(source: indices[offset..]);
+
             var effective = raw + plan.BaseVertex;
             var blueOffset = effective * 16 + 6 - vertexOffset;
 
@@ -1043,9 +1524,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                 return false;
             }
 
-            var blue = vertices[(int)blueOffset];
+            var blue = vertices[index: (int)blueOffset];
 
-            bytes = Math.Max(bytes, (blue + 1) * 64);
+            bytes = Math.Max(
+                val1: bytes,
+                val2: (blue + 1) * 64);
         }
 
         return bytes is > 0 and <= RectangleConstantArrayBytes;
@@ -1053,30 +1536,61 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void VerifyConstantExtent()
     {
-        var plan = new IndexedUploadPlan(0x1000, 57, 48, 16, 304, 6, 310, -1);
+        var plan = new IndexedUploadPlan(
+            IndexAddress: 0x1000,
+            IndexFormat: 57,
+            VertexBytes: 48,
+            VertexStride: 16,
+            IndexOffset: 304,
+            IndexBytes: 6,
+            Capacity: 310,
+            BaseVertex: -1);
 
         Span<byte> vertices = stackalloc byte[48];
 
         vertices.Clear();
 
-        vertices[6] = 5;
+        vertices[index: 6] = 5;
 
-        vertices[22] = 255;
+        vertices[index: 22] = 255;
 
-        vertices[38] = 8;
+        vertices[index: 38] = 8;
 
-        if (!TryConstantExtent(plan, vertices, [1, 0, 3, 0, 1, 0], out var small) || small != 576 ||
-            !TryConstantExtent(plan, vertices, [2, 0, 3, 0, 1, 0], out var large)
-            || large != RectangleConstantArrayBytes ||
-            TryConstantExtent(plan, vertices, [0, 0, 1, 0, 2, 0], out _) ||
-            !TryConstantExtent(plan, vertices[16..], [2, 0, 3, 0, 2, 0], out var compact, 16) ||
-            compact != RectangleConstantArrayBytes ||
-            TryConstantExtent(plan, vertices[16..], [1, 0, 2, 0, 1, 0], out _, 16))
+        if (!TryConstantExtent(
+                plan: plan,
+                vertices: vertices,
+                indices: [1, 0, 3, 0, 1, 0],
+                bytes: out var small)
+            || small != 576
+            || !TryConstantExtent(
+                plan: plan,
+                vertices: vertices,
+                indices: [2, 0, 3, 0, 1, 0],
+                bytes: out var large)
+            || large != RectangleConstantArrayBytes
+            || TryConstantExtent(
+                plan: plan,
+                vertices: vertices,
+                indices: [0, 0, 1, 0, 2, 0],
+                bytes: out var _)
+            || !TryConstantExtent(
+                plan: plan,
+                vertices: vertices[16..],
+                indices: [2, 0, 3, 0, 2, 0],
+                bytes: out var compact,
+                vertexOffset: 16)
+            || compact != RectangleConstantArrayBytes
+            || TryConstantExtent(
+                plan: plan,
+                vertices: vertices[16..],
+                indices: [1, 0, 2, 0, 1, 0],
+                bytes: out var _,
+                vertexOffset: 16))
         {
-            throw new InvalidOperationException("R23 indexed constant extent regression failed.");
+            throw new InvalidOperationException(message: "R23 indexed constant extent regression failed.");
         }
 
-        Console.WriteLine("[graphics-probe] R23 indexed color constant extent passed (CPU only).");
+        Console.WriteLine(value: "[graphics-probe] R23 indexed color constant extent passed (CPU only).");
     }
 
     private static void VerifyRectangleDepthState()
@@ -1084,47 +1598,102 @@ public static unsafe partial class ConsoleGraphicsDevice
         var depth = new byte[64];
         var format = new byte[8];
 
-        BinaryPrimitives.WriteUInt32LittleEndian(depth, 21);
-        BinaryPrimitives.WriteUInt32LittleEndian(depth.AsSpan(4), 1);
-        BinaryPrimitives.WriteUInt32LittleEndian(depth.AsSpan(8), 1);
-        BinaryPrimitives.WriteUInt32LittleEndian(depth.AsSpan(12), 2);
-        BinaryPrimitives.WriteUInt32LittleEndian(format, 16);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: depth,
+            value: 21);
 
-        var metadata = new GraphicsPipelineMetadata(0, [],
-            [new PipelineStateRecord(21, depth), new PipelineStateRecord(16, format)], true, true);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: depth.AsSpan(start: 4),
+            value: 1);
 
-        if (!DepthTargetPolicy.TryGetHostState(metadata, false, out var host) ||
-            !HasDisabledDepthStencil(host) ||
-            BinaryPrimitives.ReadUInt32LittleEndian(host.State[0].Bytes.AsSpan(8)) != 0 ||
-            BinaryPrimitives.ReadUInt32LittleEndian(depth.AsSpan(4)) != 1 ||
-            BinaryPrimitives.ReadUInt32LittleEndian(depth.AsSpan(8)) != 1 ||
-            DepthTargetPolicy.TryGetHostState(metadata, true, out _))
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: depth.AsSpan(start: 8),
+            value: 1);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: depth.AsSpan(start: 12),
+            value: 2);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: format,
+            value: 16);
+
+        var metadata = new GraphicsPipelineMetadata(
+            Root: 0,
+            Shaders: [],
+            State:
+            [
+                new PipelineStateRecord(
+                    Kind: 21,
+                    Bytes: depth),
+                new PipelineStateRecord(
+                    Kind: 16,
+                    Bytes: format)
+            ],
+            IsStream: true,
+            CompleteStream: true);
+
+        if (!DepthTargetPolicy.TryGetHostState(
+                guest: metadata,
+                depthBound: false,
+                host: out var host)
+            || !HasDisabledDepthStencil(pipeline: host)
+            || BinaryPrimitives.ReadUInt32LittleEndian(
+                source: host
+                    .State[index: 0]
+                    .Bytes.AsSpan(start: 8))
+            != 0
+            || BinaryPrimitives.ReadUInt32LittleEndian(source: depth.AsSpan(start: 4)) != 1
+            || BinaryPrimitives.ReadUInt32LittleEndian(source: depth.AsSpan(start: 8)) != 1
+            || DepthTargetPolicy.TryGetHostState(
+                guest: metadata,
+                depthBound: true,
+                host: out var _))
         {
-            throw new InvalidOperationException("Rectangle depthless pipeline normalization failed.");
+            throw new InvalidOperationException(message: "Rectangle depthless pipeline normalization failed.");
         }
 
         foreach (var unsupportedStateOffset in new[] { 16, 56 })
         {
-            BinaryPrimitives.WriteUInt32LittleEndian(depth.AsSpan(unsupportedStateOffset), 1);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: depth.AsSpan(start: unsupportedStateOffset),
+                value: 1);
 
-            if (DepthTargetPolicy.TryGetHostState(metadata, false, out _))
+            if (DepthTargetPolicy.TryGetHostState(
+                    guest: metadata,
+                    depthBound: false,
+                    host: out var _))
             {
                 throw new InvalidOperationException(
-                    "Rectangle depthless pipeline accepted active stencil or depth bounds.");
+                    message: "Rectangle depthless pipeline accepted active stencil or depth bounds.");
             }
 
-            BinaryPrimitives.WriteUInt32LittleEndian(depth.AsSpan(unsupportedStateOffset), 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: depth.AsSpan(start: unsupportedStateOffset),
+                value: 0);
         }
 
-        BinaryPrimitives.WriteUInt32LittleEndian(format.AsSpan(4), 20);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: format.AsSpan(start: 4),
+            value: 20);
 
-        if (!DepthTargetPolicy.TryGetHostState(metadata, true, out host) || !ReferenceEquals(metadata, host) ||
-            DepthTargetPolicy.TryGetHostState(metadata, false, out _))
+        if (!DepthTargetPolicy.TryGetHostState(
+                guest: metadata,
+                depthBound: true,
+                host: out host)
+            || !ReferenceEquals(
+                objA: metadata,
+                objB: host)
+            || DepthTargetPolicy.TryGetHostState(
+                guest: metadata,
+                depthBound: false,
+                host: out var _))
         {
-            throw new InvalidOperationException("Rectangle typed depth target was improperly normalized.");
+            throw new InvalidOperationException(message: "Rectangle typed depth target was improperly normalized.");
         }
 
-        Console.WriteLine("[graphics-probe] Rectangle depth target and pipeline normalization passed (CPU only).");
+        Console.WriteLine(
+            value: "[graphics-probe] Rectangle depth target and pipeline normalization passed (CPU only).");
     }
 
     private static void VerifyDepthlessIndexedColorOutput()
@@ -1132,34 +1701,79 @@ public static unsafe partial class ConsoleGraphicsDevice
         const uint alphaOnly = HostTextureViewFormats.A8Unorm;
         const uint rgba = HostTextureViewFormats.Rgba8Unorm;
         var guest = CreateAlphaVertexFetchProbeState();
-        var depth = guest.State.Single(static record => record.Kind == 21).Bytes;
-        var targets = guest.State.Single(static record => record.Kind == 15).Bytes;
 
-        if (TryPrepareRectangleHostState(guest, alphaOnly, true, false, out _))
+        var depth = guest.State.Single(predicate: static record => record.Kind == 21)
+            .Bytes;
+
+        var targets = guest.State.Single(predicate: static record => record.Kind == 15)
+            .Bytes;
+
+        if (TryPrepareRectangleHostState(
+                guest: guest,
+                colorFormat: alphaOnly,
+                indexedColor: true,
+                depthBound: false,
+                host: out var _))
         {
-            throw new InvalidOperationException("Indexed A8 pipeline accepted active guest depth.");
+            throw new InvalidOperationException(message: "Indexed A8 pipeline accepted active guest depth.");
         }
 
-        depth.AsSpan(4, 8).Clear();
+        depth
+            .AsSpan(
+                start: 4,
+                length: 8)
+            .Clear();
 
-        if (!TryPrepareRectangleHostState(guest, alphaOnly, true, false, out var host) ||
-            !ReferenceEquals(guest, host) ||
-            TryPrepareRectangleHostState(guest, alphaOnly, false, false, out _) ||
-            TryPrepareRectangleHostState(guest, alphaOnly, true, true, out _) ||
-            TryPrepareRectangleHostState(guest, rgba, false, false, out _))
+        if (!TryPrepareRectangleHostState(
+                guest: guest,
+                colorFormat: alphaOnly,
+                indexedColor: true,
+                depthBound: false,
+                host: out var host)
+            || !ReferenceEquals(
+                objA: guest,
+                objB: host)
+            || TryPrepareRectangleHostState(
+                guest: guest,
+                colorFormat: alphaOnly,
+                indexedColor: false,
+                depthBound: false,
+                host: out var _)
+            || TryPrepareRectangleHostState(
+                guest: guest,
+                colorFormat: alphaOnly,
+                indexedColor: true,
+                depthBound: true,
+                host: out var _)
+            || TryPrepareRectangleHostState(
+                guest: guest,
+                colorFormat: rgba,
+                indexedColor: false,
+                depthBound: false,
+                host: out var _))
         {
-            throw new InvalidOperationException("Indexed A8 PSO output or depth contract changed.");
+            throw new InvalidOperationException(message: "Indexed A8 PSO output or depth contract changed.");
         }
 
-        BinaryPrimitives.WriteUInt32LittleEndian(targets.AsSpan(8), rgba);
-        BinaryPrimitives.WriteUInt32LittleEndian(targets.AsSpan(36), 2);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: targets.AsSpan(start: 8),
+            value: rgba);
 
-        if (TryPrepareRectangleHostState(guest, alphaOnly, true, false, out _))
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: targets.AsSpan(start: 36),
+            value: 2);
+
+        if (TryPrepareRectangleHostState(
+                guest: guest,
+                colorFormat: alphaOnly,
+                indexedColor: true,
+                depthBound: false,
+                host: out var _))
         {
-            throw new InvalidOperationException("Indexed A8 pipeline accepted an additional color target.");
+            throw new InvalidOperationException(message: "Indexed A8 pipeline accepted an additional color target.");
         }
 
-        Console.WriteLine("[graphics-probe] Depthless A8 indexed color output policy passed (CPU only).");
+        Console.WriteLine(value: "[graphics-probe] Depthless A8 indexed color output policy passed (CPU only).");
     }
 
     private static void VerifyVertexInputLayout()
@@ -1172,38 +1786,116 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var view = new RecordedBufferView { Address = 0x10000, Size = 192, FormatOrStride = 24 };
 
-        if (!TryGetRectangleVertexRange(view, 2, 6, out var range) || range != (0x10030UL, 144) ||
-            TryGetRectangleVertexRange(view, 3, 6, out _) || TryGetRectangleVertexRange(view, 2, 5, out _) ||
-            TryGetRectangleVertexRange(view with { Address = (ulong)nint.MaxValue - 40 }, 2, 6, out _))
+        if (!TryGetRectangleVertexRange(
+                vertex: view,
+                first: 2,
+                count: 6,
+                range: out var range)
+            || range != (0x10030UL, 144)
+            || TryGetRectangleVertexRange(
+                vertex: view,
+                first: 3,
+                count: 6,
+                range: out var _)
+            || TryGetRectangleVertexRange(
+                vertex: view,
+                first: 2,
+                count: 5,
+                range: out var _)
+            || TryGetRectangleVertexRange(
+                vertex: view with { Address = (ulong)nint.MaxValue - 40 },
+                first: 2,
+                count: 6,
+                range: out var _))
         {
-            throw new InvalidOperationException("Non-indexed rectangle source range or first-vertex rebasing failed.");
+            throw new InvalidOperationException(
+                message: "Non-indexed rectangle source range or first-vertex rebasing failed.");
         }
 
         VertexInputElement[] sample =
         [
-            new("POSITION", 0, 6, 0, 0, 0, 0),
-            new("COLOR", 0, 28, 0, uint.MaxValue, 0, 0),
-            new("TEXCOORD", 0, 16, 0, uint.MaxValue, 0, 0)
+            new(
+                Name: "POSITION",
+                Index: 0,
+                Format: 6,
+                Slot: 0,
+                Offset: 0,
+                Class: 0,
+                Step: 0),
+            new(
+                Name: "COLOR",
+                Index: 0,
+                Format: 28,
+                Slot: 0,
+                Offset: uint.MaxValue,
+                Class: 0,
+                Step: 0),
+            new(
+                Name: "TEXCOORD",
+                Index: 0,
+                Format: 16,
+                Slot: 0,
+                Offset: uint.MaxValue,
+                Class: 0,
+                Step: 0)
         ];
 
-        if (sizeof(NativeVertexInputElement) != 32 || !TryNormalizeRectangleLayout(sample, 24, out var resolved) ||
-            resolved[1].Offset != 12 || resolved[2].Offset != 16 || TryNormalizeRectangleLayout(sample, 23, out _) ||
-            HostRasterTopology(17) != 4 || HostRasterTopology(4) != 4)
+        if (sizeof(NativeVertexInputElement) != 32
+            || !TryNormalizeRectangleLayout(
+                input: sample,
+                stride: 24,
+                elements: out var resolved)
+            || resolved[1].Offset != 12
+            || resolved[2].Offset != 16
+            || TryNormalizeRectangleLayout(
+                input: sample,
+                stride: 23,
+                elements: out var _)
+            || HostRasterTopology(guest: 17) != 4
+            || HostRasterTopology(guest: 4) != 4)
         {
-            throw new InvalidOperationException("R14 input-layout or topology regression failed.");
+            throw new InvalidOperationException(message: "R14 input-layout or topology regression failed.");
         }
 
         VertexInputElement[] indexedSample =
         [
-            new("COLOR", 0, 28, 0, 0, 0, 0),
-            new("COLOR", 1, 28, 0, 4, 0, 0),
-            new("POSITION", 0, 16, 0, 8, 0, 0)
+            new(
+                Name: "COLOR",
+                Index: 0,
+                Format: 28,
+                Slot: 0,
+                Offset: 0,
+                Class: 0,
+                Step: 0),
+            new(
+                Name: "COLOR",
+                Index: 1,
+                Format: 28,
+                Slot: 0,
+                Offset: 4,
+                Class: 0,
+                Step: 0),
+            new(
+                Name: "POSITION",
+                Index: 0,
+                Format: 16,
+                Slot: 0,
+                Offset: 8,
+                Class: 0,
+                Step: 0)
         ];
 
-        if (!TryNormalizeIndexedRectangleLayout(indexedSample, 16, out var indexedElements) ||
-            indexedElements[1].Index != 1 || TryNormalizeIndexedRectangleLayout(indexedSample, 15, out _))
+        if (!TryNormalizeIndexedRectangleLayout(
+                input: indexedSample,
+                stride: 16,
+                elements: out var indexedElements)
+            || indexedElements[1].Index != 1
+            || TryNormalizeIndexedRectangleLayout(
+                input: indexedSample,
+                stride: 15,
+                elements: out var _))
         {
-            throw new InvalidOperationException("R22 indexed color input layout regression failed.");
+            throw new InvalidOperationException(message: "R22 indexed color input layout regression failed.");
         }
 
         indexedSample[1] = indexedSample[1] with
@@ -1211,40 +1903,47 @@ public static unsafe partial class ConsoleGraphicsDevice
             Index = 0
         };
 
-        if (TryNormalizeIndexedRectangleLayout(indexedSample, 16, out _))
+        if (TryNormalizeIndexedRectangleLayout(
+                input: indexedSample,
+                stride: 16,
+                elements: out var _))
         {
-            throw new InvalidOperationException("R22 duplicated COLOR semantic accepted.");
+            throw new InvalidOperationException(message: "R22 duplicated COLOR semantic accepted.");
         }
 
-        Console.WriteLine("[graphics-probe] R22 indexed color input layout validation passed (CPU only).");
+        Console.WriteLine(value: "[graphics-probe] R22 indexed color input layout validation passed (CPU only).");
 
         if (OperatingSystem.IsWindows())
         {
             Span<byte> semantic = stackalloc byte[9];
 
-            "POSITION\0"u8.CopyTo(semantic);
+            "POSITION\0"u8.CopyTo(destination: semantic);
 
             fixed (byte* name = semantic)
             {
                 var native = new NativeVertexInputElement { Name = (nint)name, Format = 6 };
 
-                if (!TryReadVertexInputLayout((nuint)(&native), 1, out var copied) ||
-                    copied is not { Length: 1 })
+                if (!TryReadVertexInputLayout(
+                        address: (nuint)(&native),
+                        count: 1,
+                        elements: out var copied)
+                    || copied is not { Length: 1 })
                 {
-                    throw new InvalidOperationException("R14 input descriptor deep copy failed.");
+                    throw new InvalidOperationException(message: "R14 input descriptor deep copy failed.");
                 }
 
                 native.Format = 28;
 
-                semantic[0] = (byte)'X';
+                semantic[index: 0] = (byte)'X';
 
                 if (copied[0].Name != "POSITION" || copied[0].Format != 6)
                 {
-                    throw new InvalidOperationException("R14 input descriptor retained mutable guest state.");
+                    throw new InvalidOperationException(message: "R14 input descriptor retained mutable guest state.");
                 }
             }
         }
 
-        Console.WriteLine("[graphics-probe] R14 rectangle input layout and topology validation passed (CPU only).");
+        Console.WriteLine(
+            value: "[graphics-probe] R14 rectangle input layout and topology validation passed (CPU only).");
     }
 }

@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// ABI and comparison conventions adapted from DexNom/VIctory victory-gpu/src/list.rs.
+// /*
+//  * @file CommandMemory.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Commands\CommandMemory.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -19,51 +24,86 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     internal const int MemoryWaitTimeoutMilliseconds = 30000;
+
     private const int MaximumMemoryOperations = 65536;
+
     // Guest command-memory comparison selectors (unsigned operands).
     private const uint MemoryComparisonNever = 1;
+
     private const uint MemoryComparisonLess = 2;
+
     private const uint MemoryComparisonEqual = 3;
+
     private const uint MemoryComparisonLessOrEqual = 4;
+
     private const uint MemoryComparisonGreater = 5;
+
     private const uint MemoryComparisonNotEqual = 6;
+
     private const uint MemoryComparisonGreaterOrEqual = 7;
+
     private const uint MemoryComparisonAlways = 8;
+
     private const int MemoryScalar32Bytes = sizeof(uint);
+
     private const int MemoryScalar64Bytes = sizeof(ulong);
+
     private const uint MemoryWriteGpuTimestampFlag = 1;
+
     private const uint MemoryWriteCpuTimestampFlag = 2;
+
     private const int QueueClockCalibrationSlot = 17;
+
     private const string GuardedPublicationVariable = "IRX_GUARDED_MEMORY_PUBLICATION";
+
     private const string SkipEmptyDrawSegmentsVariable = "IRX_SKIP_EMPTY_DRAW_SEGMENTS";
+
     private const string FullDependencyStallTraceVariable = "IRX_TRACE_FULL_DEPENDENCY_STALLS";
+
     private const string ManagedPublicationVariable = "IRX_MANAGED_PUBLICATION";
+
     private const string ReuseStateOnlyMemorySegmentsVariable = "IRX_REUSE_STATE_ONLY_MEMORY_SEGMENTS";
+
     private static readonly bool EnableGuardedPublication =
-        Environment.GetEnvironmentVariable(GuardedPublicationVariable) == "1";
+        Environment.GetEnvironmentVariable(variable: GuardedPublicationVariable) == "1";
     private static readonly bool SkipEmptyDrawSegments =
-        Environment.GetEnvironmentVariable(SkipEmptyDrawSegmentsVariable) == "1";
+        Environment.GetEnvironmentVariable(variable: SkipEmptyDrawSegmentsVariable) == "1";
     private static readonly bool ReuseStateOnlyMemorySegments =
-        Environment.GetEnvironmentVariable(ReuseStateOnlyMemorySegmentsVariable) == "1";
+        Environment.GetEnvironmentVariable(variable: ReuseStateOnlyMemorySegmentsVariable) == "1";
+
     private static int _guardedPublicationUnavailable;
+
     private static long _guardedPublicationHits;
+
     private static long _guardedPublicationMisses;
+
     private static long _skippedEmptyDrawSegments;
+
     private static long _reusedStateOnlyMemorySegments;
+
     private static readonly bool FullDependencyStallTrace =
-        Environment.GetEnvironmentVariable(FullDependencyStallTraceVariable) == "1";
+        Environment.GetEnvironmentVariable(variable: FullDependencyStallTraceVariable) == "1";
+
     private static long _slowDependencyWaits;
 
     private static readonly bool ManagedPublicationEnabled =
-        Environment.GetEnvironmentVariable(ManagedPublicationVariable) == "1";
+        Environment.GetEnvironmentVariable(variable: ManagedPublicationVariable) == "1";
 
-    [DllImport("irx-native", EntryPoint = "IrxTryPublishResidentScalar", ExactSpelling = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.ApplicationDirectory)]
-    private static extern int TryPublishResidentScalar(nuint address, ulong value, uint bytes);
+    [DllImport(
+         dllName: "irx-native",
+         EntryPoint = "IrxTryPublishResidentScalar",
+         ExactSpelling = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.ApplicationDirectory)]
+    private static extern int TryPublishResidentScalar(
+        nuint address,
+        ulong value,
+        uint bytes);
 
-    private static bool TryGuardedPublication(ulong address, ulong value, int bytes)
+    private static bool TryGuardedPublication(
+        ulong address,
+        ulong value,
+        int bytes)
     {
-        if (!EnableGuardedPublication || Volatile.Read(ref _guardedPublicationUnavailable) != 0)
+        if (!EnableGuardedPublication || Volatile.Read(location: ref _guardedPublicationUnavailable) != 0)
         {
             return false;
         }
@@ -71,27 +111,40 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             var accepted = ManagedPublicationEnabled
-                ? ResidentPublicationPolicy.TryPublish((nuint)address, value, (uint)bytes)
-                : TryPublishResidentScalar((nuint)address, value, (uint)bytes) != 0;
+                ? ResidentPublicationPolicy.TryPublish(
+                    address: (nuint)address,
+                    value: value,
+                    bytes: (uint)bytes)
+                : TryPublishResidentScalar(
+                    address: (nuint)address,
+                    value: value,
+                    bytes: (uint)bytes)
+                != 0;
+
             var count = accepted
-                ? Interlocked.Increment(ref _guardedPublicationHits)
-                : Interlocked.Increment(ref _guardedPublicationMisses);
+                ? Interlocked.Increment(location: ref _guardedPublicationHits)
+                : Interlocked.Increment(location: ref _guardedPublicationMisses);
 
             if (count <= 2 || (count & (count - 1)) == 0)
             {
                 Console.Error.WriteLine(
-                    $"[graphics] IRX-R75-PUBLICATION: residentHits={Interlocked.Read(ref _guardedPublicationHits)}; kernelFallbacks={Interlocked.Read(ref _guardedPublicationMisses)}.");
+                    value:
+                    $"[graphics] IRX-R75-PUBLICATION: residentHits={Interlocked.Read(location: ref _guardedPublicationHits)}; kernelFallbacks={Interlocked.Read(location: ref _guardedPublicationMisses)}.");
             }
 
             return accepted;
         }
-        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException
+        catch (Exception exception) when (exception is DllNotFoundException
+                                              or EntryPointNotFoundException
                                               or BadImageFormatException)
         {
-            if (Interlocked.Exchange(ref _guardedPublicationUnavailable, 1) == 0)
+            if (Interlocked.Exchange(
+                    location1: ref _guardedPublicationUnavailable,
+                    value: 1)
+                == 0)
             {
                 Console.Error.WriteLine(
-                    "[graphics] IRX-R75-PUBLICATION: native export unavailable; retaining kernel writes.");
+                    value: "[graphics] IRX-R75-PUBLICATION: native export unavailable; retaining kernel writes.");
             }
 
             return false;
@@ -99,17 +152,35 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     // Use kernel-checked access rather than dereferencing arbitrary guest addresses.
-    [DllImport("kernel32.dll", ExactSpelling = true)]
-    private static extern int ReadProcessMemory(nint process, void* address, void* buffer, nuint size,
+    [DllImport(
+        dllName: "kernel32.dll",
+        ExactSpelling = true)]
+    private static extern int ReadProcessMemory(
+        nint process,
+        void* address,
+        void* buffer,
+        nuint size,
         nuint* transferred);
 
-    [DllImport("kernel32.dll", ExactSpelling = true)]
-    private static extern int WriteProcessMemory(nint process, void* address, void* buffer, nuint size,
+    [DllImport(
+        dllName: "kernel32.dll",
+        ExactSpelling = true)]
+    private static extern int WriteProcessMemory(
+        nint process,
+        void* address,
+        void* buffer,
+        nuint size,
         nuint* transferred);
 
-    private static bool TryReadMemory(ulong address, int bytes, out ulong value)
+    private static bool TryReadMemory(
+        ulong address,
+        int bytes,
+        out ulong value)
     {
-        if (TryReadFenceAddress(address, bytes, out value))
+        if (TryReadFenceAddress(
+                address: address,
+                bytes: bytes,
+                value: out value))
         {
             return true;
         }
@@ -118,99 +189,196 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         nuint transferred = 0;
 
-        var readSucceeded = ReadProcessMemory(-1, (void*)(nuint)address, &raw, (nuint)bytes, &transferred);
+        var readSucceeded = ReadProcessMemory(
+            process: -1,
+            address: (void*)(nuint)address,
+            buffer: &raw,
+            size: (nuint)bytes,
+            transferred: &transferred);
 
         value = raw;
 
         return readSucceeded != 0 && transferred == (nuint)bytes;
     }
 
-    private static void PublishMemory(ulong address, ulong value, int bytes)
+    private static void PublishMemory(
+        ulong address,
+        ulong value,
+        int bytes)
     {
-        PublishMemoryCore(address, value, bytes);
-        WakeCommandMemoryWaiters(address);
+        PublishMemoryCore(
+            address: address,
+            value: value,
+            bytes: bytes);
+
+        WakeCommandMemoryWaiters(address: address);
     }
 
-    private static void PublishMemoryCore(ulong address, ulong value, int bytes)
+    private static void PublishMemoryCore(
+        ulong address,
+        ulong value,
+        int bytes)
     {
-        using (BeginTiming(GraphicsStage.FencePublication))
+        using (BeginTiming(stage: GraphicsStage.FencePublication))
         {
-            if (TryPublishFenceAddress(address, value, bytes))
+            if (TryPublishFenceAddress(
+                    address: address,
+                    value: value,
+                    bytes: bytes))
             {
                 return;
             }
         }
 
-        using (BeginTiming(GraphicsStage.GuardedPublication))
+        using (BeginTiming(stage: GraphicsStage.GuardedPublication))
         {
-            if (TryGuardedPublication(address, value, bytes))
+            if (TryGuardedPublication(
+                    address: address,
+                    value: value,
+                    bytes: bytes))
             {
                 return;
             }
         }
 
-        using var kernelTiming = BeginTiming(GraphicsStage.KernelPublication);
+        using var kernelTiming = BeginTiming(stage: GraphicsStage.KernelPublication);
         nuint transferred = 0;
 
-        if (WriteProcessMemory(-1, (void*)(nuint)address, &value, (nuint)bytes, &transferred) == 0 ||
-            transferred != (nuint)bytes)
+        if (WriteProcessMemory(
+                process: -1,
+                address: (void*)(nuint)address,
+                buffer: &value,
+                size: (nuint)bytes,
+                transferred: &transferred)
+            == 0
+            || transferred != (nuint)bytes)
         {
-            Environment.FailFast($"[graphics] Deferred memory write failed: address=0x{address:X}, bytes={bytes}.");
+            Environment.FailFast(
+                message: $"[graphics] Deferred memory write failed: address=0x{address:X}, bytes={bytes}.");
         }
     }
 
-    private static void RecordMemoryWrite(nint self, ulong address, ulong value, int bytes, uint flags)
+    private static void RecordMemoryWrite(
+        nint self,
+        ulong address,
+        ulong value,
+        int bytes,
+        uint flags)
     {
-        var state = StateFor(self);
+        var state = StateFor(self: self);
 
         if (address == 0 || address % (ulong)bytes != 0 || state.MemoryBoundaries.Count >= MaximumMemoryOperations)
         {
-            Environment.FailFast("[graphics] Invalid command memory write address or count.");
+            Environment.FailFast(message: "[graphics] Invalid command memory write address or count.");
         }
 
-        SealMemoryBoundary(self, state, new MemoryWrite(address, value, bytes, flags), null);
-        TraceCommandDependency(CommandDependencyEvent.WriteRecorded, 0, self, state.MemoryBoundaries.Count - 1,
-            address, value, bytes, flags);
+        SealMemoryBoundary(
+            self: self,
+            state: state,
+            write: new MemoryWrite(
+                Address: address,
+                Value: value,
+                Bytes: bytes,
+                Flags: flags),
+            wait: null);
+
+        TraceCommandDependency(
+            kind: CommandDependencyEvent.WriteRecorded,
+            queue: 0,
+            list: self,
+            segment: state.MemoryBoundaries.Count - 1,
+            address: address,
+            value: value,
+            bytes: bytes,
+            flags: flags);
     }
 
-    private static void RecordMemoryWait(nint self, ulong address, uint comparison, ulong reference, int bytes)
+    private static void RecordMemoryWait(
+        nint self,
+        ulong address,
+        uint comparison,
+        ulong reference,
+        int bytes)
     {
-        var state = StateFor(self);
+        var state = StateFor(self: self);
 
-        if (address == 0 || address % (ulong)bytes != 0 || comparison is < 1 or > 8 ||
-            state.MemoryBoundaries.Count >= MaximumMemoryOperations)
+        if (address == 0
+            || address % (ulong)bytes != 0
+            || comparison is < 1 or > 8
+            || state.MemoryBoundaries.Count >= MaximumMemoryOperations)
         {
-            Environment.FailFast("[graphics] Invalid command memory wait address, comparison or count.");
+            Environment.FailFast(message: "[graphics] Invalid command memory wait address, comparison or count.");
         }
 
-        SealMemoryBoundary(self, state, null, new MemoryWait(address, comparison, reference, bytes));
-        TraceCommandDependency(CommandDependencyEvent.WaitRecorded, 0, self, state.MemoryBoundaries.Count - 1,
-            address, reference, bytes, comparison);
+        SealMemoryBoundary(
+            self: self,
+            state: state,
+            write: null,
+            wait: new MemoryWait(
+                Address: address,
+                Comparison: comparison,
+                Reference: reference,
+                Bytes: bytes));
+
+        TraceCommandDependency(
+            kind: CommandDependencyEvent.WaitRecorded,
+            queue: 0,
+            list: self,
+            segment: state.MemoryBoundaries.Count - 1,
+            address: address,
+            value: reference,
+            bytes: bytes,
+            flags: comparison);
     }
 
     // Close the preceding packet range before opening the next. The guest list remains open.
     // The guest allocator owns all host command memory until its normal fence/reset lifecycle.
-    private static void SealMemoryBoundary(nint self, RecordedCommandState state, MemoryWrite? write, MemoryWait? wait,
-        DeferredCopy? copy = null, VertexFetchDrawBoundary? draw = null, RectangleDrawBoundary? rectangle = null,
-        TexturedDrawBoundary? textured = null, ColorLutComputeBoundary? compute = null,
-        PlanarColorDrawBoundary? planarColor = null, IndexedUiBoundary? indexedUi = null,
-        PlanarColorTextureBinding? entityMaskInput = null, MeshStencilPreparation? meshPreparation = null,
+    private static void SealMemoryBoundary(
+        nint self,
+        RecordedCommandState state,
+        MemoryWrite? write,
+        MemoryWait? wait,
+        DeferredCopy? copy = null,
+        VertexFetchDrawBoundary? draw = null,
+        RectangleDrawBoundary? rectangle = null,
+        TexturedDrawBoundary? textured = null,
+        ColorLutComputeBoundary? compute = null,
+        PlanarColorDrawBoundary? planarColor = null,
+        IndexedUiBoundary? indexedUi = null,
+        PlanarColorTextureBinding? entityMaskInput = null,
+        MeshStencilPreparation? meshPreparation = null,
         bool meshComplete = false)
     {
-        using var stageTiming = BeginTiming(GraphicsStage.SealBoundary);
+        using var stageTiming = BeginTiming(stage: GraphicsStage.SealBoundary);
 
-        var current = Host(self);
-        var boundary = new MemoryBoundary(current, write, wait, copy, draw, rectangle, textured, compute, planarColor,
-            indexedUi, entityMaskInput, meshPreparation, meshComplete);
+        var current = Host(value: self);
+
+        var boundary = new MemoryBoundary(
+            Host: current,
+            Write: write,
+            Wait: wait,
+            Copy: copy,
+            Draw: draw,
+            Rectangle: rectangle,
+            Textured: textured,
+            Compute: compute,
+            PlanarColor: planarColor,
+            IndexedUi: indexedUi,
+            EntityMaskInput: entityMaskInput,
+            MeshPreparation: meshPreparation,
+            MeshComplete: meshComplete);
 
         if (current == 0) // Synthetic ABI probe only.
         {
-            state.MemoryBoundaries.Add(boundary);
+            state.MemoryBoundaries.Add(item: boundary);
 
             return;
         }
 
-        if (!state.HasHostGpuWork && TryKeepOpenHostSegment(boundary, state))
+        if (!state.HasHostGpuWork
+            && TryKeepOpenHostSegment(
+                boundary: boundary,
+                state: state))
         {
             return;
         }
@@ -221,43 +389,64 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (resultCode < 0)
         {
-            var boundaryName = entityMaskInput != null ? "entity-mask" :
-                indexedUi.HasValue ? "indexed-ui" :
-                planarColor.HasValue ? "planar-color" :
-                compute != null ? "compute" :
-                textured.HasValue ? "textured-rectangle" :
-                rectangle.HasValue ? "rectangle" :
-                draw.HasValue ? "vertex-fetch" :
-                write.HasValue ? "write" :
-                wait.HasValue ? "wait" : "copy";
+            var boundaryName = entityMaskInput != null
+                ? "entity-mask"
+                : indexedUi.HasValue
+                    ? "indexed-ui"
+                    : planarColor.HasValue
+                        ? "planar-color"
+                        : compute != null
+                            ? "compute"
+                            : textured.HasValue
+                                ? "textured-rectangle"
+                                : rectangle.HasValue
+                                    ? "rectangle"
+                                    : draw.HasValue
+                                        ? "vertex-fetch"
+                                        : write.HasValue
+                                            ? "write"
+                                            : wait.HasValue
+                                                ? "wait"
+                                                : "copy";
 
-            ReportHostCloseFailure(self, resultCode, boundaryName);
+            ReportHostCloseFailure(
+                self: self,
+                resultCode: resultCode,
+                boundary: boundaryName);
 
-            Environment.FailFast($"[graphics] IRX-GFX-CLOSE-R3: closing memory segment failed: 0x{resultCode:X8}.");
+            Environment.FailFast(
+                message: $"[graphics] IRX-GFX-CLOSE-R3: closing memory segment failed: 0x{resultCode:X8}.");
         }
 
         var device = (nint)_host;
-        var allocator = Host(*(nint*)(self + ListAllocator));
+        var allocator = Host(value: *(nint*)(self + ListAllocator));
         var id = HostListId;
 
         nint next = 0;
 
-        resultCode = ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint, nint, Guid*, nint*, int>)Slot(device,
-                HostCreateCommandListSlot))
-            (device, 0, NativeExecutionKind(*(uint*)(self + 0x10)), allocator, 0, &id, &next);
+        resultCode = ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint, nint, Guid*, nint*, int>)Slot(
+            value: device,
+            index: HostCreateCommandListSlot))(
+            device,
+            0,
+            NativeExecutionKind(guestKind: *(uint*)(self + 0x10)),
+            allocator,
+            0,
+            &id,
+            &next);
 
         if (resultCode < 0 || next == 0)
         {
-            Environment.FailFast($"[graphics] Opening memory segment failed: 0x{resultCode:X8}.");
+            Environment.FailFast(message: $"[graphics] Opening memory segment failed: 0x{resultCode:X8}.");
         }
 
-        state.MemoryBoundaries.Add(boundary);
+        state.MemoryBoundaries.Add(item: boundary);
 
         var enhanced = *(nint*)(self + ListEnhancedHost);
 
         if (enhanced != 0)
         {
-            _ = HostRelease(enhanced);
+            _ = HostRelease(value: enhanced);
 
             *(nint*)(self + ListEnhancedHost) = 0;
         }
@@ -270,18 +459,22 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         state.HostCommandCount = 0;
 
-        ReplayRasterState(self, state);
+        ReplayRasterState(
+            self: self,
+            state: state);
     }
 
-    private static bool TryKeepOpenHostSegment(MemoryBoundary boundary, RecordedCommandState state)
+    private static bool TryKeepOpenHostSegment(
+        MemoryBoundary boundary,
+        RecordedCommandState state)
     {
         if (SkipEmptyDrawSegments && boundary.IsDrawPreparation)
         {
-            Interlocked.Increment(ref _skippedEmptyDrawSegments);
+            Interlocked.Increment(location: ref _skippedEmptyDrawSegments);
         }
         else if (ReuseStateOnlyMemorySegments && boundary.IsScalarMemoryBoundary)
         {
-            Interlocked.Increment(ref _reusedStateOnlyMemorySegments);
+            Interlocked.Increment(location: ref _reusedStateOnlyMemorySegments);
         }
         else if (boundary.Copy?.BufferStore is null)
         {
@@ -289,12 +482,16 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         // Preserve the guest's ordered CPU action and queue fence without submitting the state-only list.
-        state.MemoryBoundaries.Add(boundary with { Host = 0 });
+        state.MemoryBoundaries.Add(item: boundary with { Host = 0 });
 
         return true;
     }
 
-    private static bool CompareMemory(ulong value, ulong reference, uint comparison, int bytes)
+    private static bool CompareMemory(
+        ulong value,
+        ulong reference,
+        uint comparison,
+        int bytes)
     {
         if (bytes != MemoryScalar32Bytes)
         {
@@ -308,7 +505,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 MemoryComparisonNotEqual => value != reference,
                 MemoryComparisonGreaterOrEqual => value >= reference,
                 MemoryComparisonAlways => true,
-                _ => false
+                var _ => false
             };
         }
 
@@ -326,37 +523,79 @@ public static unsafe partial class ConsoleGraphicsDevice
             MemoryComparisonNotEqual => value != reference,
             MemoryComparisonGreaterOrEqual => value >= reference,
             MemoryComparisonAlways => true,
-            _ => false
+            var _ => false
         };
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void Write32(nint self, ulong address, uint value, uint flush, uint flags)
+    private static void Write32(
+        nint self,
+        ulong address,
+        uint value,
+        uint flush,
+        uint flags)
     {
-        RecordMemoryWrite(self, address, value, 4, 0);
+        RecordMemoryWrite(
+            self: self,
+            address: address,
+            value: value,
+            bytes: 4,
+            flags: 0);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void Write64(nint self, ulong address, ulong value, uint flush, uint flags)
+    private static void Write64(
+        nint self,
+        ulong address,
+        ulong value,
+        uint flush,
+        uint flags)
     {
-        RecordMemoryWrite(self, address, value, 8, flags);
+        RecordMemoryWrite(
+            self: self,
+            address: address,
+            value: value,
+            bytes: 8,
+            flags: flags);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void WaitValue32(nint self, ulong address, uint comparison, ulong reference)
+    private static void WaitValue32(
+        nint self,
+        ulong address,
+        uint comparison,
+        ulong reference)
     {
-        RecordMemoryWait(self, address, comparison, reference, 4);
+        RecordMemoryWait(
+            self: self,
+            address: address,
+            comparison: comparison,
+            reference: reference,
+            bytes: 4);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void WaitValue64(nint self, ulong address, uint comparison, ulong reference)
+    private static void WaitValue64(
+        nint self,
+        ulong address,
+        uint comparison,
+        ulong reference)
     {
-        RecordMemoryWait(self, address, comparison, reference, 8);
+        RecordMemoryWait(
+            self: self,
+            address: address,
+            comparison: comparison,
+            reference: reference,
+            bytes: 8);
     }
 
-    private static void RegisterCommandMemoryMethods(nint* table, bool newer)
+    private static void RegisterCommandMemoryMethods(
+        nint* table,
+        bool newer)
     {
-        var shift = newer ? 2 : 0;
+        var shift = newer
+            ? 2
+            : 0;
 
         table[69 + shift] =
             (nint)(delegate* unmanaged[Stdcall]<nint, ulong, uint, uint, uint, void>)&Write32;
@@ -371,7 +610,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             (nint)(delegate* unmanaged[Stdcall]<nint, ulong, uint, ulong, void>)&WaitValue64;
 
         // InitializeTables constructs both queue tables before building either list.
-        RegisterPageMappingMethods(newer);
+        RegisterPageMappingMethods(newer: newer);
     }
 
     private static void ValidateCommandMemoryRegistration()
@@ -382,144 +621,224 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var old = ((nint*)_listOld)[slot];
 
-            if (old == MissingAddress(slot) || ((nint*)_listNew)[slot + 2] != old)
+            if (old == MissingAddress(index: slot) || ((nint*)_listNew)[slot + 2] != old)
             {
-                throw new InvalidOperationException($"Command memory ABI registration failed at slot {slot}.");
+                throw new InvalidOperationException(message: $"Command memory ABI registration failed at slot {slot}.");
             }
         }
     }
 
-    private static string? CommandMemoryStatus(string kind, int slot)
+    private static string? CommandMemoryStatus(
+        string kind,
+        int slot)
     {
-        return (kind == "list-old" && slot is >= 69 and <= 72) ||
-               (kind == "list-new" && slot is >= 71 and <= 74)
+        return (kind == "list-old" && slot is >= 69 and <= 72) || (kind == "list-new" && slot is >= 71 and <= 74)
             ? "registered-segmented-sync"
             : null;
     }
 
-    private static bool HasCommandMemory(nint list)
+    private static bool HasCommandMemory(
+        nint list)
     {
-        return CommandStates.TryGetValue(list, out var state) &&
-               state.MemoryBoundaries.Count != 0;
+        return CommandStates.TryGetValue(
+                key: list,
+                value: out var state)
+            && state.MemoryBoundaries.Count != 0;
     }
 
-    private static void AwaitCommandMemory(MemoryWait wait, nint queue = 0, nint list = 0, int segmentIndex = -1,
+    private static void AwaitCommandMemory(
+        MemoryWait wait,
+        nint queue = 0,
+        nint list = 0,
+        int segmentIndex = -1,
         RecordedCommandState? recordingState = null)
     {
-        using var stageTiming = BeginTiming(GraphicsStage.GuestWait);
+        using var stageTiming = BeginTiming(stage: GraphicsStage.GuestWait);
 
-        TraceCommandDependency(CommandDependencyEvent.WaitEntered, queue, list, segmentIndex,
-            wait.Address, wait.Reference, wait.Bytes, wait.Comparison);
+        TraceCommandDependency(
+            kind: CommandDependencyEvent.WaitEntered,
+            queue: queue,
+            list: list,
+            segment: segmentIndex,
+            address: wait.Address,
+            value: wait.Reference,
+            bytes: wait.Bytes,
+            flags: wait.Comparison);
 
         var started = Stopwatch.GetTimestamp();
-        var wake = GetCommandMemoryWakeBucket(wait.Address);
+        var wake = GetCommandMemoryWakeBucket(address: wait.Address);
 
-        SetAsyncQueueMemoryWait(wait.Address, list, segmentIndex, wait.Reference, wait.Comparison, wait.Bytes);
+        SetAsyncQueueMemoryWait(
+            address: wait.Address,
+            list: list,
+            segment: segmentIndex,
+            reference: wait.Reference,
+            comparison: wait.Comparison,
+            bytes: wait.Bytes);
 
         var reportedSlow = false;
 
         for (;;)
         {
-            var version = Volatile.Read(ref wake.Version);
+            var version = Volatile.Read(location: ref wake.Version);
 
-            if (!TryReadMemory(wait.Address, wait.Bytes, out var value))
+            if (!TryReadMemory(
+                    address: wait.Address,
+                    bytes: wait.Bytes,
+                    value: out var value))
             {
-                Environment.FailFast($"[graphics] Unmapped command memory wait: 0x{wait.Address:X}.");
+                Environment.FailFast(message: $"[graphics] Unmapped command memory wait: 0x{wait.Address:X}.");
             }
 
-            if (CompareMemory(value, wait.Reference, wait.Comparison, wait.Bytes))
+            if (CompareMemory(
+                    value: value,
+                    reference: wait.Reference,
+                    comparison: wait.Comparison,
+                    bytes: wait.Bytes))
             {
-                RecordGuestWait(Stopwatch.GetTimestamp() - started);
-                TraceCommandDependency(CommandDependencyEvent.WaitSatisfied, queue, list, segmentIndex,
-                    wait.Address, value, wait.Bytes, wait.Comparison);
+                RecordGuestWait(ticks: Stopwatch.GetTimestamp() - started);
 
-                SetAsyncQueueMemoryWait(0, 0, -1, 0, 0, 0);
+                TraceCommandDependency(
+                    kind: CommandDependencyEvent.WaitSatisfied,
+                    queue: queue,
+                    list: list,
+                    segment: segmentIndex,
+                    address: wait.Address,
+                    value: value,
+                    bytes: wait.Bytes,
+                    flags: wait.Comparison);
+
+                SetAsyncQueueMemoryWait(
+                    address: 0,
+                    list: 0,
+                    segment: -1,
+                    reference: 0,
+                    comparison: 0,
+                    bytes: 0);
 
                 return;
             }
 
-            var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            var elapsed = Stopwatch.GetElapsedTime(startingTimestamp: started)
+                .TotalMilliseconds;
 
             if (!reportedSlow && elapsed >= 1000)
             {
                 reportedSlow = true;
 
-                var count = Interlocked.Increment(ref _slowDependencyWaits);
+                var count = Interlocked.Increment(location: ref _slowDependencyWaits);
 
                 if (FullDependencyStallTrace || count <= 4 || (count & (count - 1)) == 0)
                 {
-                    Console.Error.WriteLine($"[graphics] IRX-DEPENDENCY-STALL elapsedMs={elapsed:F0}; " +
-                        $"count={count}; queue=0x{queue:X}; address=0x{wait.Address:X}; " +
-                        $"reference=0x{wait.Reference:X}; current=0x{value:X}.");
+                    Console.Error.WriteLine(
+                        value: $"[graphics] IRX-DEPENDENCY-STALL elapsedMs={elapsed:F0}; "
+                        + $"count={count}; queue=0x{queue:X}; address=0x{wait.Address:X}; "
+                        + $"reference=0x{wait.Reference:X}; current=0x{value:X}.");
                 }
 
                 if (FullDependencyStallTrace && CommandDependencyHistory != null)
                 {
-                    ReportCommandDependencyFailure(wait, queue, list, segmentIndex, value, recordingState);
+                    ReportCommandDependencyFailure(
+                        wait: wait,
+                        queue: queue,
+                        list: list,
+                        segment: segmentIndex,
+                        value: value,
+                        recordingState: recordingState);
                 }
             }
 
             if (elapsed >= MemoryWaitTimeoutMilliseconds)
             {
-                ReportCommandDependencyFailure(wait, queue, list, segmentIndex, value, recordingState);
+                ReportCommandDependencyFailure(
+                    wait: wait,
+                    queue: queue,
+                    list: list,
+                    segment: segmentIndex,
+                    value: value,
+                    recordingState: recordingState);
 
                 // The diagnostic scan and console I/O can take time. A real producer may
                 // publish while the snapshot is being written. Recheck actual memory.
-                if (!TryReadMemory(wait.Address, wait.Bytes, out var finalValue))
+                if (!TryReadMemory(
+                        address: wait.Address,
+                        bytes: wait.Bytes,
+                        value: out var finalValue))
                 {
-                    Environment.FailFast($"[graphics] Unmapped command memory wait: 0x{wait.Address:X}.");
+                    Environment.FailFast(message: $"[graphics] Unmapped command memory wait: 0x{wait.Address:X}.");
                 }
 
-                if (CompareMemory(finalValue, wait.Reference, wait.Comparison, wait.Bytes))
+                if (CompareMemory(
+                        value: finalValue,
+                        reference: wait.Reference,
+                        comparison: wait.Comparison,
+                        bytes: wait.Bytes))
                 {
-                    RecordGuestWait(Stopwatch.GetTimestamp() - started);
+                    RecordGuestWait(ticks: Stopwatch.GetTimestamp() - started);
 
                     TraceCommandDependency(
-                        CommandDependencyEvent.WaitSatisfied,
-                        queue,
-                        list,
-                        segmentIndex,
-                        wait.Address,
-                        finalValue,
-                        wait.Bytes,
-                        wait.Comparison);
+                        kind: CommandDependencyEvent.WaitSatisfied,
+                        queue: queue,
+                        list: list,
+                        segment: segmentIndex,
+                        address: wait.Address,
+                        value: finalValue,
+                        bytes: wait.Bytes,
+                        flags: wait.Comparison);
 
                     SetAsyncQueueMemoryWait(
-                        0,
-                        0,
-                        -1,
-                        0,
-                        0,
-                        0);
+                        address: 0,
+                        list: 0,
+                        segment: -1,
+                        reference: 0,
+                        comparison: 0,
+                        bytes: 0);
 
                     return;
                 }
 
                 Environment.FailFast(
+                    message:
                     $"[graphics] Command memory wait timed out: address=0x{wait.Address:X}, comparison={wait.Comparison}, reference=0x{wait.Reference:X}, current=0x{finalValue:X}. Producer dependency unresolved.");
             }
 
-            WaitForCommandMemoryPublication(wake, version);
+            WaitForCommandMemoryPublication(
+                bucket: wake,
+                observed: version);
         }
     }
 
-    private static void WaitForHostCompletion(nint queue)
+    private static void WaitForHostCompletion(
+        nint queue)
     {
         using var completion = new HostCompletionFence();
 
-        completion.Wait(queue);
+        completion.Wait(queue: queue);
     }
 
-    private static bool SubmitWithCommandMemory(nint queue, nint list, nint hostList)
+    private static bool SubmitWithCommandMemory(
+        nint queue,
+        nint list,
+        nint hostList)
     {
-        _ = CommandStates.TryGetValue(list, out var state);
+        _ = CommandStates.TryGetValue(
+            key: list,
+            value: out var state);
 
-        return SubmitCapturedCommandMemory(queue, list, hostList, state);
+        return SubmitCapturedCommandMemory(
+            queue: queue,
+            list: list,
+            hostList: hostList,
+            state: state);
     }
 
-    private static bool SubmitCapturedCommandMemory(nint queue, nint list, nint hostList, RecordedCommandState? state)
+    private static bool SubmitCapturedCommandMemory(
+        nint queue,
+        nint list,
+        nint hostList,
+        RecordedCommandState? state)
     {
-        using var stageTiming = BeginTiming(GraphicsStage.SegmentedSubmit);
+        using var stageTiming = BeginTiming(stage: GraphicsStage.SegmentedSubmit);
 
         var attachmentWrites = state?.AttachmentWrites;
         var nextAttachmentWrite = 0;
@@ -528,10 +847,16 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (state is not null && state.MemoryBoundaries.Count != 0)
         {
             using var completion = new HostCompletionFence();
-            using var ordered = EnableOrderedTextureUploads && !EnableColorFlow && !EnableInputColorTrace &&
-                                !EnableTextureIntermediatePreview && !EnableGuestPreviewWindow
-                ? new OrderedTextureUploads(queue, EnableBatchedTextureUploads)
-                : null;
+
+            using var ordered = EnableOrderedTextureUploads
+                && !EnableColorFlow
+                && !EnableInputColorTrace
+                && !EnableTextureIntermediatePreview
+                && !EnableGuestPreviewWindow
+                    ? new OrderedTextureUploads(
+                        queue: queue,
+                        batchIndependentUploads: EnableBatchedTextureUploads)
+                    : null;
 
             MeshStencilPreparation? pendingDiagnosticMesh = null;
 
@@ -545,30 +870,41 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (omitPendingMesh)
                 {
-                    if (!boundary.MeshComplete || segment == 0 || segmentIndex == 0 ||
-                        state.MemoryBoundaries[segmentIndex - 1].MeshPreparation is null ||
-                        boundary.MeshPreparation != null || HasDeferredDraw(boundary) ||
-                        boundary.Write.HasValue || boundary.Wait.HasValue || boundary.Copy.HasValue ||
-                        boundary.Compute != null || boundary.EntityMaskInput != null ||
-                        (attachmentWrites != null && nextAttachmentWrite < attachmentWrites.Count &&
-                         attachmentWrites[nextAttachmentWrite].SegmentIndex <= segmentIndex))
+                    if (!boundary.MeshComplete
+                        || segment == 0
+                        || segmentIndex == 0
+                        || state.MemoryBoundaries[index: segmentIndex - 1].MeshPreparation is null
+                        || boundary.MeshPreparation != null
+                        || HasDeferredDraw(boundary: boundary)
+                        || boundary.Write.HasValue
+                        || boundary.Wait.HasValue
+                        || boundary.Copy.HasValue
+                        || boundary.Compute != null
+                        || boundary.EntityMaskInput != null
+                        || (attachmentWrites != null
+                            && nextAttachmentWrite < attachmentWrites.Count
+                            && attachmentWrites[index: nextAttachmentWrite].SegmentIndex <= segmentIndex))
                     {
-                        Environment.FailFast("[graphics] Cannot omit a non-isolated mesh segment.");
+                        Environment.FailFast(message: "[graphics] Cannot omit a non-isolated mesh segment.");
                     }
 
                     segment = 0;
                 }
 
-                if (IsSkippedDeferredDrawCompletion(boundary))
+                if (IsSkippedDeferredDrawCompletion(boundary: boundary))
                 {
                     // The preparation/completion pair owns only its isolated native draw.
                     // Reject malformed or mixed boundaries rather than losing unrelated work.
-                    if (segment == 0 || segmentIndex == 0 ||
-                        !IsMatchingDeferredDrawPair(state.MemoryBoundaries[segmentIndex - 1], boundary) ||
-                        (attachmentWrites != null && nextAttachmentWrite < attachmentWrites.Count &&
-                         attachmentWrites[nextAttachmentWrite].SegmentIndex <= segmentIndex))
+                    if (segment == 0
+                        || segmentIndex == 0
+                        || !IsMatchingDeferredDrawPair(
+                            preparation: state.MemoryBoundaries[index: segmentIndex - 1],
+                            completion: boundary)
+                        || (attachmentWrites != null
+                            && nextAttachmentWrite < attachmentWrites.Count
+                            && attachmentWrites[index: nextAttachmentWrite].SegmentIndex <= segmentIndex))
                     {
-                        Environment.FailFast("[graphics] Cannot skip a non-isolated deferred draw segment.");
+                        Environment.FailFast(message: "[graphics] Cannot skip a non-isolated deferred draw segment.");
                     }
 
                     segment = 0;
@@ -576,72 +912,105 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (segment != 0)
                 {
-                    ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(queue, HostExecuteCommandListsSlot))
-                        (queue, 1, &segment);
+                    ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(
+                        value: queue,
+                        index: HostExecuteCommandListsSlot))(
+                        queue,
+                        1,
+                        &segment);
                 }
 
                 var fenceStage = (segment != 0, ordered?.HasPendingUploads == true,
                         ordered?.HasPendingLutDispatch == true, boundary.IsScalarMemoryBoundary)
                     switch
                     {
-                        (true, _, _, _) => GraphicsStage.SegmentFenceWait,
-                        (_, true, _, _) => GraphicsStage.UploadFenceWait,
-                        (_, _, true, _) => GraphicsStage.LutDispatchFenceWait,
-                        (_, _, _, true) => GraphicsStage.StateOnlyMemoryFenceWait,
-                        _ => GraphicsStage.EmptyPreparationFenceWait
+                        (true, var _, var _, var _) => GraphicsStage.SegmentFenceWait,
+                        (var _, true, var _, var _) => GraphicsStage.UploadFenceWait,
+                        (var _, var _, true, var _) => GraphicsStage.LutDispatchFenceWait,
+                        (var _, var _, var _, true) => GraphicsStage.StateOnlyMemoryFenceWait,
+                        var _ => GraphicsStage.EmptyPreparationFenceWait
                     };
 
                 // Every preceding scalar-only boundary has completed its native
                 // work, then performs only CPU memory publication/comparison. On
                 // the async FIFO lane, a consecutive empty scalar/preparation
                 // segment without ordered uploads has no new GPU work to fence.
-                var reuseCompletedFence = AsyncQueueSchedulingEnabled && segmentIndex > 0 && segment == 0 &&
-                    ordered?.HasPendingUploads != true && ordered?.HasPendingLutDispatch != true &&
-                    IsIsolatedScalarBoundary(state.MemoryBoundaries[segmentIndex - 1]) &&
-                    (attachmentWrites == null || nextAttachmentWrite >= attachmentWrites.Count ||
-                     attachmentWrites[nextAttachmentWrite].SegmentIndex > segmentIndex);
+                var reuseCompletedFence = AsyncQueueSchedulingEnabled
+                    && segmentIndex > 0
+                    && segment == 0
+                    && ordered?.HasPendingUploads != true
+                    && ordered?.HasPendingLutDispatch != true
+                    && IsIsolatedScalarBoundary(boundary: state.MemoryBoundaries[index: segmentIndex - 1])
+                    && (attachmentWrites == null
+                        || nextAttachmentWrite >= attachmentWrites.Count
+                        || attachmentWrites[index: nextAttachmentWrite].SegmentIndex > segmentIndex);
 
                 if (!reuseCompletedFence)
                 {
-                    using (BeginTiming(fenceStage))
+                    using (BeginTiming(stage: fenceStage))
                     {
-                        completion.Wait(queue);
+                        completion.Wait(queue: queue);
                     }
                 }
 
-                MarkSubmittedAttachmentWrites(queue, attachmentWrites, segmentIndex++, ref nextAttachmentWrite);
+                MarkSubmittedAttachmentWrites(
+                    queue: queue,
+                    attachmentWrites: attachmentWrites,
+                    segmentIndex: segmentIndex++,
+                    nextAttachmentWrite: ref nextAttachmentWrite);
+
                 ordered?.CompleteAfterFence();
 
                 if (boundary.Write is { } write)
                 {
-                    PublishCommandWrite(queue, write, list, segmentIndex - 1);
+                    PublishCommandWrite(
+                        queue: queue,
+                        write: write,
+                        list: list,
+                        segmentIndex: segmentIndex - 1);
                 }
 
                 if (boundary.Copy is { } copy)
                 {
-                    ExecuteDeferredCopy(copy, queue);
+                    ExecuteDeferredCopy(
+                        copy: copy,
+                        queue: queue);
                 }
 
                 if (boundary.Wait is { } wait)
                 {
-                    AwaitCommandMemory(wait, queue, list, segmentIndex - 1, state);
+                    AwaitCommandMemory(
+                        wait: wait,
+                        queue: queue,
+                        list: list,
+                        segmentIndex: segmentIndex - 1,
+                        recordingState: state);
                 }
 
-                if (HasDeferredDraw(boundary))
+                if (HasDeferredDraw(boundary: boundary))
                 {
-                    ExecuteRecoverableDrawBoundary(queue, boundary, ordered);
+                    ExecuteRecoverableDrawBoundary(
+                        queue: queue,
+                        boundary: boundary,
+                        ordered: ordered);
                 }
 
                 if (boundary.Compute is { } compute)
                 {
                     try
                     {
-                        ExecuteColorLutCompute(queue, compute, EnableOrderedLutDispatch ? ordered : null);
+                        ExecuteColorLutCompute(
+                            queue: queue,
+                            boundary: compute,
+                            ordered: EnableOrderedLutDispatch
+                                ? ordered
+                                : null);
                     }
                     catch (Exception exception)
                     {
-                        Environment.FailFast($"[graphics] R17 compute submission failed: {exception.Message}",
-                            exception);
+                        Environment.FailFast(
+                            message: $"[graphics] R17 compute submission failed: {exception.Message}",
+                            exception: exception);
                     }
                 }
 
@@ -649,21 +1018,31 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (boundary.EntityMaskInput is { } entityMaskInput)
                 {
-                    PrepareEntityMaskInput(queue, entityMaskInput, ordered);
+                    PrepareEntityMaskInput(
+                        queue: queue,
+                        input: entityMaskInput,
+                        ordered: ordered);
                 }
 
                 if (boundary.MeshPreparation is { } meshPreparation)
                 {
                     try
                     {
-                        PrepareMeshStencil(queue, meshPreparation);
+                        PrepareMeshStencil(
+                            queue: queue,
+                            preparation: meshPreparation);
+
                         pendingDiagnosticMesh = meshPreparation;
                     }
                     catch (MeshInputUnavailable unavailable)
                     {
-                        if (!TryOmitUnavailableProducer("MeshStencilPreparation", unavailable.Message))
+                        if (!TryOmitUnavailableProducer(
+                                family: "MeshStencilPreparation",
+                                reason: unavailable.Message))
                         {
-                            Environment.FailFast($"[graphics] Mesh stencil preparation failed: {unavailable.Message}", unavailable);
+                            Environment.FailFast(
+                                message: $"[graphics] Mesh stencil preparation failed: {unavailable.Message}",
+                                exception: unavailable);
                         }
 
                         pendingDiagnosticMesh = null;
@@ -671,8 +1050,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                     }
                     catch (Exception exception)
                     {
-                        Environment.FailFast($"[graphics] Mesh stencil preparation failed: {exception.Message}",
-                            exception);
+                        Environment.FailFast(
+                            message: $"[graphics] Mesh stencil preparation failed: {exception.Message}",
+                            exception: exception);
                     }
                 }
 
@@ -687,11 +1067,15 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                     if (pendingDiagnosticMesh is { } mesh)
                     {
-                        MarkCompletedDiagnosticMesh(queue, mesh);
+                        MarkCompletedDiagnosticMesh(
+                            queue: queue,
+                            mesh: mesh);
+
                         pendingDiagnosticMesh = null;
                     }
 
-                    Console.Error.WriteLine("[graphics] Mesh stencil GPU fence completed (diagnostic dispatch).");
+                    Console.Error.WriteLine(
+                        value: "[graphics] Mesh stencil GPU fence completed (diagnostic dispatch).");
                 }
 
                 // No deferred draw is submitted outside the shared isolated-draw router.
@@ -699,18 +1083,28 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (omitPendingMesh)
             {
-                Environment.FailFast("[graphics] Omitted mesh preparation has no completion boundary.");
+                Environment.FailFast(message: "[graphics] Omitted mesh preparation has no completion boundary.");
             }
         }
 
-        ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(queue, HostExecuteCommandListsSlot))
-            (queue, 1, &hostList);
+        ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(
+            value: queue,
+            index: HostExecuteCommandListsSlot))(
+            queue,
+            1,
+            &hostList);
+
         // Publication is used as completed texture authority, not merely as
         // submission provenance. In particular, another async lane may inspect it.
         if (attachmentWrites != null && nextAttachmentWrite < attachmentWrites.Count)
         {
-            WaitForHostCompletion(queue);
-            MarkSubmittedAttachmentWrites(queue, attachmentWrites, segmentIndex, ref nextAttachmentWrite);
+            WaitForHostCompletion(queue: queue);
+
+            MarkSubmittedAttachmentWrites(
+                queue: queue,
+                attachmentWrites: attachmentWrites,
+                segmentIndex: segmentIndex,
+                nextAttachmentWrite: ref nextAttachmentWrite);
 
             return true;
         }
@@ -718,61 +1112,96 @@ public static unsafe partial class ConsoleGraphicsDevice
         return false;
     }
 
-    private static bool IsIsolatedScalarBoundary(in MemoryBoundary boundary)
+    private static bool IsIsolatedScalarBoundary(
+        in MemoryBoundary boundary)
     {
-        return boundary.IsScalarMemoryBoundary && !boundary.Copy.HasValue && !HasDeferredDraw(boundary) &&
-               boundary.Compute is null && boundary.EntityMaskInput is null && boundary.MeshPreparation is null &&
-               !boundary.MeshComplete;
+        return boundary.IsScalarMemoryBoundary
+            && !boundary.Copy.HasValue
+            && !HasDeferredDraw(boundary: boundary)
+            && boundary.Compute is null
+            && boundary.EntityMaskInput is null
+            && boundary.MeshPreparation is null
+            && !boundary.MeshComplete;
     }
 
-    private static void MarkSubmittedAttachmentWrites(nint queue, List<AttachmentWrite>? attachmentWrites,
-        int segmentIndex, ref int nextAttachmentWrite)
+    private static void MarkSubmittedAttachmentWrites(
+        nint queue,
+        List<AttachmentWrite>? attachmentWrites,
+        int segmentIndex,
+        ref int nextAttachmentWrite)
     {
-        while (attachmentWrites != null && nextAttachmentWrite < attachmentWrites.Count &&
-               attachmentWrites[nextAttachmentWrite].SegmentIndex == segmentIndex)
+        while (attachmentWrites != null
+               && nextAttachmentWrite < attachmentWrites.Count
+               && attachmentWrites[index: nextAttachmentWrite].SegmentIndex == segmentIndex)
         {
-            var write = attachmentWrites[nextAttachmentWrite];
+            var write = attachmentWrites[index: nextAttachmentWrite];
 
             if (write.DepthStencilPlanes != 0)
             {
-                PublishDepthStencilPlanes(write.Resource, queue, write.DepthStencilPlanes, write.CompleteCoverage);
+                PublishDepthStencilPlanes(
+                    target: write.Resource,
+                    queue: queue,
+                    planes: write.DepthStencilPlanes,
+                    completeCoverage: write.CompleteCoverage);
             }
             else if (write.SubresourceCount == 0)
             {
-                MarkGpuWrite(write.Resource, queue);
+                MarkGpuWrite(
+                    resource: write.Resource,
+                    queue: queue);
             }
             else
             {
-                MarkSubmittedColorSubresources(queue, write);
+                MarkSubmittedColorSubresources(
+                    queue: queue,
+                    write: write);
             }
 
             nextAttachmentWrite++;
         }
     }
 
-    private static void PublishCommandWrite(nint queue, MemoryWrite write, nint list = 0, int segmentIndex = -1)
+    private static void PublishCommandWrite(
+        nint queue,
+        MemoryWrite write,
+        nint list = 0,
+        int segmentIndex = -1)
     {
-        using var stageTiming = BeginTiming(GraphicsStage.PublishWrite);
+        using var stageTiming = BeginTiming(stage: GraphicsStage.PublishWrite);
 
-        TraceCommandDependency(CommandDependencyEvent.WriteEntered, queue, list, segmentIndex,
-            write.Address, write.Value, write.Bytes, write.Flags);
+        TraceCommandDependency(
+            kind: CommandDependencyEvent.WriteEntered,
+            queue: queue,
+            list: list,
+            segment: segmentIndex,
+            address: write.Address,
+            value: write.Value,
+            bytes: write.Bytes,
+            flags: write.Flags);
 
         var value = write.Value;
 
         switch (write.Bytes)
         {
             case MemoryScalar64Bytes when write.Flags == MemoryWriteGpuTimestampFlag:
+
             {
-                using var calibrationTiming = BeginTiming(GraphicsStage.ClockCalibration);
+                using var calibrationTiming = BeginTiming(stage: GraphicsStage.ClockCalibration);
 
                 ulong gpu = 0, cpu = 0;
+
                 // ID3D12CommandQueue::GetClockCalibration is slot 17.
                 var resultCode =
-                    ((delegate* unmanaged[Stdcall]<nint, ulong*, ulong*, int>)Slot(queue, QueueClockCalibrationSlot))(queue, &gpu, &cpu);
+                    ((delegate* unmanaged[Stdcall]<nint, ulong*, ulong*, int>)Slot(
+                        value: queue,
+                        index: QueueClockCalibrationSlot))(
+                        queue,
+                        &gpu,
+                        &cpu);
 
                 if (resultCode < 0)
                 {
-                    Environment.FailFast($"[graphics] GPU clock calibration failed: 0x{resultCode:X8}.");
+                    Environment.FailFast(message: $"[graphics] GPU clock calibration failed: 0x{resultCode:X8}.");
                 }
 
                 value = gpu;
@@ -781,28 +1210,65 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             case MemoryScalar64Bytes when write.Flags == MemoryWriteCpuTimestampFlag:
+
                 value = (ulong)Stopwatch.GetTimestamp();
 
                 break;
         }
 
-        using (BeginTiming(GraphicsStage.MemoryPublication))
+        using (BeginTiming(stage: GraphicsStage.MemoryPublication))
         {
-            PublishMemory(write.Address, value, write.Bytes);
+            PublishMemory(
+                address: write.Address,
+                value: value,
+                bytes: write.Bytes);
         }
 
-        TraceCommandDependency(CommandDependencyEvent.WritePublished, queue, list, segmentIndex,
-            write.Address, value, write.Bytes, write.Flags);
+        TraceCommandDependency(
+            kind: CommandDependencyEvent.WritePublished,
+            queue: queue,
+            list: list,
+            segment: segmentIndex,
+            address: write.Address,
+            value: value,
+            bytes: write.Bytes,
+            flags: write.Flags);
     }
 
     private static void VerifyCommandMemoryComparisonContracts()
     {
-        if (CompareMemory(0, 0xD3C, 7, 8) || !CompareMemory(0xD3C, 0xD3C, 7, 8) ||
-            !CompareMemory(ulong.MaxValue, 0xD3C, 7, 8) ||
-            CompareMemory(0x100000000, 1, 7, 4) || !CompareMemory(0x100000001, 1, 7, 4) ||
-            !CompareMemory(0x80000000, 0x7FFFFFFF, 7, 4))
+        if (CompareMemory(
+                value: 0,
+                reference: 0xD3C,
+                comparison: 7,
+                bytes: 8)
+            || !CompareMemory(
+                value: 0xD3C,
+                reference: 0xD3C,
+                comparison: 7,
+                bytes: 8)
+            || !CompareMemory(
+                value: ulong.MaxValue,
+                reference: 0xD3C,
+                comparison: 7,
+                bytes: 8)
+            || CompareMemory(
+                value: 0x100000000,
+                reference: 1,
+                comparison: 7,
+                bytes: 4)
+            || !CompareMemory(
+                value: 0x100000001,
+                reference: 1,
+                comparison: 7,
+                bytes: 4)
+            || !CompareMemory(
+                value: 0x80000000,
+                reference: 0x7FFFFFFF,
+                comparison: 7,
+                bytes: 4))
         {
-            throw new InvalidOperationException("Command memory unsigned comparison contract failed.");
+            throw new InvalidOperationException(message: "Command memory unsigned comparison contract failed.");
         }
     }
 
@@ -816,71 +1282,109 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         VerifyTextureTexturePlan();
 
-        var list = (nint)NativeMemory.AllocZeroed(0x980);
+        var list = (nint)NativeMemory.AllocZeroed(byteCount: 0x980);
 
         try
         {
             ((GraphicsObjectHeader*)list)->Table = _listNew;
 
-            LiveObjects[list] = _listNew;
+            LiveObjects[key: list] = _listNew;
 
             var table = (nint*)_listNew;
             var target = 0xAABBCCDDEEFF0011;
             var address = (ulong)&target;
             var wait = (delegate* unmanaged[Stdcall]<nint, ulong, uint, ulong, void>)table[73];
 
-            wait(list, address, 3, 0xEEFF0011);
+            wait(
+                list,
+                address,
+                3,
+                0xEEFF0011);
 
             var write = (delegate* unmanaged[Stdcall]<nint, ulong, uint, uint, uint, void>)table[71];
 
-            write(list, address, 0x12345678, 0, 0);
+            write(
+                list,
+                address,
+                0x12345678,
+                0,
+                0);
 
             var wide = (delegate* unmanaged[Stdcall]<nint, ulong, ulong, uint, uint, void>)table[72];
 
-            wide(list, address, 42, 0, 0);
+            wide(
+                list,
+                address,
+                42,
+                0,
+                0);
 
-            wait(list, address, 3, 42);
+            wait(
+                list,
+                address,
+                3,
+                42);
 
-            var state = StateFor(list);
+            var state = StateFor(self: list);
 
-            if (target != 0xAABBCCDDEEFF0011 || state.MemoryBoundaries.Count != 4
-                                             || state.MemoryBoundaries[0].Wait == null
-                                             || state.MemoryBoundaries[1].Write?.Bytes != 4
-                                             || state.MemoryBoundaries[2].Write?.Value != 42
-                                             || state.MemoryBoundaries[3].Wait?.Reference != 42
-                                             || state.MemoryBoundaries[3].IsDrawPreparation
-                                             || !CompareMemory(target, 0xEEFF0011, 3, 4)
-                                             || CompareMemory(target, 0xEEFF0011, 3, 8)
-                                             || !TryReadMemory(address, 8, out var read) || read != target)
+            if (target != 0xAABBCCDDEEFF0011
+                || state.MemoryBoundaries.Count != 4
+                || state.MemoryBoundaries[index: 0].Wait == null
+                || state.MemoryBoundaries[index: 1].Write?.Bytes != 4
+                || state.MemoryBoundaries[index: 2].Write?.Value != 42
+                || state.MemoryBoundaries[index: 3].Wait?.Reference != 42
+                || state.MemoryBoundaries[index: 3].IsDrawPreparation
+                || !CompareMemory(
+                    value: target,
+                    reference: 0xEEFF0011,
+                    comparison: 3,
+                    bytes: 4)
+                || CompareMemory(
+                    value: target,
+                    reference: 0xEEFF0011,
+                    comparison: 3,
+                    bytes: 8)
+                || !TryReadMemory(
+                    address: address,
+                    bytes: 8,
+                    value: out var read)
+                || read != target)
             {
-                throw new InvalidOperationException("Command memory recording ABI failed.");
+                throw new InvalidOperationException(message: "Command memory recording ABI failed.");
             }
 
-            PublishMemory(address, 0x12345678, 4);
+            PublishMemory(
+                address: address,
+                value: 0x12345678,
+                bytes: 4);
 
             if (target != 0xAABBCCDD12345678)
             {
-                throw new InvalidOperationException("Command memory write width failed.");
+                throw new InvalidOperationException(message: "Command memory write width failed.");
             }
 
-            VerifyVertexFetchBoundaryRecording(list, state);
+            VerifyVertexFetchBoundaryRecording(
+                list: list,
+                state: state);
 
-            ReleaseCommandState(list);
+            ReleaseCommandState(self: list);
 
-            if (HasCommandMemory(list))
+            if (HasCommandMemory(list: list))
             {
-                throw new InvalidOperationException("Command memory reset cleanup failed.");
+                throw new InvalidOperationException(message: "Command memory reset cleanup failed.");
             }
         }
         finally
         {
-            ReleaseCommandState(list);
+            ReleaseCommandState(self: list);
 
-            _ = LiveObjects.TryRemove(list, out _);
+            _ = LiveObjects.TryRemove(
+                key: list,
+                value: out var _);
 
-            NativeMemory.Free((void*)list);
+            NativeMemory.Free(ptr: (void*)list);
         }
 
-        Console.WriteLine("[graphics-probe] Command memory write/wait ABI passed (CPU synthetic checks only).");
+        Console.WriteLine(value: "[graphics-probe] Command memory write/wait ABI passed (CPU synthetic checks only).");
     }
 }

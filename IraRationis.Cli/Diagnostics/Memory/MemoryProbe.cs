@@ -1,3 +1,11 @@
+// /*
+//  * @file MemoryProbe.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Cli\Diagnostics\Memory\MemoryProbe.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
+
 /*
  * @file        MemoryProbe.cs
  * @description Measures the CPU and GPU costs of standalone D3D12 memory modes.
@@ -17,31 +25,43 @@ namespace IraRationis.Cli.Diagnostics.Memory;
 internal static unsafe class MemoryProbe
 {
     private const ulong GuestBase = 0x100000000;
+
     private const int PageWords = (int)(VirtualPageTable.PageSize / sizeof(uint));
+
     private const int RandomReads = 4096;
+
     private const int BytesPerMiB = 1024 * 1024;
+
     private const int MaximumSizeMiB = 256;
+
     private const int DefaultIterations = 5;
+
     private const int MaximumIterations = 100;
+
     private const uint FirstIterationSeed = 17;
+
     private const uint ReadSequenceSeed = 0x12345678;
+
     private const uint ReadSequenceMultiplier = 1664525;
+
     private const uint ReadSequenceIncrement = 1013904223;
 
-    public static int Execute(string[] args, TextWriter writer)
+    public static int Execute(
+        string[] args,
+        TextWriter writer)
     {
         if (args is ["--self-test"])
         {
             SelfTest();
 
-            writer.WriteLine("Memory page-table tests passed.");
+            writer.WriteLine(value: "Memory page-table tests passed.");
 
             return 0;
         }
 
         if (!OperatingSystem.IsWindows() || !Environment.Is64BitProcess)
         {
-            throw new PlatformNotSupportedException("The D3D12 memory probe requires Windows x64.");
+            throw new PlatformNotSupportedException(message: "The D3D12 memory probe requires Windows x64.");
         }
 
         var sizes = new[] { 16, 64, MaximumSizeMiB };
@@ -53,30 +73,38 @@ internal static unsafe class MemoryProbe
             var option = args[index];
 
             if (index + 1 >= args.Length
-                || !int.TryParse(args[++index], NumberStyles.None, CultureInfo.InvariantCulture, out var value))
+                || !int.TryParse(
+                    s: args[++index],
+                    style: NumberStyles.None,
+                    provider: CultureInfo.InvariantCulture,
+                    result: out var value))
             {
-                throw new ArgumentException($"Expected an integer for {option}.");
+                throw new ArgumentException(message: $"Expected an integer for {option}.");
             }
 
             switch (option)
             {
                 case "--mib" when value is >= 1 and <= MaximumSizeMiB:
+
                     sizes = [value];
 
                     break;
 
                 case "--iterations" when value is >= 1 and <= MaximumIterations:
+
                     iterations = value;
 
                     break;
 
                 case "--adapter" when value >= 0:
+
                     adapter = (uint)value;
 
                     break;
 
                 default:
-                    throw new ArgumentException($"Invalid probe argument: {option} {value}.");
+
+                    throw new ArgumentException(message: $"Invalid probe argument: {option} {value}.");
             }
         }
 
@@ -87,24 +115,29 @@ internal static unsafe class MemoryProbe
 
         try
         {
-            D3D12MemoryProbeSession.ReadAdapter(adapter, out name, out dedicatedMemoryBytes);
+            D3D12MemoryProbeSession.ReadAdapter(
+                index: adapter,
+                name: out name,
+                dedicatedBytes: out dedicatedMemoryBytes);
         }
         catch (COMException exception)
         {
-            throw new InvalidOperationException($"Adapter {adapter} discovery failed: 0x{exception.HResult:X8}.",
-                exception);
+            throw new InvalidOperationException(
+                message: $"Adapter {adapter} discovery failed: 0x{exception.HResult:X8}.",
+                innerException: exception);
         }
 
         writer.WriteLine(
-            $"Adapter {adapter}: {name}; dedicated memory {dedicatedMemoryBytes / BytesPerMiB} MiB");
+            value: $"Adapter {adapter}: {name}; dedicated memory {dedicatedMemoryBytes / BytesPerMiB} MiB");
 
         writer.WriteLine(
-            "Each mode uses identical full-buffer writes and GPU checksum dispatches; one warmup is excluded.");
+            value: "Each mode uses identical full-buffer writes and GPU checksum dispatches; one warmup is excluded.");
 
         writer.WriteLine(
-            "CPU read latency is a separate sampled random-read test. GPU copy/compute use GPU timestamps.");
+            value: "CPU read latency is a separate sampled random-read test. GPU copy/compute use GPU timestamps.");
 
         writer.WriteLine(
+            value:
             "mode,mib,iteration,cpu_write_ms,staging_ms,gpu_copy_ms,gpu_compute_ms,submit_wait_ms,cycle_ms,random_read_ns,checksum_errors");
 
         var failed = false;
@@ -115,30 +148,44 @@ internal static unsafe class MemoryProbe
         {
             foreach (var mode in modes)
             {
-                failed |= !Measure(mode, size, iterations, adapter, writer);
+                failed |= !Measure(
+                    mode: mode,
+                    mib: size,
+                    iterations: iterations,
+                    adapter: adapter,
+                    writer: writer);
             }
         }
 
-        return failed ? 1 : 0;
+        return failed
+            ? 1
+            : 0;
     }
 
-    private static bool Measure(MemoryResidency mode, int mib, int iterations, uint adapter, TextWriter writer)
+    private static bool Measure(
+        MemoryResidency mode,
+        int mib,
+        int iterations,
+        uint adapter,
+        TextWriter writer)
     {
         var bytes = (ulong)mib * BytesPerMiB;
-        using var session = new D3D12MemoryProbeSession(mode, bytes);
+
+        using var session = new D3D12MemoryProbeSession(
+            mode: mode,
+            bytes: bytes);
 
         try
         {
-            session.Initialize(adapter);
+            session.Initialize(adapterIndex: adapter);
         }
         catch (COMException exception)
         {
             var optional = mode == MemoryResidency.ExistingSystemHeap
-                           || (mode == MemoryResidency.GpuUpload &&
-                               exception.HResult == D3D12MemoryProbeSession.Unsupported);
+                || (mode == MemoryResidency.GpuUpload && exception.HResult == D3D12MemoryProbeSession.Unsupported);
 
             writer.WriteLine(
-                $"# {mode} {mib} MiB: {(optional ? "SKIPPED" : "FAILED")} HRESULT 0x{exception.HResult:X8}");
+                value: $"# {mode} {mib} MiB: {(optional ? "SKIPPED" : "FAILED")} HRESULT 0x{exception.HResult:X8}");
 
             return optional;
         }
@@ -147,11 +194,16 @@ internal static unsafe class MemoryProbe
         var gpu = session.GpuAddress;
         var table = new VirtualPageTable();
 
-        table.Map(GuestBase, cpu, gpu, bytes, mode);
+        table.Map(
+            guestBase: GuestBase,
+            cpuBase: cpu,
+            gpuBase: gpu,
+            bytes: bytes,
+            residency: mode);
 
         try
         {
-            writer.WriteLine($"# {mode}: guest=0x{GuestBase:X}, CPU=0x{cpu:X}, GPU=0x{gpu:X}");
+            writer.WriteLine(value: $"# {mode}: guest=0x{GuestBase:X}, CPU=0x{cpu:X}, GPU=0x{gpu:X}");
 
             for (var iteration = 0; iteration <= iterations; iteration++)
             {
@@ -160,26 +212,33 @@ internal static unsafe class MemoryProbe
 
                 for (var offset = 0UL; offset < bytes; offset += VirtualPageTable.PageSize)
                 {
-                    if (!table.TryTranslate(GuestBase + offset, out var page))
+                    if (!table.TryTranslate(
+                            guestAddress: GuestBase + offset,
+                            page: out var page))
                     {
-                        throw new InvalidOperationException("Missing page during benchmark write.");
+                        throw new InvalidOperationException(message: "Missing page during benchmark write.");
                     }
 
-                    var words = new Span<uint>((void*)page.CpuAddress, PageWords);
+                    var words = new Span<uint>(
+                        pointer: (void*)page.CpuAddress,
+                        length: PageWords);
 
-                    words.Fill(seed + (uint)(offset / VirtualPageTable.PageSize));
+                    words.Fill(value: seed + (uint)(offset / VirtualPageTable.PageSize));
                 }
 
                 Thread.MemoryBarrier();
 
-                var writeMs = Stopwatch.GetElapsedTime(cycleStart).TotalMilliseconds;
+                var writeMs = Stopwatch.GetElapsedTime(startingTimestamp: cycleStart)
+                    .TotalMilliseconds;
 
-                var sample = session.Run(seed);
-                var cycleMs = Stopwatch.GetElapsedTime(cycleStart).TotalMilliseconds;
+                var sample = session.Run(seed: seed);
+
+                var cycleMs = Stopwatch.GetElapsedTime(startingTimestamp: cycleStart)
+                    .TotalMilliseconds;
 
                 if (sample.Mismatches != 0)
                 {
-                    writer.WriteLine($"# {mode}: GPU checksum failed ({sample.Mismatches} groups).");
+                    writer.WriteLine(value: $"# {mode}: GPU checksum failed ({sample.Mismatches} groups).");
 
                     return false;
                 }
@@ -190,27 +249,37 @@ internal static unsafe class MemoryProbe
                 }
 
                 // Do not include these reads in the upload or GPU timing.
-                var randomNs = ReadLatency(cpu, bytes, seed);
+                var randomNs = ReadLatency(
+                    cpu: cpu,
+                    bytes: bytes,
+                    seed: seed);
 
-                writer.WriteLine(FormattableString.Invariant(
-                    $"{mode},{mib},{iteration},{writeMs:F4},{sample.StagingMs:F4},{sample.CopyMs:F4},{sample.ComputeMs:F4},{sample.SubmitMs:F4},{cycleMs:F4},{randomNs:F2},{sample.Mismatches}"));
+                writer.WriteLine(
+                    value: FormattableString.Invariant(
+                        formattable:
+                        $"{mode},{mib},{iteration},{writeMs:F4},{sample.StagingMs:F4},{sample.CopyMs:F4},{sample.ComputeMs:F4},{sample.SubmitMs:F4},{cycleMs:F4},{randomNs:F2},{sample.Mismatches}"));
             }
 
             return true;
         }
         catch (COMException exception)
         {
-            writer.WriteLine($"# {mode} dispatch FAILED: 0x{exception.HResult:X8}");
+            writer.WriteLine(value: $"# {mode} dispatch FAILED: 0x{exception.HResult:X8}");
 
             return false;
         }
         finally
         {
-            table.Unmap(GuestBase, bytes);
+            table.Unmap(
+                guestBase: GuestBase,
+                bytes: bytes);
         }
     }
 
-    private static double ReadLatency(nuint cpu, ulong bytes, uint seed)
+    private static double ReadLatency(
+        nuint cpu,
+        ulong bytes,
+        uint seed)
     {
         var pointer = (uint*)cpu;
         var count = (uint)(bytes / sizeof(uint));
@@ -225,10 +294,12 @@ internal static unsafe class MemoryProbe
 
             var index = state % count;
 
-            sum += Volatile.Read(ref pointer[index]);
+            sum += Volatile.Read(location: ref pointer[index]);
         }
 
-        var elapsed = Stopwatch.GetElapsedTime(start).TotalNanoseconds / RandomReads;
+        var elapsed = Stopwatch.GetElapsedTime(startingTimestamp: start)
+                .TotalNanoseconds
+            / RandomReads;
 
         state = ReadSequenceSeed;
 
@@ -242,7 +313,7 @@ internal static unsafe class MemoryProbe
         }
 
         return sum != expected
-            ? throw new InvalidOperationException("CPU readback did not match the expected synthetic pattern.")
+            ? throw new InvalidOperationException(message: "CPU readback did not match the expected synthetic pattern.")
             : elapsed;
     }
 
@@ -252,36 +323,56 @@ internal static unsafe class MemoryProbe
 
         const ulong size = VirtualPageTable.PageSize;
 
-        table.Map(GuestBase, 0x200000, 0x300000, size * 2, MemoryResidency.GpuUpload);
+        table.Map(
+            guestBase: GuestBase,
+            cpuBase: 0x200000,
+            gpuBase: 0x300000,
+            bytes: size * 2,
+            residency: MemoryResidency.GpuUpload);
 
-        if (!table.TryTranslate(GuestBase + size + 7, out var page) || page.CpuAddress != 0x210007
-                                                                    || page.GpuAddress != 0x310007
-                                                                    || page.Residency != MemoryResidency.GpuUpload)
+        if (!table.TryTranslate(
+                guestAddress: GuestBase + size + 7,
+                page: out var page)
+            || page.CpuAddress != 0x210007
+            || page.GpuAddress != 0x310007
+            || page.Residency != MemoryResidency.GpuUpload)
         {
-            throw new InvalidOperationException("Page offset translation failed.");
+            throw new InvalidOperationException(message: "Page offset translation failed.");
         }
 
         var rejected = false;
 
         try
         {
-            table.Map(GuestBase + size, 0x400000, 0x500000, size * 2, MemoryResidency.SystemUpload);
+            table.Map(
+                guestBase: GuestBase + size,
+                cpuBase: 0x400000,
+                gpuBase: 0x500000,
+                bytes: size * 2,
+                residency: MemoryResidency.SystemUpload);
         }
         catch (InvalidOperationException)
         {
             rejected = true;
         }
 
-        if (!rejected || table.TryTranslate(GuestBase + size * 2, out _))
+        if (!rejected
+            || table.TryTranslate(
+                guestAddress: GuestBase + size * 2,
+                page: out var _))
         {
-            throw new InvalidOperationException("Overlapping mapping was not rejected atomically.");
+            throw new InvalidOperationException(message: "Overlapping mapping was not rejected atomically.");
         }
 
-        table.Unmap(GuestBase, size * 2);
+        table.Unmap(
+            guestBase: GuestBase,
+            bytes: size * 2);
 
-        if (table.TryTranslate(GuestBase, out _))
+        if (table.TryTranslate(
+                guestAddress: GuestBase,
+                page: out var _))
         {
-            throw new InvalidOperationException("Unmap failed.");
+            throw new InvalidOperationException(message: "Unmap failed.");
         }
     }
 }

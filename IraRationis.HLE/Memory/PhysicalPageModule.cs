@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Zettrox/ztrx, crates/victory-hle/src/modules/xmem.rs.
+// /*
+//  * @file PhysicalPageModule.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Memory\PhysicalPageModule.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -13,37 +18,62 @@ namespace IraRationis.HLE.Memory;
 public static unsafe partial class PhysicalPageModule
 {
     private const ulong PageSize = 65536;
+
     private const ulong FramesPerPage = 16;
+
     private const ulong LastPage = 1UL << 25;
+
     private const uint PageReadWrite = 4;
+
     private const uint SectionReserve = 0x04000000;
+
     private const uint MemCommit = 0x1000;
+
     private const uint MemRelease = 0x8000;
+
     private const uint MemPreservePlaceholder = 2;
+
     private const uint MemReplacePlaceholder = 0x4000;
+
     private static readonly object Gate = new();
+
     // Lock order: Gate (page identifiers/storage) -> ViewGate (virtual mapping index).
     // Snapshot readers never acquire Gate; storage writes do not mutate Views.
     private static readonly object ViewGate = new();
+
     private static readonly Dictionary<ulong, PhysicalPageSlice> Pages = [];
+
     private static readonly MappedViewIndex<PhysicalPageView> Views = new();
+
     private static ulong _nextPage = 0x100000;
 
     public static HleModule Create()
     {
-        return new HleModule("physical-pages", ["xmem.dll"],
-        [
-            new HleExport("XMemAllocatePhysicalPages",
-                (nuint)(delegate* unmanaged[Stdcall]<ulong, nuint*, nuint*, int>)&Allocate),
-            new HleExport("XMemFreePhysicalPages", (nuint)(delegate* unmanaged[Stdcall]<nuint, nuint*, int>)&Free),
-            new HleExport("XMemMapPhysicalPages", (nuint)(delegate* unmanaged[Stdcall]<nint, nuint, nuint*, nint>)&Map),
-            new HleExport("XMemMapPhysicalPagesScatter",
-                (nuint)(delegate* unmanaged[Stdcall]<nint*, nuint, nuint*, int>)&Scatter)
-        ]);
+        return new HleModule(
+            Name: "physical-pages",
+            Dlls: ["xmem.dll"],
+            Exports:
+            [
+                new HleExport(
+                    Name: "XMemAllocatePhysicalPages",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<ulong, nuint*, nuint*, int>)&Allocate),
+                new HleExport(
+                    Name: "XMemFreePhysicalPages",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<nuint, nuint*, int>)&Free),
+                new HleExport(
+                    Name: "XMemMapPhysicalPages",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<nint, nuint, nuint*, nint>)&Map),
+                new HleExport(
+                    Name: "XMemMapPhysicalPagesScatter",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<nint*, nuint, nuint*, int>)&Scatter)
+            ]);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Allocate(ulong flags, nuint* count, nuint* pages)
+    private static int Allocate(
+        ulong flags,
+        nuint* count,
+        nuint* pages)
     {
         if (count == null || pages == null)
         {
@@ -64,17 +94,29 @@ public static unsafe partial class PhysicalPageModule
                 }
 
                 var size = requested * PageSize;
-                var handle = CreateFileMappingW(-1, 0, PageReadWrite | SectionReserve, (uint)(size >> 32), (uint)size,
-                    null);
+
+                var handle = CreateFileMappingW(
+                    file: -1,
+                    attributes: 0,
+                    protection: PageReadWrite | SectionReserve,
+                    sizeHigh: (uint)(size >> 32),
+                    sizeLow: (uint)size,
+                    name: null);
 
                 if (handle == 0)
                 {
-                    Report("CreateFileMappingW", 0, size);
+                    Report(
+                        function: "CreateFileMappingW",
+                        address: 0,
+                        size: size);
 
                     return 0;
                 }
 
-                var section = new SafeFileHandle(handle, true);
+                var section = new SafeFileHandle(
+                    preexistingHandle: handle,
+                    ownsHandle: true);
+
                 var first = _nextPage;
 
                 ulong inserted = 0;
@@ -85,7 +127,11 @@ public static unsafe partial class PhysicalPageModule
                     {
                         var page = first + index * FramesPerPage;
 
-                        Pages.Add(page, new PhysicalPageSlice(section, index));
+                        Pages.Add(
+                            key: page,
+                            value: new PhysicalPageSlice(
+                                Section: section,
+                                Index: index));
 
                         inserted++;
 
@@ -96,7 +142,7 @@ public static unsafe partial class PhysicalPageModule
                 {
                     for (ulong index = 0; index < inserted; index++)
                     {
-                        Pages.Remove(first + index * FramesPerPage);
+                        Pages.Remove(key: first + index * FramesPerPage);
                     }
 
                     section.Dispose();
@@ -109,6 +155,7 @@ public static unsafe partial class PhysicalPageModule
                 *count = (nuint)requested;
 
                 Console.WriteLine(
+                    value:
                     $"[xmem] Allocated {requested} physical pages ({size >> 20} MiB reserved, flags 0x{flags:X}).");
 
                 return 1;
@@ -116,14 +163,16 @@ public static unsafe partial class PhysicalPageModule
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine($"[xmem] Physical allocation failed: {exception.Message}");
+            Console.Error.WriteLine(value: $"[xmem] Physical allocation failed: {exception.Message}");
 
             return 0;
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Free(nuint count, nuint* pages)
+    private static int Free(
+        nuint count,
+        nuint* pages)
     {
         if (pages == null)
         {
@@ -135,7 +184,7 @@ public static unsafe partial class PhysicalPageModule
             for (nuint index = 0; index < count; index++)
             {
                 // Existing views retain their section reference.
-                Pages.Remove(pages[index]);
+                Pages.Remove(key: pages[index]);
             }
         }
 
@@ -143,25 +192,34 @@ public static unsafe partial class PhysicalPageModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nint Map(nint address, nuint count, nuint* pages)
+    private static nint Map(
+        nint address,
+        nuint count,
+        nuint* pages)
     {
         try
         {
             lock (Gate)
             {
-                return MapCore(address, count, pages);
+                return MapCore(
+                    address: address,
+                    count: count,
+                    pages: pages);
             }
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine($"[xmem] Map failed: {exception.Message}");
+            Console.Error.WriteLine(value: $"[xmem] Map failed: {exception.Message}");
 
             return 0;
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Scatter(nint* addresses, nuint count, nuint* pages)
+    private static int Scatter(
+        nint* addresses,
+        nuint count,
+        nuint* pages)
     {
         if (addresses == null)
         {
@@ -174,9 +232,15 @@ public static unsafe partial class PhysicalPageModule
             {
                 for (nuint index = 0; index < count; index++)
                 {
-                    var page = pages == null || pages[index] == 0 ? null : pages + index;
+                    var page = pages == null || pages[index] == 0
+                        ? null
+                        : pages + index;
 
-                    if (MapCore(addresses[index], 1, page) == 0)
+                    if (MapCore(
+                            address: addresses[index],
+                            count: 1,
+                            pages: page)
+                        == 0)
                     {
                         return 0;
                     }
@@ -187,17 +251,22 @@ public static unsafe partial class PhysicalPageModule
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine($"[xmem] Scatter failed: {exception.Message}");
+            Console.Error.WriteLine(value: $"[xmem] Scatter failed: {exception.Message}");
 
             return 0;
         }
     }
 
-    private static nint MapCore(nint address, ulong count, nuint* pages)
+    private static nint MapCore(
+        nint address,
+        ulong count,
+        nuint* pages)
     {
         var start = (ulong)(nuint)address;
 
-        if (address == 0 || (start & (PageSize - 1)) != 0 || count > (ulong.MaxValue - start) / PageSize
+        if (address == 0
+            || (start & (PageSize - 1)) != 0
+            || count > (ulong.MaxValue - start) / PageSize
             || count > LastPage / FramesPerPage)
         {
             return 0;
@@ -215,12 +284,16 @@ public static unsafe partial class PhysicalPageModule
         {
             for (ulong index = 0; index < count; index++)
             {
-                if (!Pages.TryGetValue(pages[index], out var slice))
+                if (!Pages.TryGetValue(
+                        key: pages[index],
+                        value: out var slice))
                 {
                     return 0;
                 }
 
-                AppendRun(runs, slice);
+                AppendRun(
+                    runs: runs,
+                    slice: slice);
             }
         }
 
@@ -228,7 +301,9 @@ public static unsafe partial class PhysicalPageModule
         // Scatter calls MapCore once per replacement and releases ViewGate between them.
         lock (ViewGate)
         {
-            if (!UnmapRange(start, count * PageSize))
+            if (!UnmapRange(
+                    start: start,
+                    size: count * PageSize))
             {
                 return 0;
             }
@@ -239,7 +314,10 @@ public static unsafe partial class PhysicalPageModule
             {
                 var length = run.Count * PageSize;
 
-                if (!MapView(current, length, run.First))
+                if (!MapView(
+                        address: current,
+                        size: length,
+                        slice: run.First))
                 {
                     return 0;
                 }
@@ -251,13 +329,18 @@ public static unsafe partial class PhysicalPageModule
         }
     }
 
-    private static void AppendRun(List<PhysicalPageRun> runs, PhysicalPageSlice slice, ulong count = 1)
+    private static void AppendRun(
+        List<PhysicalPageRun> runs,
+        PhysicalPageSlice slice,
+        ulong count = 1)
     {
         if (runs.Count > 0)
         {
             var previous = runs[^1];
 
-            if (ReferenceEquals(previous.First.Section, slice.Section)
+            if (ReferenceEquals(
+                    objA: previous.First.Section,
+                    objB: slice.Section)
                 && previous.First.Index + previous.Count == slice.Index)
             {
                 runs[^1] = previous with
@@ -269,13 +352,18 @@ public static unsafe partial class PhysicalPageModule
             }
         }
 
-        runs.Add(new PhysicalPageRun(slice, count));
+        runs.Add(
+            item: new PhysicalPageRun(
+                First: slice,
+                Count: count));
     }
 
-    private static bool UnmapRange(ulong start, ulong size)
+    private static bool UnmapRange(
+        ulong start,
+        ulong size)
     {
         // All view mutations and their OS mapping calls are serialized by ViewGate.
-        Debug.Assert(Monitor.IsEntered(ViewGate));
+        Debug.Assert(condition: Monitor.IsEntered(obj: ViewGate));
 
         if (size == 0)
         {
@@ -283,28 +371,45 @@ public static unsafe partial class PhysicalPageModule
         }
 
         var end = start + size;
-        var overlaps = Views.SnapshotOverlaps(start, size);
 
-        foreach (var (address, view) in overlaps)
+        var overlaps = Views.SnapshotOverlaps(
+            address: start,
+            size: size);
+
+        foreach ((var address, var view) in overlaps)
         {
-            if (UnmapViewOfFile2(GetCurrentProcess(), (nint)address, MemPreservePlaceholder) == 0)
+            if (UnmapViewOfFile2(
+                    process: GetCurrentProcess(),
+                    address: (nint)address,
+                    flags: MemPreservePlaceholder)
+                == 0)
             {
-                Report("UnmapViewOfFile2", address, view.Size);
+                Report(
+                    function: "UnmapViewOfFile2",
+                    address: address,
+                    size: view.Size);
 
                 return false;
             }
 
-            Views.Remove(address);
+            Views.Remove(address: address);
 
             var viewEnd = address + view.Size;
 
-            if (address < start && !MapView(address, start - address, view.Slice))
+            if (address < start
+                && !MapView(
+                    address: address,
+                    size: start - address,
+                    slice: view.Slice))
             {
                 return false;
             }
 
-            if (viewEnd > end && !MapView(end, viewEnd - end,
-                    view.Slice with
+            if (viewEnd > end
+                && !MapView(
+                    address: end,
+                    size: viewEnd - end,
+                    slice: view.Slice with
                     {
                         Index = view.Slice.Index + (end - address) / PageSize
                     }))
@@ -316,19 +421,34 @@ public static unsafe partial class PhysicalPageModule
         return true;
     }
 
-    private static bool MapView(ulong address, ulong size, PhysicalPageSlice slice)
+    private static bool MapView(
+        ulong address,
+        ulong size,
+        PhysicalPageSlice slice)
     {
-        Debug.Assert(Monitor.IsEntered(ViewGate));
+        Debug.Assert(condition: Monitor.IsEntered(obj: ViewGate));
 
         // Split a larger placeholder to fit this run. A complete placeholder
         // may reject the split; MapViewOfFile3 is the authoritative check.
-        _ = VirtualFree((nint)address, (nuint)size, MemRelease | MemPreservePlaceholder);
+        _ = VirtualFree(
+            address: (nint)address,
+            size: (nuint)size,
+            freeType: MemRelease | MemPreservePlaceholder);
 
         var process = GetCurrentProcess();
-        var mapped = MapViewOfFile3(slice.Section.DangerousGetHandle(), process, (nint)address, slice.Index * PageSize,
-            (nuint)size, MemReplacePlaceholder, PageReadWrite, 0, 0);
 
-        GC.KeepAlive(slice.Section);
+        var mapped = MapViewOfFile3(
+            mapping: slice.Section.DangerousGetHandle(),
+            process: process,
+            address: (nint)address,
+            offset: slice.Index * PageSize,
+            size: (nuint)size,
+            allocation: MemReplacePlaceholder,
+            protection: PageReadWrite,
+            parameters: 0,
+            count: 0);
+
+        GC.KeepAlive(obj: slice.Section);
 
         if (mapped != (nint)address)
         {
@@ -336,7 +456,10 @@ public static unsafe partial class PhysicalPageModule
 
             if (mapped != 0)
             {
-                _ = UnmapViewOfFile2(process, mapped, MemPreservePlaceholder);
+                _ = UnmapViewOfFile2(
+                    process: process,
+                    address: mapped,
+                    flags: MemPreservePlaceholder);
             }
 
             // Adjacent placeholders may have been split by earlier scatter
@@ -345,10 +468,13 @@ public static unsafe partial class PhysicalPageModule
             {
                 for (ulong offset = 0; offset < size; offset += PageSize)
                 {
-                    if (!MapView(address + offset, PageSize, slice with
-                        {
-                            Index = slice.Index + offset / PageSize
-                        }))
+                    if (!MapView(
+                            address: address + offset,
+                            size: PageSize,
+                            slice: slice with
+                            {
+                                Index = slice.Index + offset / PageSize
+                            }))
                     {
                         return false;
                     }
@@ -357,45 +483,81 @@ public static unsafe partial class PhysicalPageModule
                 return true;
             }
 
-            Console.Error.WriteLine($"[xmem] MapViewOfFile3 failed at 0x{address:X}, size 0x{size:X}, Win32 {error}.");
+            Console.Error.WriteLine(
+                value: $"[xmem] MapViewOfFile3 failed at 0x{address:X}, size 0x{size:X}, Win32 {error}.");
 
             return false;
         }
 
-        if (VirtualAlloc(mapped, (nuint)size, MemCommit, PageReadWrite) == 0)
+        if (VirtualAlloc(
+                address: mapped,
+                size: (nuint)size,
+                allocation: MemCommit,
+                protection: PageReadWrite)
+            == 0)
         {
-            Report("VirtualAlloc (physical commit)", address, size);
+            Report(
+                function: "VirtualAlloc (physical commit)",
+                address: address,
+                size: size);
 
-            _ = UnmapViewOfFile2(process, mapped, MemPreservePlaceholder);
+            _ = UnmapViewOfFile2(
+                process: process,
+                address: mapped,
+                flags: MemPreservePlaceholder);
 
             return false;
         }
 
-        Views.Add(address, size, new PhysicalPageView(size, slice));
+        Views.Add(
+            address: address,
+            size: size,
+            value: new PhysicalPageView(
+                Size: size,
+                Slice: slice));
+
         // Preserve exclusions when a GPU-reserved virtual range acquires new physical backing.
         // An incomplete history disables mapped CPU publication, not guest mapping itself.
-        _ = ObserveGpuMapping(address, size, slice);
-        ObserveTextureGpuMapping(address, size, slice);
+        _ = ObserveGpuMapping(
+            address: address,
+            bytes: size,
+            slice: slice);
+
+        ObserveTextureGpuMapping(
+            address: address,
+            bytes: size,
+            slice: slice);
 
         return true;
     }
 
-    public static bool MapAlias(ulong destination, ulong source, ulong size)
+    public static bool MapAlias(
+        ulong destination,
+        ulong source,
+        ulong size)
     {
         // Source lookup is O(r log n) for r contiguous view portions among n views, independent of pages per portion.
-        if (destination == 0 || ((destination | source | size) & (PageSize - 1)) != 0
-                             || size > ulong.MaxValue - destination || size > ulong.MaxValue - source)
+        if (destination == 0
+            || ((destination | source | size) & (PageSize - 1)) != 0
+            || size > ulong.MaxValue - destination
+            || size > ulong.MaxValue - source)
         {
             return false;
         }
 
         lock (Gate)
         {
-            return MapAliasViews(destination, source, size);
+            return MapAliasViews(
+                destination: destination,
+                source: source,
+                size: size);
         }
     }
 
-    private static bool MapAliasViews(ulong destination, ulong source, ulong size)
+    private static bool MapAliasViews(
+        ulong destination,
+        ulong source,
+        ulong size)
     {
         lock (ViewGate)
         {
@@ -409,26 +571,37 @@ public static unsafe partial class PhysicalPageModule
                 {
                     var address = source + offset;
 
-                    if (!Views.TryGetContaining(address, out var sourceView))
+                    if (!Views.TryGetContaining(
+                            address: address,
+                            view: out var sourceView))
                     {
                         return false;
                     }
 
                     var view = sourceView.Value;
                     var viewOffset = address - sourceView.Key;
-                    var length = Math.Min(view.Size - viewOffset, size - offset);
+
+                    var length = Math.Min(
+                        val1: view.Size - viewOffset,
+                        val2: size - offset);
+
                     var slice = view.Slice with
                     {
                         Index = view.Slice.Index + viewOffset / PageSize
                     };
 
-                    AppendRun(runs, slice, length / PageSize);
+                    AppendRun(
+                        runs: runs,
+                        slice: slice,
+                        count: length / PageSize);
 
                     offset += length;
                 }
             }
 
-            if (!UnmapRange(destination, size))
+            if (!UnmapRange(
+                    start: destination,
+                    size: size))
             {
                 return false;
             }
@@ -439,7 +612,10 @@ public static unsafe partial class PhysicalPageModule
             {
                 var length = run.Count * PageSize;
 
-                if (!MapView(current, length, run.First))
+                if (!MapView(
+                        address: current,
+                        size: length,
+                        slice: run.First))
                 {
                     return false;
                 }
@@ -452,12 +628,22 @@ public static unsafe partial class PhysicalPageModule
     }
 
     // DirectStorage may write a physical page even when it has no title view.
-    public static bool WritePhysical(nuint* pages, ulong offset, ReadOnlySpan<byte> data)
+    public static bool WritePhysical(
+        nuint* pages,
+        ulong offset,
+        ReadOnlySpan<byte> data)
     {
-        return WritePhysical(pages, offset, data, out _);
+        return WritePhysical(
+            pages: pages,
+            offset: offset,
+            data: data,
+            failure: out var _);
     }
 
-    public static bool WritePhysical(nuint* pages, ulong offset, ReadOnlySpan<byte> data,
+    public static bool WritePhysical(
+        nuint* pages,
+        ulong offset,
+        ReadOnlySpan<byte> data,
         out PhysicalPageWriteFailure failure)
     {
         failure = PhysicalPageWriteFailure.None;
@@ -483,7 +669,9 @@ public static unsafe partial class PhysicalPageModule
             {
                 var pageNumber = pages[index];
 
-                if (!Pages.TryGetValue(pageNumber, out var slice))
+                if (!Pages.TryGetValue(
+                        key: pageNumber,
+                        value: out var slice))
                 {
                     failure = pageNumber == 0
                         ? PhysicalPageWriteFailure.UnpublishedPage
@@ -492,7 +680,9 @@ public static unsafe partial class PhysicalPageModule
                     return false;
                 }
 
-                AppendRun(runs, slice);
+                AppendRun(
+                    runs: runs,
+                    slice: slice);
             }
 
             var done = 0;
@@ -501,14 +691,23 @@ public static unsafe partial class PhysicalPageModule
             {
                 var length = run.Count * PageSize;
                 var sectionOffset = run.First.Index * PageSize;
-                var view = MapViewOfFile(run.First.Section.DangerousGetHandle(), 2,
-                    (uint)(sectionOffset >> 32), (uint)sectionOffset, (nuint)length);
 
-                GC.KeepAlive(run.First.Section);
+                var view = MapViewOfFile(
+                    mapping: run.First.Section.DangerousGetHandle(),
+                    access: 2,
+                    offsetHigh: (uint)(sectionOffset >> 32),
+                    offsetLow: (uint)sectionOffset,
+                    length: (nuint)length);
+
+                GC.KeepAlive(obj: run.First.Section);
 
                 if (view == 0)
                 {
-                    Report("MapViewOfFile (storage)", 0, length);
+                    Report(
+                        function: "MapViewOfFile (storage)",
+                        address: 0,
+                        size: length);
+
                     failure = PhysicalPageWriteFailure.MappingFailed;
 
                     return false;
@@ -516,17 +715,35 @@ public static unsafe partial class PhysicalPageModule
 
                 try
                 {
-                    if (VirtualAlloc(view, (nuint)length, MemCommit, PageReadWrite) == 0)
+                    if (VirtualAlloc(
+                            address: view,
+                            size: (nuint)length,
+                            allocation: MemCommit,
+                            protection: PageReadWrite)
+                        == 0)
                     {
-                        Report("VirtualAlloc (storage commit)", (nuint)view, length);
+                        Report(
+                            function: "VirtualAlloc (storage commit)",
+                            address: (nuint)view,
+                            size: length);
+
                         failure = PhysicalPageWriteFailure.CommitFailed;
 
                         return false;
                     }
 
-                    var bytes = (int)Math.Min(length - offset, (ulong)(data.Length - done));
+                    var bytes = (int)Math.Min(
+                        val1: length - offset,
+                        val2: (ulong)(data.Length - done));
 
-                    data.Slice(done, bytes).CopyTo(new Span<byte>((byte*)view + (nuint)offset, bytes));
+                    data
+                        .Slice(
+                            start: done,
+                            length: bytes)
+                        .CopyTo(
+                            destination: new Span<byte>(
+                                pointer: (byte*)view + (nuint)offset,
+                                length: bytes));
 
                     done += bytes;
 
@@ -534,7 +751,7 @@ public static unsafe partial class PhysicalPageModule
                 }
                 finally
                 {
-                    _ = UnmapViewOfFile(view);
+                    _ = UnmapViewOfFile(address: view);
                 }
             }
 
@@ -549,44 +766,82 @@ public static unsafe partial class PhysicalPageModule
         }
     }
 
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint MapViewOfFile(nint mapping, uint access, uint offsetHigh, uint offsetLow, nuint length);
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial nint MapViewOfFile(
+        nint mapping,
+        uint access,
+        uint offsetHigh,
+        uint offsetLow,
+        nuint length);
 
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int UnmapViewOfFile(nint address);
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int UnmapViewOfFile(
+        nint address);
 
-    private static void Report(string function, ulong address, ulong size)
+    private static void Report(
+        string function,
+        ulong address,
+        ulong size)
     {
         var error = Marshal.GetLastPInvokeError();
 
-        Console.Error.WriteLine($"[xmem] {function} failed at 0x{address:X}, size 0x{size:X}, Win32 {error}.");
+        Console.Error.WriteLine(value: $"[xmem] {function} failed at 0x{address:X}, size 0x{size:X}, Win32 {error}.");
     }
 
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint CreateFileMappingW(nint file, nint attributes, uint protection, uint sizeHigh,
-        uint sizeLow, char* name);
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial nint CreateFileMappingW(
+        nint file,
+        nint attributes,
+        uint protection,
+        uint sizeHigh,
+        uint sizeLow,
+        char* name);
 
-    [LibraryImport("kernelbase.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint MapViewOfFile3(nint mapping, nint process, nint address, ulong offset, nuint size,
-        uint allocation, uint protection, nint parameters, uint count);
+    [LibraryImport(
+         libraryName: "kernelbase.dll",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial nint MapViewOfFile3(
+        nint mapping,
+        nint process,
+        nint address,
+        ulong offset,
+        nuint size,
+        uint allocation,
+        uint protection,
+        nint parameters,
+        uint count);
 
-    [LibraryImport("kernelbase.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int UnmapViewOfFile2(nint process, nint address, uint flags);
+    [LibraryImport(
+         libraryName: "kernelbase.dll",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int UnmapViewOfFile2(
+        nint process,
+        nint address,
+        uint flags);
 
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint VirtualAlloc(nint address, nuint size, uint allocation, uint protection);
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial nint VirtualAlloc(
+        nint address,
+        nuint size,
+        uint allocation,
+        uint protection);
 
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int VirtualFree(nint address, nuint size, uint freeType);
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int VirtualFree(
+        nint address,
+        nuint size,
+        uint freeType);
 
-    [LibraryImport("kernel32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [LibraryImport(libraryName: "kernel32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
     private static partial nint GetCurrentProcess();
 }

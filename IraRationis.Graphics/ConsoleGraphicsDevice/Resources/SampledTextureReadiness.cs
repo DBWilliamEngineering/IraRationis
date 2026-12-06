@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file SampledTextureReadiness.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Resources\SampledTextureReadiness.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Textures.Models;
@@ -9,19 +15,22 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     // The guest view, not the entire allocation, determines which color subresources must be ready.
     // Depth and volume views retain the existing whole-resource producer contract.
-    private static SampledTextureReadiness GetSampledTextureReadiness(PlanarColorTextureBinding binding, nint queue)
+    private static SampledTextureReadiness GetSampledTextureReadiness(
+        PlanarColorTextureBinding binding,
+        nint queue)
     {
         var source = binding.Source;
 
-        if (queue == 0 || !IsResource(source.Resource))
+        if (queue == 0 || !IsResource(value: source.Resource))
         {
             return SampledTextureReadiness.Invalid;
         }
 
         var resource = (ResourceObject*)source.Resource;
 
-        if (resource->Generation != source.Generation || resource->HostResource == 0 ||
-            resource->HostResource != binding.Host)
+        if (resource->Generation != source.Generation
+            || resource->HostResource == 0
+            || resource->HostResource != binding.Host)
         {
             return SampledTextureReadiness.Invalid;
         }
@@ -33,25 +42,43 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (color2D && source.Description is { } view)
         {
-            if (view.Length != 40 || ReadDescriptorUInt32(view, 4) is not (4 or 5))
+            if (view.Length != 40
+                || ReadDescriptorUInt32(
+                    bytes: view,
+                    offset: 4) is not (4 or 5))
             {
                 return SampledTextureReadiness.Invalid;
             }
 
-            firstMip = ReadDescriptorUInt32(view, 16);
+            firstMip = ReadDescriptorUInt32(
+                bytes: view,
+                offset: 16);
 
             if (firstMip >= mips)
             {
                 return SampledTextureReadiness.Invalid;
             }
 
-            var count = ReadDescriptorUInt32(view, 20);
-            mips = count == uint.MaxValue ? mips - firstMip : count;
+            var count = ReadDescriptorUInt32(
+                bytes: view,
+                offset: 20);
 
-            if (ReadDescriptorUInt32(view, 4) == 5)
+            mips = count == uint.MaxValue
+                ? mips - firstMip
+                : count;
+
+            if (ReadDescriptorUInt32(
+                    bytes: view,
+                    offset: 4)
+                == 5)
             {
-                firstSlice = ReadDescriptorUInt32(view, 24);
-                slices = ReadDescriptorUInt32(view, 28);
+                firstSlice = ReadDescriptorUInt32(
+                    bytes: view,
+                    offset: 24);
+
+                slices = ReadDescriptorUInt32(
+                    bytes: view,
+                    offset: 28);
             }
             else
             {
@@ -59,9 +86,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
         }
 
-        if (color2D && (mips == 0 || slices == 0 || firstMip >= description.MipLevels ||
-                        mips > description.MipLevels - firstMip || firstSlice >= description.DepthOrArraySize ||
-                        slices > description.DepthOrArraySize - firstSlice))
+        if (color2D
+            && (mips == 0
+                || slices == 0
+                || firstMip >= description.MipLevels
+                || mips > description.MipLevels - firstMip
+                || firstSlice >= description.DepthOrArraySize
+                || slices > description.DepthOrArraySize - firstSlice))
         {
             return SampledTextureReadiness.Invalid;
         }
@@ -70,19 +101,28 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var key = (source.Resource, resource->Generation);
 
-            if (PendingRegionImages.TryGetValue(key, out var region))
+            if (PendingRegionImages.TryGetValue(
+                    key: key,
+                    value: out var region))
             {
-                return region.Host != binding.Host ? SampledTextureReadiness.Invalid :
-                    region.Queue != queue ? SampledTextureReadiness.ForeignQueue : SampledTextureReadiness.Partial;
+                return region.Host != binding.Host
+                    ? SampledTextureReadiness.Invalid
+                    : region.Queue != queue
+                        ? SampledTextureReadiness.ForeignQueue
+                        : SampledTextureReadiness.Partial;
             }
 
-            var whole = Volatile.Read(ref resource->HostWriterQueue);
-            _ = DecorationDiagnosticWriters.TryGetValue(key, out var diagnostics);
+            var whole = Volatile.Read(location: ref resource->HostWriterQueue);
+
+            _ = DecorationDiagnosticWriters.TryGetValue(
+                key: key,
+                value: out var diagnostics);
 
             if (!color2D)
             {
-                if (diagnostics != null && (binding.DepthPlaneSubresource is { } plane
-                        ? diagnostics.ContainsKey(plane)
+                if (diagnostics != null
+                    && (binding.DepthPlaneSubresource is { } plane
+                        ? diagnostics.ContainsKey(key: plane)
                         : diagnostics.Count != 0))
                 {
                     return SampledTextureReadiness.Diagnostic;
@@ -95,9 +135,13 @@ public static unsafe partial class ConsoleGraphicsDevice
                         return SampledTextureReadiness.Invalid;
                     }
 
-                    var planeWriters = subresource == 0 ? CompletedDepthPlanes : CompletedStencilPlanes;
+                    var planeWriters = subresource == 0
+                        ? CompletedDepthPlanes
+                        : CompletedStencilPlanes;
 
-                    if (planeWriters.TryGetValue(key, out var planeWriter))
+                    if (planeWriters.TryGetValue(
+                            key: key,
+                            value: out var planeWriter))
                     {
                         return planeWriter == queue
                             ? SampledTextureReadiness.Ready
@@ -112,7 +156,10 @@ public static unsafe partial class ConsoleGraphicsDevice
                         : SampledTextureReadiness.ForeignQueue;
             }
 
-            _ = ColorSubresourceWriters.TryGetValue(key, out var writers);
+            _ = ColorSubresourceWriters.TryGetValue(
+                key: key,
+                value: out var writers);
+
             var missing = false;
             var ready = false;
 
@@ -122,14 +169,16 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     var subresource = mip + slice * description.MipLevels;
 
-                    if (diagnostics != null && diagnostics.ContainsKey(subresource))
+                    if (diagnostics != null && diagnostics.ContainsKey(key: subresource))
                     {
                         return SampledTextureReadiness.Diagnostic;
                     }
 
                     var writer = writers == null
                         ? whole
-                        : writers.Queues.GetValueOrDefault(subresource, writers.PreviousWholeWriter);
+                        : writers.Queues.GetValueOrDefault(
+                            key: subresource,
+                            defaultValue: writers.PreviousWholeWriter);
 
                     if (writer != 0 && writer != queue)
                     {
@@ -143,7 +192,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (missing)
             {
-                return ready ? SampledTextureReadiness.Partial : SampledTextureReadiness.Missing;
+                return ready
+                    ? SampledTextureReadiness.Partial
+                    : SampledTextureReadiness.Missing;
             }
 
             return SampledTextureReadiness.Ready;
@@ -153,10 +204,15 @@ public static unsafe partial class ConsoleGraphicsDevice
     private enum SampledTextureReadiness : byte
     {
         Missing,
+
         Ready,
+
         ForeignQueue,
+
         Partial,
+
         Diagnostic,
+
         Invalid
     }
 }

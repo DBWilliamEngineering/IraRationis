@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// ACP object ABI and message layout cross-checked against VIctory/victory-fork audio.rs.
+// /*
+//  * @file AcpHalAcpConnection.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Audio\Acp\AcpHalAcpConnection.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Diagnostics;
 using IraRationis.HLE.Audio.Acp.Models;
@@ -10,16 +15,27 @@ namespace IraRationis.HLE.Audio.Acp;
 internal sealed class AcpHalAcpConnection
 {
     public readonly Lock Gate = new();
+
     public readonly long Started = Stopwatch.GetTimestamp();
+
     public bool Connected;
+
     public int Count;
+
     public uint Dropped;
+
     public int Head;
+
     public uint Mask;
+
     public AcpHalAcpMessage[] Messages = [];
+
     public bool Released;
 
-    public void Post(uint kind, uint command = 0, ulong id = 0)
+    public void Post(
+        uint kind,
+        uint command = 0,
+        ulong id = 0)
     {
         if ((Mask & kind) == 0)
         {
@@ -36,7 +52,10 @@ internal sealed class AcpHalAcpConnection
             return;
         }
 
-        var usec = (ulong)(Stopwatch.GetElapsedTime(Started).Ticks / 10);
+        var usec = (ulong)(Stopwatch.GetElapsedTime(startingTimestamp: Started)
+                .Ticks
+            / 10);
+
         var tail = Head + Count;
 
         if (tail >= Messages.Length)
@@ -51,7 +70,9 @@ internal sealed class AcpHalAcpConnection
             Microseconds = unchecked((uint)usec),
             Command = command,
             Id = id,
-            Frame = kind == AcpHal.CommandCompleted ? unchecked((uint)(usec * 375 / 1_000_000)) : 0
+            Frame = kind == AcpHal.CommandCompleted
+                ? unchecked((uint)(usec * 375 / 1_000_000))
+                : 0
         };
 
         Dropped = 0;

@@ -1,3 +1,11 @@
+// /*
+//  * @file ConsoleLinearTextureTransfer.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Textures\ConsoleLinearTextureTransfer.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file ConsoleLinearTextureTransfer.cs
  * @description Admits CPU-authoritative Scarlett explicit-linear transfers with ordered backing checks.
@@ -17,58 +25,93 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const uint ScarlettExplicitLinearLayout = 0x100;
+
     private const uint ScarlettLinearAllocationFlags = 0x300000;
+
     private const uint CopySubresourceLocation = 0;
+
     private const uint CopyPlacedFootprintLocation = 1;
+
     private const string OwnedLinearBacking = "owned";
 
-    private static bool RejectConsoleLinearCopy(string reason)
+    private static bool RejectConsoleLinearCopy(
+        string reason)
     {
-        Console.Error.WriteLine($"[graphics] IRX-CONSOLE-LINEAR refused: {reason}.");
+        Console.Error.WriteLine(value: $"[graphics] IRX-CONSOLE-LINEAR refused: {reason}.");
 
         return false;
     }
 
-    private static bool TryRecordConsoleLinearTextureTransfer(nint self, nint destination, uint x, uint y,
-        uint z, nint source, nint box)
+    private static bool TryRecordConsoleLinearTextureTransfer(
+        nint self,
+        nint destination,
+        uint x,
+        uint y,
+        uint z,
+        nint source,
+        nint box)
     {
-        if (z != 0 || !TryReadLinearCopyLocation(source, out var from) ||
-            !TryReadLinearCopyLocation(destination, out var to) || !IsResource(from.Resource) ||
-            !IsResource(to.Resource) || from.Resource == to.Resource)
+        if (z != 0
+            || !TryReadLinearCopyLocation(
+                address: source,
+                location: out var from)
+            || !TryReadLinearCopyLocation(
+                address: destination,
+                location: out var to)
+            || !IsResource(value: from.Resource)
+            || !IsResource(value: to.Resource)
+            || from.Resource == to.Resource)
         {
             return false;
         }
 
         // Only the observed console encoding is admitted automatically. Other guest
         // encodings must establish their own ABI and storage semantics first.
-        if (!IsExplicitLinearTexture(from) && !IsExplicitLinearTexture(to))
+        if (!IsExplicitLinearTexture(location: from) && !IsExplicitLinearTexture(location: to))
         {
             return false;
         }
 
         var region = default(LinearCopyBox);
 
-        if (box != 0 && !TryReadLinearCopyBox(box, out region))
+        if (box != 0
+            && !TryReadLinearCopyBox(
+                address: box,
+                box: out region))
         {
-            return RejectConsoleLinearCopy("source box unreadable");
+            return RejectConsoleLinearCopy(reason: "source box unreadable");
         }
 
-        return TryRecordLinearTransfer(self, from, to, region, x, y, box == 0, false, true) ||
-               RejectConsoleLinearCopy("unsupported location, format, layout, extent or CPU ownership");
+        return TryRecordLinearTransfer(
+                self: self,
+                from: from,
+                destination: to,
+                region: region,
+                coordinateX: x,
+                coordinateY: y,
+                fullSource: box == 0,
+                wholeResource: false,
+                consoleLinear: true)
+            || RejectConsoleLinearCopy(reason: "unsupported location, format, layout, extent or CPU ownership");
     }
 
-    private static bool IsExplicitLinearTexture(LinearCopyLocation location)
+    private static bool IsExplicitLinearTexture(
+        LinearCopyLocation location)
     {
-        return location.Kind == CopySubresourceLocation &&
-               ((ResourceObject*)location.Resource)->Description.Layout == ScarlettExplicitLinearLayout;
+        return location.Kind == CopySubresourceLocation
+            && ((ResourceObject*)location.Resource)->Description.Layout == ScarlettExplicitLinearLayout;
     }
 
-    private static bool IsGuestLinearCpuResource(LinearCopyLocation location, ResourceObject* resource)
+    private static bool IsGuestLinearCpuResource(
+        LinearCopyLocation location,
+        ResourceObject* resource)
     {
         var description = resource->Description;
 
-        if (resource->Address == 0 || description.SampleCount != 1 || description.SampleQuality != 0 ||
-            Volatile.Read(ref resource->HostWriterQueue) != 0)
+        if (resource->Address == 0
+            || description.SampleCount != 1
+            || description.SampleQuality != 0
+            || Volatile.Read(location: ref resource->HostWriterQueue) != 0)
         {
             return false;
         }
@@ -76,13 +119,16 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (location.Kind == CopyPlacedFootprintLocation)
         {
             // A mirrored or GPU-produced buffer is not a proven CPU upload/readback source.
-            return description.Dimension == 1 && description.Layout == 1 && description.Flags == 0 &&
-                   resource->HostResource == 0;
+            return description.Dimension == 1
+                && description.Layout == 1
+                && description.Flags == 0
+                && resource->HostResource == 0;
         }
 
-        if (location.Kind != CopySubresourceLocation || description.Dimension != 3 ||
-            description.Layout is not (1 or ScarlettExplicitLinearLayout) ||
-            (description.Flags & ~ScarlettLinearAllocationFlags) != 0)
+        if (location.Kind != CopySubresourceLocation
+            || description.Dimension != 3
+            || description.Layout is not (1 or ScarlettExplicitLinearLayout)
+            || (description.Flags & ~ScarlettLinearAllocationFlags) != 0)
         {
             return false;
         }
@@ -94,19 +140,23 @@ public static unsafe partial class ConsoleGraphicsDevice
             // CPU-origin mirrors retain a missing writer and are refreshed by the existing
             // sampled texture upload path. GPU producers, partial and diagnostic data are
             // never eligible for a CPU copy, even when the GPU flags are absent.
-            return Volatile.Read(ref resource->HostWriterQueue) == 0 &&
-                   !ColorSubresourceWriters.ContainsKey(key) && !PendingRegionImages.ContainsKey(key) &&
-                   !DecorationDiagnosticWriters.ContainsKey(key) && !CompletedDepthPlanes.ContainsKey(key) &&
-                   !CompletedStencilPlanes.ContainsKey(key);
+            return Volatile.Read(location: ref resource->HostWriterQueue) == 0
+                && !ColorSubresourceWriters.ContainsKey(key: key)
+                && !PendingRegionImages.ContainsKey(key: key)
+                && !DecorationDiagnosticWriters.ContainsKey(key: key)
+                && !CompletedDepthPlanes.ContainsKey(key: key)
+                && !CompletedStencilPlanes.ContainsKey(key: key);
         }
     }
 
-    private static bool TryCaptureGuestLinearBacking(nint sourceValue, nint destinationValue,
+    private static bool TryCaptureGuestLinearBacking(
+        nint sourceValue,
+        nint destinationValue,
         out GuestLinearBackingProof proof)
     {
-        proof = default;
+        proof = default(GuestLinearBackingProof);
 
-        if (!IsResource(sourceValue) || !IsResource(destinationValue) || sourceValue == destinationValue)
+        if (!IsResource(value: sourceValue) || !IsResource(value: destinationValue) || sourceValue == destinationValue)
         {
             return false;
         }
@@ -114,57 +164,90 @@ public static unsafe partial class ConsoleGraphicsDevice
         var source = (ResourceObject*)sourceValue;
         var destination = (ResourceObject*)destinationValue;
 
-        if (!ResourceFootprint(source->Description, out var sourceFootprint) ||
-            !ResourceFootprint(destination->Description, out var destinationFootprint))
+        if (!ResourceFootprint(
+                description: source->Description,
+                info: out var sourceFootprint)
+            || !ResourceFootprint(
+                description: destination->Description,
+                info: out var destinationFootprint))
         {
             return false;
         }
 
         // Borrowed buffers promise their logical length, not allocator rounding.
-        var sourceBytes = source->Description.Dimension == 1 ? source->Description.Width : sourceFootprint.Size;
+        var sourceBytes = source->Description.Dimension == 1
+            ? source->Description.Width
+            : sourceFootprint.Size;
+
         var destinationBytes = destination->Description.Dimension == 1
             ? destination->Description.Width
             : destinationFootprint.Size;
 
-        return TryCaptureGuestLinearBacking(source, sourceBytes, destination, destinationBytes, out proof);
+        return TryCaptureGuestLinearBacking(
+            source: source,
+            sourceBytes: sourceBytes,
+            destination: destination,
+            destinationBytes: destinationBytes,
+            proof: out proof);
     }
 
-    private static bool TryCaptureGuestLinearBacking(ResourceObject* source, ulong sourceBytes,
-        ResourceObject* destination, ulong destinationBytes, out GuestLinearBackingProof proof)
+    private static bool TryCaptureGuestLinearBacking(
+        ResourceObject* source,
+        ulong sourceBytes,
+        ResourceObject* destination,
+        ulong destinationBytes,
+        out GuestLinearBackingProof proof)
     {
-        proof = default;
+        proof = default(GuestLinearBackingProof);
         var sourceAddress = source->Address;
         var destinationAddress = destination->Address;
 
-        if (!AreDisjointGuestLinearRanges(sourceAddress, sourceBytes, destinationAddress, destinationBytes))
+        if (!AreDisjointGuestLinearRanges(
+                first: sourceAddress,
+                firstBytes: sourceBytes,
+                second: destinationAddress,
+                secondBytes: destinationBytes))
         {
-            return RejectConsoleLinearCopy("invalid or overlapping virtual allocation ranges");
+            return RejectConsoleLinearCopy(reason: "invalid or overlapping virtual allocation ranges");
         }
 
         lock (GpuWritableBackingGate)
         {
             if (_gpuWritableBackingHistoryIncomplete)
             {
-                return RejectConsoleLinearCopy("GPU-writable backing history is incomplete");
+                return RejectConsoleLinearCopy(reason: "GPU-writable backing history is incomplete");
             }
 
-            if (HasGpuWritableBackingOverlap(sourceAddress, sourceBytes))
+            if (HasGpuWritableBackingOverlap(
+                    address: sourceAddress,
+                    bytes: sourceBytes))
             {
-                return RejectConsoleLinearCopy($"source overlaps GPU-writable backing history: " +
-                                               $"address=0x{sourceAddress:X}; bytes={sourceBytes}");
+                return RejectConsoleLinearCopy(
+                    reason: $"source overlaps GPU-writable backing history: "
+                    + $"address=0x{sourceAddress:X}; bytes={sourceBytes}");
             }
 
-            if (HasGpuWritableBackingOverlap(destinationAddress, destinationBytes))
+            if (HasGpuWritableBackingOverlap(
+                    address: destinationAddress,
+                    bytes: destinationBytes))
             {
-                return RejectConsoleLinearCopy($"destination overlaps GPU-writable backing history: " +
-                                               $"address=0x{destinationAddress:X}; bytes={destinationBytes}");
+                return RejectConsoleLinearCopy(
+                    reason: $"destination overlaps GPU-writable backing history: "
+                    + $"address=0x{destinationAddress:X}; bytes={destinationBytes}");
             }
         }
 
-        if (HasOwnedTextureBacking(source) && HasOwnedTextureBacking(destination))
+        if (HasOwnedTextureBacking(resource: source) && HasOwnedTextureBacking(resource: destination))
         {
-            proof = new GuestLinearBackingProof(sourceAddress, sourceBytes, OwnedLinearBacking, [],
-                destinationAddress, destinationBytes, OwnedLinearBacking, []);
+            proof = new GuestLinearBackingProof(
+                SourceAddress: sourceAddress,
+                SourceBytes: sourceBytes,
+                SourceKind: OwnedLinearBacking,
+                SourceRuns: [],
+                DestinationAddress: destinationAddress,
+                DestinationBytes: destinationBytes,
+                DestinationKind: OwnedLinearBacking,
+                DestinationRuns: []);
 
             return true;
         }
@@ -173,42 +256,79 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (describe == null)
         {
-            return RejectConsoleLinearCopy("physical backing provider unavailable for borrowed allocation");
+            return RejectConsoleLinearCopy(reason: "physical backing provider unavailable for borrowed allocation");
         }
 
-        var (from, to) = describe(sourceAddress, sourceBytes, destinationAddress, destinationBytes);
+        (var from, var to) = describe(
+            arg1: sourceAddress,
+            arg2: sourceBytes,
+            arg3: destinationAddress,
+            arg4: destinationBytes);
 
-        if (!IsCommittedGuestLinearBacking(sourceAddress, sourceBytes, from.Status, from.Runs) ||
-            !IsCommittedGuestLinearBacking(destinationAddress, destinationBytes, to.Status, to.Runs) ||
-            (from.Status == MappedTransferBacking && to.Status == MappedTransferBacking &&
-             CompareMappedBacking(from.Runs, to.Runs) != TextureBackingMatch.Different))
+        if (!IsCommittedGuestLinearBacking(
+                address: sourceAddress,
+                bytes: sourceBytes,
+                kind: from.Status,
+                runs: from.Runs)
+            || !IsCommittedGuestLinearBacking(
+                address: destinationAddress,
+                bytes: destinationBytes,
+                kind: to.Status,
+                runs: to.Runs)
+            || (from.Status == MappedTransferBacking
+                && to.Status == MappedTransferBacking
+                && CompareMappedBacking(
+                    current: from.Runs,
+                    previous: to.Runs)
+                != TextureBackingMatch.Different))
         {
-            Console.Error.WriteLine($"[graphics] IRX-CONSOLE-LINEAR backing refused: source={from.Status}; " +
-                                    $"destination={to.Status}; sourceAddress=0x{sourceAddress:X}; " +
-                                    $"destinationAddress=0x{destinationAddress:X}.");
+            Console.Error.WriteLine(
+                value: $"[graphics] IRX-CONSOLE-LINEAR backing refused: source={from.Status}; "
+                + $"destination={to.Status}; sourceAddress=0x{sourceAddress:X}; "
+                + $"destinationAddress=0x{destinationAddress:X}.");
 
             return false;
         }
 
-        proof = new GuestLinearBackingProof(sourceAddress, sourceBytes, from.Status, from.Runs,
-            destinationAddress, destinationBytes, to.Status, to.Runs);
+        proof = new GuestLinearBackingProof(
+            SourceAddress: sourceAddress,
+            SourceBytes: sourceBytes,
+            SourceKind: from.Status,
+            SourceRuns: from.Runs,
+            DestinationAddress: destinationAddress,
+            DestinationBytes: destinationBytes,
+            DestinationKind: to.Status,
+            DestinationRuns: to.Runs);
 
         return true;
     }
 
-    private static bool AreDisjointGuestLinearRanges(ulong first, ulong firstBytes, ulong second, ulong secondBytes)
+    private static bool AreDisjointGuestLinearRanges(
+        ulong first,
+        ulong firstBytes,
+        ulong second,
+        ulong secondBytes)
     {
-        return first != 0 && second != 0 && firstBytes != 0 && secondBytes != 0 &&
-               firstBytes <= ulong.MaxValue - first && secondBytes <= ulong.MaxValue - second &&
-               (first + firstBytes <= second || second + secondBytes <= first);
+        return first != 0
+            && second != 0
+            && firstBytes != 0
+            && secondBytes != 0
+            && firstBytes <= ulong.MaxValue - first
+            && secondBytes <= ulong.MaxValue - second
+            && (first + firstBytes <= second || second + secondBytes <= first);
     }
 
-    private static bool IsCommittedGuestLinearBacking(ulong address, ulong bytes, string kind,
+    private static bool IsCommittedGuestLinearBacking(
+        ulong address,
+        ulong bytes,
+        string kind,
         ImmutableArray<BackingRun> runs)
     {
         if (kind == MappedTransferBacking)
         {
-            return CoversBacking(runs, bytes);
+            return CoversBacking(
+                runs: runs,
+                bytes: bytes);
         }
 
         if (kind != PrivateTransferBacking || runs.IsDefault || runs.Length != 1)
@@ -216,16 +336,20 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        var allocation = runs[0];
+        var allocation = runs[index: 0];
 
-        return allocation.SectionId != 0 && allocation.SectionId <= address &&
-               allocation.ByteOffset == address - allocation.SectionId && allocation.ByteLength == bytes;
+        return allocation.SectionId != 0
+            && allocation.SectionId <= address
+            && allocation.ByteOffset == address - allocation.SectionId
+            && allocation.ByteLength == bytes;
     }
 
-    private static bool IsGuestLinearBackingCurrent(LinearTextureTransfer transfer)
+    private static bool IsGuestLinearBackingCurrent(
+        LinearTextureTransfer transfer)
     {
-        if (transfer.GuestBacking is not { } recorded ||
-            !IsResource(transfer.Source.Resource) || !IsResource(transfer.Destination.Resource))
+        if (transfer.GuestBacking is not { } recorded
+            || !IsResource(value: transfer.Source.Resource)
+            || !IsResource(value: transfer.Destination.Resource))
         {
             return false;
         }
@@ -233,17 +357,33 @@ public static unsafe partial class ConsoleGraphicsDevice
         var source = (ResourceObject*)transfer.Source.Resource;
         var destination = (ResourceObject*)transfer.Destination.Resource;
 
-        return source->Generation == transfer.SourceSurface.Generation &&
-               destination->Generation == transfer.DestinationSurface.Generation &&
-               IsGuestLinearCpuResource(transfer.Source, source) &&
-               IsGuestLinearCpuResource(transfer.Destination, destination) &&
-               TryCaptureGuestLinearBacking(source, recorded.SourceBytes, destination, recorded.DestinationBytes,
-                   out var current) &&
-               recorded.SourceAddress == current.SourceAddress && recorded.SourceBytes == current.SourceBytes &&
-               recorded.DestinationAddress == current.DestinationAddress &&
-               recorded.DestinationBytes == current.DestinationBytes &&
-               recorded.SourceKind == current.SourceKind && recorded.DestinationKind == current.DestinationKind &&
-               MatchesTransferDestination(recorded.SourceKind, recorded.SourceRuns, current.SourceRuns) &&
-               MatchesTransferDestination(recorded.DestinationKind, recorded.DestinationRuns, current.DestinationRuns);
+        return source->Generation == transfer.SourceSurface.Generation
+            && destination->Generation == transfer.DestinationSurface.Generation
+            && IsGuestLinearCpuResource(
+                location: transfer.Source,
+                resource: source)
+            && IsGuestLinearCpuResource(
+                location: transfer.Destination,
+                resource: destination)
+            && TryCaptureGuestLinearBacking(
+                source: source,
+                sourceBytes: recorded.SourceBytes,
+                destination: destination,
+                destinationBytes: recorded.DestinationBytes,
+                proof: out var current)
+            && recorded.SourceAddress == current.SourceAddress
+            && recorded.SourceBytes == current.SourceBytes
+            && recorded.DestinationAddress == current.DestinationAddress
+            && recorded.DestinationBytes == current.DestinationBytes
+            && recorded.SourceKind == current.SourceKind
+            && recorded.DestinationKind == current.DestinationKind
+            && MatchesTransferDestination(
+                kind: recorded.SourceKind,
+                first: recorded.SourceRuns,
+                second: current.SourceRuns)
+            && MatchesTransferDestination(
+                kind: recorded.DestinationKind,
+                first: recorded.DestinationRuns,
+                second: current.DestinationRuns);
     }
 }

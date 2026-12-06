@@ -1,3 +1,11 @@
+// /*
+//  * @file ShaderProgramIdentity.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Game\Archives\Models\ShaderProgramIdentity.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
+
 /*
  * @file ShaderProgramIdentity.cs
  * @description Reads the common archive lookup key carried by cached native shader code.
@@ -9,22 +17,28 @@ using System.Buffers.Binary;
 
 namespace IraRationis.Game.Archives.Models;
 
-public readonly record struct ShaderProgramIdentity(ulong First, ulong Second, ulong Third)
+public readonly record struct ShaderProgramIdentity(
+    ulong First,
+    ulong Second,
+    ulong Third)
 {
     public const int ByteCount = 3 * sizeof(ulong);
 
-    public static bool TryRead(ReadOnlySpan<byte> code, out ShaderProgramIdentity identity)
+    public static bool TryRead(
+        ReadOnlySpan<byte> code,
+        out ShaderProgramIdentity identity)
     {
         if (code.Length < ByteCount)
         {
-            identity = default;
+            identity = default(ShaderProgramIdentity);
 
             return false;
         }
 
-        identity = new ShaderProgramIdentity(BinaryPrimitives.ReadUInt64LittleEndian(code),
-            BinaryPrimitives.ReadUInt64LittleEndian(code[sizeof(ulong)..]),
-            BinaryPrimitives.ReadUInt64LittleEndian(code[(2 * sizeof(ulong))..]));
+        identity = new ShaderProgramIdentity(
+            First: BinaryPrimitives.ReadUInt64LittleEndian(source: code),
+            Second: BinaryPrimitives.ReadUInt64LittleEndian(source: code[sizeof(ulong)..]),
+            Third: BinaryPrimitives.ReadUInt64LittleEndian(source: code[(2 * sizeof(ulong))..]));
 
         return true;
     }
@@ -32,10 +46,19 @@ public readonly record struct ShaderProgramIdentity(ulong First, ulong Second, u
     public override string ToString()
     {
         Span<byte> bytes = stackalloc byte[ByteCount];
-        BinaryPrimitives.WriteUInt64LittleEndian(bytes, First);
-        BinaryPrimitives.WriteUInt64LittleEndian(bytes[sizeof(ulong)..], Second);
-        BinaryPrimitives.WriteUInt64LittleEndian(bytes[(2 * sizeof(ulong))..], Third);
 
-        return Convert.ToHexString(bytes);
+        BinaryPrimitives.WriteUInt64LittleEndian(
+            destination: bytes,
+            value: First);
+
+        BinaryPrimitives.WriteUInt64LittleEndian(
+            destination: bytes[sizeof(ulong)..],
+            value: Second);
+
+        BinaryPrimitives.WriteUInt64LittleEndian(
+            destination: bytes[(2 * sizeof(ulong))..],
+            value: Third);
+
+        return Convert.ToHexString(bytes: bytes);
     }
 }

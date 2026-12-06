@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file InteropTests.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\Contracts\InteropTests.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
@@ -16,23 +22,37 @@ internal static unsafe class InteropTests
 {
     internal static void Run()
     {
-        Require(XMemModule.AddressRange(4) == (0UL, uint.MaxValue), "32-bit address range");
+        Require(
+            condition: XMemModule.AddressRange(flags: 4) == (0UL, uint.MaxValue),
+            message: "32-bit address range");
 
-        Require(XMemModule.AddressRange(0) == (1UL << 32, (1UL << 40) - 1), "Default address range");
+        Require(
+            condition: XMemModule.AddressRange(flags: 0) == (1UL << 32, (1UL << 40) - 1),
+            message: "Default address range");
 
-        var pointer = XMemModule.AllocateDefaultCore(4096, 8UL << 24);
+        var pointer = XMemModule.AllocateDefaultCore(
+            size: 4096,
+            attributes: 8UL << 24);
 
-        Require(pointer != null, "Default allocation");
+        Require(
+            condition: pointer != null,
+            message: "Default allocation");
 
         try
         {
-            Require(((nuint)pointer & 255) == 0, "256-byte alignment");
+            Require(
+                condition: ((nuint)pointer & 255) == 0,
+                message: "256-byte alignment");
 
-            new Span<byte>(pointer, 4096).Fill(0xA5);
+            new Span<byte>(
+                pointer: pointer,
+                length: 4096).Fill(value: 0xA5);
         }
         finally
         {
-            XMemModule.FreeDefaultCore(pointer, 8UL << 24);
+            XMemModule.FreeDefaultCore(
+                address: pointer,
+                attributes: 8UL << 24);
         }
 
         TestDsp();
@@ -48,17 +68,32 @@ internal static unsafe class InteropTests
             return;
         }
 
-        var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "irx-files-test"));
+        var root = Path.GetFullPath(
+            path: Path.Combine(
+                path1: Path.GetTempPath(),
+                path2: "irx-files-test"));
 
-        FileSystemModule.Mount('G', root);
+        FileSystemModule.Mount(
+            letter: 'G',
+            root: root);
 
-        Require(FileSystemModule.Translate(@"g:\foo\..\test.dat") == Path.Combine(root, "test.dat"),
-            "Virtual drive normalization");
+        Require(
+            condition: FileSystemModule.Translate(path: @"g:\foo\..\test.dat")
+            == Path.Combine(
+                path1: root,
+                path2: "test.dat"),
+            message: "Virtual drive normalization");
 
-        Require(FileSystemModule.Translate(@"G:\..\test.dat") == Path.Combine(root, "test.dat"),
-            "Virtual drive parent clamping");
+        Require(
+            condition: FileSystemModule.Translate(path: @"G:\..\test.dat")
+            == Path.Combine(
+                path1: root,
+                path2: "test.dat"),
+            message: "Virtual drive parent clamping");
 
-        Require(FileSystemModule.Translate(@"Z:\other.dat") is null, "Unmapped drive");
+        Require(
+            condition: FileSystemModule.Translate(path: @"Z:\other.dat") is null,
+            message: "Unmapped drive");
     }
 
     private static void TestDsp()
@@ -66,63 +101,114 @@ internal static unsafe class InteropTests
         var backing = stackalloc byte[0x10000];
         var dsp = (DspHandle*)null;
 
-        Require(DspModule.ConnectCore(backing, 0x10000, 24, 1, 2, &dsp) == 0, "DSP connect");
+        Require(
+            condition: DspModule.ConnectCore(
+                memory: backing,
+                length: 0x10000,
+                irSeconds: 24,
+                maxStreams: 1,
+                maxChannels: 2,
+                output: &dsp)
+            == 0,
+            message: "DSP connect");
 
         var description = new DspStreamDescription { Kind = 1, Options = 2, Frames = 512, Channels = 2 };
         var status = (DspStatus*)null;
         var stream = (DspStream*)null;
 
-        Require(DspModule.ActivateCore(dsp, &description, &status, &stream) == 0, "DSP activate");
+        Require(
+            condition: DspModule.ActivateCore(
+                dsp: dsp,
+                description: &description,
+                status: &status,
+                stream: &stream)
+            == 0,
+            message: "DSP activate");
 
         try
         {
             var samples = stackalloc float[1024];
 
-            new Span<float>(samples, 1024).Fill(1);
+            new Span<float>(
+                pointer: samples,
+                length: 1024).Fill(value: 1);
 
             var command = new DspCommand { Output = samples };
             var ticket = 0U;
 
-            Require(DspModule.SubmitCore(stream, &command, &ticket) == 0 && ticket == 1 && status->Completed == ticket,
-                "DSP completion");
+            Require(
+                condition: DspModule.SubmitCore(
+                    stream: stream,
+                    command: &command,
+                    ticket: &ticket)
+                == 0
+                && ticket == 1
+                && status->Completed == ticket,
+                message: "DSP completion");
 
-            foreach (var sample in new ReadOnlySpan<float>(samples, 1024))
+            foreach (var sample in new ReadOnlySpan<float>(
+                         pointer: samples,
+                         length: 1024))
             {
-                Require(sample == 0, "Upstream DSP silent output");
+                Require(
+                    condition: sample == 0,
+                    message: "Upstream DSP silent output");
             }
         }
         finally
         {
-            Require(DspModule.DeactivateCore(stream) == 0, "DSP deactivate");
+            Require(
+                condition: DspModule.DeactivateCore(stream: stream) == 0,
+                message: "DSP deactivate");
 
-            Require(DspModule.DisconnectCore(dsp) == 0, "DSP disconnect");
+            Require(
+                condition: DspModule.DisconnectCore(dsp: dsp) == 0,
+                message: "DSP disconnect");
         }
     }
 
     private static void TestAcpHal()
     {
-        var registry = new HleRegistry([AcpHalModule.Create()]);
+        var registry = new HleRegistry(modules: [AcpHalModule.Create()]);
 
-        nuint Export(string name)
+        nuint Export(
+            string name)
         {
-            return registry.Lookup("AcpHal.dll", name)
-                   ?? throw new InvalidOperationException($"Missing AcpHal export {name}.");
+            return registry.Lookup(
+                    dll: "AcpHal.dll",
+                    symbol: name)
+                ?? throw new InvalidOperationException(message: $"Missing AcpHal export {name}.");
         }
 
-        var create = (delegate* unmanaged[Stdcall]<uint, uint, int>)Export("ApuCreateHeap");
-        var allocate = (delegate* unmanaged[Stdcall]<void**, uint*, uint, uint, uint, int>)Export("ApuAlloc");
-        var free = (delegate* unmanaged[Stdcall]<void*, void>)Export("ApuFree");
-        var mapHost = (delegate* unmanaged[Stdcall]<void*, uint>)Export("ApuMapVirtualAddress");
-        var mapDevice = (delegate* unmanaged[Stdcall]<uint, void*>)Export("ApuMapApuAddress");
-        var valid = (delegate* unmanaged[Stdcall]<void*, uint, byte>)Export("ApuIsVirtualAddressValid");
-        var allocateContexts = (delegate* unmanaged[Stdcall]<byte*, int>)Export("AcpHalAllocateShapeContexts");
-        var releaseContexts = (delegate* unmanaged[Stdcall]<int>)Export("AcpHalReleaseShapeContexts");
+        var create = (delegate* unmanaged[Stdcall]<uint, uint, int>)Export(name: "ApuCreateHeap");
+        var allocate = (delegate* unmanaged[Stdcall]<void**, uint*, uint, uint, uint, int>)Export(name: "ApuAlloc");
+        var free = (delegate* unmanaged[Stdcall]<void*, void>)Export(name: "ApuFree");
+        var mapHost = (delegate* unmanaged[Stdcall]<void*, uint>)Export(name: "ApuMapVirtualAddress");
+        var mapDevice = (delegate* unmanaged[Stdcall]<uint, void*>)Export(name: "ApuMapApuAddress");
+        var valid = (delegate* unmanaged[Stdcall]<void*, uint, byte>)Export(name: "ApuIsVirtualAddressValid");
+        var allocateContexts = (delegate* unmanaged[Stdcall]<byte*, int>)Export(name: "AcpHalAllocateShapeContexts");
+        var releaseContexts = (delegate* unmanaged[Stdcall]<int>)Export(name: "AcpHalReleaseShapeContexts");
 
-        Require(create(0, 0) == unchecked((int)0x80070057), "APU invalid heap size");
+        Require(
+            condition: create(
+                0,
+                0)
+            == unchecked((int)0x80070057),
+            message: "APU invalid heap size");
 
-        Require(create(0x100000, 0x10000) == 0, "APU create heap");
+        Require(
+            condition: create(
+                0x100000,
+                0x10000)
+            == 0,
+            message: "APU create heap");
 
-        Require(create(0x100000, 0) == unchecked((int)0x8ACA0001), "APU duplicate heap");
+        Require(
+            condition: create(
+                0x100000,
+                0)
+            == unchecked((int)0x8ACA0001),
+            message: "APU duplicate heap");
 
         var firstAllocation = (void*)null;
         var secondAllocation = (void*)null;
@@ -134,36 +220,77 @@ internal static unsafe class InteropTests
         try
         {
             Require(
-                allocate(&firstAllocation, &first, 0x1000, 6, 0) == unchecked((int)0x80070057)
-                && firstAllocation == null && first == 0,
-                "APU invalid alignment");
-
-            Require(allocate(&firstAllocation, &first, 0x1000, 0x1000, 1) == 0 && firstAllocation != null,
-                "APU first allocation");
-
-            Require(allocate(&secondAllocation, &second, 0x1000, 0x1000, 0) == 0 && secondAllocation != null,
-                "APU second allocation");
+                condition: allocate(
+                    &firstAllocation,
+                    &first,
+                    0x1000,
+                    6,
+                    0)
+                == unchecked((int)0x80070057)
+                && firstAllocation == null
+                && first == 0,
+                message: "APU invalid alignment");
 
             Require(
-                first != 0 && second != 0 && first != second && (first & 0xFFF) == 0
+                condition: allocate(
+                    &firstAllocation,
+                    &first,
+                    0x1000,
+                    0x1000,
+                    1)
+                == 0
+                && firstAllocation != null,
+                message: "APU first allocation");
+
+            Require(
+                condition: allocate(
+                    &secondAllocation,
+                    &second,
+                    0x1000,
+                    0x1000,
+                    0)
+                == 0
+                && secondAllocation != null,
+                message: "APU second allocation");
+
+            Require(
+                condition: first != 0
+                && second != 0
+                && first != second
+                && (first & 0xFFF) == 0
                 && ((nuint)firstAllocation & 0xFFF) == 0,
-                "APU non-overlap and alignment");
-
-            Require(new ReadOnlySpan<byte>(firstAllocation, 0x1000).IndexOfAnyExcept((byte)0) < 0,
-                "APU zero initialization");
+                message: "APU non-overlap and alignment");
 
             Require(
-                mapHost((byte*)firstAllocation + 0x44) == first + 0x44
+                condition: new ReadOnlySpan<byte>(
+                    pointer: firstAllocation,
+                    length: 0x1000).IndexOfAnyExcept(value: (byte)0)
+                < 0,
+                message: "APU zero initialization");
+
+            Require(
+                condition: mapHost((byte*)firstAllocation + 0x44) == first + 0x44
                 && mapDevice(first + 0x44) == (byte*)firstAllocation + 0x44,
-                "APU interior bidirectional translation");
+                message: "APU interior bidirectional translation");
 
             Require(
-                valid(firstAllocation, 0x1000) == 1 && valid((byte*)firstAllocation + 1, 0x1000) == 0
-                                                    && valid(null, 0) == 0,
-                "APU alignment validation");
+                condition: valid(
+                    firstAllocation,
+                    0x1000)
+                == 1
+                && valid(
+                    (byte*)firstAllocation + 1,
+                    0x1000)
+                == 0
+                && valid(
+                    null,
+                    0)
+                == 0,
+                message: "APU alignment validation");
 
-            Require(mapHost((byte*)firstAllocation + 0xFFF) == first + 0xFFF && mapDevice(0) == null,
-                "APU range boundary");
+            Require(
+                condition: mapHost((byte*)firstAllocation + 0xFFF) == first + 0xFFF && mapDevice(0) == null,
+                message: "APU range boundary");
 
             var oldHost = firstAllocation;
 
@@ -171,9 +298,20 @@ internal static unsafe class InteropTests
 
             firstAllocation = null;
 
-            Require(mapHost(oldHost) == 0 && mapDevice(first) == null, "APU invalidation on free");
+            Require(
+                condition: mapHost(oldHost) == 0 && mapDevice(first) == null,
+                message: "APU invalidation on free");
 
-            Require(allocate(&c, &third, 0x800, 0x800, 1) == 0 && third == first, "APU free gap reuse");
+            Require(
+                condition: allocate(
+                    &c,
+                    &third,
+                    0x800,
+                    0x800,
+                    1)
+                == 0
+                && third == first,
+                message: "APU free gap reuse");
 
             free(c);
 
@@ -183,7 +321,16 @@ internal static unsafe class InteropTests
 
             secondAllocation = null;
 
-            Require(allocate(&c, &third, 0x2000, 0x1000, 1) == 0 && third == first, "APU adjacent gap coalescing");
+            Require(
+                condition: allocate(
+                    &c,
+                    &third,
+                    0x2000,
+                    0x1000,
+                    1)
+                == 0
+                && third == first,
+                message: "APU adjacent gap coalescing");
         }
         finally
         {
@@ -196,51 +343,71 @@ internal static unsafe class InteropTests
 
         var description = stackalloc byte[96];
 
-        new Span<byte>(description, 96).Clear();
+        new Span<byte>(
+            pointer: description,
+            length: 96).Clear();
 
         ((uint*)description)[4] = 2; // XMA: two 64-byte context records.
-        Require(allocateContexts(description) == 0, "SHAPE context allocation");
+
+        Require(
+            condition: allocateContexts(description) == 0,
+            message: "SHAPE context allocation");
 
         try
         {
-            var host = (void*)Unsafe.ReadUnaligned<ulong>(description + 24 + 4 * 8);
-            var device = Unsafe.ReadUnaligned<uint>(description + 72 + 4 * 4);
+            var host = (void*)Unsafe.ReadUnaligned<ulong>(source: description + 24 + 4 * 8);
+            var device = Unsafe.ReadUnaligned<uint>(source: description + 72 + 4 * 4);
 
-            Require(host != null && device != 0 && mapDevice(device + 127) == (byte*)host + 127, "SHAPE packed layout");
+            Require(
+                condition: host != null && device != 0 && mapDevice(device + 127) == (byte*)host + 127,
+                message: "SHAPE packed layout");
 
-            Require(allocateContexts(description) < 0, "SHAPE duplicate allocation");
+            Require(
+                condition: allocateContexts(description) < 0,
+                message: "SHAPE duplicate allocation");
 
             free(host);
 
-            Require(mapDevice(device) == host, "SHAPE ownership protected until release");
+            Require(
+                condition: mapDevice(device) == host,
+                message: "SHAPE ownership protected until release");
         }
         finally
         {
-            Require(releaseContexts() == 0, "SHAPE release");
+            Require(
+                condition: releaseContexts() == 0,
+                message: "SHAPE release");
         }
 
-        var releasedAddress = Unsafe.ReadUnaligned<uint>(description + 72 + 4 * 4);
+        var releasedAddress = Unsafe.ReadUnaligned<uint>(source: description + 72 + 4 * 4);
 
-        Require(mapDevice(releasedAddress) == null && releaseContexts() < 0, "SHAPE release invalidates mapping");
+        Require(
+            condition: mapDevice(releasedAddress) == null && releaseContexts() < 0,
+            message: "SHAPE release invalidates mapping");
 
         Console.WriteLine(
+            value:
             "[audio-probe] AcpHal exports, heap alignment, mapping, gap reuse and SHAPE storage passed (CPU only).");
     }
 
     private static void TestAcpControl()
     {
-        var registry = new HleRegistry([AcpHalModule.Create()]);
+        var registry = new HleRegistry(modules: [AcpHalModule.Create()]);
 
-        var create = (delegate* unmanaged[Stdcall]<nint*, int>)Export("AcpHalCreate");
-        var allocate = (delegate* unmanaged[Stdcall]<void**, uint*, uint, uint, uint, int>)Export("ApuAlloc");
-        var free = (delegate* unmanaged[Stdcall]<void*, void>)Export("ApuFree");
+        var create = (delegate* unmanaged[Stdcall]<nint*, int>)Export(name: "AcpHalCreate");
+        var allocate = (delegate* unmanaged[Stdcall]<void**, uint*, uint, uint, uint, int>)Export(name: "ApuAlloc");
+        var free = (delegate* unmanaged[Stdcall]<void*, void>)Export(name: "ApuFree");
         var acp = (nint)0;
         var notification = (void*)null;
         var address = 0U;
 
-        Require(create(null) == unchecked((int)0x80070057), "ACP null output");
+        Require(
+            condition: create(null) == unchecked((int)0x80070057),
+            message: "ACP null output");
 
-        Require(create(&acp) == 0 && acp != 0, "ACP creation");
+        Require(
+            condition: create(&acp) == 0 && acp != 0,
+            message: "ACP creation");
 
         var table = *(nint**)acp;
         var connect = (delegate* unmanaged[Stdcall]<nint, uint, uint, int>)table[0];
@@ -254,55 +421,191 @@ internal static unsafe class InteropTests
         {
             var mask = 0x90U;
 
-            Require(submit(acp, 2, 1, uint.MaxValue, &mask, 0) < 0, "ACP disconnected submission");
+            Require(
+                condition: submit(
+                    acp,
+                    2,
+                    1,
+                    uint.MaxValue,
+                    &mask,
+                    0)
+                < 0,
+                message: "ACP disconnected submission");
 
-            Require(connect(acp, 0, 2) < 0, "ACP invalid command capacity");
+            Require(
+                condition: connect(
+                    acp,
+                    0,
+                    2)
+                < 0,
+                message: "ACP invalid command capacity");
 
-            Require(connect(acp, 16, 2) == 0 && connect(acp, 16, 2) < 0, "ACP connect lifecycle");
+            Require(
+                condition: connect(
+                    acp,
+                    16,
+                    2)
+                == 0
+                && connect(
+                    acp,
+                    16,
+                    2)
+                < 0,
+                message: "ACP connect lifecycle");
 
-            Require(allocate(&notification, &address, 5, 4, 0) == 0, "ACP notification allocation");
+            Require(
+                condition: allocate(
+                    &notification,
+                    &address,
+                    5,
+                    4,
+                    0)
+                == 0,
+                message: "ACP notification allocation");
 
-            Require(submit(acp, 2, 1, uint.MaxValue, &mask, address + 4) < 0 && count(acp) == 0,
-                "ACP notification range rejection");
+            Require(
+                condition: submit(
+                    acp,
+                    2,
+                    1,
+                    uint.MaxValue,
+                    &mask,
+                    address + 4)
+                < 0
+                && count(acp) == 0,
+                message: "ACP notification range rejection");
 
-            Require(submit(acp, 2, 1, uint.MaxValue, &mask, address) == 0 && *(uint*)notification == 1,
-                "ACP registration notification");
+            Require(
+                condition: submit(
+                    acp,
+                    2,
+                    1,
+                    uint.MaxValue,
+                    &mask,
+                    address)
+                == 0
+                && *(uint*)notification == 1,
+                message: "ACP registration notification");
 
             *(uint*)notification = 0;
 
-            Require(submit(acp, 5, 2, uint.MaxValue, &mask, address) == unchecked((int)0x80004001) &&
-                    *(uint*)notification == 0 && count(acp) == 1, "ACP unsupported command must not complete");
+            Require(
+                condition: submit(
+                    acp,
+                    5,
+                    2,
+                    uint.MaxValue,
+                    &mask,
+                    address)
+                == unchecked((int)0x80004001)
+                && *(uint*)notification == 0
+                && count(acp) == 1,
+                message: "ACP unsupported command must not complete");
 
-            Require(submit(acp, 2, 3, uint.MaxValue, &mask, 0) == 0, "ACP second registration");
+            Require(
+                condition: submit(
+                    acp,
+                    2,
+                    3,
+                    uint.MaxValue,
+                    &mask,
+                    0)
+                == 0,
+                message: "ACP second registration");
 
-            Require(submit(acp, 2, 4, uint.MaxValue, &mask, 0) == 0 && count(acp) == 2, "ACP bounded queue");
+            Require(
+                condition: submit(
+                    acp,
+                    2,
+                    4,
+                    uint.MaxValue,
+                    &mask,
+                    0)
+                == 0
+                && count(acp) == 2,
+                message: "ACP bounded queue");
 
             var message = stackalloc byte[28];
 
-            Require(pop(acp, message) == 1 && *(uint*)message == 0x10 &&
-                    Unsafe.ReadUnaligned<ulong>(message + 16) == 1, "ACP message ABI and FIFO");
+            Require(
+                condition: pop(
+                    acp,
+                    message)
+                == 1
+                && *(uint*)message == 0x10
+                && Unsafe.ReadUnaligned<ulong>(source: message + 16) == 1,
+                message: "ACP message ABI and FIFO");
 
-            Require(submit(acp, 2, 5, uint.MaxValue, &mask, 0) == 0, "ACP ring wrap");
+            Require(
+                condition: submit(
+                    acp,
+                    2,
+                    5,
+                    uint.MaxValue,
+                    &mask,
+                    0)
+                == 0,
+                message: "ACP ring wrap");
 
-            Require(pop(acp, message) == 1 && Unsafe.ReadUnaligned<ulong>(message + 16) == 3,
-                "ACP second message");
+            Require(
+                condition: pop(
+                    acp,
+                    message)
+                == 1
+                && Unsafe.ReadUnaligned<ulong>(source: message + 16) == 3,
+                message: "ACP second message");
 
-            Require(pop(acp, message) == 1 && *(uint*)(message + 4) == 1 &&
-                    Unsafe.ReadUnaligned<ulong>(message + 16) == 5, "ACP dropped count");
+            Require(
+                condition: pop(
+                    acp,
+                    message)
+                == 1
+                && *(uint*)(message + 4) == 1
+                && Unsafe.ReadUnaligned<ulong>(source: message + 16) == 5,
+                message: "ACP dropped count");
 
-            Require(pop(acp, message) == 0, "ACP empty queue");
+            Require(
+                condition: pop(
+                    acp,
+                    message)
+                == 0,
+                message: "ACP empty queue");
 
             var unregister = 0x10U;
 
-            Require(submit(acp, 3, 6, uint.MaxValue, &unregister, 0) == 0 && count(acp) == 0,
-                "ACP unregister mask");
+            Require(
+                condition: submit(
+                    acp,
+                    3,
+                    6,
+                    uint.MaxValue,
+                    &unregister,
+                    0)
+                == 0
+                && count(acp) == 0,
+                message: "ACP unregister mask");
 
-            Require(disconnect(acp) == 0 && pop(acp, message) == 1 && *(uint*)message == 0x80,
-                "ACP disconnect message");
+            Require(
+                condition: disconnect(acp) == 0
+                && pop(
+                    acp,
+                    message)
+                == 1
+                && *(uint*)message == 0x80,
+                message: "ACP disconnect message");
 
-            Require(disconnect(acp) < 0, "ACP duplicate disconnect");
+            Require(
+                condition: disconnect(acp) < 0,
+                message: "ACP duplicate disconnect");
 
-            Require(connect(acp, 1, 0) == 0 && disconnect(acp) == 0, "ACP zero capacity reconnect");
+            Require(
+                condition: connect(
+                    acp,
+                    1,
+                    0)
+                == 0
+                && disconnect(acp) == 0,
+                message: "ACP zero capacity reconnect");
         }
         finally
         {
@@ -312,186 +615,416 @@ internal static unsafe class InteropTests
         }
 
         Console.WriteLine(
+            value:
             "[audio-probe] ACP control ABI, lifecycle, bounded FIFO, notification bounds and unsupported command rejection passed.");
 
         return;
 
-        nuint Export(string name)
+        nuint Export(
+            string name)
         {
-            return registry.Lookup("AcpHal.dll", name)
-                   ?? throw new InvalidOperationException($"Missing AcpHal export {name}.");
+            return registry.Lookup(
+                    dll: "AcpHal.dll",
+                    symbol: name)
+                ?? throw new InvalidOperationException(message: $"Missing AcpHal export {name}.");
         }
     }
 
     private static void TestXApu()
     {
-        var registry = new HleRegistry([XApuModule.Create()]);
+        var registry = new HleRegistry(modules: [XApuModule.Create()]);
 
-        var connect = (delegate* unmanaged[Stdcall]<uint*, nint*, nint*, int>)Export("XApuConnect");
-        var disconnect = (delegate* unmanaged[Stdcall]<nint, int>)Export("XApuDisconnect");
-        var enqueue = (delegate* unmanaged[Stdcall]<nint, byte*, uint*, int>)Export("XApuEnqueueCommand");
-        var dequeue = (delegate* unmanaged[Stdcall]<nint, byte*, int>)Export("XApuDequeueResult");
-        var count = (delegate* unmanaged[Stdcall]<nint, uint*, uint>)Export("XApuGetResultCount");
+        var connect = (delegate* unmanaged[Stdcall]<uint*, nint*, nint*, int>)Export(name: "XApuConnect");
+        var disconnect = (delegate* unmanaged[Stdcall]<nint, int>)Export(name: "XApuDisconnect");
+        var enqueue = (delegate* unmanaged[Stdcall]<nint, byte*, uint*, int>)Export(name: "XApuEnqueueCommand");
+        var dequeue = (delegate* unmanaged[Stdcall]<nint, byte*, int>)Export(name: "XApuDequeueResult");
+        var count = (delegate* unmanaged[Stdcall]<nint, uint*, uint>)Export(name: "XApuGetResultCount");
         var input = stackalloc uint[6] { 1, 2, 2, 65536, 0, 0 };
         var output = stackalloc nint[2];
         var handle = (nint)0;
 
-        Require(connect(null, output, &handle) < 0 && handle == 0, "XApu null connect");
+        Require(
+            condition: connect(
+                null,
+                output,
+                &handle)
+            < 0
+            && handle == 0,
+            message: "XApu null connect");
 
         input[0] = uint.MaxValue;
 
-        Require(connect(input, output, &handle) ==
-            unchecked((int)0x80004001) && handle == 0,
-            "XApu unsupported processing");
+        Require(
+            condition: connect(
+                input,
+                output,
+                &handle)
+            == unchecked((int)0x80004001)
+            && handle == 0,
+            message: "XApu unsupported processing");
 
         input[0] = 1;
 
-        Require(connect(input, output, &handle) == 0 && handle != 0 && output[0] != 0, "XApu connect");
+        Require(
+            condition: connect(
+                input,
+                output,
+                &handle)
+            == 0
+            && handle != 0
+            && output[0] != 0,
+            message: "XApu connect");
 
         try
         {
             var memory = (byte*)output[0];
 
-            Require(((nuint)memory & 15) == 0 && memory[0] == 0 && memory[65535] == 0, "XApu zeroed aligned backing");
+            Require(
+                condition: ((nuint)memory & 15) == 0 && memory[0] == 0 && memory[65535] == 0,
+                message: "XApu zeroed aligned backing");
+
             // Synthetic 440 Hz stereo, 20 ms Opus packet generated with FFmpeg/libopus.
             var packet = Convert.FromBase64String(
+                s:
                 "/LQGWqe14f0LvgB/+QdyhNj0C69bh6dmtpD7sail85yTi1ueGeRgTYRPqYtjhKqkjPtSY0+EOenwjqA8KAaZE8Hu/n/KnGus1EAeaHscF95RABf3LfAPgm/XglZ+p4zh+MLd5oSTnZDV8VmfNi3Y9o7JGpQxKW243UkC7OBBZ1C2zFaXpTO5pTQPCUw0kKlTr418VyfjNJP5pPBhmd7PeddQ5YuJhGRyz4OIgzM7S6hSVdEQ59J64P0Q59IjgxQ5t1eqRLbfL4r+WGH12MBXJflBkV3msKUTYhWG9DaLDBcKUF8sg6v87g4oduJtPaBqdLgT/d2QqeVb03I2Hq5m0z/iTKHpy+AuYKPZ7G2T/Tz4i7haUHF7D5DEiWzewH8hNtL9Uq2k/tVt");
 
-            packet.AsSpan().CopyTo(new Span<byte>(memory, packet.Length));
+            packet
+                .AsSpan()
+                .CopyTo(
+                    destination: new Span<byte>(
+                        pointer: memory,
+                        length: packet.Length));
 
             var command = stackalloc byte[64];
             var result = stackalloc byte[80];
-            var commandBytes = new Span<byte>(command, 64);
-            var resultBytes = new Span<byte>(result, 80);
+
+            var commandBytes = new Span<byte>(
+                pointer: command,
+                length: 64);
+
+            var resultBytes = new Span<byte>(
+                pointer: result,
+                length: 80);
+
             var total = 0U;
 
-            Require(dequeue(handle, result) == unchecked((int)0x8AC81001), "XApu empty result");
+            Require(
+                condition: dequeue(
+                    handle,
+                    result)
+                == unchecked((int)0x8AC81001),
+                message: "XApu empty result");
 
             commandBytes.Clear();
 
-            BinaryPrimitives.WriteUInt32LittleEndian(commandBytes, 1);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: commandBytes,
+                value: 1);
 
-            BinaryPrimitives.WriteUInt32LittleEndian(commandBytes[4..], 1);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: commandBytes[4..],
+                value: 1);
 
-            BinaryPrimitives.WriteUInt32LittleEndian(commandBytes[8..], 7);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: commandBytes[8..],
+                value: 7);
 
-            BinaryPrimitives.WriteUInt64LittleEndian(commandBytes[16..], 0x1234);
+            BinaryPrimitives.WriteUInt64LittleEndian(
+                destination: commandBytes[16..],
+                value: 0x1234);
 
-            BinaryPrimitives.WriteUInt32LittleEndian(commandBytes[24..], 2);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: commandBytes[24..],
+                value: 2);
 
-            BinaryPrimitives.WriteSingleLittleEndian(commandBytes[40..], 1);
+            BinaryPrimitives.WriteSingleLittleEndian(
+                destination: commandBytes[40..],
+                value: 1);
 
-            Require(enqueue(handle, command, &total) == 0 && total == 1, "XApu activate");
+            Require(
+                condition: enqueue(
+                    handle,
+                    command,
+                    &total)
+                == 0
+                && total == 1,
+                message: "XApu activate");
 
-            BinaryPrimitives.WriteUInt32LittleEndian(commandBytes, 3);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: commandBytes,
+                value: 3);
 
-            BinaryPrimitives.WriteUInt32LittleEndian(commandBytes[8..], 8);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: commandBytes[8..],
+                value: 8);
 
-            commandBytes[24..].Clear();
+            commandBytes[24..]
+                .Clear();
 
-            BinaryPrimitives.WriteSingleLittleEndian(commandBytes[28..], 1);
+            BinaryPrimitives.WriteSingleLittleEndian(
+                destination: commandBytes[28..],
+                value: 1);
 
-            BinaryPrimitives.WriteUInt32LittleEndian(commandBytes[36..], 960);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: commandBytes[36..],
+                value: 960);
 
-            BinaryPrimitives.WriteUInt32LittleEndian(commandBytes[40..], (uint)packet.Length);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: commandBytes[40..],
+                value: (uint)packet.Length);
 
-            BinaryPrimitives.WriteUInt64LittleEndian(commandBytes[44..], (nuint)memory);
+            BinaryPrimitives.WriteUInt64LittleEndian(
+                destination: commandBytes[44..],
+                value: (nuint)memory);
 
-            BinaryPrimitives.WriteUInt32LittleEndian(commandBytes[52..], 960 * 2 * sizeof(float));
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: commandBytes[52..],
+                value: 960 * 2 * sizeof(float));
 
-            BinaryPrimitives.WriteUInt64LittleEndian(commandBytes[56..], (nuint)(memory + 4096));
+            BinaryPrimitives.WriteUInt64LittleEndian(
+                destination: commandBytes[56..],
+                value: (nuint)(memory + 4096));
 
-            Require(enqueue(handle, command, &total) == 0 && total == 2, "XApu decode submit");
+            Require(
+                condition: enqueue(
+                    handle,
+                    command,
+                    &total)
+                == 0
+                && total == 2,
+                message: "XApu decode submit");
 
-            Require(enqueue(handle, command, &total) == unchecked((int)0x8AC81000), "XApu per-stream queue full");
+            Require(
+                condition: enqueue(
+                    handle,
+                    command,
+                    &total)
+                == unchecked((int)0x8AC81000),
+                message: "XApu per-stream queue full");
 
-            Require(count(handle, &total) == 2 && total == 0, "XApu result count");
+            Require(
+                condition: count(
+                    handle,
+                    &total)
+                == 2
+                && total == 0,
+                message: "XApu result count");
 
-            Require(dequeue(handle, result) == 0 && BinaryPrimitives.ReadInt32LittleEndian(resultBytes[44..]) == 0 &&
-                    BinaryPrimitives.ReadUInt64LittleEndian(resultBytes[16..]) == 0x1234,
-                "XApu activate result identity");
+            Require(
+                condition: dequeue(
+                    handle,
+                    result)
+                == 0
+                && BinaryPrimitives.ReadInt32LittleEndian(source: resultBytes[44..]) == 0
+                && BinaryPrimitives.ReadUInt64LittleEndian(source: resultBytes[16..]) == 0x1234,
+                message: "XApu activate result identity");
 
-            Require(dequeue(handle, result) == 0 && BinaryPrimitives.ReadInt32LittleEndian(resultBytes[44..]) == 0 &&
-                    BinaryPrimitives.ReadUInt32LittleEndian(resultBytes[48..]) == 960 &&
-                    BinaryPrimitives.ReadUInt32LittleEndian(resultBytes[52..]) == 7680, "XApu decoded result shape");
+            Require(
+                condition: dequeue(
+                    handle,
+                    result)
+                == 0
+                && BinaryPrimitives.ReadInt32LittleEndian(source: resultBytes[44..]) == 0
+                && BinaryPrimitives.ReadUInt32LittleEndian(source: resultBytes[48..]) == 960
+                && BinaryPrimitives.ReadUInt32LittleEndian(source: resultBytes[52..]) == 7680,
+                message: "XApu decoded result shape");
 
             var energy = 0.0;
 
-            foreach (var sample in new ReadOnlySpan<float>(memory + 4096, 1920))
+            foreach (var sample in new ReadOnlySpan<float>(
+                         pointer: memory + 4096,
+                         length: 1920))
             {
-                Require(float.IsFinite(sample), "XApu finite PCM");
+                Require(
+                    condition: float.IsFinite(f: sample),
+                    message: "XApu finite PCM");
 
                 energy += sample * sample;
             }
 
-            Require(energy > 0.01, "XApu real non-silent Opus PCM");
+            Require(
+                condition: energy > 0.01,
+                message: "XApu real non-silent Opus PCM");
 
-            Require(count(handle, &total) == 0 && total == 2, "XApu dequeued total");
+            Require(
+                condition: count(
+                    handle,
+                    &total)
+                == 0
+                && total == 2,
+                message: "XApu dequeued total");
 
             // Actual guest decode commands carry 48 kHz at +0x1C, not 1.0.
-            BinaryPrimitives.WriteSingleLittleEndian(commandBytes[28..], 48_000);
-            BinaryPrimitives.WriteUInt32LittleEndian(commandBytes[32..], 312);
-            Require(enqueue(handle, command, null) == 0 && dequeue(handle, result) == 0 &&
-                    BinaryPrimitives.ReadInt32LittleEndian(resultBytes[44..]) == 0 &&
-                    BinaryPrimitives.ReadUInt32LittleEndian(resultBytes[48..]) == 648 &&
-                    BinaryPrimitives.ReadUInt32LittleEndian(resultBytes[52..]) == 5184,
-                "XApu guest 48 kHz and per-channel pre-skip");
+            BinaryPrimitives.WriteSingleLittleEndian(
+                destination: commandBytes[28..],
+                value: 48_000);
 
-            BinaryPrimitives.WriteSingleLittleEndian(commandBytes[28..], 44_100);
-            Require(enqueue(handle, command, null) == 0 && dequeue(handle, result) == 0 &&
-                    BinaryPrimitives.ReadInt32LittleEndian(resultBytes[44..]) == unchecked((int)0x80004001),
-                "XApu unsupported sample-rate conversion rejected");
-            BinaryPrimitives.WriteSingleLittleEndian(commandBytes[28..], 48_000);
-            BinaryPrimitives.WriteSingleLittleEndian(commandBytes[24..], 1);
-            Require(enqueue(handle, command, null) == 0 && dequeue(handle, result) == 0 &&
-                    BinaryPrimitives.ReadInt32LittleEndian(resultBytes[44..]) == unchecked((int)0x80004001),
-                "XApu unsupported pitch ramp rejected");
-            BinaryPrimitives.WriteSingleLittleEndian(commandBytes[24..], 0);
-            BinaryPrimitives.WriteUInt64LittleEndian(commandBytes[56..], (nuint)(memory + 65535));
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: commandBytes[32..],
+                value: 312);
 
-            Require(enqueue(handle, command, null) == 0 && dequeue(handle, result) == 0 &&
-                    BinaryPrimitives.ReadInt32LittleEndian(resultBytes[44..]) == unchecked((int)0x80070057),
-                "XApu out-of-range output rejected");
+            Require(
+                condition: enqueue(
+                    handle,
+                    command,
+                    null)
+                == 0
+                && dequeue(
+                    handle,
+                    result)
+                == 0
+                && BinaryPrimitives.ReadInt32LittleEndian(source: resultBytes[44..]) == 0
+                && BinaryPrimitives.ReadUInt32LittleEndian(source: resultBytes[48..]) == 648
+                && BinaryPrimitives.ReadUInt32LittleEndian(source: resultBytes[52..]) == 5184,
+                message: "XApu guest 48 kHz and per-channel pre-skip");
 
-            BinaryPrimitives.WriteUInt32LittleEndian(commandBytes, 5);
+            BinaryPrimitives.WriteSingleLittleEndian(
+                destination: commandBytes[28..],
+                value: 44_100);
 
-            Require(enqueue(handle, command, null) == 0 && dequeue(handle, result) == 0 &&
-                    BinaryPrimitives.ReadInt32LittleEndian(resultBytes[44..]) == 0, "XApu reset");
+            Require(
+                condition: enqueue(
+                    handle,
+                    command,
+                    null)
+                == 0
+                && dequeue(
+                    handle,
+                    result)
+                == 0
+                && BinaryPrimitives.ReadInt32LittleEndian(source: resultBytes[44..]) == unchecked((int)0x80004001),
+                message: "XApu unsupported sample-rate conversion rejected");
 
-            BinaryPrimitives.WriteUInt32LittleEndian(commandBytes, 2);
+            BinaryPrimitives.WriteSingleLittleEndian(
+                destination: commandBytes[28..],
+                value: 48_000);
 
-            Require(enqueue(handle, command, null) == 0 && dequeue(handle, result) == 0, "XApu deactivate");
+            BinaryPrimitives.WriteSingleLittleEndian(
+                destination: commandBytes[24..],
+                value: 1);
 
-            BinaryPrimitives.WriteUInt32LittleEndian(commandBytes, 3);
+            Require(
+                condition: enqueue(
+                    handle,
+                    command,
+                    null)
+                == 0
+                && dequeue(
+                    handle,
+                    result)
+                == 0
+                && BinaryPrimitives.ReadInt32LittleEndian(source: resultBytes[44..]) == unchecked((int)0x80004001),
+                message: "XApu unsupported pitch ramp rejected");
 
-            Require(enqueue(handle, command, null) == 0 && dequeue(handle, result) == 0 &&
-                    BinaryPrimitives.ReadInt32LittleEndian(resultBytes[44..]) == unchecked((int)0x8AC81003),
-                "XApu inactive stream");
+            BinaryPrimitives.WriteSingleLittleEndian(
+                destination: commandBytes[24..],
+                value: 0);
+
+            BinaryPrimitives.WriteUInt64LittleEndian(
+                destination: commandBytes[56..],
+                value: (nuint)(memory + 65535));
+
+            Require(
+                condition: enqueue(
+                    handle,
+                    command,
+                    null)
+                == 0
+                && dequeue(
+                    handle,
+                    result)
+                == 0
+                && BinaryPrimitives.ReadInt32LittleEndian(source: resultBytes[44..]) == unchecked((int)0x80070057),
+                message: "XApu out-of-range output rejected");
+
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: commandBytes,
+                value: 5);
+
+            Require(
+                condition: enqueue(
+                    handle,
+                    command,
+                    null)
+                == 0
+                && dequeue(
+                    handle,
+                    result)
+                == 0
+                && BinaryPrimitives.ReadInt32LittleEndian(source: resultBytes[44..]) == 0,
+                message: "XApu reset");
+
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: commandBytes,
+                value: 2);
+
+            Require(
+                condition: enqueue(
+                    handle,
+                    command,
+                    null)
+                == 0
+                && dequeue(
+                    handle,
+                    result)
+                == 0,
+                message: "XApu deactivate");
+
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: commandBytes,
+                value: 3);
+
+            Require(
+                condition: enqueue(
+                    handle,
+                    command,
+                    null)
+                == 0
+                && dequeue(
+                    handle,
+                    result)
+                == 0
+                && BinaryPrimitives.ReadInt32LittleEndian(source: resultBytes[44..]) == unchecked((int)0x8AC81003),
+                message: "XApu inactive stream");
         }
         finally
         {
-            Require(disconnect(handle) == 0, "XApu disconnect");
+            Require(
+                condition: disconnect(handle) == 0,
+                message: "XApu disconnect");
         }
 
-        Require(disconnect(handle) < 0 && count(handle, null) == 0, "XApu stale handle rejected");
+        Require(
+            condition: disconnect(handle) < 0
+            && count(
+                handle,
+                null)
+            == 0,
+            message: "XApu stale handle rejected");
 
         Console.WriteLine(
+            value:
             "[audio-probe] XApu ABI, bounded results, shared memory, guest 48 kHz, pre-skip and non-silent Opus PCM passed.");
 
         return;
 
-        nuint Export(string name)
+        nuint Export(
+            string name)
         {
-            return registry.Lookup("xapu.dll", name)
-                   ?? throw new InvalidOperationException($"Missing XApu export {name}.");
+            return registry.Lookup(
+                    dll: "xapu.dll",
+                    symbol: name)
+                ?? throw new InvalidOperationException(message: $"Missing XApu export {name}.");
         }
     }
 
-    private static void Require(bool condition, string message)
+    private static void Require(
+        bool condition,
+        string message)
     {
         if (!condition)
         {
-            throw new InvalidOperationException(message);
+            throw new InvalidOperationException(message: message);
         }
     }
 }

@@ -1,3 +1,11 @@
+// /*
+//  * @file TextureGpuReservationIndex.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Resources\TextureGpuReservationIndex.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file TextureGpuReservationIndex.cs
  * @description Resolves mapped texture authority across GPU resource lifetimes.
@@ -15,20 +23,27 @@ namespace IraRationis.Graphics.Resources;
 
 public sealed class TextureGpuReservationIndex
 {
-    private readonly SortedSet<Range> _live = new();
     private readonly Dictionary<long, Range> _byGeneration = new();
-    private readonly PhysicalGpuWriteHistory _physical;
+
     private readonly int _capacity;
+
+    private readonly SortedSet<Range> _live = new();
+
     private readonly ulong _maximumReservationBytes;
+
+    private readonly PhysicalGpuWriteHistory _physical;
+
     private bool _complete = true;
 
-    public TextureGpuReservationIndex(int capacity, ulong maximumReservationBytes)
+    public TextureGpuReservationIndex(
+        int capacity,
+        ulong maximumReservationBytes)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
-        ArgumentOutOfRangeException.ThrowIfZero(maximumReservationBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value: capacity);
+        ArgumentOutOfRangeException.ThrowIfZero(value: maximumReservationBytes);
         _capacity = capacity;
         _maximumReservationBytes = maximumReservationBytes;
-        _physical = new PhysicalGpuWriteHistory(capacity);
+        _physical = new PhysicalGpuWriteHistory(capacity: capacity);
     }
 
     public void MarkIncomplete()
@@ -36,9 +51,17 @@ public sealed class TextureGpuReservationIndex
         _complete = false;
     }
 
-    public bool TryReserve(long generation, ulong address, ulong bytes)
+    public bool TryReserve(
+        long generation,
+        ulong address,
+        ulong bytes)
     {
-        if (!_complete || generation <= 0 || !ValidRange(address, bytes) || bytes > _maximumReservationBytes)
+        if (!_complete
+            || generation <= 0
+            || !ValidRange(
+                address: address,
+                bytes: bytes)
+            || bytes > _maximumReservationBytes)
         {
             MarkIncomplete();
 
@@ -47,12 +70,19 @@ public sealed class TextureGpuReservationIndex
 
         var range = (address, generation, address + bytes);
 
-        if (_byGeneration.TryGetValue(generation, out var existing) && existing == range)
+        if (_byGeneration.TryGetValue(
+                key: generation,
+                value: out var existing)
+            && existing == range)
         {
             return true;
         }
 
-        if (_live.Count >= _capacity || !_byGeneration.TryAdd(generation, range) || !_live.Add(range))
+        if (_live.Count >= _capacity
+            || !_byGeneration.TryAdd(
+                key: generation,
+                value: range)
+            || !_live.Add(item: range))
         {
             MarkIncomplete();
 
@@ -62,17 +92,27 @@ public sealed class TextureGpuReservationIndex
         return true;
     }
 
-    public void Retire(long generation)
+    public void Retire(
+        long generation)
     {
-        if (_byGeneration.Remove(generation, out var range))
+        if (_byGeneration.Remove(
+                key: generation,
+                value: out var range))
         {
-            _ = _live.Remove(range);
+            _ = _live.Remove(item: range);
         }
     }
 
-    public bool ObserveReservedBacking(ulong section, ulong offset, ulong bytes)
+    public bool ObserveReservedBacking(
+        ulong section,
+        ulong offset,
+        ulong bytes)
     {
-        if (!_complete || !_physical.TryAdd(section, offset, bytes))
+        if (!_complete
+            || !_physical.TryAdd(
+                section: section,
+                offset: offset,
+                bytes: bytes))
         {
             MarkIncomplete();
 
@@ -82,14 +122,21 @@ public sealed class TextureGpuReservationIndex
         return true;
     }
 
-    public void ObserveMapping(ulong address, ulong bytes, ulong section, ulong offset)
+    public void ObserveMapping(
+        ulong address,
+        ulong bytes,
+        ulong section,
+        ulong offset)
     {
         if (!_complete || _live.Count == 0)
         {
             return;
         }
 
-        if (!ValidRange(address, bytes) || bytes > ulong.MaxValue - offset)
+        if (!ValidRange(
+                address: address,
+                bytes: bytes)
+            || bytes > ulong.MaxValue - offset)
         {
             MarkIncomplete();
 
@@ -98,55 +145,79 @@ public sealed class TextureGpuReservationIndex
 
         var end = address + bytes;
 
-        foreach (var reservation in Candidates(address, end))
+        foreach (var reservation in Candidates(
+                     address: address,
+                     end: end))
         {
             if (reservation.End <= address)
             {
                 continue;
             }
 
-            var start = Math.Max(address, reservation.Start);
-            var length = Math.Min(end, reservation.End) - start;
+            var start = Math.Max(
+                val1: address,
+                val2: reservation.Start);
 
-            if (!ObserveReservedBacking(section, offset + (start - address), length))
+            var length = Math.Min(
+                    val1: end,
+                    val2: reservation.End)
+                - start;
+
+            if (!ObserveReservedBacking(
+                    section: section,
+                    offset: offset + (start - address),
+                    bytes: length))
             {
                 return;
             }
         }
     }
 
-    public MappedTextureSnapshotStatus AssessRead(ulong address, ulong bytes, ImmutableArray<Run> runs)
+    public MappedTextureSnapshotStatus AssessRead(
+        ulong address,
+        ulong bytes,
+        ImmutableArray<Run> runs)
     {
-        var virtualAuthority = AssessVirtualRead(address, bytes);
+        var virtualAuthority = AssessVirtualRead(
+            address: address,
+            bytes: bytes);
 
         if (virtualAuthority != MappedTextureSnapshotStatus.Available)
         {
             return virtualAuthority;
         }
 
-        if (!PhysicalBackingRanges.Covers(runs, bytes))
+        if (!PhysicalBackingRanges.Covers(
+                runs: runs,
+                bytes: bytes))
         {
             return MappedTextureSnapshotStatus.MappingUnavailable;
         }
 
-        return _physical.HasOverlap(runs)
+        return _physical.HasOverlap(runs: runs)
             ? MappedTextureSnapshotStatus.HistoricalPhysicalOverlap
             : MappedTextureSnapshotStatus.Available;
     }
 
-    public MappedTextureSnapshotStatus AssessVirtualRead(ulong address, ulong bytes)
+    public MappedTextureSnapshotStatus AssessVirtualRead(
+        ulong address,
+        ulong bytes)
     {
         if (!_complete)
         {
             return MappedTextureSnapshotStatus.HistoryIncomplete;
         }
 
-        if (!ValidRange(address, bytes))
+        if (!ValidRange(
+                address: address,
+                bytes: bytes))
         {
             return MappedTextureSnapshotStatus.MappingUnavailable;
         }
 
-        foreach (var reservation in Candidates(address, address + bytes))
+        foreach (var reservation in Candidates(
+                     address: address,
+                     end: address + bytes))
         {
             if (reservation.End > address)
             {
@@ -157,15 +228,23 @@ public sealed class TextureGpuReservationIndex
         return MappedTextureSnapshotStatus.Available;
     }
 
-    private SortedSet<Range> Candidates(ulong address, ulong end)
+    private SortedSet<Range> Candidates(
+        ulong address,
+        ulong end)
     {
         // O(log n + k) for k starts within one maximum allocation of the requested range.
-        var earliest = address >= _maximumReservationBytes ? address - _maximumReservationBytes + 1 : 0;
+        var earliest = address >= _maximumReservationBytes
+            ? address - _maximumReservationBytes + 1
+            : 0;
 
-        return _live.GetViewBetween((earliest, long.MinValue, 0), (end - 1, long.MaxValue, ulong.MaxValue));
+        return _live.GetViewBetween(
+            lowerValue: (earliest, long.MinValue, 0),
+            upperValue: (end - 1, long.MaxValue, ulong.MaxValue));
     }
 
-    private static bool ValidRange(ulong address, ulong bytes)
+    private static bool ValidRange(
+        ulong address,
+        ulong bytes)
     {
         return address != 0 && bytes != 0 && bytes <= ulong.MaxValue - address;
     }

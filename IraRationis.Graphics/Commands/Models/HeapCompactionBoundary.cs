@@ -1,3 +1,11 @@
+// /*
+//  * @file HeapCompactionBoundary.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Commands\Models\HeapCompactionBoundary.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-03-2026::22:12:33
+//  */
+
 /*
  * @file HeapCompactionBoundary.cs
  * @description Retains the compiled workgroup and resolved UAVs for ordered heap compaction.

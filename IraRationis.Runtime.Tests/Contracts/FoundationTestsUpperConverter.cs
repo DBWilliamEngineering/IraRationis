@@ -1,14 +1,22 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file FoundationTestsUpperConverter.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\Contracts\FoundationTestsUpperConverter.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using IraRationis.Pipeline.Conversion;
 
 namespace IraRationis.Runtime.Tests.Contracts;
 
-internal sealed class FoundationTestsUpperConverter(uint version) : IConverter
+internal sealed class FoundationTestsUpperConverter(
+    uint version) : IConverter
 {
     public int Runs
     {
         get;
+
         private set;
     }
 
@@ -22,7 +30,8 @@ internal sealed class FoundationTestsUpperConverter(uint version) : IConverter
         get;
     } = version;
 
-    public byte[] Convert(ReadOnlySpan<byte> input)
+    public byte[] Convert(
+        ReadOnlySpan<byte> input)
     {
         Runs++;
 

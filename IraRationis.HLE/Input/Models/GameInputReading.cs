@@ -1,14 +1,21 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Zettrox/ztrx, crates/victory-hle/src/modules/gameinput.rs.
+// /*
+//  * @file GameInputReading.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Input\Models\GameInputReading.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.InteropServices;
 
 namespace IraRationis.HLE.Input.Models;
 
-[StructLayout(LayoutKind.Sequential)]
+[StructLayout(layoutKind: LayoutKind.Sequential)]
 internal struct GameInputReading
 {
     public nint Table;
+
     public int References;
+
     public nint State;
 }

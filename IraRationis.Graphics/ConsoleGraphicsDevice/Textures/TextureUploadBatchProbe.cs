@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file TextureUploadBatchProbe.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Textures\TextureUploadBatchProbe.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Textures.Models;
@@ -7,77 +13,218 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static void VerifyTextureUploadBatch(nint queue)
+    private static void VerifyTextureUploadBatch(
+        nint queue)
     {
         const int rowPitch = 256;
         const int secondOffset = 512;
         const int readbackBytes = secondOffset + rowPitch;
-        var firstFootprint = new HostTextureTransferFootprint(0, 28, 1, 1, rowPitch, 0);
+
+        var firstFootprint = new HostTextureTransferFootprint(
+            Subresource: 0,
+            Format: 28,
+            Width: 1,
+            Height: 1,
+            RowPitch: rowPitch,
+            Offset: 0);
+
         var secondFootprint = firstFootprint with { Offset = secondOffset };
 
         nint first = 0, second = 0, readback = 0;
 
         try
         {
-            var description = RasterTexture(1, 1, 0);
-            CheckHostResult(CreateHostResource(description, 1, 0, &first), "first batched upload target");
-            CheckHostResult(CreateHostResource(description, 1, 0, &second), "second batched upload target");
-            CheckHostResult(CreateHostResource(HostBufferDescription(readbackBytes), 3, CopyDestination, &readback),
-                "batched upload readback");
-            RequireHostObject(first, "first batched upload target");
-            RequireHostObject(second, "second batched upload target");
-            RequireHostObject(readback, "batched upload readback");
+            var description = RasterTexture(
+                width: 1,
+                height: 1,
+                flags: 0);
 
-            using var firstUpload = AcquireUtilityContext(rowPitch, 0, true);
-            using var secondUpload = AcquireUtilityContext(rowPitch, 0, true);
-            using var replacement = AcquireUtilityContext(rowPitch, 0, true);
-            using var ordered = new OrderedTextureUploads(queue, true);
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: description,
+                    heapKind: 1,
+                    state: 0,
+                    output: &first),
+                operation: "first batched upload target");
 
-            RecordTextureUploadProbe(firstUpload, first, firstFootprint, [16, 32, 48, 64]);
-            RecordTextureUploadProbe(secondUpload, second, firstFootprint, [80, 96, 112, 128]);
-            RecordTextureUploadProbe(replacement, first, firstFootprint, [144, 160, 176, 192]);
-            var previousSavings = Interlocked.Read(ref _textureUploadSubmitsSaved);
-            ordered.Submit(firstUpload, first);
-            ordered.Submit(secondUpload, second);
-            ordered.Submit(replacement, first);
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: description,
+                    heapKind: 1,
+                    state: 0,
+                    output: &second),
+                operation: "second batched upload target");
+
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: HostBufferDescription(bytes: readbackBytes),
+                    heapKind: 3,
+                    state: CopyDestination,
+                    output: &readback),
+                operation: "batched upload readback");
+
+            RequireHostObject(
+                value: first,
+                name: "first batched upload target");
+
+            RequireHostObject(
+                value: second,
+                name: "second batched upload target");
+
+            RequireHostObject(
+                value: readback,
+                name: "batched upload readback");
+
+            using var firstUpload = AcquireUtilityContext(
+                uploadBytes: rowPitch,
+                descriptorCount: 0,
+                versioned: true);
+
+            using var secondUpload = AcquireUtilityContext(
+                uploadBytes: rowPitch,
+                descriptorCount: 0,
+                versioned: true);
+
+            using var replacement = AcquireUtilityContext(
+                uploadBytes: rowPitch,
+                descriptorCount: 0,
+                versioned: true);
+
+            using var ordered = new OrderedTextureUploads(
+                queue: queue,
+                batchIndependentUploads: true);
+
+            RecordTextureUploadProbe(
+                utility: firstUpload,
+                target: first,
+                footprint: firstFootprint,
+                pixel: [16, 32, 48, 64]);
+
+            RecordTextureUploadProbe(
+                utility: secondUpload,
+                target: second,
+                footprint: firstFootprint,
+                pixel: [80, 96, 112, 128]);
+
+            RecordTextureUploadProbe(
+                utility: replacement,
+                target: first,
+                footprint: firstFootprint,
+                pixel: [144, 160, 176, 192]);
+
+            var previousSavings = Interlocked.Read(location: ref _textureUploadSubmitsSaved);
+
+            ordered.Submit(
+                context: firstUpload,
+                destination: first);
+
+            ordered.Submit(
+                context: secondUpload,
+                destination: second);
+
+            ordered.Submit(
+                context: replacement,
+                destination: first);
+
             ordered.SubmitBeforeConsumer();
 
-            using var consumer = AcquireUtilityContext(0, 0);
-            TransitionHostResource(consumer.List, first, 0, CopySource);
-            TransitionHostResource(consumer.List, second, 0, CopySource);
-            RecordHostTextureTransfer(consumer.List, first, readback, readbackBytes, firstFootprint, false);
-            RecordHostTextureTransfer(consumer.List, second, readback, readbackBytes, secondFootprint, false);
-            consumer.SubmitAndWait(queue);
+            using var consumer = AcquireUtilityContext(
+                uploadBytes: 0,
+                descriptorCount: 0);
+
+            TransitionHostResource(
+                list: consumer.List,
+                resource: first,
+                before: 0,
+                after: CopySource);
+
+            TransitionHostResource(
+                list: consumer.List,
+                resource: second,
+                before: 0,
+                after: CopySource);
+
+            RecordHostTextureTransfer(
+                list: consumer.List,
+                texture: first,
+                buffer: readback,
+                bufferBytes: readbackBytes,
+                footprint: firstFootprint,
+                upload: false);
+
+            RecordHostTextureTransfer(
+                list: consumer.List,
+                texture: second,
+                buffer: readback,
+                bufferBytes: readbackBytes,
+                footprint: secondFootprint,
+                upload: false);
+
+            consumer.SubmitAndWait(queue: queue);
             ordered.CompleteAfterFence();
 
-            var pixels = ReadRasterPixels(readback, 1, 3, rowPitch);
+            var pixels = ReadRasterPixels(
+                readback: readback,
+                width: 1,
+                height: 3,
+                pitch: rowPitch);
 
-            if (Interlocked.Read(ref _textureUploadSubmitsSaved) != previousSavings + 1 ||
-                !pixels.AsSpan(0, 4).SequenceEqual(new byte[] { 144, 160, 176, 192 }) ||
-                !pixels.AsSpan(8, 4).SequenceEqual(new byte[] { 80, 96, 112, 128 }))
+            if (Interlocked.Read(location: ref _textureUploadSubmitsSaved) != previousSavings + 1
+                || !pixels
+                    .AsSpan(
+                        start: 0,
+                        length: 4)
+                    .SequenceEqual(other: new byte[] { 144, 160, 176, 192 })
+                || !pixels
+                    .AsSpan(
+                        start: 8,
+                        length: 4)
+                    .SequenceEqual(other: new byte[] { 80, 96, 112, 128 }))
             {
-                throw new InvalidOperationException("Batched texture upload readback or repeated-target order failed.");
+                throw new InvalidOperationException(
+                    message: "Batched texture upload readback or repeated-target order failed.");
             }
 
             Console.WriteLine(
+                value:
                 "[graphics-probe] Batched texture upload GPU readback passed (independent targets and repeated-target order).");
         }
         finally
         {
-            ReleaseHostObject(readback);
-            ReleaseHostObject(second);
-            ReleaseHostObject(first);
+            ReleaseHostObject(value: readback);
+            ReleaseHostObject(value: second);
+            ReleaseHostObject(value: first);
         }
     }
 
-    private static void RecordTextureUploadProbe(UtilityContext utility, nint target,
-        HostTextureTransferFootprint footprint, ReadOnlySpan<byte> pixel)
+    private static void RecordTextureUploadProbe(
+        UtilityContext utility,
+        nint target,
+        HostTextureTransferFootprint footprint,
+        ReadOnlySpan<byte> pixel)
     {
         var bytes = new byte[footprint.RowPitch];
-        pixel.CopyTo(bytes);
-        utility.PrepareVersionedUpload(bytes);
-        TransitionHostResource(utility.List, target, 0, CopyDestination);
-        RecordHostTextureTransfer(utility.List, target, utility.Upload, (ulong)bytes.Length, footprint, true);
-        TransitionHostResource(utility.List, target, CopyDestination, 0);
+        pixel.CopyTo(destination: bytes);
+        utility.PrepareVersionedUpload(data: bytes);
+
+        TransitionHostResource(
+            list: utility.List,
+            resource: target,
+            before: 0,
+            after: CopyDestination);
+
+        RecordHostTextureTransfer(
+            list: utility.List,
+            texture: target,
+            buffer: utility.Upload,
+            bufferBytes: (ulong)bytes.Length,
+            footprint: footprint,
+            upload: true);
+
+        TransitionHostResource(
+            list: utility.List,
+            resource: target,
+            before: CopyDestination,
+            after: 0);
     }
 }

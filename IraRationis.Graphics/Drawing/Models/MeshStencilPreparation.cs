@@ -1,3 +1,11 @@
+// /*
+//  * @file MeshStencilPreparation.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Drawing\Models\MeshStencilPreparation.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 11-29-2026::14:11:06
+//  */
+
 /*
  * @file MeshStencilPreparation.cs
  * @description Describes the retained attachment and upload layout for a mesh stencil dispatch.

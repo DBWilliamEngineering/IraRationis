@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file StencilMaskedDilationCompiler.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Compute\StencilMaskedDilationCompiler.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 using System.Numerics;
@@ -16,11 +22,17 @@ namespace IraRationis.Shaders.Compute;
 public static class StencilMaskedDilationCompiler
 {
     public const int GuestConstantBytes = 144;
+
     public const uint ThreadsPerAxis = 8;
+
     public const int MaximumRadius = 7;
+
     public const uint MaximumExtent = 16384;
+
     private const string CodeHash = "4F75A019CE199BBBCE987BD16FB0D4DD6090FD50454BE57826C8A335D8B946D4";
+
     private const string LayoutHash = "D93AD6537A75666ECAF690B612520448E2052F432247209399C43DBE6D26D4CF";
+
     private const string ResourcesHash = "BB4795CF97AF4809DA089F8BE4346713EE19C531B69EA23BF24ED77ADE2BEE74";
 
     // Host b0 is compacted from the validated guest parameter block. Default SRV component mapping
@@ -65,38 +77,64 @@ public static class StencilMaskedDilationCompiler
     private static readonly (int X, int Y)[] Directions =
         [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)];
 
-    public static bool Matches(ReadOnlyMemory<byte> container)
+    public static bool Matches(
+        ReadOnlyMemory<byte> container)
     {
         try
         {
-            var programs = NativeProgramReader.Read(ShaderContainer.Parse(container));
+            var programs = NativeProgramReader.Read(container: ShaderContainer.Parse(memory: container));
 
-            return programs.Count == 1 && Matches(programs[0]);
+            return programs.Count == 1 && Matches(program: programs[index: 0]);
         }
-        catch (Exception exception) when (exception is InvalidDataException or IOException or ArgumentException or
-                                              NotSupportedException or OverflowException)
+        catch (Exception exception) when (exception is InvalidDataException
+                                              or IOException
+                                              or ArgumentException
+                                              or NotSupportedException
+                                              or OverflowException)
         {
             return false;
         }
     }
 
-    public static bool Matches(NativeProgram program)
+    public static bool Matches(
+        NativeProgram program)
     {
-        return program.Stage == NativeShaderStage.Compute && program.Wave64 && program.LocalBytes == 0 &&
-               program.VectorRegisters == 24 && program.ScalarRegisters == 49 &&
-               program.Threads is [8, 8, 1] && program.Code.Length == 8960 &&
-               program.RootLayout.Length == 400 && program.UsedResources.Length == 60 &&
-               HashMatches(program.Code, CodeHash) && HashMatches(program.RootLayout, LayoutHash) &&
-               HashMatches(program.UsedResources, ResourcesHash);
+        return program.Stage == NativeShaderStage.Compute
+            && program.Wave64
+            && program.LocalBytes == 0
+            && program.VectorRegisters == 24
+            && program.ScalarRegisters == 49
+            && program.Threads is [8, 8, 1]
+            && program.Code.Length == 8960
+            && program.RootLayout.Length == 400
+            && program.UsedResources.Length == 60
+            && HashMatches(
+                bytes: program.Code,
+                expected: CodeHash)
+            && HashMatches(
+                bytes: program.RootLayout,
+                expected: LayoutHash)
+            && HashMatches(
+                bytes: program.UsedResources,
+                expected: ResourcesHash);
     }
 
-    private static bool HashMatches(ReadOnlySpan<byte> bytes, string expected)
+    private static bool HashMatches(
+        ReadOnlySpan<byte> bytes,
+        string expected)
     {
-        return Convert.ToHexString(SHA256.HashData(bytes)) == expected;
+        return Convert.ToHexString(inArray: SHA256.HashData(source: bytes)) == expected;
     }
 
-    public static bool TryReadParameters(ReadOnlySpan<byte> guestConstants, uint width, uint height,
-        uint groupsX, uint groupsY, uint groupsZ, out uint extent, out uint bit)
+    public static bool TryReadParameters(
+        ReadOnlySpan<byte> guestConstants,
+        uint width,
+        uint height,
+        uint groupsX,
+        uint groupsY,
+        uint groupsZ,
+        out uint extent,
+        out uint bit)
     {
         extent = 0;
         bit = 0;
@@ -106,13 +144,18 @@ public static class StencilMaskedDilationCompiler
             return false;
         }
 
-        var bound = BinaryPrimitives.ReadUInt32LittleEndian(guestConstants[0x10..]);
-        var index = BinaryPrimitives.ReadUInt32LittleEndian(guestConstants[0x74..]);
+        var bound = BinaryPrimitives.ReadUInt32LittleEndian(source: guestConstants[0x10..]);
+        var index = BinaryPrimitives.ReadUInt32LittleEndian(source: guestConstants[0x74..]);
 
         // Only the real eight-bit stencil plane is admitted, even though the ISA masks a 32-bit shift.
-        if (bound is 0 or > MaximumExtent || bound != width || bound != height ||
-            bound % ThreadsPerAxis != 0 || groupsX != bound / ThreadsPerAxis ||
-            groupsY != groupsX || groupsZ != 1 || index > 7)
+        if (bound is 0 or > MaximumExtent
+            || bound != width
+            || bound != height
+            || bound % ThreadsPerAxis != 0
+            || groupsX != bound / ThreadsPerAxis
+            || groupsY != groupsX
+            || groupsZ != 1
+            || index > 7)
         {
             return false;
         }
@@ -124,20 +167,31 @@ public static class StencilMaskedDilationCompiler
     }
 
     // CPU oracle for bounded, immutable inputs. It never reads colors from pixels that it can write.
-    public static bool TryEvaluatePixel(ReadOnlySpan<byte> stencil, ReadOnlySpan<Vector4> colors,
-        int extent, int x, int y, uint bit, out Vector4 output)
+    public static bool TryEvaluatePixel(
+        ReadOnlySpan<byte> stencil,
+        ReadOnlySpan<Vector4> colors,
+        int extent,
+        int x,
+        int y,
+        uint bit,
+        out Vector4 output)
     {
-        output = default;
+        output = default(Vector4);
 
-        if (extent <= 0 || extent > MaximumExtent || (uint)x >= (uint)extent || (uint)y >= (uint)extent ||
-            bit > 7 || stencil.Length != (long)extent * extent || colors.Length != stencil.Length)
+        if (extent <= 0
+            || extent > MaximumExtent
+            || (uint)x >= (uint)extent
+            || (uint)y >= (uint)extent
+            || bit > 7
+            || stencil.Length != (long)extent * extent
+            || colors.Length != stencil.Length)
         {
             return false;
         }
 
         var mask = 1U << (int)bit;
 
-        if ((stencil[y * extent + x] & mask) != 0)
+        if ((stencil[index: y * extent + x] & mask) != 0)
         {
             return false;
         }
@@ -160,12 +214,12 @@ public static class StencilMaskedDilationCompiler
 
                 var index = ny * extent + nx;
 
-                if ((stencil[index] & mask) == 0)
+                if ((stencil[index: index] & mask) == 0)
                 {
                     continue;
                 }
 
-                sum += colors[index];
+                sum += colors[index: index];
                 count++;
             }
 

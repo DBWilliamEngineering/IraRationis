@@ -1,3 +1,11 @@
+// /*
+//  * @file DecorationMaterialFamily.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Raster\DecorationMaterialFamily.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
+
 /*
  * @file DecorationMaterialFamily.cs
  * @description Identifies verified native programs for the parameterized decoration renderer.
@@ -10,7 +18,9 @@ namespace IraRationis.Shaders.Raster;
 public static class DecorationMaterialFamily
 {
     public const int BoundTargetCount = 5;
+
     public const byte PrimaryOutput = 0x01;
+
     public const byte MaximumOutputMask = (1 << BoundTargetCount) - 1;
 
     // These identities protect admission. The live signature and PSO select the host layout.
@@ -34,9 +44,15 @@ public static class DecorationMaterialFamily
         "A9E8DC80FD41A80E5F8334AA11E8619E3EDEAB3629DB7895877F15FB4119DA43"
     ];
 
-    public static bool MatchesVerifiedProgram(string hash, byte outputMask)
+    public static bool MatchesVerifiedProgram(
+        string hash,
+        byte outputMask)
     {
-        return (outputMask & PrimaryOutput) != 0 && outputMask <= MaximumOutputMask &&
-               string.Equals(hash, VerifiedShaderHashes[outputMask >> 1], StringComparison.Ordinal);
+        return (outputMask & PrimaryOutput) != 0
+            && outputMask <= MaximumOutputMask
+            && string.Equals(
+                a: hash,
+                b: VerifiedShaderHashes[outputMask >> 1],
+                comparisonType: StringComparison.Ordinal);
     }
 }

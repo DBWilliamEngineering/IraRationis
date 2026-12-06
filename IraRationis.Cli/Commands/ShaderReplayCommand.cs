@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file ShaderReplayCommand.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Cli\Commands\ShaderReplayCommand.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Buffers.Binary;
 using System.Globalization;
@@ -12,51 +18,75 @@ namespace IraRationis.Cli.Commands;
 internal static class ShaderReplayCommand
 {
     private const int MaximumRows = 100000;
+
     private const int MaximumRefusals = 4096;
+
     private const int MaximumContainerBytes = 64 * 1024 * 1024;
+
     private const int MaximumManifestBytes = 64 * 1024 * 1024;
 
-    internal static int Execute(string[] args, TextWriter output)
+    internal static int Execute(
+        string[] args,
+        TextWriter output)
     {
         if (args.Length != 3)
         {
-            output.WriteLine("Usage: irx shader-replay <shaders.rpf> <programs.tsv> <report.tsv>");
+            output.WriteLine(value: "Usage: irx shader-replay <shaders.rpf> <programs.tsv> <report.tsv>");
 
             return 2;
         }
 
-        var archivePath = Path.GetFullPath(args[0]);
-        var manifestPath = Path.GetFullPath(args[1]);
-        var reportPath = Path.GetFullPath(args[2]);
+        var archivePath = Path.GetFullPath(path: args[0]);
+        var manifestPath = Path.GetFullPath(path: args[1]);
+        var reportPath = Path.GetFullPath(path: args[2]);
 
-        if (reportPath.Equals(archivePath, StringComparison.OrdinalIgnoreCase) ||
-            reportPath.Equals(manifestPath, StringComparison.OrdinalIgnoreCase) ||
-            new FileInfo(manifestPath).Length > MaximumManifestBytes)
+        if (reportPath.Equals(
+                value: archivePath,
+                comparisonType: StringComparison.OrdinalIgnoreCase)
+            || reportPath.Equals(
+                value: manifestPath,
+                comparisonType: StringComparison.OrdinalIgnoreCase)
+            || new FileInfo(fileName: manifestPath).Length > MaximumManifestBytes)
         {
-            throw new InvalidDataException("Invalid replay input or output path.");
+            throw new InvalidDataException(message: "Invalid replay input or output path.");
         }
 
-        using var archive = File.OpenRead(archivePath);
-        using var manifest = new StreamReader(manifestPath);
-        var header = manifest.ReadLine()?.Split('\t') ?? throw new InvalidDataException("Missing census header.");
+        using var archive = File.OpenRead(path: archivePath);
+        using var manifest = new StreamReader(path: manifestPath);
 
-        int Column(string name)
+        var header = manifest
+                .ReadLine()
+                ?.Split(separator: '\t')
+            ?? throw new InvalidDataException(message: "Missing census header.");
+
+        int Column(
+            string name)
         {
-            var index = Array.IndexOf(header, name);
+            var index = Array.IndexOf(
+                array: header,
+                value: name);
 
-            return index >= 0 ? index : throw new InvalidDataException($"Missing census column {name}.");
+            return index >= 0
+                ? index
+                : throw new InvalidDataException(message: $"Missing census column {name}.");
         }
 
-        var offsetColumn = Column("recordOffset");
-        var indexColumn = Column("programIndex");
-        var containerColumn = Column("containerSha256");
-        var nativeColumn = Column("nativeSha256");
-        var statusColumn = Column("status");
-        var stageColumn = Column("stage");
-        var detailColumn = Column("detail");
-        using var report = new StreamWriter(reportPath, false);
+        var offsetColumn = Column(name: "recordOffset");
+        var indexColumn = Column(name: "programIndex");
+        var containerColumn = Column(name: "containerSha256");
+        var nativeColumn = Column(name: "nativeSha256");
+        var statusColumn = Column(name: "status");
+        var stageColumn = Column(name: "stage");
+        var detailColumn = Column(name: "detail");
+
+        using var report = new StreamWriter(
+            path: reportPath,
+            append: false);
+
         report.WriteLine(
+            value:
             "containerSha256\tnativeSha256\tstage\trecordOffset\tprogramIndex\tpriorStatus\tnewStatus\tpriorOffset\twindowStart\twindowWords\tdetail");
+
         var rows = 0;
         var refusals = 0;
         var resolved = 0;
@@ -66,14 +96,14 @@ internal static class ShaderReplayCommand
         {
             if (++rows > MaximumRows)
             {
-                throw new InvalidDataException("Census row budget exceeded.");
+                throw new InvalidDataException(message: "Census row budget exceeded.");
             }
 
-            var fields = line.Split('\t');
+            var fields = line.Split(separator: '\t');
 
             if (fields.Length != header.Length)
             {
-                throw new InvalidDataException($"Malformed census row {rows}.");
+                throw new InvalidDataException(message: $"Malformed census row {rows}.");
             }
 
             if (fields[statusColumn] != "boundary-refused")
@@ -83,15 +113,21 @@ internal static class ShaderReplayCommand
 
             if (++refusals > MaximumRefusals)
             {
-                throw new InvalidDataException("Replay refusal budget exceeded.");
+                throw new InvalidDataException(message: "Replay refusal budget exceeded.");
             }
 
-            if (!int.TryParse(fields[offsetColumn], NumberStyles.HexNumber, CultureInfo.InvariantCulture,
-                    out var recordOffset) ||
-                !int.TryParse(fields[indexColumn], NumberStyles.None, CultureInfo.InvariantCulture,
-                    out var programIndex))
+            if (!int.TryParse(
+                    s: fields[offsetColumn],
+                    style: NumberStyles.HexNumber,
+                    provider: CultureInfo.InvariantCulture,
+                    result: out var recordOffset)
+                || !int.TryParse(
+                    s: fields[indexColumn],
+                    style: NumberStyles.None,
+                    provider: CultureInfo.InvariantCulture,
+                    result: out var programIndex))
             {
-                throw new InvalidDataException($"Invalid replay identity at row {rows}.");
+                throw new InvalidDataException(message: $"Invalid replay identity at row {rows}.");
             }
 
             var prefix =
@@ -99,42 +135,71 @@ internal static class ShaderReplayCommand
 
             try
             {
-                var data = Sgd5.ReadPayloadAt(archive, recordOffset, MaximumContainerBytes);
+                var data = Sgd5.ReadPayloadAt(
+                    file: archive,
+                    markerOffset: recordOffset,
+                    maximumPayloadBytes: MaximumContainerBytes);
 
-                if (data is null || !HashMatches(data, fields[containerColumn]))
+                if (data is null
+                    || !HashMatches(
+                        bytes: data,
+                        expected: fields[containerColumn]))
                 {
-                    throw new InvalidDataException("Archive record identity mismatch.");
+                    throw new InvalidDataException(message: "Archive record identity mismatch.");
                 }
 
-                var programs = NativeProgramReader.Read(ShaderContainer.Parse(data));
+                var programs = NativeProgramReader.Read(container: ShaderContainer.Parse(memory: data));
 
-                if ((uint)programIndex >= (uint)programs.Count ||
-                    !HashMatches(programs[programIndex].Code, fields[nativeColumn]) ||
-                    !string.Equals(programs[programIndex].Stage.ToString(), fields[stageColumn],
-                        StringComparison.Ordinal))
+                if ((uint)programIndex >= (uint)programs.Count
+                    || !HashMatches(
+                        bytes: programs[index: programIndex].Code,
+                        expected: fields[nativeColumn])
+                    || !string.Equals(
+                        a: programs[index: programIndex]
+                            .Stage.ToString(),
+                        b: fields[stageColumn],
+                        comparisonType: StringComparison.Ordinal))
                 {
-                    throw new InvalidDataException("Native program identity mismatch.");
+                    throw new InvalidDataException(message: "Native program identity mismatch.");
                 }
 
-                var program = programs[programIndex];
+                var program = programs[index: programIndex];
                 var prior = fields[detailColumn];
-                var marker = prior.LastIndexOf("0x", StringComparison.Ordinal);
+
+                var marker = prior.LastIndexOf(
+                    value: "0x",
+                    comparisonType: StringComparison.Ordinal);
+
                 var at = 0;
 
-                if (marker >= 0 && int.TryParse(prior.AsSpan(marker + 2), NumberStyles.HexNumber,
-                        CultureInfo.InvariantCulture, out var parsed) && parsed >= 0 && parsed < program.Code.Length
+                if (marker >= 0
+                    && int.TryParse(
+                        s: prior.AsSpan(start: marker + 2),
+                        style: NumberStyles.HexNumber,
+                        provider: CultureInfo.InvariantCulture,
+                        result: out var parsed)
+                    && parsed >= 0
+                    && parsed < program.Code.Length
                     && (parsed & 3) == 0)
                 {
                     at = parsed;
                 }
 
-                var start = Math.Max(0, at - 40);
-                var end = Math.Min(program.Code.Length & ~3, at + 32);
+                var start = Math.Max(
+                    val1: 0,
+                    val2: at - 40);
+
+                var end = Math.Min(
+                    val1: program.Code.Length & ~3,
+                    val2: at + 32);
+
                 var words = new List<string>();
 
                 for (var i = start; i < end; i += 4)
                 {
-                    words.Add($"{i:X4}:{BinaryPrimitives.ReadUInt32LittleEndian(program.Code.AsSpan(i, 4)):X8}");
+                    words.Add(
+                        item:
+                        $"{i:X4}:{BinaryPrimitives.ReadUInt32LittleEndian(source: program.Code.AsSpan(start: i, length: 4)):X8}");
                 }
 
                 var status = "boundary-decoded";
@@ -142,8 +207,11 @@ internal static class ShaderReplayCommand
 
                 try
                 {
-                    var decoded = Gfx10ControlFlow.Decode(program.Code);
-                    detail = $"instructions={decoded.Length}; blocks={Gfx10ControlFlow.CountBlocks(decoded)}";
+                    var decoded = Gfx10ControlFlow.Decode(code: program.Code);
+
+                    detail
+                        = $"instructions={decoded.Length}; blocks={Gfx10ControlFlow.CountBlocks(instructions: decoded)}";
+
                     resolved++;
                 }
                 catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or OverflowException)
@@ -152,29 +220,52 @@ internal static class ShaderReplayCommand
                     detail = ex.Message;
                 }
 
-                report.WriteLine($"{prefix}{status}\t{at:X}\t{start:X}\t{string.Join(' ', words)}\t{Clean(detail)}");
+                report.WriteLine(
+                    value:
+                    $"{prefix}{status}\t{at:X}\t{start:X}\t{string.Join(separator: ' ', values: words)}\t{Clean(value: detail)}");
             }
-            catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException
-                                           or NotSupportedException or OverflowException)
+            catch (Exception ex) when (ex is InvalidDataException
+                                           or IOException
+                                           or ArgumentException
+                                           or NotSupportedException
+                                           or OverflowException)
             {
                 mismatches++;
-                report.WriteLine($"{prefix}identity-or-read-error\t\t\t\t{Clean(ex.Message)}");
+                report.WriteLine(value: $"{prefix}identity-or-read-error\t\t\t\t{Clean(value: ex.Message)}");
             }
         }
 
         output.WriteLine(
+            value:
             $"[shader-replay] refused={refusals}; nowDecoded={resolved}; stillRefused={refusals - resolved - mismatches}; readErrors={mismatches}.");
 
-        return mismatches == 0 ? 0 : 1;
+        return mismatches == 0
+            ? 0
+            : 1;
     }
 
-    private static bool HashMatches(ReadOnlySpan<byte> bytes, string expected)
+    private static bool HashMatches(
+        ReadOnlySpan<byte> bytes,
+        string expected)
     {
-        return string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), expected, StringComparison.Ordinal);
+        return string.Equals(
+            a: Convert.ToHexString(inArray: SHA256.HashData(source: bytes)),
+            b: expected,
+            comparisonType: StringComparison.Ordinal);
     }
 
-    private static string Clean(string value)
+    private static string Clean(
+        string value)
     {
-        return value.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+        return value
+            .Replace(
+                oldChar: '\t',
+                newChar: ' ')
+            .Replace(
+                oldChar: '\r',
+                newChar: ' ')
+            .Replace(
+                oldChar: '\n',
+                newChar: ' ');
     }
 }

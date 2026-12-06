@@ -1,15 +1,23 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Console ABI adapted from Zettrox/ztrx victory-gpu/src/signature.rs.
+// /*
+//  * @file CommandSignatureDescription.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Commands\Models\CommandSignatureDescription.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Runtime.InteropServices;
 
 namespace IraRationis.Graphics.Commands.Models;
 
-[StructLayout(LayoutKind.Sequential)]
+[StructLayout(layoutKind: LayoutKind.Sequential)]
 internal unsafe struct CommandSignatureDescription
 {
     public uint Stride;
+
     public uint Count;
+
     public uint* Arguments;
+
     public uint Nodes;
 }

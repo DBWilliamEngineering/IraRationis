@@ -1,12 +1,20 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file CommandExecution.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Audio\Apu\XApuModule\CommandExecution.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using IraRationis.HLE.Audio.Apu.Models;
 
 namespace IraRationis.HLE.Audio.Apu.XApuModule;
 
-public static unsafe partial class XApuModule
+public static partial class XApuModule
 {
-    private static XApuResult ExecuteAudioCommand(XApuConnection connection, in XApuPendingCommand command)
+    private static XApuResult ExecuteAudioCommand(
+        XApuConnection connection,
+        in XApuPendingCommand command)
     {
         var id = command.Id;
         var index = (int)id.Stream;
@@ -16,38 +24,65 @@ public static unsafe partial class XApuModule
         switch (id.Kind)
         {
             case Activate:
-                result.Error = ActivateVoice(connection, index, command.Activation);
+
+                result.Error = ActivateVoice(
+                    connection: connection,
+                    index: index,
+                    command: command.Activation);
+
                 break;
+
             case Deactivate:
+
                 voice?.Decoder?.Dispose();
                 connection.Voices[index] = null;
+
                 break;
+
             case Reset:
+
                 voice?.Decoder?.ResetState();
+
                 if ((id.Options & 4U) == 0)
                 {
                     voice?.Converter?.Reset();
                 }
+
                 break;
+
             case Notify:
+
                 break;
+
             case Process:
+
                 if (voice == null)
                 {
                     result.Error = InvalidStream;
                 }
                 else if (voice.Converter is not null)
                 {
-                    ConvertAudio(connection, voice, command.Process, ref result);
+                    ConvertAudio(
+                        connection: connection,
+                        voice: voice,
+                        command: command.Process,
+                        result: ref result);
                 }
                 else
                 {
-                    Decode(connection, voice, command.Process, ref result);
+                    Decode(
+                        connection: connection,
+                        voice: voice,
+                        command: command.Process,
+                        result: ref result);
                 }
 
                 break;
+
             default:
+
                 result.Error = InvalidCommand;
+
                 break;
         }
 
@@ -56,11 +91,13 @@ public static unsafe partial class XApuModule
 
     // Caller owns the admission/result gate. The result and its decoded PCM
     // become visible before the real completion notification is raised.
-    private static void PublishAudioResult(XApuConnection connection, in XApuResult result)
+    private static void PublishAudioResult(
+        XApuConnection connection,
+        in XApuResult result)
     {
         if (connection.Count >= connection.Results.Length)
         {
-            Environment.FailFast("[audio] XApu result queue invariant violated.");
+            Environment.FailFast(message: "[audio] XApu result queue invariant violated.");
         }
 
         var tail = connection.Head + connection.Count;
@@ -79,19 +116,25 @@ public static unsafe partial class XApuModule
             {
                 _ = connection.Event.Set();
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ObjectDisposedException)
+            catch (Exception exception) when (exception is IOException
+                                                  or UnauthorizedAccessException
+                                                  or ObjectDisposedException)
             {
                 // The completed result remains accessible through polling.
             }
         }
     }
 
-    private static void RunAudioCommands(XApuConnection connection)
+    private static void RunAudioCommands(
+        XApuConnection connection)
     {
         try
         {
-            var commands = connection.Pending ?? throw new InvalidOperationException("XApu worker queue unavailable.");
-            var wake = connection.WorkReady ?? throw new InvalidOperationException("XApu worker event unavailable.");
+            var commands = connection.Pending
+                ?? throw new InvalidOperationException(message: "XApu worker queue unavailable.");
+
+            var wake = connection.WorkReady
+                ?? throw new InvalidOperationException(message: "XApu worker event unavailable.");
 
             for (;;)
             {
@@ -105,7 +148,7 @@ public static unsafe partial class XApuModule
                         return;
                     }
 
-                    available = commands.TryDequeue(out command);
+                    available = commands.TryDequeue(result: out command);
                 }
 
                 if (!available)
@@ -117,7 +160,9 @@ public static unsafe partial class XApuModule
 
                 // Only this worker accesses the decoder and scratch storage.
                 // Admission, result polling and notification are independent of codec work.
-                var result = ExecuteAudioCommand(connection, command);
+                var result = ExecuteAudioCommand(
+                    connection: connection,
+                    command: command);
 
                 lock (connection.Gate)
                 {
@@ -126,13 +171,17 @@ public static unsafe partial class XApuModule
                         return;
                     }
 
-                    PublishAudioResult(connection, result);
+                    PublishAudioResult(
+                        connection: connection,
+                        result: result);
                 }
             }
         }
         catch (Exception exception)
         {
-            Environment.FailFast("[audio] XApu worker failed; no fabricated completion published.", exception);
+            Environment.FailFast(
+                message: "[audio] XApu worker failed; no fabricated completion published.",
+                exception: exception);
         }
     }
 }

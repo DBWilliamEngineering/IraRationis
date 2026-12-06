@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file MediaGpuContext.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Media\MediaGpuContext.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using TerraFX.Interop.DirectX;
 using GraphicsDevice = IraRationis.Graphics.ConsoleGraphicsDevice.ConsoleGraphicsDevice;
@@ -14,20 +20,32 @@ namespace IraRationis.Graphics.Media;
 public sealed unsafe class MediaGpuContext : IDisposable
 {
     private const int MaximumPipelines = 8;
+
     private readonly int _owner = Environment.CurrentManagedThreadId;
-    private readonly Dictionary<string, (nint Root, nint Pipeline)> _pipelines = new(StringComparer.Ordinal);
+
+    private readonly Dictionary<string, (nint Root, nint Pipeline)> _pipelines = new(comparer: StringComparer.Ordinal);
+
     private readonly TextWriter _report;
+
     private readonly bool _runtimeBacked;
+
     private int _acquisitions;
+
     private nint _device;
+
     private bool _disposed;
+
     private int _hits;
+
     private int _misses;
+
     private nint _queue;
 
-    public MediaGpuContext(TextWriter report, bool useRuntimeDevice = false)
+    public MediaGpuContext(
+        TextWriter report,
+        bool useRuntimeDevice = false)
     {
-        ArgumentNullException.ThrowIfNull(report);
+        ArgumentNullException.ThrowIfNull(argument: report);
 
         _report = report;
 
@@ -35,7 +53,7 @@ public sealed unsafe class MediaGpuContext : IDisposable
 
         if (!OperatingSystem.IsWindows())
         {
-            throw new PlatformNotSupportedException("D3D12 requires Windows.");
+            throw new PlatformNotSupportedException(message: "D3D12 requires Windows.");
         }
 
         try
@@ -48,32 +66,53 @@ public sealed unsafe class MediaGpuContext : IDisposable
             {
                 var device = nint.Zero;
                 var deviceId = GraphicsDevice.DeviceId;
-                var deviceResult = GraphicsDevice.D3D12CreateDevice(0, 0xC000, &deviceId, &device);
+
+                var deviceResult = GraphicsDevice.D3D12CreateDevice(
+                    adapter: 0,
+                    level: 0xC000,
+                    iid: &deviceId,
+                    output: &device);
 
                 _device = device;
 
-                GraphicsDevice.CheckHostResult(deviceResult, "R44 device");
+                GraphicsDevice.CheckHostResult(
+                    resultCode: deviceResult,
+                    operation: "R44 device");
 
-                GraphicsDevice.RequireHostObject(_device, "device");
+                GraphicsDevice.RequireHostObject(
+                    value: _device,
+                    name: "device");
             }
 
             var queue = nint.Zero;
             var queueId = GraphicsDevice.QueueId;
             var description = default(D3D12_COMMAND_QUEUE_DESC);
+
             var create =
                 (delegate* unmanaged[Stdcall]<nint, D3D12_COMMAND_QUEUE_DESC*, Guid*, nint*, int>)GraphicsDevice.Slot(
-                    _device, 8);
-            var result = create(_device, &description, &queueId, &queue);
+                    value: _device,
+                    index: 8);
+
+            var result = create(
+                _device,
+                &description,
+                &queueId,
+                &queue);
 
             _queue = queue;
 
-            GraphicsDevice.CheckHostResult(result, "R44 queue");
-            GraphicsDevice.RequireHostObject(_queue, "queue");
+            GraphicsDevice.CheckHostResult(
+                resultCode: result,
+                operation: "R44 queue");
+
+            GraphicsDevice.RequireHostObject(
+                value: _queue,
+                name: "queue");
         }
         catch
         {
-            GraphicsDevice.ReleaseHostObject(_queue);
-            GraphicsDevice.ReleaseHostObject(_device);
+            GraphicsDevice.ReleaseHostObject(value: _queue);
+            GraphicsDevice.ReleaseHostObject(value: _device);
 
             throw;
         }
@@ -94,25 +133,27 @@ public sealed unsafe class MediaGpuContext : IDisposable
         // Only the cache's references are released here.
         foreach (var entry in _pipelines.Values)
         {
-            GraphicsDevice.ReleaseHostObject(entry.Pipeline);
-            GraphicsDevice.ReleaseHostObject(entry.Root);
+            GraphicsDevice.ReleaseHostObject(value: entry.Pipeline);
+            GraphicsDevice.ReleaseHostObject(value: entry.Root);
         }
 
         _pipelines.Clear();
 
-        GraphicsDevice.ReleaseHostObject(_queue);
-        GraphicsDevice.ReleaseHostObject(_device);
+        GraphicsDevice.ReleaseHostObject(value: _queue);
+        GraphicsDevice.ReleaseHostObject(value: _device);
 
         _queue = 0;
 
         _device = 0;
 
-        var deviceCreations = _runtimeBacked ? 0 : 1;
+        var deviceCreations = _runtimeBacked
+            ? 0
+            : 1;
 
         _report.WriteLine(
-            $"[media] IRX-R45: runtimeBacked={_runtimeBacked}; contextDeviceCreations={deviceCreations}; " +
-            $"queueCreations=1; presenterAcquisitions={_acquisitions}; " +
-            $"pipelineMisses={_misses}; pipelineHits={_hits}.");
+            value: $"[media] IRX-R45: runtimeBacked={_runtimeBacked}; contextDeviceCreations={deviceCreations}; "
+            + $"queueCreations=1; presenterAcquisitions={_acquisitions}; "
+            + $"pipelineMisses={_misses}; pipelineHits={_hits}.");
     }
 
     // Use the existing runtime initialization path. A null output is its
@@ -124,27 +165,38 @@ public sealed unsafe class MediaGpuContext : IDisposable
         var create = (delegate* unmanaged[Stdcall]<nint, uint*, Guid*, nint*, int>)GraphicsDevice.ExportAddress;
         var version = 0x00020004U;
         var id = GraphicsDevice.DeviceId;
-        var result = create(0, &version, &id, null);
 
-        GraphicsDevice.CheckHostResult(result, "R45 runtime device initialization");
+        var result = create(
+            0,
+            &version,
+            &id,
+            null);
+
+        GraphicsDevice.CheckHostResult(
+            resultCode: result,
+            operation: "R45 runtime device initialization");
 
         lock (GraphicsDevice.Gate)
         {
             var device = (nint)GraphicsDevice._host;
 
-            GraphicsDevice.RequireHostObject(device, "runtime host device");
+            GraphicsDevice.RequireHostObject(
+                value: device,
+                name: "runtime host device");
 
-            AddReference(device);
+            AddReference(value: device);
 
             return device;
         }
     }
 
-    internal void AcquireDeviceQueue(out nint device, out nint queue)
+    internal void AcquireDeviceQueue(
+        out nint device,
+        out nint queue)
     {
         CheckUsable();
-        AddReference(_device);
-        AddReference(_queue);
+        AddReference(value: _device);
+        AddReference(value: _queue);
 
         device = _device;
 
@@ -153,30 +205,41 @@ public sealed unsafe class MediaGpuContext : IDisposable
         _acquisitions++;
     }
 
-    internal void AcquirePipeline(string shader, out nint root, out nint pipeline)
+    internal void AcquirePipeline(
+        string shader,
+        out nint root,
+        out nint pipeline)
     {
         CheckUsable();
 
-        if (!_pipelines.TryGetValue(shader, out var entry))
+        if (!_pipelines.TryGetValue(
+                key: shader,
+                value: out var entry))
         {
             if (_pipelines.Count >= MaximumPipelines)
             {
-                throw new InvalidOperationException("R44 host media pipeline cache capacity reached.");
+                throw new InvalidOperationException(message: "R44 host media pipeline cache capacity reached.");
             }
 
-            GraphicsDevice.CreateNv12ConversionPipeline(_device, _report, out var createdRoot, out var createdPipeline,
-                shader);
+            GraphicsDevice.CreateNv12ConversionPipeline(
+                device: _device,
+                report: _report,
+                root: out var createdRoot,
+                pipeline: out var createdPipeline,
+                shaderSource: shader);
 
             entry = (createdRoot, createdPipeline);
 
             try
             {
-                _pipelines.Add(shader, entry);
+                _pipelines.Add(
+                    key: shader,
+                    value: entry);
             }
             catch
             {
-                GraphicsDevice.ReleaseHostObject(createdPipeline);
-                GraphicsDevice.ReleaseHostObject(createdRoot);
+                GraphicsDevice.ReleaseHostObject(value: createdPipeline);
+                GraphicsDevice.ReleaseHostObject(value: createdRoot);
 
                 throw;
             }
@@ -188,24 +251,27 @@ public sealed unsafe class MediaGpuContext : IDisposable
             _hits++;
         }
 
-        AddReference(entry.Root);
-        AddReference(entry.Pipeline);
+        AddReference(value: entry.Root);
+        AddReference(value: entry.Pipeline);
 
         root = entry.Root;
 
         pipeline = entry.Pipeline;
     }
 
-    private static void AddReference(nint value)
+    private static void AddReference(
+        nint value)
     {
-        _ = ((delegate* unmanaged[Stdcall]<nint, uint>)GraphicsDevice.Slot(value, 1))(value);
+        _ = ((delegate* unmanaged[Stdcall]<nint, uint>)GraphicsDevice.Slot(
+            value: value,
+            index: 1))(value);
     }
 
     private void CheckThread()
     {
         if (Environment.CurrentManagedThreadId != _owner)
         {
-            throw new InvalidOperationException("R44 media context is thread-affine.");
+            throw new InvalidOperationException(message: "R44 media context is thread-affine.");
         }
     }
 
@@ -213,6 +279,8 @@ public sealed unsafe class MediaGpuContext : IDisposable
     {
         CheckThread();
 
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(
+            condition: _disposed,
+            instance: this);
     }
 }

@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file GpuWriteRangeHistory.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Resources\GpuWriteRangeHistory.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 namespace IraRationis.Graphics.Resources;
 
@@ -6,7 +12,15 @@ namespace IraRationis.Graphics.Resources;
 internal sealed class GpuWriteRangeHistory
 {
     private readonly int _capacity;
+
     private readonly List<(ulong Start, ulong End)> _ranges = new();
+
+    internal GpuWriteRangeHistory(
+        int capacity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value: capacity);
+        _capacity = capacity;
+    }
 
     internal int Count
     {
@@ -16,13 +30,9 @@ internal sealed class GpuWriteRangeHistory
         }
     }
 
-    internal GpuWriteRangeHistory(int capacity)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
-        _capacity = capacity;
-    }
-
-    internal bool TryAdd(ulong start, ulong bytes)
+    internal bool TryAdd(
+        ulong start,
+        ulong bytes)
     {
         if (start == 0 || bytes == 0 || bytes > ulong.MaxValue - start)
         {
@@ -30,13 +40,23 @@ internal sealed class GpuWriteRangeHistory
         }
 
         var end = start + bytes;
-        var first = LowerBound(start, true);
+
+        var first = LowerBound(
+            start: start,
+            includeAdjacent: true);
+
         var last = first;
 
-        while (last < _ranges.Count && _ranges[last].Start <= end)
+        while (last < _ranges.Count && _ranges[index: last].Start <= end)
         {
-            start = Math.Min(start, _ranges[last].Start);
-            end = Math.Max(end, _ranges[last].End);
+            start = Math.Min(
+                val1: start,
+                val2: _ranges[index: last].Start);
+
+            end = Math.Max(
+                val1: end,
+                val2: _ranges[index: last].End);
+
             last++;
         }
 
@@ -47,54 +67,70 @@ internal sealed class GpuWriteRangeHistory
                 return false;
             }
 
-            _ranges.Insert(first, (start, end));
+            _ranges.Insert(
+                index: first,
+                item: (start, end));
         }
         else
         {
-            _ranges[first] = (start, end);
+            _ranges[index: first] = (start, end);
 
             if (last - first > 1)
             {
-                _ranges.RemoveRange(first + 1, last - first - 1);
+                _ranges.RemoveRange(
+                    index: first + 1,
+                    count: last - first - 1);
             }
         }
 
         return true;
     }
 
-    internal bool Overlaps(ulong start, ulong bytes)
+    internal bool Overlaps(
+        ulong start,
+        ulong bytes)
     {
         if (start == 0 || bytes == 0 || bytes > ulong.MaxValue - start)
         {
             return true;
         }
 
-        return TryGetOverlap(start, bytes, out _);
+        return TryGetOverlap(
+            start: start,
+            bytes: bytes,
+            range: out var _);
     }
 
     // Diagnostic query only: invalid ranges still fail closed through Overlaps.
-    internal bool TryGetOverlap(ulong start, ulong bytes, out (ulong Start, ulong End) range)
+    internal bool TryGetOverlap(
+        ulong start,
+        ulong bytes,
+        out (ulong Start, ulong End) range)
     {
-        range = default;
+        range = default((ulong Start, ulong End));
 
         if (start == 0 || bytes == 0 || bytes > ulong.MaxValue - start)
         {
             return false;
         }
 
-        var index = LowerBound(start, false);
+        var index = LowerBound(
+            start: start,
+            includeAdjacent: false);
 
-        if (index >= _ranges.Count || _ranges[index].Start >= start + bytes)
+        if (index >= _ranges.Count || _ranges[index: index].Start >= start + bytes)
         {
             return false;
         }
 
-        range = _ranges[index];
+        range = _ranges[index: index];
 
         return true;
     }
 
-    private int LowerBound(ulong start, bool includeAdjacent)
+    private int LowerBound(
+        ulong start,
+        bool includeAdjacent)
     {
         var low = 0;
         var high = _ranges.Count;
@@ -102,7 +138,7 @@ internal sealed class GpuWriteRangeHistory
         while (low < high)
         {
             var middle = low + ((high - low) >> 1);
-            var end = _ranges[middle].End;
+            var end = _ranges[index: middle].End;
 
             if (end < start || (!includeAdjacent && end == start))
             {

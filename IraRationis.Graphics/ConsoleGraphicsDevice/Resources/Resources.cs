@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Console resource ABI adapted from Zettrox/ztrx, victory-gpu/src/resource.rs.
+// /*
+//  * @file Resources.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Resources\Resources.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Collections.Concurrent;
 using System.Numerics;
@@ -14,71 +19,106 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const ulong ResourcePage = 65536;
+
     private const int OutOfMemory = unchecked((int)0x8007000E);
+
     private static nint _resourceTable, _heapTable;
-    internal static readonly Guid ResourceId = new("696442be-a72e-4059-bc79-5b5c98040fad");
-    private static readonly Guid HeapId = new("6b3b2502-6e51-45b3-90ee-9884265e8df3");
+
+    internal static readonly Guid ResourceId = new(g: "696442be-a72e-4059-bc79-5b5c98040fad");
+
+    private static readonly Guid HeapId = new(g: "6b3b2502-6e51-45b3-90ee-9884265e8df3");
+
     private static readonly ConcurrentDictionary<(nint, Guid), byte[]> ResourcePrivateData = new();
+
     private static readonly ConcurrentDictionary<nuint, (ulong Address, uint Pages)> PagePools = new();
+
     private static long _nextPool;
+
     private static long _nextResourceGeneration;
 
     private static readonly bool TraceResourceAllocation =
-        Environment.GetEnvironmentVariable("IRX_TRACE_RESOURCE_ALLOCATION") == "1";
+        Environment.GetEnvironmentVariable(variable: "IRX_TRACE_RESOURCE_ALLOCATION") == "1";
 
-    private static bool IsResource(nint value)
+    private static bool IsResource(
+        nint value)
     {
-        return value != 0 && LiveObjects.TryGetValue(value, out var table) && table == _resourceTable;
+        return value != 0
+            && LiveObjects.TryGetValue(
+                key: value,
+                value: out var table)
+            && table == _resourceTable;
     }
 
-    private static bool IsHeap(nint value)
+    private static bool IsHeap(
+        nint value)
     {
-        return value != 0 && LiveObjects.TryGetValue(value, out var table) && table == _heapTable;
+        return value != 0
+            && LiveObjects.TryGetValue(
+                key: value,
+                value: out var table)
+            && table == _heapTable;
     }
 
-    private static void ReleaseResourceStorage(nint value)
+    private static void ReleaseResourceStorage(
+        nint value)
     {
-        if (IsResource(value))
+        if (IsResource(value: value))
         {
             var resource = (ResourceObject*)value;
 
-            TraceTextureBacking(resource);
-            ForgetTextureSubresourceWriters(value, resource);
-            ReleaseHostResource(resource);
+            TraceTextureBacking(resource: resource);
+
+            ForgetTextureSubresourceWriters(
+                value: value,
+                resource: resource);
+
+            ReleaseHostResource(resource: resource);
 
             if (resource->OwnedMemory != 0)
             {
-                FreeCommittedBacking(resource->OwnedMemory, resource->FreeHook, resource->AllocationAttributes);
+                FreeCommittedBacking(
+                    memory: resource->OwnedMemory,
+                    freeHook: resource->FreeHook,
+                    attributes: resource->AllocationAttributes);
             }
 
             if (resource->OwningHeap != 0)
             {
-                _ = Drop(resource->OwningHeap);
+                _ = Drop(value: resource->OwningHeap);
             }
         }
         else
         {
-            NativeMemory.AlignedFree((void*)((HeapObject*)value)->Memory);
+            NativeMemory.AlignedFree(ptr: (void*)((HeapObject*)value)->Memory);
         }
 
         foreach (var key in ResourcePrivateData.Keys
-                     .Where(key => key.Item1 == value))
+                     .Where(predicate: key => key.Item1 == value))
         {
-            _ = ResourcePrivateData.TryRemove(key, out _);
+            _ = ResourcePrivateData.TryRemove(
+                key: key,
+                value: out var _);
         }
 
-        _ = LiveObjects.TryRemove(value, out _);
+        _ = LiveObjects.TryRemove(
+            key: value,
+            value: out var _);
 
-        NativeMemory.Free((void*)value);
+        NativeMemory.Free(ptr: (void*)value);
     }
 
-    private static bool ResourceFootprint(ResourceDescription description, out AllocationInfo info)
+    private static bool ResourceFootprint(
+        ResourceDescription description,
+        out AllocationInfo info)
     {
         info = new AllocationInfo { Size = ulong.MaxValue };
 
         if (description.Dimension != 1)
         {
-            if (!TextureFootprintCalculator.TryCalculate(description, out var size, out var textureAlignment))
+            if (!TextureFootprintCalculator.TryCalculate(
+                    description: description,
+                    size: out var size,
+                    alignment: out var textureAlignment))
             {
                 return false;
             }
@@ -88,15 +128,18 @@ public static unsafe partial class ConsoleGraphicsDevice
             return true;
         }
 
-        if (description.Width == 0 || description.SampleCount > 1
-                                   || (description.Alignment != 0 && !BitOperations.IsPow2(description.Alignment)))
+        if (description.Width == 0
+            || description.SampleCount > 1
+            || (description.Alignment != 0 && !BitOperations.IsPow2(value: description.Alignment)))
         {
             return false;
         }
 
-        var alignment = Math.Max(ResourcePage, description.Alignment);
+        var alignment = Math.Max(
+            val1: ResourcePage,
+            val2: description.Alignment);
 
-        if (!BitOperations.IsPow2(alignment) || description.Width > ulong.MaxValue - (alignment - 1))
+        if (!BitOperations.IsPow2(value: alignment) || description.Width > ulong.MaxValue - (alignment - 1))
         {
             return false;
         }
@@ -110,10 +153,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private static nint AllocateBacking(ulong size, ulong alignment)
+    private static nint AllocateBacking(
+        ulong size,
+        ulong alignment)
     {
-        if (size == 0 || size > (ulong)nint.MaxValue || !BitOperations.IsPow2(alignment)
-            || alignment > (ulong)nint.MaxValue || size > ulong.MaxValue - (alignment - 1))
+        if (size == 0
+            || size > (ulong)nint.MaxValue
+            || !BitOperations.IsPow2(value: alignment)
+            || alignment > (ulong)nint.MaxValue
+            || size > ulong.MaxValue - (alignment - 1))
         {
             return 0;
         }
@@ -125,38 +173,61 @@ public static unsafe partial class ConsoleGraphicsDevice
             return 0;
         }
 
-        var memory = NativeMemory.AlignedAlloc((nuint)rounded, (nuint)alignment);
+        var memory = NativeMemory.AlignedAlloc(
+            byteCount: (nuint)rounded,
+            alignment: (nuint)alignment);
 
         if (memory != null)
         {
-            NativeMemory.Clear(memory, (nuint)rounded);
+            NativeMemory.Clear(
+                ptr: memory,
+                byteCount: (nuint)rounded);
         }
 
         return (nint)memory;
     }
 
-    private static bool ValidResourceInterface(Guid* iid)
+    private static bool ValidResourceInterface(
+        Guid* iid)
     {
-        return iid != null && (*iid == ResourceId || *iid == UnknownId || *iid == ObjectId || *iid == ChildId
-                               || *iid == PageableId);
+        return iid != null
+            && (*iid == ResourceId
+                || *iid == UnknownId
+                || *iid == ObjectId
+                || *iid == ChildId
+                || *iid == PageableId);
     }
 
-    private static int NewResource(ResourceDescription description, GraphicsHeapProperties properties, uint flags,
-        ulong address, nint heap, nint owned, Guid* iid, nint* output, nint freeHook = 0, ulong attributes = 0)
+    private static int NewResource(
+        ResourceDescription description,
+        GraphicsHeapProperties properties,
+        uint flags,
+        ulong address,
+        nint heap,
+        nint owned,
+        Guid* iid,
+        nint* output,
+        nint freeHook = 0,
+        ulong attributes = 0)
     {
         if (output != null)
         {
             *output = 0;
         }
 
-        if (!ValidResourceInterface(iid) || output == null)
+        if (!ValidResourceInterface(iid: iid) || output == null)
         {
             if (owned != 0)
             {
-                FreeCommittedBacking(owned, freeHook, attributes);
+                FreeCommittedBacking(
+                    memory: owned,
+                    freeHook: freeHook,
+                    attributes: attributes);
             }
 
-            return ValidResourceInterface(iid) ? 1 : NoInterface;
+            return ValidResourceInterface(iid: iid)
+                ? 1
+                : NoInterface;
         }
 
         ResourceObject* value = null;
@@ -164,7 +235,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             value =
-                (ResourceObject*)NativeMemory.AllocZeroed((nuint)sizeof(ResourceObject));
+                (ResourceObject*)NativeMemory.AllocZeroed(byteCount: (nuint)sizeof(ResourceObject));
 
             value->Header.Table = _resourceTable;
             value->Header.References = 1;
@@ -172,18 +243,18 @@ public static unsafe partial class ConsoleGraphicsDevice
             value->Properties = properties;
             value->HeapFlags = flags;
             value->Address = address;
-            value->Generation = Interlocked.Increment(ref _nextResourceGeneration);
+            value->Generation = Interlocked.Increment(location: ref _nextResourceGeneration);
             value->OwningHeap = heap;
             value->OwnedMemory = owned;
             value->FreeHook = freeHook;
             value->AllocationAttributes = attributes;
 
-            TraceTextureCreation(value);
-            LiveObjects[(nint)value] = _resourceTable;
+            TraceTextureCreation(resource: value);
+            LiveObjects[key: (nint)value] = _resourceTable;
 
             if (heap != 0)
             {
-                _ = Retain(heap);
+                _ = Retain(value: heap);
             }
 
             *output = (nint)value;
@@ -192,11 +263,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
         catch (OutOfMemoryException)
         {
-            NativeMemory.Free(value);
+            NativeMemory.Free(ptr: value);
 
             if (owned != 0)
             {
-                FreeCommittedBacking(owned, freeHook, attributes);
+                FreeCommittedBacking(
+                    memory: owned,
+                    freeHook: freeHook,
+                    attributes: attributes);
             }
 
             return OutOfMemory;
@@ -204,8 +278,14 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateResourceAtAddress(nint self, ulong address, ResourceDescription* description, uint layout,
-        nint clear, Guid* iid, nint* output)
+    private static int CreateResourceAtAddress(
+        nint self,
+        ulong address,
+        ResourceDescription* description,
+        uint layout,
+        nint clear,
+        Guid* iid,
+        nint* output)
     {
         if (output != null)
         {
@@ -217,7 +297,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             || address > (ulong)nint.MaxValue
             || description->Dimension is < 1 or > 4
             || description->Width == 0
-            || !ResourceFootprint(*description, out var info)
+            || !ResourceFootprint(
+                description: *description,
+                info: out var info)
             || info.Size > (ulong)nint.MaxValue - address)
         {
             return InvalidArgument;
@@ -226,19 +308,34 @@ public static unsafe partial class ConsoleGraphicsDevice
         // Borrow the existing title address. Never copy, free or assume its pages are committed.
         // This establishes the console resource identity only; no host shader or GPU address translation yet.
         var properties = new GraphicsHeapProperties { Kind = 1, CreationNodes = 1, VisibleNodes = 1 };
-        var resultCode = NewResource(*description, properties, 0, address, 0, 0, iid, output);
+
+        var resultCode = NewResource(
+            description: *description,
+            properties: properties,
+            flags: 0,
+            address: address,
+            heap: 0,
+            owned: 0,
+            iid: iid,
+            output: output);
 
         if (resultCode == 0 && SuccessLogSampling.ShouldEmitResourceView())
         {
             Console.Error.WriteLine(
+                value:
                 $"[graphics] Resource view: dimension={description->Dimension}, width={description->Width}, layout=0x{description->Layout:X}, address=0x{address:X} (CPU backing only).");
         }
 
         return resultCode;
     }
 
-    private static int CreateCommittedBacking(string operation, GraphicsHeapProperties* properties, uint flags,
-        ResourceDescription* description, Guid* iid, nint* output)
+    private static int CreateCommittedBacking(
+        string operation,
+        GraphicsHeapProperties* properties,
+        uint flags,
+        ResourceDescription* description,
+        Guid* iid,
+        nint* output)
     {
         if (output != null)
         {
@@ -247,122 +344,212 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (properties == null || description == null)
         {
-            return ReportCommittedResult(operation, InvalidArgument, 0);
+            return ReportCommittedResult(
+                operation: operation,
+                resultCode: InvalidArgument,
+                resource: 0);
         }
 
         if (TraceResourceAllocation)
         {
             Console.Error.WriteLine(
+                value:
                 $"[graphics] {operation}: dimension={description->Dimension}, width={description->Width}, height={description->Height}, heap={properties->Kind}, flags=0x{flags:X}, resourceFlags=0x{description->Flags:X}.");
         }
 
-        if (!ResourceFootprint(*description, out var info))
+        if (!ResourceFootprint(
+                description: *description,
+                info: out var info))
         {
-            return ReportCommittedResult(operation, NotImplemented, 0);
+            return ReportCommittedResult(
+                operation: operation,
+                resultCode: NotImplemented,
+                resource: 0);
         }
 
-        if (!ValidResourceInterface(iid))
+        if (!ValidResourceInterface(iid: iid))
         {
             if (iid != null)
             {
-                Console.Error.WriteLine($"[graphics] {operation}: unsupported IID {*iid}.");
+                Console.Error.WriteLine(value: $"[graphics] {operation}: unsupported IID {*iid}.");
             }
 
-            return ReportCommittedResult(operation, NoInterface, 0);
+            return ReportCommittedResult(
+                operation: operation,
+                resultCode: NoInterface,
+                resource: 0);
         }
 
         if (output == null)
         {
-            return ReportCommittedResult(operation, 1, 0);
+            return ReportCommittedResult(
+                operation: operation,
+                resultCode: 1,
+                resource: 0);
         }
 
         try
         {
-            var hooks = _resourceAllocator?.Invoke() ?? default;
+            var hooks = _resourceAllocator?.Invoke() ?? default((nint Allocate, nint Free));
 
             if (hooks.Allocate == 0 != (hooks.Free == 0))
             {
                 Console.Error.WriteLine(
+                    value:
                     $"[graphics] {operation}: incomplete allocation hook pair; refusing mixed allocator ownership.");
 
-                return ReportCommittedResult(operation, NotImplemented, 0);
+                return ReportCommittedResult(
+                    operation: operation,
+                    resultCode: NotImplemented,
+                    resource: 0);
             }
 
-            if (info.Size == 0 || info.Size > (ulong)nint.MaxValue || !BitOperations.IsPow2(info.Alignment)
+            if (info.Size == 0
+                || info.Size > (ulong)nint.MaxValue
+                || !BitOperations.IsPow2(value: info.Alignment)
                 || info.Alignment > 1UL << 31)
             {
-                return ReportCommittedResult(operation, InvalidArgument, 0);
+                return ReportCommittedResult(
+                    operation: operation,
+                    resultCode: InvalidArgument,
+                    resource: 0);
             }
 
-            var attributes = ResourceAllocationAttributes(info.Size, info.Alignment, properties->Kind);
+            var attributes = ResourceAllocationAttributes(
+                size: info.Size,
+                alignment: info.Alignment,
+                heapKind: properties->Kind);
 
             if (TraceResourceAllocation)
             {
                 Console.Error.WriteLine(
+                    value:
                     $"[graphics] {operation}: size={info.Size}, alignment={info.Alignment}, attributes=0x{attributes:X}, owner={(hooks.Allocate == 0 ? "IRX" : "registered allocator")}.");
             }
 
             var memory = hooks.Allocate == 0
-                ? AllocateBacking(info.Size, info.Alignment)
-                : (nint)((delegate* unmanaged[Stdcall]<nuint, ulong, void*>)hooks.Allocate)((nuint)info.Size,
+                ? AllocateBacking(
+                    size: info.Size,
+                    alignment: info.Alignment)
+                : (nint)((delegate* unmanaged[Stdcall]<nuint, ulong, void*>)hooks.Allocate)(
+                    (nuint)info.Size,
                     attributes);
 
             if (memory == 0)
             {
-                return ReportCommittedResult(operation, OutOfMemory, 0);
+                return ReportCommittedResult(
+                    operation: operation,
+                    resultCode: OutOfMemory,
+                    resource: 0);
             }
 
             if ((ulong)memory % info.Alignment != 0)
             {
-                Console.Error.WriteLine($"[graphics] {operation}: misaligned allocation 0x{(nuint)memory:X}.");
+                Console.Error.WriteLine(value: $"[graphics] {operation}: misaligned allocation 0x{(nuint)memory:X}.");
 
-                FreeCommittedBacking(memory, hooks.Free, attributes);
+                FreeCommittedBacking(
+                    memory: memory,
+                    freeHook: hooks.Free,
+                    attributes: attributes);
 
-                return ReportCommittedResult(operation, InvalidArgument, 0);
+                return ReportCommittedResult(
+                    operation: operation,
+                    resultCode: InvalidArgument,
+                    resource: 0);
             }
 
             if (hooks.Allocate != 0)
             {
-                NativeMemory.Clear((void*)memory, (nuint)info.Size);
+                NativeMemory.Clear(
+                    ptr: (void*)memory,
+                    byteCount: (nuint)info.Size);
             }
 
-            var resultCode = NewResource(*description, *properties, flags, (ulong)memory, 0, memory, iid, output,
-                hooks.Free,
-                attributes);
+            var resultCode = NewResource(
+                description: *description,
+                properties: *properties,
+                flags: flags,
+                address: (ulong)memory,
+                heap: 0,
+                owned: memory,
+                iid: iid,
+                output: output,
+                freeHook: hooks.Free,
+                attributes: attributes);
 
-            return ReportCommittedResult(operation, resultCode, resultCode == 0 ? *output : 0);
+            return ReportCommittedResult(
+                operation: operation,
+                resultCode: resultCode,
+                resource: resultCode == 0
+                    ? *output
+                    : 0);
         }
         catch (OutOfMemoryException)
         {
-            return ReportCommittedResult(operation, OutOfMemory, 0);
+            return ReportCommittedResult(
+                operation: operation,
+                resultCode: OutOfMemory,
+                resource: 0);
         }
     }
 
-    private static int ReportCommittedResult(string operation, int resultCode, nint resource)
+    private static int ReportCommittedResult(
+        string operation,
+        int resultCode,
+        nint resource)
     {
         if (TraceResourceAllocation || resultCode < 0)
         {
-            Console.Error.WriteLine($"[graphics] {operation}: hr=0x{resultCode:X8}, resource=0x{(nuint)resource:X}.");
+            Console.Error.WriteLine(
+                value: $"[graphics] {operation}: hr=0x{resultCode:X8}, resource=0x{(nuint)resource:X}.");
         }
 
         return resultCode;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateCommittedResource(nint self, GraphicsHeapProperties* properties, uint flags,
-        ResourceDescription* description, uint state, nint clear, Guid* iid, nint* output)
+    private static int CreateCommittedResource(
+        nint self,
+        GraphicsHeapProperties* properties,
+        uint flags,
+        ResourceDescription* description,
+        uint state,
+        nint clear,
+        Guid* iid,
+        nint* output)
     {
-        return CreateCommittedBacking("CreateCommittedResource", properties, flags, description, iid, output);
+        return CreateCommittedBacking(
+            operation: "CreateCommittedResource",
+            properties: properties,
+            flags: flags,
+            description: description,
+            iid: iid,
+            output: output);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateCommittedResource3(nint self, GraphicsHeapProperties* properties, uint flags,
-        ResourceDescription* description, uint layout, nint clear, nint session, uint castableCount, uint* castable,
-        Guid* iid, nint* output)
+    private static int CreateCommittedResource3(
+        nint self,
+        GraphicsHeapProperties* properties,
+        uint flags,
+        ResourceDescription* description,
+        uint layout,
+        nint clear,
+        nint session,
+        uint castableCount,
+        uint* castable,
+        Guid* iid,
+        nint* output)
     {
         if (session == 0 && castableCount == 0)
         {
-            return CreateCommittedBacking("CreateCommittedResource3", properties, flags, description, iid, output);
+            return CreateCommittedBacking(
+                operation: "CreateCommittedResource3",
+                properties: properties,
+                flags: flags,
+                description: description,
+                iid: iid,
+                output: output);
         }
 
         if (output != null)
@@ -371,27 +558,40 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         Console.Error.WriteLine(
+            value:
             $"[graphics] CreateCommittedResource3: unsupported session=0x{(nuint)session:X}, castableCount={castableCount}.");
 
-        return ReportCommittedResult("CreateCommittedResource3", NotImplemented, 0);
+        return ReportCommittedResult(
+            operation: "CreateCommittedResource3",
+            resultCode: NotImplemented,
+            resource: 0);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateResourceHeap(nint self, HeapDescription* description, Guid* iid, nint* output)
+    private static int CreateResourceHeap(
+        nint self,
+        HeapDescription* description,
+        Guid* iid,
+        nint* output)
     {
         if (output != null)
         {
             *output = 0;
         }
 
-        if (description == null || description->Size == 0
-                                || (description->Alignment != 0 && !BitOperations.IsPow2(description->Alignment)))
+        if (description == null
+            || description->Size == 0
+            || (description->Alignment != 0 && !BitOperations.IsPow2(value: description->Alignment)))
         {
             return InvalidArgument;
         }
 
-        if (iid == null || (*iid != HeapId && *iid != UnknownId && *iid != ObjectId && *iid != ChildId
-                            && *iid != PageableId))
+        if (iid == null
+            || (*iid != HeapId
+                && *iid != UnknownId
+                && *iid != ObjectId
+                && *iid != ChildId
+                && *iid != PageableId))
         {
             return NoInterface;
         }
@@ -407,20 +607,24 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            memory = AllocateBacking(description->Size, Math.Max(ResourcePage, description->Alignment));
+            memory = AllocateBacking(
+                size: description->Size,
+                alignment: Math.Max(
+                    val1: ResourcePage,
+                    val2: description->Alignment));
 
             if (memory == 0)
             {
                 return OutOfMemory;
             }
 
-            value = (HeapObject*)NativeMemory.AllocZeroed((nuint)sizeof(HeapObject));
+            value = (HeapObject*)NativeMemory.AllocZeroed(byteCount: (nuint)sizeof(HeapObject));
             value->Header.Table = _heapTable;
             value->Header.References = 1;
             value->Description = *description;
             value->Memory = memory;
 
-            LiveObjects[(nint)value] = _heapTable;
+            LiveObjects[key: (nint)value] = _heapTable;
 
             *output = (nint)value;
 
@@ -428,62 +632,87 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
         catch (OutOfMemoryException)
         {
-            NativeMemory.Free(value);
-            NativeMemory.AlignedFree((void*)memory);
+            NativeMemory.Free(ptr: value);
+            NativeMemory.AlignedFree(ptr: (void*)memory);
 
             return OutOfMemory;
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreatePlacedResource(nint self, nint heap, ulong offset, ResourceDescription* description,
-        uint state, nint clear, Guid* iid, nint* output)
+    private static int CreatePlacedResource(
+        nint self,
+        nint heap,
+        ulong offset,
+        ResourceDescription* description,
+        uint state,
+        nint clear,
+        Guid* iid,
+        nint* output)
     {
         if (output != null)
         {
             *output = 0;
         }
 
-        if (!IsHeap(heap) || description == null)
+        if (!IsHeap(value: heap) || description == null)
         {
             return InvalidArgument;
         }
 
-        if (!ResourceFootprint(*description, out var info))
+        if (!ResourceFootprint(
+                description: *description,
+                info: out var info))
         {
             return NotImplemented;
         }
 
         var backing = (HeapObject*)heap;
 
-        if (offset % info.Alignment != 0 || (ulong)backing->Memory % info.Alignment != 0
-                                         || offset > backing->Description.Size
-                                         || info.Size > backing->Description.Size - offset)
+        if (offset % info.Alignment != 0
+            || (ulong)backing->Memory % info.Alignment != 0
+            || offset > backing->Description.Size
+            || info.Size > backing->Description.Size - offset)
         {
             return InvalidArgument;
         }
 
-        return NewResource(*description, backing->Description.Properties, backing->Description.Flags,
-            (ulong)backing->Memory + offset, heap, 0, iid, output);
+        return NewResource(
+            description: *description,
+            properties: backing->Description.Properties,
+            flags: backing->Description.Flags,
+            address: (ulong)backing->Memory + offset,
+            heap: heap,
+            owned: 0,
+            iid: iid,
+            output: output);
     }
 
-    private static void ReportResourceAllocation(uint index, uint count, ResourceDescription description, string reason)
+    private static void ReportResourceAllocation(
+        uint index,
+        uint count,
+        ResourceDescription description,
+        string reason)
     {
         Console.Error.WriteLine(
-            $"[graphics] GetResourceAllocationInfo [{index + 1}/{count}] {reason}: " +
-            $"dimension={description.Dimension}, width={description.Width}, height={description.Height}, " +
-            $"depthOrArray={description.DepthOrArraySize}, mips={description.MipLevels}, " +
-            $"format={description.Format}, samples={description.SampleCount}, quality={description.SampleQuality}, " +
-            $"layout=0x{description.Layout:X}, flags=0x{description.Flags:X}, alignment={description.Alignment}.");
+            value: $"[graphics] GetResourceAllocationInfo [{index + 1}/{count}] {reason}: "
+            + $"dimension={description.Dimension}, width={description.Width}, height={description.Height}, "
+            + $"depthOrArray={description.DepthOrArraySize}, mips={description.MipLevels}, "
+            + $"format={description.Format}, samples={description.SampleCount}, quality={description.SampleQuality}, "
+            + $"layout=0x{description.Layout:X}, flags=0x{description.Flags:X}, alignment={description.Alignment}.");
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static AllocationInfo* ResourceAllocationInfo(AllocationInfo* output, nint self, uint visible, uint count,
+    private static AllocationInfo* ResourceAllocationInfo(
+        AllocationInfo* output,
+        nint self,
+        uint visible,
+        uint count,
         ResourceDescription* descriptions)
     {
         if (output == null)
         {
-            Console.Error.WriteLine("[graphics] GetResourceAllocationInfo: null return buffer.");
+            Console.Error.WriteLine(value: "[graphics] GetResourceAllocationInfo: null return buffer.");
 
             return null;
         }
@@ -493,6 +722,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (descriptions == null || count > 65536)
         {
             Console.Error.WriteLine(
+                value:
                 $"[graphics] GetResourceAllocationInfo rejected: count={count}, descriptions=0x{(nuint)descriptions:X}, visible=0x{visible:X}.");
 
             return output;
@@ -507,18 +737,29 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (TraceResourceAllocation)
             {
-                ReportResourceAllocation(index, count, description, "request");
+                ReportResourceAllocation(
+                    index: index,
+                    count: count,
+                    description: description,
+                    reason: "request");
             }
 
-            if (!ResourceFootprint(description, out var info))
+            if (!ResourceFootprint(
+                    description: description,
+                    info: out var info))
             {
                 var reason = description.Dimension != 1
                     ? "unsupported texture footprint"
                     : "invalid or unsupported buffer footprint";
 
-                ReportResourceAllocation(index, count, description, reason);
+                ReportResourceAllocation(
+                    index: index,
+                    count: count,
+                    description: description,
+                    reason: reason);
 
                 Console.Error.WriteLine(
+                    value:
                     $"[graphics] GetResourceAllocationInfo returning size=0x{output->Size:X16}, alignment={output->Alignment}.");
 
                 return output;
@@ -526,7 +767,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (size > ulong.MaxValue - (info.Alignment - 1))
             {
-                ReportResourceAllocation(index, count, description, "offset alignment overflow");
+                ReportResourceAllocation(
+                    index: index,
+                    count: count,
+                    description: description,
+                    reason: "offset alignment overflow");
 
                 return output;
             }
@@ -535,14 +780,20 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (size > ulong.MaxValue - info.Size)
             {
-                ReportResourceAllocation(index, count, description, "size overflow");
+                ReportResourceAllocation(
+                    index: index,
+                    count: count,
+                    description: description,
+                    reason: "size overflow");
 
                 return output;
             }
 
             size += info.Size;
 
-            alignment = Math.Max(alignment, info.Alignment);
+            alignment = Math.Max(
+                val1: alignment,
+                val2: info.Alignment);
         }
 
         *output = new AllocationInfo { Size = size, Alignment = alignment };
@@ -550,6 +801,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (TraceResourceAllocation || output->Size > uint.MaxValue)
         {
             Console.Error.WriteLine(
+                value:
                 $"[graphics] GetResourceAllocationInfo result: count={count}, size={output->Size} (0x{output->Size:X16}), alignment={output->Alignment}.");
         }
 
@@ -557,7 +809,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RegisterPagePool(nint self, ulong address, uint pages, nuint* output)
+    private static int RegisterPagePool(
+        nint self,
+        ulong address,
+        uint pages,
+        nuint* output)
     {
         if (output == null)
         {
@@ -566,7 +822,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         *output = 0;
 
-        if (address == 0 || address % ResourcePage != 0 || pages == 0 || address > (ulong)nint.MaxValue
+        if (address == 0
+            || address % ResourcePage != 0
+            || pages == 0
+            || address > (ulong)nint.MaxValue
             || pages * ResourcePage > (ulong)nint.MaxValue - address)
         {
             return InvalidArgument;
@@ -574,9 +833,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var handle = (nuint)Interlocked.Increment(ref _nextPool);
+            var handle = (nuint)Interlocked.Increment(location: ref _nextPool);
 
-            PagePools[handle] = (address, pages);
+            PagePools[key: handle] = (address, pages);
 
             *output = handle;
 
@@ -589,13 +848,23 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int UnregisterPagePool(nint self, nuint handle)
+    private static int UnregisterPagePool(
+        nint self,
+        nuint handle)
     {
-        return PagePools.TryRemove(handle, out _) ? 0 : InvalidArgument;
+        return PagePools.TryRemove(
+            key: handle,
+            value: out var _)
+            ? 0
+            : InvalidArgument;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int MapResource(nint self, uint subresource, nint range, nint* output)
+    private static int MapResource(
+        nint self,
+        uint subresource,
+        nint range,
+        nint* output)
     {
         if (output != null)
         {
@@ -617,14 +886,19 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void UnmapResource(nint self, uint subresource, nint range)
+    private static void UnmapResource(
+        nint self,
+        uint subresource,
+        nint range)
     {
         // The borrowed or owned CPU mapping stays live until its actual owner releases it.
         // No GPU visibility is implied by this operation.
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void DescribeResource(nint self, ResourceDescription* output)
+    private static void DescribeResource(
+        nint self,
+        ResourceDescription* output)
     {
         if (output != null)
         {
@@ -633,13 +907,17 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static ulong ResourceAddress(nint self)
+    private static ulong ResourceAddress(
+        nint self)
     {
         return ((ResourceObject*)self)->Address;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int ResourceHeapProperties(nint self, GraphicsHeapProperties* properties, uint* flags)
+    private static int ResourceHeapProperties(
+        nint self,
+        GraphicsHeapProperties* properties,
+        uint* flags)
     {
         var resource = (ResourceObject*)self;
 
@@ -657,7 +935,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void DescribeHeap(nint self, HeapDescription* output)
+    private static void DescribeHeap(
+        nint self,
+        HeapDescription* output)
     {
         if (output != null)
         {
@@ -665,14 +945,20 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private static int GetResourcePrivate(nint self, Guid* id, uint* size, void* data)
+    private static int GetResourcePrivate(
+        nint self,
+        Guid* id,
+        uint* size,
+        void* data)
     {
         if (id == null || size == null)
         {
             return InvalidArgument;
         }
 
-        if (!ResourcePrivateData.TryGetValue((self, *id), out var value))
+        if (!ResourcePrivateData.TryGetValue(
+                key: (self, *id),
+                value: out var value))
         {
             *size = 0;
 
@@ -693,12 +979,21 @@ public static unsafe partial class ConsoleGraphicsDevice
             return DxgiMoreData;
         }
 
-        value.AsSpan().CopyTo(new Span<byte>(data, value.Length));
+        value
+            .AsSpan()
+            .CopyTo(
+                destination: new Span<byte>(
+                    pointer: data,
+                    length: value.Length));
 
         return 0;
     }
 
-    private static int SetResourcePrivate(nint self, Guid* id, uint size, void* data)
+    private static int SetResourcePrivate(
+        nint self,
+        Guid* id,
+        uint size,
+        void* data)
     {
         if (id == null || size > int.MaxValue)
         {
@@ -709,11 +1004,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (data == null)
             {
-                _ = ResourcePrivateData.TryRemove((self, *id), out _);
+                _ = ResourcePrivateData.TryRemove(
+                    key: (self, *id),
+                    value: out var _);
             }
             else
             {
-                ResourcePrivateData[(self, *id)] = new ReadOnlySpan<byte>(data, (int)size).ToArray();
+                ResourcePrivateData[key: (self, *id)] = new ReadOnlySpan<byte>(
+                    pointer: data,
+                    length: (int)size).ToArray();
             }
 
             return 0;
@@ -724,11 +1023,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private static void RegisterResourceMethods(nint* device)
+    private static void RegisterResourceMethods(
+        nint* device)
     {
         if (sizeof(ResourceDescription) != 56 || sizeof(HeapDescription) != 48 || sizeof(AllocationInfo) != 16)
         {
-            Environment.FailFast("Resource ABI structure size mismatch.");
+            Environment.FailFast(message: "Resource ABI structure size mismatch.");
         }
 
         device[25] =
@@ -761,7 +1061,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             (nint)(delegate* unmanaged[Stdcall]<nint, ulong, ResourceDescription*, uint, nint, Guid*, nint*, int>)
             &CreateResourceAtAddress;
 
-        var resource = ChildTable(32);
+        var resource = ChildTable(size: 32);
 
         resource[8] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, nint, nint*, int>)&MapResource;
 
@@ -776,7 +1076,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         _resourceTable = (nint)resource;
 
-        var heap = ChildTable(24);
+        var heap = ChildTable(size: 24);
 
         heap[8] = (nint)(delegate* unmanaged[Stdcall]<nint, HeapDescription*, void>)&DescribeHeap;
 

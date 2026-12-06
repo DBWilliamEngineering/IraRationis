@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file VertexFetchExecutionProbe.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Drawing\VertexFetchExecutionProbe.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
@@ -19,34 +25,58 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const uint VertexFetchProbeWidth = 16;
+
     private const uint VertexFetchProbeHeight = 16;
+
     private const uint VertexFetchProbePitch = 256;
+
     private const int VertexFetchProbeSourceBytes = 144;
+
     private const float VertexFetchProbeAlpha = 0.625f;
+
     // Opt-in proof of the translated pipeline on an independent host queue.
     // Never binds guest allocations, alters guest targets, or replaces the guest draw.
     private static readonly bool VerifyTranslatedDraw =
-        Environment.GetEnvironmentVariable("IRX_VERIFY_TRANSLATED_DRAW") == "1";
+        Environment.GetEnvironmentVariable(variable: "IRX_VERIFY_TRANSLATED_DRAW") == "1";
 
     internal static void VerifyDepthlessVertexFetchGpu()
     {
         var pair = Rdna2VertexFetchCompiler.VerifySyntheticRecognition();
         var report = Console.Out;
-        var vertex = CompileHostShader(pair.VertexSource, "vs_5_1", report);
-        var pixel = CompileHostShader(pair.PixelSource, "ps_5_1", report);
-        var rootBlob = SerializeHostRoot(pair, report);
+
+        var vertex = CompileHostShader(
+            source: pair.VertexSource,
+            profile: "vs_5_1",
+            report: report);
+
+        var pixel = CompileHostShader(
+            source: pair.PixelSource,
+            profile: "ps_5_1",
+            report: report);
+
+        var rootBlob = SerializeHostRoot(
+            pair: pair,
+            report: report);
 
         if (vertex == null || pixel == null || rootBlob == null)
         {
-            throw new InvalidOperationException("Authored A8 vertex-fetch shaders or root could not be created.");
+            throw new InvalidOperationException(
+                message: "Authored A8 vertex-fetch shaders or root could not be created.");
         }
 
         var guest = CreateAlphaVertexFetchProbeState();
 
-        if (!TryPrepareVertexFetchHostState(guest, false, out var hostState, out var colorFormat) ||
-            colorFormat != HostTextureViewFormats.A8Unorm || ReferenceEquals(guest, hostState))
+        if (!TryPrepareVertexFetchHostState(
+                guest: guest,
+                depthBound: false,
+                host: out var hostState,
+                colorFormat: out var colorFormat)
+            || colorFormat != HostTextureViewFormats.A8Unorm
+            || ReferenceEquals(
+                objA: guest,
+                objB: hostState))
         {
-            throw new InvalidOperationException("Authored A8 target and no-DSV state failed normalization.");
+            throw new InvalidOperationException(message: "Authored A8 target and no-DSV state failed normalization.");
         }
 
         void* root = null;
@@ -58,28 +88,51 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             fixed (byte* bytes = rootBlob)
             {
-                CheckHostResult(CreateWorkbenchRootSignature(0, bytes, (nuint)rootBlob.Length, &iid, &root),
-                    "authored A8 vertex-fetch root");
+                CheckHostResult(
+                    resultCode: CreateWorkbenchRootSignature(
+                        nodes: 0,
+                        data: bytes,
+                        size: (nuint)rootBlob.Length,
+                        iid: &iid,
+                        root: &root),
+                    operation: "authored A8 vertex-fetch root");
             }
 
-            RequireHostObject((nint)root, "authored A8 vertex-fetch root");
+            RequireHostObject(
+                value: (nint)root,
+                name: "authored A8 vertex-fetch root");
 
-            pipeline = CreatePipelineCandidate(root, vertex, pixel, hostState, report,
-                allowDepthless: true, colorFormat: colorFormat);
-            RequireHostObject(pipeline, "authored A8 vertex-fetch pipeline");
+            pipeline = CreatePipelineCandidate(
+                root: root,
+                vertexShader: vertex,
+                pixelShader: pixel,
+                pipeline: hostState,
+                report: report,
+                allowDepthless: true,
+                colorFormat: colorFormat);
 
-            ExecuteTranslatedDraw(pair, (nint)root, pipeline, colorFormat, false, report);
+            RequireHostObject(
+                value: pipeline,
+                name: "authored A8 vertex-fetch pipeline");
+
+            ExecuteTranslatedDraw(
+                pair: pair,
+                root: (nint)root,
+                pipeline: pipeline,
+                colorFormat: colorFormat,
+                depthBound: false,
+                report: report);
         }
         finally
         {
             if (pipeline != 0)
             {
-                _ = HostRelease(pipeline);
+                _ = HostRelease(value: pipeline);
             }
 
             if (root != null)
             {
-                _ = HostRelease((nint)root);
+                _ = HostRelease(value: (nint)root);
             }
         }
     }
@@ -121,57 +174,104 @@ public static unsafe partial class ConsoleGraphicsDevice
             DepthFunc = D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_LESS
         };
 
-        return new GraphicsPipelineMetadata(0, [],
-        [
-            CreateVertexFetchProbeRecord(8, blend),
-            CreateVertexFetchProbeRecord(9, uint.MaxValue),
-            CreateVertexFetchProbeRecord(10, rasterizer),
-            CreateVertexFetchProbeRecord(14, D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE),
-            CreateVertexFetchProbeRecord(15, targets),
-            CreateVertexFetchProbeRecord(16, DXGI_FORMAT.DXGI_FORMAT_UNKNOWN),
-            CreateVertexFetchProbeRecord(17, new DXGI_SAMPLE_DESC { Count = 1 }),
-            CreateVertexFetchProbeRecord(21, depth)
-        ], true, true);
+        return new GraphicsPipelineMetadata(
+            Root: 0,
+            Shaders: [],
+            State:
+            [
+                CreateVertexFetchProbeRecord(
+                    kind: 8,
+                    payload: blend),
+                CreateVertexFetchProbeRecord(
+                    kind: 9,
+                    payload: uint.MaxValue),
+                CreateVertexFetchProbeRecord(
+                    kind: 10,
+                    payload: rasterizer),
+                CreateVertexFetchProbeRecord(
+                    kind: 14,
+                    payload: D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE),
+                CreateVertexFetchProbeRecord(
+                    kind: 15,
+                    payload: targets),
+                CreateVertexFetchProbeRecord(
+                    kind: 16,
+                    payload: DXGI_FORMAT.DXGI_FORMAT_UNKNOWN),
+                CreateVertexFetchProbeRecord(
+                    kind: 17,
+                    payload: new DXGI_SAMPLE_DESC { Count = 1 }),
+                CreateVertexFetchProbeRecord(
+                    kind: 21,
+                    payload: depth)
+            ],
+            IsStream: true,
+            CompleteStream: true);
     }
 
-    private static PipelineStateRecord CreateVertexFetchProbeRecord<T>(uint kind, T payload) where T : unmanaged
+    private static PipelineStateRecord CreateVertexFetchProbeRecord<T>(
+        uint kind,
+        T payload) where T : unmanaged
     {
         var bytes = new byte[(sizeof(uint) + sizeof(T) + 7) & ~7];
 
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes, kind);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: bytes,
+            value: kind);
 
-        MemoryMarshal.Write(bytes.AsSpan(sizeof(uint)), in payload);
+        MemoryMarshal.Write(
+            destination: bytes.AsSpan(start: sizeof(uint)),
+            value: in payload);
 
         return
-            new PipelineStateRecord(kind, bytes);
+            new PipelineStateRecord(
+                Kind: kind,
+                Bytes: bytes);
     }
 
-    private static void VerifyVertexFetchTranslatedDraw(VertexFetchShaderPair pair, nint root, nint pipeline,
-        uint colorFormat, bool depthBound, TextWriter report)
+    private static void VerifyVertexFetchTranslatedDraw(
+        VertexFetchShaderPair pair,
+        nint root,
+        nint pipeline,
+        uint colorFormat,
+        bool depthBound,
+        TextWriter report)
     {
         if (!VerifyTranslatedDraw)
         {
             return;
         }
 
-        if (pair.Position != new VertexFetchField(0, 3)
-            || pair.Attribute != new VertexFetchField(12, 4))
+        if (pair.Position
+            != new VertexFetchField(
+                HeaderOffset: 0,
+                Components: 3)
+            || pair.Attribute
+            != new VertexFetchField(
+                HeaderOffset: 12,
+                Components: 4))
         {
             report.WriteLine(
-                "[graphics] IRX-GFX-DRAW-R11: synthetic fixture does not match the translated fetch layout.");
+                value: "[graphics] IRX-GFX-DRAW-R11: synthetic fixture does not match the translated fetch layout.");
 
             return;
         }
 
-        report.WriteLine("[graphics] IRX-GFX-DRAW-R11: starting isolated translated GPU draw (synthetic inputs).");
+        report.WriteLine(
+            value: "[graphics] IRX-GFX-DRAW-R11: starting isolated translated GPU draw (synthetic inputs).");
 
         report.Flush();
 
-        Console.Error.WriteLine("[graphics] IRX-GFX-DRAW-R11: starting isolated translated GPU draw.");
+        Console.Error.WriteLine(value: "[graphics] IRX-GFX-DRAW-R11: starting isolated translated GPU draw.");
 
         try
         {
-            ExecuteTranslatedDraw(pair, root, pipeline, colorFormat, depthBound, report);
+            ExecuteTranslatedDraw(
+                pair: pair,
+                root: root,
+                pipeline: pipeline,
+                colorFormat: colorFormat,
+                depthBound: depthBound,
+                report: report);
         }
         catch (Exception exception) when (exception
                                               is InvalidOperationException
@@ -179,12 +279,18 @@ public static unsafe partial class ConsoleGraphicsDevice
                                               or OverflowException
                                               or OutOfMemoryException)
         {
-            report.WriteLine($"[graphics] IRX-GFX-DRAW-R11: FAILED: {exception.GetType().Name}: {exception.Message}");
+            report.WriteLine(
+                value: $"[graphics] IRX-GFX-DRAW-R11: FAILED: {exception.GetType().Name}: {exception.Message}");
         }
     }
 
-    private static void ExecuteTranslatedDraw(VertexFetchShaderPair pair, nint root, nint pipeline,
-        uint colorFormat, bool depthBound, TextWriter report)
+    private static void ExecuteTranslatedDraw(
+        VertexFetchShaderPair pair,
+        nint root,
+        nint pipeline,
+        uint colorFormat,
+        bool depthBound,
+        TextWriter report)
     {
         nint queue = 0;
         nint allocator = 0;
@@ -204,28 +310,57 @@ public static unsafe partial class ConsoleGraphicsDevice
             var queueId = QueueId;
 
             CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, GraphicsQueueDescription*, Guid*, nint*, int>)Slot(device, 8))
-                (device, &queueDescription, &queueId, &queue), "R11 direct queue");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, GraphicsQueueDescription*, Guid*, nint*, int>)Slot(
+                    value: device,
+                    index: 8))(
+                    device,
+                    &queueDescription,
+                    &queueId,
+                    &queue),
+                operation: "R11 direct queue");
 
             var allocatorId = AllocatorId;
 
             CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)Slot(device, 9))
-                (device, 0, &allocatorId, &allocator), "R11 allocator");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)Slot(
+                    value: device,
+                    index: 9))(
+                    device,
+                    0,
+                    &allocatorId,
+                    &allocator),
+                operation: "R11 allocator");
 
             var listId = HostListId;
 
             CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint, nint, Guid*, nint*, int>)Slot(device, 12))
-                (device, 0, 0, allocator, pipeline, &listId, &list), "R11 command list");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint, nint, Guid*, nint*, int>)Slot(
+                    value: device,
+                    index: 12))(
+                    device,
+                    0,
+                    0,
+                    allocator,
+                    pipeline,
+                    &listId,
+                    &list),
+                operation: "R11 command list");
 
             CheckHostResult(
-                CreateHostResource(HostBufferDescription(VertexFetchProbeSourceBytes), 2, GenericRead, &upload),
-                "R11 vertex-pulling upload");
+                resultCode: CreateHostResource(
+                    description: HostBufferDescription(bytes: VertexFetchProbeSourceBytes),
+                    heapKind: 2,
+                    state: GenericRead,
+                    output: &upload),
+                operation: "R11 vertex-pulling upload");
 
-            CheckHostResult(CreateHostResource(HostBufferDescription(VertexFetchProbePitch * VertexFetchProbeHeight), 3,
-                CopyDestination,
-                &readback), "R11 readback");
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: HostBufferDescription(bytes: VertexFetchProbePitch * VertexFetchProbeHeight),
+                    heapKind: 3,
+                    state: CopyDestination,
+                    output: &readback),
+                operation: "R11 readback");
 
             var texture = new ResourceDescription
             {
@@ -239,50 +374,84 @@ public static unsafe partial class ConsoleGraphicsDevice
                 Flags = 1
             };
 
-            CheckHostResult(CreateHostResource(texture, 1, 0, &color), "R11 color target");
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: texture,
+                    heapKind: 1,
+                    state: 0,
+                    output: &color),
+                operation: "R11 color target");
 
             if (depthBound)
             {
                 texture.Format = 20;
                 texture.Flags = 2;
-                CheckHostResult(CreateHostResource(texture, 1, 0, &depth), "R11 depth target");
+
+                CheckHostResult(
+                    resultCode: CreateHostResource(
+                        description: texture,
+                        heapKind: 1,
+                        state: 0,
+                        output: &depth),
+                    operation: "R11 depth target");
             }
 
-            if (queue == 0 || allocator == 0 || list == 0 || upload == 0 || readback == 0 || color == 0 ||
-                (depthBound && depth == 0))
+            if (queue == 0
+                || allocator == 0
+                || list == 0
+                || upload == 0
+                || readback == 0
+                || color == 0
+                || (depthBound && depth == 0))
             {
-                throw new InvalidOperationException("R11 host creation returned a null object.");
+                throw new InvalidOperationException(message: "R11 host creation returned a null object.");
             }
 
             var alphaOnly = colorFormat == HostTextureViewFormats.A8Unorm;
-            WriteSyntheticVertexFetchSource(pair, upload, alphaOnly);
 
-            rtvHeap = CreateShaderViewHeap(device, 2);
+            WriteSyntheticVertexFetchSource(
+                pair: pair,
+                upload: upload,
+                alphaOnly: alphaOnly);
+
+            rtvHeap = CreateShaderViewHeap(
+                device: device,
+                kind: 2);
 
             var rtv = ((ID3D12DescriptorHeap*)rtvHeap)->GetCPUDescriptorHandleForHeapStart();
 
             if (rtv.ptr == 0)
             {
-                throw new InvalidOperationException("R11 host view heap returned an invalid handle.");
+                throw new InvalidOperationException(message: "R11 host view heap returned an invalid handle.");
             }
 
             var host = (ID3D12Device*)device;
 
-            host->CreateRenderTargetView((ID3D12Resource*)color, null, rtv);
+            host->CreateRenderTargetView(
+                pResource: (ID3D12Resource*)color,
+                pDesc: null,
+                DestDescriptor: rtv);
 
             var dsv = default(D3D12_CPU_DESCRIPTOR_HANDLE);
 
             if (depthBound)
             {
-                dsvHeap = CreateShaderViewHeap(device, 3);
+                dsvHeap = CreateShaderViewHeap(
+                    device: device,
+                    kind: 3);
+
                 dsv = ((ID3D12DescriptorHeap*)dsvHeap)->GetCPUDescriptorHandleForHeapStart();
 
                 if (dsv.ptr == 0)
                 {
-                    throw new InvalidOperationException("R11 host depth view heap returned an invalid handle.");
+                    throw new InvalidOperationException(
+                        message: "R11 host depth view heap returned an invalid handle.");
                 }
 
-                host->CreateDepthStencilView((ID3D12Resource*)depth, null, dsv);
+                host->CreateDepthStencilView(
+                    pResource: (ID3D12Resource*)depth,
+                    pDesc: null,
+                    DestDescriptor: dsv);
             }
 
             var commands = (ID3D12GraphicsCommandList*)list;
@@ -290,49 +459,99 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (gpuAddress == 0 || (gpuAddress & 3UL) != 0)
             {
-                throw new InvalidOperationException("R11 upload GPU virtual address is invalid.");
+                throw new InvalidOperationException(message: "R11 upload GPU virtual address is invalid.");
             }
 
-            TransitionHostResource(list, color, 0, 4);
+            TransitionHostResource(
+                list: list,
+                resource: color,
+                before: 0,
+                after: 4);
 
-            var clear = stackalloc float[4] { 0, 0, 0, alphaOnly ? 0.0f : 1.0f };
+            var clear = stackalloc float[4]
+            {
+                0, 0, 0, alphaOnly
+                    ? 0.0f
+                    : 1.0f
+            };
 
-            commands->ClearRenderTargetView(rtv, clear, 0, null);
+            commands->ClearRenderTargetView(
+                RenderTargetView: rtv,
+                ColorRGBA: clear,
+                NumRects: 0,
+                pRects: null);
 
             if (depthBound)
             {
-                TransitionHostResource(list, depth, 0, 0x10);
-                commands->ClearDepthStencilView(dsv, (D3D12_CLEAR_FLAGS)3, 1.0f, 0, 0, null);
+                TransitionHostResource(
+                    list: list,
+                    resource: depth,
+                    before: 0,
+                    after: 0x10);
+
+                commands->ClearDepthStencilView(
+                    DepthStencilView: dsv,
+                    ClearFlags: (D3D12_CLEAR_FLAGS)3,
+                    Depth: 1.0f,
+                    Stencil: 0,
+                    NumRects: 0,
+                    pRects: null);
             }
 
-            commands->SetPipelineState((ID3D12PipelineState*)pipeline);
+            commands->SetPipelineState(pPipelineState: (ID3D12PipelineState*)pipeline);
 
-            commands->SetGraphicsRootSignature((ID3D12RootSignature*)root);
+            commands->SetGraphicsRootSignature(pRootSignature: (ID3D12RootSignature*)root);
 
-            commands->SetGraphicsRootShaderResourceView(0, gpuAddress);
+            commands->SetGraphicsRootShaderResourceView(
+                RootParameterIndex: 0,
+                BufferLocation: gpuAddress);
 
-            commands->IASetPrimitiveTopology((D3D_PRIMITIVE_TOPOLOGY)4);
+            commands->IASetPrimitiveTopology(PrimitiveTopology: (D3D_PRIMITIVE_TOPOLOGY)4);
 
             var viewport = new D3D12_VIEWPORT
                 { Width = VertexFetchProbeWidth, Height = VertexFetchProbeHeight, MaxDepth = 1.0f };
+
             var scissor = new RECT { right = (int)VertexFetchProbeWidth, bottom = (int)VertexFetchProbeHeight };
 
-            commands->RSSetViewports(1, &viewport);
+            commands->RSSetViewports(
+                NumViewports: 1,
+                pViewports: &viewport);
 
-            commands->RSSetScissorRects(1, &scissor);
+            commands->RSSetScissorRects(
+                NumRects: 1,
+                pRects: &scissor);
 
-            commands->OMSetRenderTargets(1, &rtv, false, depthBound ? &dsv : null);
+            commands->OMSetRenderTargets(
+                NumRenderTargetDescriptors: 1,
+                pRenderTargetDescriptors: &rtv,
+                RTsSingleHandleToDescriptorRange: false,
+                pDepthStencilDescriptor: depthBound
+                    ? &dsv
+                    : null);
 
-            commands->DrawInstanced(3, 1, 0, 0);
+            commands->DrawInstanced(
+                VertexCountPerInstance: 3,
+                InstanceCount: 1,
+                StartVertexLocation: 0,
+                StartInstanceLocation: 0);
 
-            TransitionHostResource(list, color, 4, CopySource);
+            TransitionHostResource(
+                list: list,
+                resource: color,
+                before: 4,
+                after: CopySource);
 
             if (depthBound)
             {
-                TransitionHostResource(list, depth, 0x10, 0);
+                TransitionHostResource(
+                    list: list,
+                    resource: depth,
+                    before: 0x10,
+                    after: 0);
             }
 
             var from = new ClearProbeCopyLocation { Resource = color };
+
             var destination = new ClearProbeCopyLocation
             {
                 Resource = readback,
@@ -345,21 +564,44 @@ public static unsafe partial class ConsoleGraphicsDevice
             };
 
             ((delegate* unmanaged[Stdcall]<nint, ClearProbeCopyLocation*, uint, uint, uint, ClearProbeCopyLocation*,
-                void*, void>)Slot(list, 16))(list, &destination, 0, 0, 0, &from, null);
+                void*, void>)Slot(
+                value: list,
+                index: 16))(
+                list,
+                &destination,
+                0,
+                0,
+                0,
+                &from,
+                null);
 
-            TransitionHostResource(list, color, CopySource, 0);
+            TransitionHostResource(
+                list: list,
+                resource: color,
+                before: CopySource,
+                after: 0);
 
-            CheckHostResult(commands->Close(), "R11 command list close");
+            CheckHostResult(
+                resultCode: commands->Close(),
+                operation: "R11 command list close");
 
             // Construct the completion fence before submission. Existing wait logic is fail-fast on
             // uncertain completion, so in-flight objects are never released on a recoverable error.
             using var completion = new HostCompletionFence();
 
-            ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(queue, 10))(queue, 1, &list);
+            ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(
+                value: queue,
+                index: 10))(
+                queue,
+                1,
+                &list);
 
-            completion.Wait(queue);
+            completion.Wait(queue: queue);
 
-            VerifyVertexFetchProbeReadback(readback, alphaOnly, report);
+            VerifyVertexFetchProbeReadback(
+                readback: readback,
+                alphaOnly: alphaOnly,
+                report: report);
         }
         finally
         {
@@ -376,14 +618,16 @@ public static unsafe partial class ConsoleGraphicsDevice
                              allocator,
                              queue
                          }
-                         .Where(static handle => handle != 0))
+                         .Where(predicate: static handle => handle != 0))
             {
-                _ = HostRelease(handle);
+                _ = HostRelease(value: handle);
             }
         }
     }
 
-    internal static nint CreateShaderViewHeap(nint device, uint kind)
+    internal static nint CreateShaderViewHeap(
+        nint device,
+        uint kind)
     {
         var description = new DescriptorHeapDescription { Kind = kind, Count = 1 };
         var iid = DescriptorHeapId;
@@ -391,8 +635,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         nint heap = 0;
 
         var resultCode =
-            ((delegate* unmanaged[Stdcall]<nint, DescriptorHeapDescription*, Guid*, nint*, int>)Slot(device, 14))
-            (device, &description, &iid, &heap);
+            ((delegate* unmanaged[Stdcall]<nint, DescriptorHeapDescription*, Guid*, nint*, int>)Slot(
+                value: device,
+                index: 14))(
+                device,
+                &description,
+                &iid,
+                &heap);
 
         if (resultCode >= 0 && heap != 0)
         {
@@ -401,13 +650,16 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (heap != 0)
         {
-            _ = HostRelease(heap);
+            _ = HostRelease(value: heap);
         }
 
-        throw new InvalidOperationException($"R11 descriptor heap creation failed: 0x{resultCode:X8}.");
+        throw new InvalidOperationException(message: $"R11 descriptor heap creation failed: 0x{resultCode:X8}.");
     }
 
-    private static void WriteSyntheticVertexFetchSource(VertexFetchShaderPair pair, nint upload, bool alphaOnly)
+    private static void WriteSyntheticVertexFetchSource(
+        VertexFetchShaderPair pair,
+        nint upload,
+        bool alphaOnly)
     {
         Span<byte> source = stackalloc byte[VertexFetchProbeSourceBytes];
 
@@ -416,24 +668,27 @@ public static unsafe partial class ConsoleGraphicsDevice
         const uint positionBase = 48;
         const uint attributeBase = 96;
 
-        if (pair.Position.HeaderOffset > positionBase - sizeof(uint) ||
-            pair.Attribute.HeaderOffset > positionBase - sizeof(uint))
+        if (pair.Position.HeaderOffset > positionBase - sizeof(uint)
+            || pair.Attribute.HeaderOffset > positionBase - sizeof(uint))
         {
-            throw new InvalidOperationException("R11 authored source header would overlap vertex data.");
+            throw new InvalidOperationException(message: "R11 authored source header would overlap vertex data.");
         }
 
-        BinaryPrimitives.WriteUInt32LittleEndian(source[(int)pair.Position.HeaderOffset..],
-            (positionBase << 7) | (12U << 3) | 3U);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: source[(int)pair.Position.HeaderOffset..],
+            value: (positionBase << 7) | (12U << 3) | 3U);
 
-        BinaryPrimitives.WriteUInt32LittleEndian(source[(int)pair.Attribute.HeaderOffset..],
-            (attributeBase << 7) | (16U << 3) | 4U);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: source[(int)pair.Attribute.HeaderOffset..],
+            value: (attributeBase << 7) | (16U << 3) | 4U);
 
         ReadOnlySpan<float> positions = [-0.75f, -0.75f, 0.5f, 0.0f, 0.75f, 0.5f, 0.75f, -0.75f, 0.5f];
 
         for (var index = 0; index < positions.Length; index++)
         {
-            BinaryPrimitives.WriteSingleLittleEndian(source[((int)positionBase + index * sizeof(float))..],
-                positions[index]);
+            BinaryPrimitives.WriteSingleLittleEndian(
+                destination: source[((int)positionBase + index * sizeof(float))..],
+                value: positions[index: index]);
         }
 
         // Distinct attributes make an accidental interpolated or wrong provoking-vertex output observable.
@@ -443,15 +698,21 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         for (var index = 0; index < attributes.Length; index++)
         {
-            BinaryPrimitives.WriteSingleLittleEndian(source[((int)attributeBase + index * sizeof(float))..],
-                attributes[index]);
+            BinaryPrimitives.WriteSingleLittleEndian(
+                destination: source[((int)attributeBase + index * sizeof(float))..],
+                value: attributes[index]);
         }
 
-        if (!Rdna2VertexFetchCompiler.TryGetReadExtent(pair, source, 0, 3, VertexFetchProbeSourceBytes, out var extent)
-            ||
-            extent != VertexFetchProbeSourceBytes)
+        if (!Rdna2VertexFetchCompiler.TryGetReadExtent(
+                pair: pair,
+                header: source,
+                firstVertex: 0,
+                vertexCount: 3,
+                maximumBytes: VertexFetchProbeSourceBytes,
+                bytes: out var extent)
+            || extent != VertexFetchProbeSourceBytes)
         {
-            throw new InvalidOperationException("R11 synthetic vertex source extent is inconsistent.");
+            throw new InvalidOperationException(message: "R11 synthetic vertex source extent is inconsistent.");
         }
 
         var noRead = default(HostRange);
@@ -459,48 +720,78 @@ public static unsafe partial class ConsoleGraphicsDevice
         void* mapped = null;
 
         CheckHostResult(
-            ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(upload, 8))
-            (upload, 0, &noRead, &mapped), "R11 upload map");
+            resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(
+                value: upload,
+                index: 8))(
+                upload,
+                0,
+                &noRead,
+                &mapped),
+            operation: "R11 upload map");
 
         try
         {
             if (mapped == null)
             {
-                throw new InvalidOperationException("R11 upload map returned null.");
+                throw new InvalidOperationException(message: "R11 upload map returned null.");
             }
 
-            source.CopyTo(new Span<byte>(mapped, VertexFetchProbeSourceBytes));
+            source.CopyTo(
+                destination: new Span<byte>(
+                    pointer: mapped,
+                    length: VertexFetchProbeSourceBytes));
         }
         finally
         {
-            var written = new HostRange { End = mapped == null ? 0U : VertexFetchProbeSourceBytes };
+            var written = new HostRange
+            {
+                End = mapped == null
+                    ? 0U
+                    : VertexFetchProbeSourceBytes
+            };
 
-            ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(upload, 9))(upload, 0, &written);
+            ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(
+                value: upload,
+                index: 9))(
+                upload,
+                0,
+                &written);
         }
     }
 
-    private static void VerifyVertexFetchProbeReadback(nint readback, bool alphaOnly, TextWriter report)
+    private static void VerifyVertexFetchProbeReadback(
+        nint readback,
+        bool alphaOnly,
+        TextWriter report)
     {
         var range = new HostRange { End = VertexFetchProbePitch * VertexFetchProbeHeight };
 
         void* mapped = null;
 
         CheckHostResult(
-            ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(readback, 8))
-            (readback, 0, &range, &mapped), "R11 readback map");
+            resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(
+                value: readback,
+                index: 8))(
+                readback,
+                0,
+                &range,
+                &mapped),
+            operation: "R11 readback map");
 
         try
         {
             if (mapped == null)
             {
-                throw new InvalidOperationException("R11 readback map returned null.");
+                throw new InvalidOperationException(message: "R11 readback map returned null.");
             }
 
             var pixels = (byte*)mapped;
 
             if (alphaOnly)
             {
-                VerifyAlphaVertexFetchReadback(pixels, report);
+                VerifyAlphaVertexFetchReadback(
+                    pixels: pixels,
+                    report: report);
 
                 return;
             }
@@ -515,7 +806,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     var pixel = pixels + coordinateY * VertexFetchProbePitch + coordinateX * 4;
 
-                    if (VertexFetchProbeExpectedColor(pixel))
+                    if (VertexFetchProbeExpectedColor(pixel: pixel))
                     {
                         colored++;
                     }
@@ -526,35 +817,53 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
             }
 
-            report.WriteLine($"[graphics] R11 readback center=({center[0]},{center[1]},{center[2]},{center[3]}) " +
-                             $"corner=({pixels[0]},{pixels[1]},{pixels[2]},{pixels[3]}) matchingPixels={colored} unexpectedPixels={unexpected}.");
+            report.WriteLine(
+                value: $"[graphics] R11 readback center=({center[0]},{center[1]},{center[2]},{center[3]}) "
+                + $"corner=({pixels[0]},{pixels[1]},{pixels[2]},{pixels[3]}) matchingPixels={colored} unexpectedPixels={unexpected}.");
 
-            if (!VertexFetchProbeExpectedColor(center) || pixels[0] != 0 || pixels[1] != 0 || pixels[2] != 0 ||
-                pixels[3] != 255 || colored is < 32 or > 128 || unexpected != 0)
+            if (!VertexFetchProbeExpectedColor(pixel: center)
+                || pixels[0] != 0
+                || pixels[1] != 0
+                || pixels[2] != 0
+                || pixels[3] != 255
+                || colored is < 32 or > 128
+                || unexpected != 0)
             {
-                throw new InvalidOperationException("R11 translated triangle did not match expected readback.");
+                throw new InvalidOperationException(
+                    message: "R11 translated triangle did not match expected readback.");
             }
 
-            report.WriteLine("[graphics] IRX-GFX-DRAW-R11: PASS: translated shaders, root SRV, native PSO, " +
-                             "DrawInstanced, fence completion and GPU pixel readback (synthetic inputs only).");
+            report.WriteLine(
+                value: "[graphics] IRX-GFX-DRAW-R11: PASS: translated shaders, root SRV, native PSO, "
+                + "DrawInstanced, fence completion and GPU pixel readback (synthetic inputs only).");
         }
         finally
         {
             var written = default(HostRange);
 
-            ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(readback, 9))(readback, 0, &written);
+            ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(
+                value: readback,
+                index: 9))(
+                readback,
+                0,
+                &written);
         }
     }
 
-    private static bool VertexFetchProbeExpectedColor(byte* pixel)
+    private static bool VertexFetchProbeExpectedColor(
+        byte* pixel)
     {
-        return Math.Abs(pixel[0] - 64) <= 1 && Math.Abs(pixel[1] - 128) <= 1 &&
-               Math.Abs(pixel[2] - 191) <= 1 && pixel[3] == 255;
+        return Math.Abs(value: pixel[0] - 64) <= 1
+            && Math.Abs(value: pixel[1] - 128) <= 1
+            && Math.Abs(value: pixel[2] - 191) <= 1
+            && pixel[3] == 255;
     }
 
-    private static void VerifyAlphaVertexFetchReadback(byte* pixels, TextWriter report)
+    private static void VerifyAlphaVertexFetchReadback(
+        byte* pixels,
+        TextWriter report)
     {
-        var expected = (int)Math.Round(VertexFetchProbeAlpha * byte.MaxValue);
+        var expected = (int)Math.Round(a: VertexFetchProbeAlpha * byte.MaxValue);
         var center = pixels[VertexFetchProbeHeight / 2 * VertexFetchProbePitch + VertexFetchProbeWidth / 2];
         var covered = 0;
         var unexpected = 0;
@@ -565,7 +874,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 var alpha = pixels[row * VertexFetchProbePitch + column];
 
-                if (Math.Abs(alpha - expected) <= 1)
+                if (Math.Abs(value: alpha - expected) <= 1)
                 {
                     covered++;
                 }
@@ -576,13 +885,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
         }
 
-        if (Math.Abs(center - expected) > 1 || pixels[0] != 0 || covered is < 32 or > 128 || unexpected != 0)
+        if (Math.Abs(value: center - expected) > 1 || pixels[0] != 0 || covered is < 32 or > 128 || unexpected != 0)
         {
             throw new InvalidOperationException(
+                message:
                 $"Depthless A8 vertex-fetch readback differed: center={center}, covered={covered}, unexpected={unexpected}.");
         }
 
         report.WriteLine(
+            value:
             $"[graphics-probe] Depthless A8 vertex-fetch passed GPU alpha readback (alpha={center}, tolerance=1).");
     }
 }

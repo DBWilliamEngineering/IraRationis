@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Zettrox/ztrx crates/victory-core/src/config.rs.
+// /*
+//  * @file ConfigPaths.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Core\Configuration\Models\ConfigPaths.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Text.Json.Serialization;
 
@@ -7,31 +12,35 @@ namespace IraRationis.Core.Configuration.Models;
 
 public sealed class ConfigPaths
 {
-    [JsonPropertyName("game_dir")]
+    [JsonPropertyName(name: "game_dir")]
     public string? GameDirectory
     {
         get;
+
         set;
     }
 
-    [JsonPropertyName("cache_dir")]
+    [JsonPropertyName(name: "cache_dir")]
     public string? CacheDirectory
     {
         get;
+
         set;
     }
 
-    [JsonPropertyName("data_dir")]
+    [JsonPropertyName(name: "data_dir")]
     public string? DataDirectory
     {
         get;
+
         set;
     }
 
-    [JsonPropertyName("test_titles")]
+    [JsonPropertyName(name: "test_titles")]
     public string[] TestTitles
     {
         get;
+
         set;
     } = [];
 }

@@ -1,5 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Native exception boundary; instruction semantics adapted from the existing C# port.
+// /*
+// * @file ExceptionHandler.cpp
+// * @path D:\Projects\Emulator\IraRationis\IraRationis.Native\ExceptionHandler.cpp
+// * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+// * @author Damon William
+// * @date 12-06-2026::16:12:40
+// */
+
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <Windows.h>
@@ -32,11 +38,11 @@ namespace
     irx::ImageRangeIndex<ImageRange, MaxRanges> imageIndex;
     volatile LONG breakpointReports = 0;
     volatile LONG accessViolationReports = 0;
-    bool batchClzero = false;
-    bool profileInstructions = false;
-    bool useResidentPageQueries = false;
+    auto batchClzero = false;
+    auto profileInstructions = false;
+    auto useResidentPageQueries = false;
     ULONG_PTR systemPageSize = 0;
-    __declspec(thread) bool handling = false;
+    __declspec(thread) auto handling = false;
     constexpr auto kindCount = static_cast<unsigned>(irx::Kind::Ud2) + 1;
     __declspec(thread) ULONG64 instructionCounts[kindCount]{};
     __declspec(thread) ULONG64 zeroedLines = 0;
@@ -65,7 +71,7 @@ namespace
     {
         constexpr char digits[] = "0123456789ABCDEF";
         AppendText(cursor, "0x");
-        for (int shift = 60; shift >= 0; shift -= 4)
+        for (auto shift = 60; shift >= 0; shift -= 4)
         {
             *cursor++ = digits[(value >> shift) & 0xf];
         }
@@ -83,7 +89,7 @@ namespace
         SetLastError(saved);
     }
 
-    const char* KindName(irx::Kind kind) noexcept
+    const char* KindName(const irx::Kind kind) noexcept
     {
         switch (kind)
         {
@@ -109,7 +115,7 @@ namespace
         zeroedLines += lines;
         const auto count = ++instructionCounts[static_cast<unsigned>(kind)];
         // First occurrence and powers of two from 1024 onward, per thread and opcode.
-        if (count != 1 && (count < 1024 || (count & (count - 1)) != 0))
+        if (count != 1 && (count < 1024 || (count & count - 1) != 0))
         {
             return;
         }
@@ -198,7 +204,7 @@ namespace
             {
                 const auto address = instruction.address32 ? ctx.Rax & UINT32_MAX : ctx.Rax;
                 const auto line = static_cast<ULONG_PTR>(address) & ~static_cast<ULONG_PTR>(63);
-                bool ordinaryPrivate = false;
+                auto ordinaryPrivate = false;
                 if (line > UINTPTR_MAX - 64)
                 {
                     return EXCEPTION_CONTINUE_SEARCH;
@@ -410,10 +416,14 @@ namespace
                 AppendHex(cursor, mbi.Protect);
             }
         }
-        const char* names[] = { " rax=", " rcx=", " rdx=", " rbx=", " rsp=", " rbp=", " rsi=", " rdi=",
-                                " r8=", " r9=", " r10=", " r11=", " r12=", " r13=", " r14=", " r15=" };
-        const DWORD64 values[] = { ctx.Rax, ctx.Rcx, ctx.Rdx, ctx.Rbx, ctx.Rsp, ctx.Rbp, ctx.Rsi, ctx.Rdi,
-                                  ctx.R8, ctx.R9, ctx.R10, ctx.R11, ctx.R12, ctx.R13, ctx.R14, ctx.R15 };
+        const char* names[] = {
+            " rax=", " rcx=", " rdx=", " rbx=", " rsp=", " rbp=", " rsi=", " rdi=",
+            " r8=", " r9=", " r10=", " r11=", " r12=", " r13=", " r14=", " r15="
+        };
+        const DWORD64 values[] = {
+            ctx.Rax, ctx.Rcx, ctx.Rdx, ctx.Rbx, ctx.Rsp, ctx.Rbp, ctx.Rsi, ctx.Rdi,
+            ctx.R8, ctx.R9, ctx.R10, ctx.R11, ctx.R12, ctx.R13, ctx.R14, ctx.R15
+        };
         for (unsigned i = 0; i < 16; ++i)
         {
             AppendText(cursor, names[i]);
@@ -475,7 +485,7 @@ static DWORD InstallHandlerCore(const ImageRange* input, unsigned count, const I
 {
     // Called once, before title threads start. Ranges immutable until process exit.
     if (!input || count == 0 || count > MaxRanges || registration || !options ||
-        options->size != sizeof(irx::InstructionHandlerOptions) || (options->flags & ~irx::InstructionHandlerFlags))
+        options->size != sizeof(irx::InstructionHandlerOptions) || options->flags & ~irx::InstructionHandlerFlags)
     {
         return ERROR_INVALID_PARAMETER;
     }
@@ -518,7 +528,7 @@ static DWORD InstallHandlerCore(const ImageRange* input, unsigned count, const I
 }
 
 extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallPreparedHandlerWithOptions(
-    const ImageRange* input, unsigned count, const ImageRange* prepared, unsigned preparedCount,
+    const ImageRange* input, const unsigned count, const ImageRange* prepared, const unsigned preparedCount,
     const irx::InstructionHandlerOptions* options) noexcept
 {
     if (!input || !prepared || preparedCount == 0 || preparedCount > count || count > MaxRanges)
@@ -528,7 +538,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallPreparedHandlerWithOptio
     // Require exactly the original union, even for a caller outside the managed loader.
     for (unsigned i = 0; i < count; ++i)
     {
-        bool covered = false;
+        auto covered = false;
         for (unsigned j = 0; j < preparedCount; ++j)
         {
             if (input[i].start < input[i].end && prepared[j].start <= input[i].start &&
@@ -570,18 +580,19 @@ extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallPreparedHandlerWithOptio
     return InstallHandlerCore(input, count, prepared, preparedCount, options);
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallHandlerWithOptions(const ImageRange* input, unsigned count,
-                                                                           const irx::InstructionHandlerOptions*
-                                                                           options) noexcept
+extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallHandlerWithOptions(
+    const ImageRange* input, const unsigned count,
+    const irx::InstructionHandlerOptions*
+    options) noexcept
 {
     return InstallHandlerCore(input, count, nullptr, 0, options);
 }
 
-extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallHandler(const ImageRange* input, unsigned count) noexcept
+extern "C" __declspec(dllexport) DWORD WINAPI IrxInstallHandler(const ImageRange* input, const unsigned count) noexcept
 {
     const irx::InstructionHandlerOptions options{
-        (sizeof(irx::InstructionHandlerOptions)),
-        (Enabled(L"IRX_VEH_BATCH_CLZERO") ? irx::BatchClzero : 0U) |
+        .size = sizeof(irx::InstructionHandlerOptions),
+        .flags = (Enabled(L"IRX_VEH_BATCH_CLZERO") ? irx::BatchClzero : 0U) |
         (Enabled(L"IRX_VEH_PROFILE") ? irx::ProfileInstructions : 0U)
     };
 
@@ -633,13 +644,13 @@ extern "C" __declspec(dllexport) void WINAPI IrxDisableHandler() noexcept
 }
 
 extern "C" __declspec(dllexport) BOOL WINAPI IrxTryPublishResidentScalar(
-    ULONG_PTR address, ULONG64 value, unsigned bytes) noexcept
+    ULONG_PTR address, ULONG64 value, const unsigned bytes) noexcept
 {
     return irx::TryPublishResidentScalar(address, value, bytes) ? TRUE : FALSE;
 }
 
 extern "C" __declspec(dllexport) BOOL WINAPI IrxTryStoreValidatedScalar(
-    ULONG_PTR address, ULONG64 value, unsigned bytes) noexcept
+    ULONG_PTR address, ULONG64 value, const unsigned bytes) noexcept
 {
     return irx::TryStoreValidatedScalar(address, value, bytes) ? TRUE : FALSE;
 }

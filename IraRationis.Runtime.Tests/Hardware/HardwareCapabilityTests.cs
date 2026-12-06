@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file HardwareCapabilityTests.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\Hardware\HardwareCapabilityTests.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -18,45 +24,103 @@ internal static class HardwareCapabilityTests
 
     private static void ReportSeparatesPhysicalMemoryAndGarbageCollectorBudget()
     {
-        var capabilities = new HardwareCapabilitySnapshot(Architecture.X64, 6,
-            CpuInstructionSets.Sse2 | CpuInstructionSets.Avx2, 64UL << 20, 8UL << 20, 256L << 20);
+        var capabilities = new HardwareCapabilitySnapshot(
+            processArchitecture: Architecture.X64,
+            effectiveProcessorCount: 6,
+            usableInstructionSets: CpuInstructionSets.Sse2 | CpuInstructionSets.Avx2,
+            totalPhysicalMemoryBytes: 64UL << 20,
+            availablePhysicalMemoryBytes: 8UL << 20,
+            garbageCollectorMemoryBudgetBytes: 256L << 20);
 
-        using var output = new StringWriter(CultureInfo.GetCultureInfo("fr-FR"));
+        using var output = new StringWriter(formatProvider: CultureInfo.GetCultureInfo(name: "fr-FR"));
 
-        HardwareCapabilityReport.WriteTo(output, capabilities);
+        HardwareCapabilityReport.WriteTo(
+            writer: output,
+            capabilities: capabilities);
 
         var report = output.ToString();
 
-        Require(report.Contains("effectiveProcessors=6;", StringComparison.Ordinal), "Process CPU count");
-        Require(report.Contains("usableSimd=Sse2, Avx2;", StringComparison.Ordinal), "Usable instruction sets");
-        Require(report.Contains("physicalTotalMiB=64.0;", StringComparison.Ordinal), "Physical memory total");
-        Require(report.Contains("physicalAvailableMiB=8.0;", StringComparison.Ordinal), "Physical memory availability");
-        Require(report.Contains("gcMemoryBudgetMiB=256.0;", StringComparison.Ordinal), "Separate invariant GC budget");
+        Require(
+            condition: report.Contains(
+                value: "effectiveProcessors=6;",
+                comparisonType: StringComparison.Ordinal),
+            message: "Process CPU count");
+
+        Require(
+            condition: report.Contains(
+                value: "usableSimd=Sse2, Avx2;",
+                comparisonType: StringComparison.Ordinal),
+            message: "Usable instruction sets");
+
+        Require(
+            condition: report.Contains(
+                value: "physicalTotalMiB=64.0;",
+                comparisonType: StringComparison.Ordinal),
+            message: "Physical memory total");
+
+        Require(
+            condition: report.Contains(
+                value: "physicalAvailableMiB=8.0;",
+                comparisonType: StringComparison.Ordinal),
+            message: "Physical memory availability");
+
+        Require(
+            condition: report.Contains(
+                value: "gcMemoryBudgetMiB=256.0;",
+                comparisonType: StringComparison.Ordinal),
+            message: "Separate invariant GC budget");
     }
 
     private static void ReportPreservesUnavailablePhysicalMemory()
     {
-        var capabilities = new HardwareCapabilitySnapshot(Architecture.Arm64, 1,
-            CpuInstructionSets.None, null, null, 1024L << 20);
+        var capabilities = new HardwareCapabilitySnapshot(
+            processArchitecture: Architecture.Arm64,
+            effectiveProcessorCount: 1,
+            usableInstructionSets: CpuInstructionSets.None,
+            totalPhysicalMemoryBytes: null,
+            availablePhysicalMemoryBytes: null,
+            garbageCollectorMemoryBudgetBytes: 1024L << 20);
 
-        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var output = new StringWriter(formatProvider: CultureInfo.InvariantCulture);
 
-        HardwareCapabilityReport.WriteTo(output, capabilities);
+        HardwareCapabilityReport.WriteTo(
+            writer: output,
+            capabilities: capabilities);
 
         var report = output.ToString();
 
-        Require(report.Contains("usableSimd=Scalar;", StringComparison.Ordinal), "Scalar fallback");
-        Require(report.Contains("physicalTotalMiB=unavailable;", StringComparison.Ordinal), "Unknown physical total");
-        Require(report.Contains("physicalAvailableMiB=unavailable;", StringComparison.Ordinal),
-            "GC budget must not substitute for unknown physical availability");
-        Require(report.Contains("gcMemoryBudgetMiB=1024.0;", StringComparison.Ordinal), "GC budget remains available");
+        Require(
+            condition: report.Contains(
+                value: "usableSimd=Scalar;",
+                comparisonType: StringComparison.Ordinal),
+            message: "Scalar fallback");
+
+        Require(
+            condition: report.Contains(
+                value: "physicalTotalMiB=unavailable;",
+                comparisonType: StringComparison.Ordinal),
+            message: "Unknown physical total");
+
+        Require(
+            condition: report.Contains(
+                value: "physicalAvailableMiB=unavailable;",
+                comparisonType: StringComparison.Ordinal),
+            message: "GC budget must not substitute for unknown physical availability");
+
+        Require(
+            condition: report.Contains(
+                value: "gcMemoryBudgetMiB=1024.0;",
+                comparisonType: StringComparison.Ordinal),
+            message: "GC budget remains available");
     }
 
-    private static void Require(bool condition, string message)
+    private static void Require(
+        bool condition,
+        string message)
     {
         if (!condition)
         {
-            throw new InvalidOperationException(message);
+            throw new InvalidOperationException(message: message);
         }
     }
 }

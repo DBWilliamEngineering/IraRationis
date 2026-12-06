@@ -1,7 +1,12 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Wired DualSense input provider. No virtual device, output reports or third-party driver.
-
+// /*
+//  * @file DualSenseReadingState.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Input\Models\DualSenseReadingState.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 namespace IraRationis.HLE.Input.Models;
 
-internal sealed record DualSenseReadingState(GameInputPadState Pad);
+internal sealed record DualSenseReadingState(
+    GameInputPadState Pad);

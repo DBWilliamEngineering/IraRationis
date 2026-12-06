@@ -1,3 +1,11 @@
+// /*
+//  * @file MeshVertexEvidence.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Diagnostics\MeshVertexEvidence.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
+
 /*
  * @file MeshVertexEvidence.cs
  * @description Captures the exact shader-derived vertex stream ranges for the observed mesh contract.
@@ -14,21 +22,33 @@ public static partial class ConsoleGraphicsDevice
 {
     private const int MaximumMeshVertexCaptureBytes = 8 * 1024 * 1024;
 
-    private static void WriteMeshRootVertexEvidence(TextWriter report, RecordedCommandState state, string directory,
-        ulong address, uint maximumReference)
+    private static void WriteMeshRootVertexEvidence(
+        TextWriter report,
+        RecordedCommandState state,
+        string directory,
+        ulong address,
+        uint maximumReference)
     {
         var header = new byte[MeshVertexStreams.HeaderBytes];
 
-        if (!TryReadGuestMemory(address, header))
+        if (!TryReadGuestMemory(
+                address: address,
+                destination: header))
         {
-            report.WriteLine("[graphics] IRX-MESH-R3: vertex header unreadable.");
+            report.WriteLine(value: "[graphics] IRX-MESH-R3: vertex header unreadable.");
 
             return;
         }
 
-        File.WriteAllBytes(Path.Combine(directory, "mesh-root3-header.bin"), header);
-        report.WriteLine($"[graphics] IRX-MESH-R3: root=0x{address:X}; maxReference={maximumReference}; " +
-                         $"uvScale={MeshVertexStreams.ReadUvScale(header):R}; diagnostic snapshot only.");
+        File.WriteAllBytes(
+            path: Path.Combine(
+                path1: directory,
+                path2: "mesh-root3-header.bin"),
+            bytes: header);
+
+        report.WriteLine(
+            value: $"[graphics] IRX-MESH-R3: root=0x{address:X}; maxReference={maximumReference}; "
+            + $"uvScale={MeshVertexStreams.ReadUvScale(header: header):R}; diagnostic snapshot only.");
 
         var remaining = MaximumMeshVertexCaptureBytes;
         var captured = 0;
@@ -36,23 +56,34 @@ public static partial class ConsoleGraphicsDevice
 
         for (var index = 0; index < MeshVertexStreams.StreamCount; index++)
         {
-            if (!MeshVertexStreams.TryReadStream(header, index, out var stream) ||
-                !stream.TryGetExtent(maximumReference, out var end) || end > ulong.MaxValue - address)
+            if (!MeshVertexStreams.TryReadStream(
+                    header: header,
+                    stream: index,
+                    result: out var stream)
+                || !stream.TryGetExtent(
+                    maximumReference: maximumReference,
+                    end: out var end)
+                || end > ulong.MaxValue - address)
             {
-                report.WriteLine($"[graphics] IRX-MESH-R3: stream {index} invalid address calculation.");
+                report.WriteLine(value: $"[graphics] IRX-MESH-R3: stream {index} invalid address calculation.");
 
                 continue;
             }
 
-            requiredExtent = Math.Max(requiredExtent, end);
+            requiredExtent = Math.Max(
+                val1: requiredExtent,
+                val2: end);
+
             var length = end - stream.BaseOffset;
-            report.WriteLine($"[graphics] IRX-MESH-R3 stream={index}; header=0x{stream.HeaderOffset:X}; " +
-                             $"format={stream.Format}; stride={stream.Stride}; offset={stream.BaseOffset}; " +
-                             $"elementBytes={stream.ElementBytes}; bytes={length}.");
+
+            report.WriteLine(
+                value: $"[graphics] IRX-MESH-R3 stream={index}; header=0x{stream.HeaderOffset:X}; "
+                + $"format={stream.Format}; stride={stream.Stride}; offset={stream.BaseOffset}; "
+                + $"elementBytes={stream.ElementBytes}; bytes={length}.");
 
             if (length > (ulong)remaining)
             {
-                report.WriteLine($"[graphics] IRX-MESH-R3: stream {index} exceeds remaining capture budget.");
+                report.WriteLine(value: $"[graphics] IRX-MESH-R3: stream {index} exceeds remaining capture budget.");
 
                 continue;
             }
@@ -62,19 +93,32 @@ public static partial class ConsoleGraphicsDevice
             var data = new byte[(int)length];
             remaining -= data.Length;
 
-            if (!TryReadGuestMemory(address + stream.BaseOffset, data))
+            if (!TryReadGuestMemory(
+                    address: address + stream.BaseOffset,
+                    destination: data))
             {
-                report.WriteLine($"[graphics] IRX-MESH-R3: stream {index} unreadable.");
+                report.WriteLine(value: $"[graphics] IRX-MESH-R3: stream {index} unreadable.");
 
                 continue;
             }
 
-            File.WriteAllBytes(Path.Combine(directory, $"mesh-root3-stream-{index}.bin"), data);
+            File.WriteAllBytes(
+                path: Path.Combine(
+                    path1: directory,
+                    path2: $"mesh-root3-stream-{index}.bin"),
+                bytes: data);
+
             captured++;
         }
 
-        report.WriteLine($"[graphics] IRX-MESH-R3: streamsCaptured={captured}/{MeshVertexStreams.StreamCount}; " +
-                         $"requiredExtent={requiredExtent}; not a proven allocation extent or GPU writer.");
-        ReportRetainedBuffers(state, address, requiredExtent, report);
+        report.WriteLine(
+            value: $"[graphics] IRX-MESH-R3: streamsCaptured={captured}/{MeshVertexStreams.StreamCount}; "
+            + $"requiredExtent={requiredExtent}; not a proven allocation extent or GPU writer.");
+
+        ReportRetainedBuffers(
+            state: state,
+            address: address,
+            extent: requiredExtent,
+            report: report);
     }
 }

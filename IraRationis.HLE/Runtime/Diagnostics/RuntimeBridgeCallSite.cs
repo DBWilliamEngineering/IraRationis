@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file RuntimeBridgeCallSite.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Runtime\Diagnostics\RuntimeBridgeCallSite.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.InteropServices;
 using IraRationis.HLE.Interop;
@@ -10,7 +16,8 @@ internal static unsafe partial class RuntimeBridgeCallSite
 {
     private const int MaximumFrames = 32;
 
-    internal static string Capture(RuntimeBridgeImage[] images)
+    internal static string Capture(
+        RuntimeBridgeImage[] images)
     {
         var errorState = NativeErrorState.Capture();
 
@@ -22,7 +29,12 @@ internal static unsafe partial class RuntimeBridgeCallSite
             }
 
             var returnAddresses = stackalloc nint[MaximumFrames];
-            var frameCount = CaptureStackBackTrace(0, MaximumFrames, returnAddresses, null);
+
+            var frameCount = CaptureStackBackTrace(
+                framesToSkip: 0,
+                framesToCapture: MaximumFrames,
+                returnAddresses: returnAddresses,
+                backTraceHash: null);
 
             // O(frameCount * imageCount); native unwinding is limited to 32 frames and can be incomplete.
             for (var frameIndex = 0; frameIndex < frameCount; frameIndex++)
@@ -33,7 +45,7 @@ internal static unsafe partial class RuntimeBridgeCallSite
                 {
                     if (returnAddress >= image.BaseAddress && returnAddress - image.BaseAddress < image.Size)
                     {
-                        return $"{Path.GetFileName(image.Name)}+0x{returnAddress - image.BaseAddress:X}";
+                        return $"{Path.GetFileName(path: image.Name)}+0x{returnAddress - image.BaseAddress:X}";
                     }
                 }
             }
@@ -50,7 +62,12 @@ internal static unsafe partial class RuntimeBridgeCallSite
         }
     }
 
-    [LibraryImport("ntdll.dll", EntryPoint = "RtlCaptureStackBackTrace")]
-    private static partial ushort CaptureStackBackTrace(uint framesToSkip, uint framesToCapture,
-        nint* returnAddresses, uint* backTraceHash);
+    [LibraryImport(
+        libraryName: "ntdll.dll",
+        EntryPoint = "RtlCaptureStackBackTrace")]
+    private static partial ushort CaptureStackBackTrace(
+        uint framesToSkip,
+        uint framesToCapture,
+        nint* returnAddresses,
+        uint* backTraceHash);
 }

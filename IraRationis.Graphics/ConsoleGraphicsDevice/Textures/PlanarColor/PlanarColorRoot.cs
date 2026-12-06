@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file PlanarColorRoot.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Textures\PlanarColor\PlanarColorRoot.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Text;
 using TerraFX.Interop.DirectX;
@@ -7,7 +13,8 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static byte[]? SerializePlanarColorRoot(TextWriter report)
+    private static byte[]? SerializePlanarColorRoot(
+        TextWriter report)
     {
         var parameters = stackalloc D3D12_ROOT_PARAMETER1[4];
 
@@ -16,7 +23,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             parameters[parameterIndex] = new D3D12_ROOT_PARAMETER1
             {
                 ParameterType = (D3D12_ROOT_PARAMETER_TYPE)2,
-                ShaderVisibility = (D3D12_SHADER_VISIBILITY)(parameterIndex == 2 ? 0 : 1)
+                ShaderVisibility = (D3D12_SHADER_VISIBILITY)(parameterIndex == 2
+                    ? 0
+                    : 1)
             };
 
             parameters[parameterIndex].Anonymous.Descriptor = new D3D12_ROOT_DESCRIPTOR1
@@ -77,27 +86,40 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var resultCode = SerializeWorkbenchRoot(&description, &blob, &errors);
+            var resultCode = SerializeWorkbenchRoot(
+                description: &description,
+                blob: &blob,
+                errors: &errors);
 
-            report.WriteLine($"[graphics] planar-color root serialization HRESULT=0x{resultCode:X8}.");
+            report.WriteLine(value: $"[graphics] planar-color root serialization HRESULT=0x{resultCode:X8}.");
 
             if (errors != 0)
             {
-                report.WriteLine(Encoding.UTF8.GetString(ReadShaderBlob(errors, 1024 * 1024)).TrimEnd('\0'));
+                report.WriteLine(
+                    value: Encoding
+                        .UTF8.GetString(
+                            bytes: ReadShaderBlob(
+                                blob: errors,
+                                limit: 1024 * 1024))
+                        .TrimEnd(trimChar: '\0'));
             }
 
-            return resultCode >= 0 && blob != 0 ? ReadShaderBlob(blob, 1024 * 1024) : null;
+            return resultCode >= 0 && blob != 0
+                ? ReadShaderBlob(
+                    blob: blob,
+                    limit: 1024 * 1024)
+                : null;
         }
         finally
         {
             if (errors != 0)
             {
-                _ = HostRelease(errors);
+                _ = HostRelease(value: errors);
             }
 
             if (blob != 0)
             {
-                _ = HostRelease(blob);
+                _ = HostRelease(value: blob);
             }
         }
     }

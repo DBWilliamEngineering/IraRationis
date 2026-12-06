@@ -1,3 +1,11 @@
+// /*
+//  * @file DecorationBlendContracts.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\Contracts\DecorationBlendContracts.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
+
 /*
  * @file DecorationBlendContracts.cs
  * @description Verifies admitted material ranges and unsupported program branches.
@@ -25,47 +33,138 @@ internal static class DecorationBlendContracts
         var materials = new byte[layerCount * DecorationBlendCompiler.MaterialBytes];
         var upload = new byte[DecorationBlendCompiler.UploadBytes];
 
-        Write(constants, 0, layerCount);
-        Write(constants, 0x10, atlasExtent);
-        Write(constants, 0x20, 101);
-        Write(constants, 0x40, 103);
-        Write(constants, 0x7C, layerCount);
+        Write(
+            data: constants,
+            offset: 0,
+            value: layerCount);
+
+        Write(
+            data: constants,
+            offset: 0x10,
+            value: atlasExtent);
+
+        Write(
+            data: constants,
+            offset: 0x20,
+            value: 101);
+
+        Write(
+            data: constants,
+            offset: 0x40,
+            value: 103);
+
+        Write(
+            data: constants,
+            offset: 0x7C,
+            value: layerCount);
 
         for (var index = 0; index < layerCount; index++)
         {
-            var layer = materials.AsSpan(index * DecorationBlendCompiler.MaterialBytes);
-            var flags = index == 2 ? secondaryPackedColor | mirrorMaterialX | unusedMaterialTag : secondaryPackedColor;
+            var layer = materials.AsSpan(start: index * DecorationBlendCompiler.MaterialBytes);
 
-            Write(layer, 0x50, (uint)flags);
-            Write(layer, 0x64, 0xFF010203);
-            Write(layer, 0xAC, BitConverter.SingleToUInt32Bits(0.75f));
-            Write(layer, 0xBC, BitConverter.SingleToUInt32Bits(1.0f));
-            Write(layer, 0xC8, BitConverter.SingleToUInt32Bits(1.0f));
+            var flags = index == 2
+                ? secondaryPackedColor | mirrorMaterialX | unusedMaterialTag
+                : secondaryPackedColor;
+
+            Write(
+                data: layer,
+                offset: 0x50,
+                value: (uint)flags);
+
+            Write(
+                data: layer,
+                offset: 0x64,
+                value: 0xFF010203);
+
+            Write(
+                data: layer,
+                offset: 0xAC,
+                value: BitConverter.SingleToUInt32Bits(value: 0.75f));
+
+            Write(
+                data: layer,
+                offset: 0xBC,
+                value: BitConverter.SingleToUInt32Bits(value: 1.0f));
+
+            Write(
+                data: layer,
+                offset: 0xC8,
+                value: BitConverter.SingleToUInt32Bits(value: 1.0f));
         }
 
-        if (!DecorationBlendCompiler.TryPack(constants, materials, upload, out var count, out var primary,
-                out var secondary, out _) || count != layerCount || primary != 101 || secondary != 103 ||
-            BinaryPrimitives.ReadUInt32LittleEndian(upload.AsSpan(sizeof(uint))) != atlasExtent ||
-            !upload.AsSpan(16, materials.Length).SequenceEqual(materials))
+        if (!DecorationBlendCompiler.TryPack(
+                constants: constants,
+                materials: materials,
+                upload: upload,
+                layerCount: out var count,
+                baseColorIndex: out var primary,
+                baseSecondaryIndex: out var secondary,
+                reason: out var _)
+            || count != layerCount
+            || primary != 101
+            || secondary != 103
+            || BinaryPrimitives.ReadUInt32LittleEndian(source: upload.AsSpan(start: sizeof(uint))) != atlasExtent
+            || !upload
+                .AsSpan(
+                    start: 16,
+                    length: materials.Length)
+                .SequenceEqual(other: materials))
         {
             throw new InvalidOperationException(
-                "Decoration blend changed the verified layer order, flags or base inputs.");
+                message: "Decoration blend changed the verified layer order, flags or base inputs.");
         }
 
         // Captured sparse blend mixes packed and sampled secondary materials.
-        var sampled = materials.AsSpan(DecorationBlendCompiler.MaterialBytes, DecorationBlendCompiler.MaterialBytes);
-        Write(sampled, 0x50, mirrorMaterialX);
-        Write(sampled, DecorationBlendCompiler.SecondaryTextureOffset, 30);
-        Write(sampled, DecorationBlendCompiler.LayerSamplerOffset, 17);
-        Write(sampled, 0xBC, BitConverter.SingleToUInt32Bits(0.95f));
-        Write(sampled, 0xAC, BitConverter.SingleToUInt32Bits(1.25f));
+        var sampled = materials.AsSpan(
+            start: DecorationBlendCompiler.MaterialBytes,
+            length: DecorationBlendCompiler.MaterialBytes);
 
-        if (!DecorationBlendCompiler.NeedsSecondaryTexture(sampled) ||
-            DecorationBlendCompiler.NeedsSecondaryTexture(materials.AsSpan(0, DecorationBlendCompiler.MaterialBytes)) ||
-            !DecorationBlendCompiler.TryPack(constants, materials, upload, out count, out _, out _, out _) ||
-            count != layerCount || !upload.AsSpan(16, materials.Length).SequenceEqual(materials))
+        Write(
+            data: sampled,
+            offset: 0x50,
+            value: mirrorMaterialX);
+
+        Write(
+            data: sampled,
+            offset: DecorationBlendCompiler.SecondaryTextureOffset,
+            value: 30);
+
+        Write(
+            data: sampled,
+            offset: DecorationBlendCompiler.LayerSamplerOffset,
+            value: 17);
+
+        Write(
+            data: sampled,
+            offset: 0xBC,
+            value: BitConverter.SingleToUInt32Bits(value: 0.95f));
+
+        Write(
+            data: sampled,
+            offset: 0xAC,
+            value: BitConverter.SingleToUInt32Bits(value: 1.25f));
+
+        if (!DecorationBlendCompiler.NeedsSecondaryTexture(layer: sampled)
+            || DecorationBlendCompiler.NeedsSecondaryTexture(
+                layer: materials.AsSpan(
+                    start: 0,
+                    length: DecorationBlendCompiler.MaterialBytes))
+            || !DecorationBlendCompiler.TryPack(
+                constants: constants,
+                materials: materials,
+                upload: upload,
+                layerCount: out count,
+                baseColorIndex: out var _,
+                baseSecondaryIndex: out var _,
+                reason: out var _)
+            || count != layerCount
+            || !upload
+                .AsSpan(
+                    start: 16,
+                    length: materials.Length)
+                .SequenceEqual(other: materials))
         {
-            throw new InvalidOperationException("Sparse blend sampled secondary or shared effects rejected.");
+            throw new InvalidOperationException(message: "Sparse blend sampled secondary or shared effects rejected.");
         }
 
         // The sparse pass has no normal output. Preserve its flags and records,
@@ -74,65 +173,167 @@ internal static class DecorationBlendContracts
         for (var combination = 0; combination < 8; combination++)
         {
             var packed = (combination & 1) != 0;
-            var flags = normalTextureFlag | (packed ? secondaryPackedColor : 0) |
-                        ((combination & 2) != 0 ? mirrorMaterialX : 0) |
-                        ((combination & 4) != 0 ? unusedMaterialTag : 0);
-            Write(sampled, 0x50, (uint)flags);
 
-            if (DecorationBlendCompiler.NeedsSecondaryTexture(sampled) == packed ||
-                !DecorationBlendCompiler.TryPack(constants, materials, upload, out count, out _, out _, out _) ||
-                count != layerCount || !upload.AsSpan(16, materials.Length).SequenceEqual(materials))
+            var flags = normalTextureFlag
+                | (packed
+                    ? secondaryPackedColor
+                    : 0)
+                | ((combination & 2) != 0
+                    ? mirrorMaterialX
+                    : 0)
+                | ((combination & 4) != 0
+                    ? unusedMaterialTag
+                    : 0);
+
+            Write(
+                data: sampled,
+                offset: 0x50,
+                value: (uint)flags);
+
+            if (DecorationBlendCompiler.NeedsSecondaryTexture(layer: sampled) == packed
+                || !DecorationBlendCompiler.TryPack(
+                    constants: constants,
+                    materials: materials,
+                    upload: upload,
+                    layerCount: out count,
+                    baseColorIndex: out var _,
+                    baseSecondaryIndex: out var _,
+                    reason: out var _)
+                || count != layerCount
+                || !upload
+                    .AsSpan(
+                        start: 16,
+                        length: materials.Length)
+                    .SequenceEqual(other: materials))
             {
-                throw new InvalidOperationException($"Sparse blend inactive normal selector failed: 0x{flags:X8}.");
+                throw new InvalidOperationException(
+                    message: $"Sparse blend inactive normal selector failed: 0x{flags:X8}.");
             }
         }
 
-        Write(sampled, 0x50, normalTextureFlag | unexpectedBlendMode);
-        upload.AsSpan().Fill(byte.MaxValue);
+        Write(
+            data: sampled,
+            offset: 0x50,
+            value: normalTextureFlag | unexpectedBlendMode);
 
-        if (DecorationBlendCompiler.TryPack(constants, materials, upload, out _, out _, out _, out var flagReason) ||
-            !flagReason.Contains("unsupported flags=0x04000000", StringComparison.Ordinal) ||
-            upload.AsSpan().IndexOfAnyExcept(byte.MaxValue) >= 0)
+        upload
+            .AsSpan()
+            .Fill(value: byte.MaxValue);
+
+        if (DecorationBlendCompiler.TryPack(
+                constants: constants,
+                materials: materials,
+                upload: upload,
+                layerCount: out var _,
+                baseColorIndex: out var _,
+                baseSecondaryIndex: out var _,
+                reason: out var flagReason)
+            || !flagReason.Contains(
+                value: "unsupported flags=0x04000000",
+                comparisonType: StringComparison.Ordinal)
+            || upload
+                .AsSpan()
+                .IndexOfAnyExcept(value: byte.MaxValue)
+            >= 0)
         {
             throw new InvalidOperationException(
-                "Sparse blend inactive normal selector weakened active flag validation.");
+                message: "Sparse blend inactive normal selector weakened active flag validation.");
         }
 
-        Write(sampled, 0x50, normalTextureFlag | mirrorMaterialX);
-        Write(sampled, 0xBC, BitConverter.SingleToUInt32Bits(float.NaN));
-        upload.AsSpan().Fill(0xFF);
+        Write(
+            data: sampled,
+            offset: 0x50,
+            value: normalTextureFlag | mirrorMaterialX);
 
-        if (DecorationBlendCompiler.TryPack(constants, materials, upload, out _, out _, out _, out _) ||
-            upload.AsSpan().IndexOfAnyExcept(byte.MaxValue) >= 0)
+        Write(
+            data: sampled,
+            offset: 0xBC,
+            value: BitConverter.SingleToUInt32Bits(value: float.NaN));
+
+        upload
+            .AsSpan()
+            .Fill(value: 0xFF);
+
+        if (DecorationBlendCompiler.TryPack(
+                constants: constants,
+                materials: materials,
+                upload: upload,
+                layerCount: out var _,
+                baseColorIndex: out var _,
+                baseSecondaryIndex: out var _,
+                reason: out var _)
+            || upload
+                .AsSpan()
+                .IndexOfAnyExcept(value: byte.MaxValue)
+            >= 0)
         {
-            throw new InvalidOperationException("Sparse blend admitted nonfinite saturation.");
+            throw new InvalidOperationException(message: "Sparse blend admitted nonfinite saturation.");
         }
 
-        Write(sampled, 0xBC, BitConverter.SingleToUInt32Bits(0.95f));
-        Write(materials, 0x50, secondaryPackedColor | unexpectedBlendMode);
-        upload.AsSpan().Fill(0xFF);
+        Write(
+            data: sampled,
+            offset: 0xBC,
+            value: BitConverter.SingleToUInt32Bits(value: 0.95f));
 
-        if (DecorationBlendCompiler.TryPack(constants, materials, upload, out _, out _, out _, out _) ||
-            upload.AsSpan().IndexOfAnyExcept(byte.MaxValue) >= 0)
+        Write(
+            data: materials,
+            offset: 0x50,
+            value: secondaryPackedColor | unexpectedBlendMode);
+
+        upload
+            .AsSpan()
+            .Fill(value: 0xFF);
+
+        if (DecorationBlendCompiler.TryPack(
+                constants: constants,
+                materials: materials,
+                upload: upload,
+                layerCount: out var _,
+                baseColorIndex: out var _,
+                baseSecondaryIndex: out var _,
+                reason: out var _)
+            || upload
+                .AsSpan()
+                .IndexOfAnyExcept(value: byte.MaxValue)
+            >= 0)
         {
             throw new InvalidOperationException(
-                "Decoration blend admitted an unsupported mode or partially wrote its upload.");
+                message: "Decoration blend admitted an unsupported mode or partially wrote its upload.");
         }
 
-        Write(materials, 0x50, secondaryPackedColor);
-        Write(constants, 0x78, 1);
+        Write(
+            data: materials,
+            offset: 0x50,
+            value: secondaryPackedColor);
 
-        if (DecorationBlendCompiler.TryPack(constants, materials, upload, out _, out _, out _, out _))
+        Write(
+            data: constants,
+            offset: 0x78,
+            value: 1);
+
+        if (DecorationBlendCompiler.TryPack(
+                constants: constants,
+                materials: materials,
+                upload: upload,
+                layerCount: out var _,
+                baseColorIndex: out var _,
+                baseSecondaryIndex: out var _,
+                reason: out var _))
         {
             throw new InvalidOperationException(
-                "Decoration blend admitted a range that needs the primary base texture.");
+                message: "Decoration blend admitted a range that needs the primary base texture.");
         }
 
-        Console.WriteLine("Decoration blend captured-variant material and refusal contracts passed (CPU only).");
+        Console.WriteLine(value: "Decoration blend captured-variant material and refusal contracts passed (CPU only).");
     }
 
-    private static void Write(Span<byte> data, int offset, uint value)
+    private static void Write(
+        Span<byte> data,
+        int offset,
+        uint value)
     {
-        BinaryPrimitives.WriteUInt32LittleEndian(data[offset..], value);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: data[offset..],
+            value: value);
     }
 }

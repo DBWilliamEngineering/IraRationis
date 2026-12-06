@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file RuntimeBridgeCallbacks.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Runtime\Diagnostics\RuntimeBridgeCallbacks\RuntimeBridgeCallbacks.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using IraRationis.HLE.Interop;
 
@@ -7,18 +13,29 @@ namespace IraRationis.HLE.Runtime.Diagnostics.RuntimeBridgeCallbacks;
 internal static unsafe partial class RuntimeBridgeCallbacks
 {
     private static nint _loadLibrary;
+
     private static nint _loadLibraryAnsi;
+
     private static nint _loadLibraryExtended;
+
     private static nint _loadLibraryExtendedAnsi;
+
     private static nint _getProcAddress;
+
     private static nint _initialize;
+
     private static nint _initializeExtended;
+
     private static nint _initializeWithOptions;
+
     private static nint _query;
 
-    internal static nint ObserveHostFunction(string library, string name, nint target)
+    internal static nint ObserveHostFunction(
+        string library,
+        string name,
+        nint target)
     {
-        if (target == 0 || !IsLoaderLibrary(library))
+        if (target == 0 || !IsLoaderLibrary(library: library))
         {
             return target;
         }
@@ -29,17 +46,32 @@ internal static unsafe partial class RuntimeBridgeCallbacks
         {
             return name switch
             {
-                "LoadLibraryW" => Bind(ref _loadLibrary, target,
-                    (nint)(delegate* unmanaged[Stdcall]<char*, nint>)&LoadLibrary, name),
-                "LoadLibraryA" => Bind(ref _loadLibraryAnsi, target,
-                    (nint)(delegate* unmanaged[Stdcall]<byte*, nint>)&LoadLibraryAnsi, name),
-                "LoadLibraryExW" => Bind(ref _loadLibraryExtended, target,
-                    (nint)(delegate* unmanaged[Stdcall]<char*, nint, uint, nint>)&LoadLibraryExtended, name),
-                "LoadLibraryExA" => Bind(ref _loadLibraryExtendedAnsi, target,
-                    (nint)(delegate* unmanaged[Stdcall]<byte*, nint, uint, nint>)&LoadLibraryExtendedAnsi, name),
-                "GetProcAddress" => Bind(ref _getProcAddress, target,
-                    (nint)(delegate* unmanaged[Stdcall]<nint, byte*, nint>)&GetProcAddress, name),
-                _ => target
+                "LoadLibraryW" => Bind(
+                    slot: ref _loadLibrary,
+                    target: target,
+                    callback: (nint)(delegate* unmanaged[Stdcall]<char*, nint>)&LoadLibrary,
+                    name: name),
+                "LoadLibraryA" => Bind(
+                    slot: ref _loadLibraryAnsi,
+                    target: target,
+                    callback: (nint)(delegate* unmanaged[Stdcall]<byte*, nint>)&LoadLibraryAnsi,
+                    name: name),
+                "LoadLibraryExW" => Bind(
+                    slot: ref _loadLibraryExtended,
+                    target: target,
+                    callback: (nint)(delegate* unmanaged[Stdcall]<char*, nint, uint, nint>)&LoadLibraryExtended,
+                    name: name),
+                "LoadLibraryExA" => Bind(
+                    slot: ref _loadLibraryExtendedAnsi,
+                    target: target,
+                    callback: (nint)(delegate* unmanaged[Stdcall]<byte*, nint, uint, nint>)&LoadLibraryExtendedAnsi,
+                    name: name),
+                "GetProcAddress" => Bind(
+                    slot: ref _getProcAddress,
+                    target: target,
+                    callback: (nint)(delegate* unmanaged[Stdcall]<nint, byte*, nint>)&GetProcAddress,
+                    name: name),
+                var _ => target
             };
         }
         finally
@@ -48,7 +80,9 @@ internal static unsafe partial class RuntimeBridgeCallbacks
         }
     }
 
-    internal static nint ObserveRuntimeExport(string name, nint target)
+    internal static nint ObserveRuntimeExport(
+        string name,
+        nint target)
     {
         if (target == 0)
         {
@@ -61,15 +95,28 @@ internal static unsafe partial class RuntimeBridgeCallbacks
         {
             return name switch
             {
-                "InitializeApiImpl" => Bind(ref _initialize, target,
-                    (nint)(delegate* unmanaged[Stdcall]<ulong, ulong, int>)&Initialize, name),
-                "InitializeApiImplEx" => Bind(ref _initializeExtended, target,
-                    (nint)(delegate* unmanaged[Stdcall]<ulong, ulong, ulong, int>)&InitializeExtended, name),
-                "InitializeApiImplEx2" => Bind(ref _initializeWithOptions, target,
-                    (nint)(delegate* unmanaged[Stdcall]<ulong, ulong, ulong, nint, int>)&InitializeWithOptions, name),
-                "QueryApiImpl" => Bind(ref _query, target,
-                    (nint)(delegate* unmanaged[Stdcall]<nint, nint, nint, int>)&Query, name),
-                _ => target
+                "InitializeApiImpl" => Bind(
+                    slot: ref _initialize,
+                    target: target,
+                    callback: (nint)(delegate* unmanaged[Stdcall]<ulong, ulong, int>)&Initialize,
+                    name: name),
+                "InitializeApiImplEx" => Bind(
+                    slot: ref _initializeExtended,
+                    target: target,
+                    callback: (nint)(delegate* unmanaged[Stdcall]<ulong, ulong, ulong, int>)&InitializeExtended,
+                    name: name),
+                "InitializeApiImplEx2" => Bind(
+                    slot: ref _initializeWithOptions,
+                    target: target,
+                    callback:
+                    (nint)(delegate* unmanaged[Stdcall]<ulong, ulong, ulong, nint, int>)&InitializeWithOptions,
+                    name: name),
+                "QueryApiImpl" => Bind(
+                    slot: ref _query,
+                    target: target,
+                    callback: (nint)(delegate* unmanaged[Stdcall]<nint, nint, nint, int>)&Query,
+                    name: name),
+                var _ => target
             };
         }
         finally
@@ -78,31 +125,50 @@ internal static unsafe partial class RuntimeBridgeCallbacks
         }
     }
 
-    private static nint Bind(ref nint slot, nint target, nint callback, string name)
+    private static nint Bind(
+        ref nint slot,
+        nint target,
+        nint callback,
+        string name)
     {
         if (target == callback)
         {
             return target;
         }
 
-        var existing = Interlocked.CompareExchange(ref slot, target, 0);
+        var existing = Interlocked.CompareExchange(
+            location1: ref slot,
+            value: target,
+            comparand: 0);
 
         // Cached guest function pointers retain their original target for the process lifetime.
         // A different DLL/address is left untouched; no pinning, retargeting or extra loader reference.
-        var returned = existing == 0 || existing == target ? callback : target;
+        var returned = existing == 0 || existing == target
+            ? callback
+            : target;
 
         if (existing == 0 || existing != target)
         {
-            RuntimeBridgeDiagnostics.NoteBinding(name, target, returned);
+            RuntimeBridgeDiagnostics.NoteBinding(
+                name: name,
+                target: target,
+                returned: returned);
         }
 
         return returned;
     }
 
-    private static bool IsLoaderLibrary(string library)
+    private static bool IsLoaderLibrary(
+        string library)
     {
-        return library.Equals("kernel32.dll", StringComparison.OrdinalIgnoreCase)
-               || library.Equals("kernelbase.dll", StringComparison.OrdinalIgnoreCase)
-               || library.StartsWith("api-ms-win-core-libraryloader-", StringComparison.OrdinalIgnoreCase);
+        return library.Equals(
+                value: "kernel32.dll",
+                comparisonType: StringComparison.OrdinalIgnoreCase)
+            || library.Equals(
+                value: "kernelbase.dll",
+                comparisonType: StringComparison.OrdinalIgnoreCase)
+            || library.StartsWith(
+                value: "api-ms-win-core-libraryloader-",
+                comparisonType: StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file HostGraphicsCapabilities.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Device\Hardware\HostGraphicsCapabilities.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using IraRationis.Graphics.Device.Hardware.Models;
 using TerraFX.Interop.DirectX;
@@ -13,14 +19,20 @@ public static unsafe class HostGraphicsCapabilities
     {
         get
         {
-            return Volatile.Read(ref _current);
+            return Volatile.Read(location: ref _current);
         }
     }
 
-    internal static HostGraphicsCapabilitySnapshot Capture(nint selectedAdapter, string adapterName,
-        in DXGI_ADAPTER_DESC1 description, uint raytracingTierProbeResult, uint shaderModel65ProbeResult)
+    internal static HostGraphicsCapabilitySnapshot Capture(
+        nint selectedAdapter,
+        string adapterName,
+        in DXGI_ADAPTER_DESC1 description,
+        uint raytracingTierProbeResult,
+        uint shaderModel65ProbeResult)
     {
-        var queryResult = QueryLocalMemoryBudget(selectedAdapter, out var localMemoryBudget);
+        var queryResult = QueryLocalMemoryBudget(
+            selectedAdapter: selectedAdapter,
+            memoryBudget: out var localMemoryBudget);
 
         var capabilities = new HostGraphicsCapabilitySnapshot
         {
@@ -37,12 +49,16 @@ public static unsafe class HostGraphicsCapabilities
             CapturedAtUtc = DateTimeOffset.UtcNow
         };
 
-        Volatile.Write(ref _current, capabilities);
+        Volatile.Write(
+            location: ref _current,
+            value: capabilities);
 
         return capabilities;
     }
 
-    private static int QueryLocalMemoryBudget(nint selectedAdapter, out GraphicsMemoryBudgetSnapshot? memoryBudget)
+    private static int QueryLocalMemoryBudget(
+        nint selectedAdapter,
+        out GraphicsMemoryBudgetSnapshot? memoryBudget)
     {
         const int pointerError = unchecked((int)0x80004003);
 
@@ -53,10 +69,12 @@ public static unsafe class HostGraphicsCapabilities
             return pointerError;
         }
 
-        var adapterId = new Guid("645967A4-1392-4310-A798-8053CE3E93FD");
+        var adapterId = new Guid(g: "645967A4-1392-4310-A798-8053CE3E93FD");
         void* adapterInterface = null;
 
-        var queryResult = (int)((IDXGIAdapter1*)selectedAdapter)->QueryInterface(&adapterId, &adapterInterface);
+        var queryResult = (int)((IDXGIAdapter1*)selectedAdapter)->QueryInterface(
+            riid: &adapterId,
+            ppvObject: &adapterInterface);
 
         if (queryResult < 0)
         {
@@ -74,13 +92,16 @@ public static unsafe class HostGraphicsCapabilities
         {
             var memoryInformation = default(DXGI_QUERY_VIDEO_MEMORY_INFO);
 
-            queryResult = budgetAdapter->QueryVideoMemoryInfo(0,
-                DXGI_MEMORY_SEGMENT_GROUP.DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &memoryInformation);
+            queryResult = budgetAdapter->QueryVideoMemoryInfo(
+                NodeIndex: 0,
+                MemorySegmentGroup: DXGI_MEMORY_SEGMENT_GROUP.DXGI_MEMORY_SEGMENT_GROUP_LOCAL,
+                pVideoMemoryInfo: &memoryInformation);
 
             if (queryResult >= 0)
             {
-                memoryBudget = new GraphicsMemoryBudgetSnapshot(memoryInformation.Budget,
-                    memoryInformation.CurrentUsage);
+                memoryBudget = new GraphicsMemoryBudgetSnapshot(
+                    budgetBytes: memoryInformation.Budget,
+                    currentUsageBytes: memoryInformation.CurrentUsage);
             }
 
             return queryResult;

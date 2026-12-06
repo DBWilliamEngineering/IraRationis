@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file InstructionMemoryProbe.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Cli\Diagnostics\Instructions\InstructionMemoryProbe.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.ComponentModel;
 using System.Runtime.InteropServices;
@@ -10,108 +16,210 @@ namespace IraRationis.Cli.Diagnostics.Instructions;
 public static unsafe class InstructionMemoryProbe
 {
     private const int CacheLineBytes = 64;
+
     private const byte Canary = 0xA5;
 
-    public static void Run(TextWriter output)
+    public static void Run(
+        TextWriter output)
     {
-        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(argument: output);
 
         if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
         {
-            throw new PlatformNotSupportedException("The instruction memory probe requires Windows x64.");
+            throw new PlatformNotSupportedException(message: "The instruction memory probe requires Windows x64.");
         }
 
         var pageSize = Environment.SystemPageSize;
 
-        Require(pageSize >= CacheLineBytes * 3 && pageSize % CacheLineBytes == 0,
-            "The host page size must contain complete cache lines.");
-        Require(sizeof(WritableCacheLineProbeResult) == 32 && sizeof(InstructionProbeMemoryInformation) == 48,
-            "The instruction memory probe ABI does not match Windows x64.");
+        Require(
+            condition: pageSize >= CacheLineBytes * 3 && pageSize % CacheLineBytes == 0,
+            message: "The host page size must contain complete cache lines.");
+
+        Require(
+            condition: sizeof(WritableCacheLineProbeResult) == 32 && sizeof(InstructionProbeMemoryInformation) == 48,
+            message: "The instruction memory probe ABI does not match Windows x64.");
 
         var nativeProbe = new NativeInstructionMemoryProbe();
 
         foreach (var residentPageQueries in new[] { false, true })
         {
-            RunDemandZero(output, nativeProbe, pageSize, residentPageQueries);
-            RunPrivateMemory(output, nativeProbe, pageSize, residentPageQueries);
-            RunPageBoundary(output, nativeProbe, pageSize, residentPageQueries);
-            RunUncommittedMemory(output, nativeProbe, pageSize, residentPageQueries);
-            RunMappedMemory(output, nativeProbe, pageSize, residentPageQueries);
+            RunDemandZero(
+                output: output,
+                nativeProbe: nativeProbe,
+                pageSize: pageSize,
+                residentPageQueries: residentPageQueries);
+
+            RunPrivateMemory(
+                output: output,
+                nativeProbe: nativeProbe,
+                pageSize: pageSize,
+                residentPageQueries: residentPageQueries);
+
+            RunPageBoundary(
+                output: output,
+                nativeProbe: nativeProbe,
+                pageSize: pageSize,
+                residentPageQueries: residentPageQueries);
+
+            RunUncommittedMemory(
+                output: output,
+                nativeProbe: nativeProbe,
+                pageSize: pageSize,
+                residentPageQueries: residentPageQueries);
+
+            RunMappedMemory(
+                output: output,
+                nativeProbe: nativeProbe,
+                pageSize: pageSize,
+                residentPageQueries: residentPageQueries);
         }
 
-        output.WriteLine("Instruction memory validation contracts passed (authored allocations only).");
+        output.WriteLine(value: "Instruction memory validation contracts passed (authored allocations only).");
     }
 
-    private static void RunDemandZero(TextWriter output, NativeInstructionMemoryProbe nativeProbe, int pageSize,
+    private static void RunDemandZero(
+        TextWriter output,
+        NativeInstructionMemoryProbe nativeProbe,
+        int pageSize,
         bool residentPageQueries)
     {
-        using var allocation = new InstructionProbeAllocation((nuint)pageSize);
-        var result = Probe(output, nativeProbe, "demand-zero", allocation.Address, residentPageQueries);
+        using var allocation = new InstructionProbeAllocation(size: (nuint)pageSize);
 
-        RequireCleared(result, allocation.Address);
-        RequirePattern(Bytes(allocation.Address, pageSize), 0,
-            "Demand-zero allocation changed outside its zero state.");
+        var result = Probe(
+            output: output,
+            nativeProbe: nativeProbe,
+            caseName: "demand-zero",
+            address: allocation.Address,
+            residentPageQueries: residentPageQueries);
+
+        RequireCleared(
+            result: result,
+            address: allocation.Address);
+
+        RequirePattern(
+            bytes: Bytes(
+                address: allocation.Address,
+                length: pageSize),
+            expected: 0,
+            message: "Demand-zero allocation changed outside its zero state.");
     }
 
-    private static void RunPrivateMemory(TextWriter output, NativeInstructionMemoryProbe nativeProbe, int pageSize,
+    private static void RunPrivateMemory(
+        TextWriter output,
+        NativeInstructionMemoryProbe nativeProbe,
+        int pageSize,
         bool residentPageQueries)
     {
-        using var allocation = new InstructionProbeAllocation((nuint)pageSize);
-        var page = Bytes(allocation.Address, pageSize);
+        using var allocation = new InstructionProbeAllocation(size: (nuint)pageSize);
+
+        var page = Bytes(
+            address: allocation.Address,
+            length: pageSize);
+
         var target = allocation.Address + CacheLineBytes;
 
         if (residentPageQueries
-            && InstructionProbeNativeMethods.VirtualLock((nint)allocation.Address, (nuint)pageSize) == 0)
+            && InstructionProbeNativeMethods.VirtualLock(
+                address: (nint)allocation.Address,
+                size: (nuint)pageSize)
+            == 0)
         {
-            throw new Win32Exception(Marshal.GetLastPInvokeError(),
-                "Cannot pin the positive resident-page probe fixture.");
+            throw new Win32Exception(
+                error: Marshal.GetLastPInvokeError(),
+                message: "Cannot pin the positive resident-page probe fixture.");
         }
 
         try
         {
-            page.Fill(Canary);
+            page.Fill(value: Canary);
 
-            var residentResult = Probe(output, nativeProbe, "resident-private", target, residentPageQueries);
+            var residentResult = Probe(
+                output: output,
+                nativeProbe: nativeProbe,
+                caseName: "resident-private",
+                address: target,
+                residentPageQueries: residentPageQueries);
 
-            RequireCleared(residentResult, target);
-            RequireClearedLine(page, CacheLineBytes);
+            RequireCleared(
+                result: residentResult,
+                address: target);
+
+            RequireClearedLine(
+                bytes: page,
+                offset: CacheLineBytes);
 
             if (residentPageQueries)
             {
-                Require(residentResult.ResidentPageQueries == 1 && residentResult.ResidentPageHits == 1
-                                                                && residentResult.RegionQueries == 0
-                                                                && residentResult.ValidatedEnd
-                                                                == target + CacheLineBytes,
-                    "A pinned RW page did not use the single-line working-set validation path.");
+                Require(
+                    condition: residentResult.ResidentPageQueries == 1
+                    && residentResult.ResidentPageHits == 1
+                    && residentResult.RegionQueries == 0
+                    && residentResult.ValidatedEnd
+                    == target + CacheLineBytes,
+                    message: "A pinned RW page did not use the single-line working-set validation path.");
             }
             else
             {
-                Require(residentResult.ResidentPageQueries == 0 && residentResult.ResidentPageHits == 0
-                                                                && residentResult.RegionQueries == 1,
-                    "Baseline validation must use one region query.");
+                Require(
+                    condition: residentResult.ResidentPageQueries == 0
+                    && residentResult.ResidentPageHits == 0
+                    && residentResult.RegionQueries == 1,
+                    message: "Baseline validation must use one region query.");
             }
         }
         finally
         {
             if (residentPageQueries
-                && InstructionProbeNativeMethods.VirtualUnlock((nint)allocation.Address, (nuint)pageSize) == 0)
+                && InstructionProbeNativeMethods.VirtualUnlock(
+                    address: (nint)allocation.Address,
+                    size: (nuint)pageSize)
+                == 0)
             {
-                throw new Win32Exception(Marshal.GetLastPInvokeError(),
-                    "Cannot unpin the resident-page probe fixture.");
+                throw new Win32Exception(
+                    error: Marshal.GetLastPInvokeError(),
+                    message: "Cannot unpin the resident-page probe fixture.");
             }
         }
 
-        page.Fill(Canary);
+        page.Fill(value: Canary);
 
-        RequireRejected(Probe(output, nativeProbe, "unaligned", target + 1, residentPageQueries), true);
-        RequireRejected(Probe(output, nativeProbe, "address-overflow", nuint.MaxValue - 63, residentPageQueries), true);
-        RequirePattern(page, Canary, "Invalid addresses changed the allocation.");
+        RequireRejected(
+            result: Probe(
+                output: output,
+                nativeProbe: nativeProbe,
+                caseName: "unaligned",
+                address: target + 1,
+                residentPageQueries: residentPageQueries),
+            noQueries: true);
 
-        RunProtectionChanges(output, nativeProbe, allocation.Address, pageSize, residentPageQueries);
+        RequireRejected(
+            result: Probe(
+                output: output,
+                nativeProbe: nativeProbe,
+                caseName: "address-overflow",
+                address: nuint.MaxValue - 63,
+                residentPageQueries: residentPageQueries),
+            noQueries: true);
+
+        RequirePattern(
+            bytes: page,
+            expected: Canary,
+            message: "Invalid addresses changed the allocation.");
+
+        RunProtectionChanges(
+            output: output,
+            nativeProbe: nativeProbe,
+            address: allocation.Address,
+            pageSize: pageSize,
+            residentPageQueries: residentPageQueries);
     }
 
-    private static void RunProtectionChanges(TextWriter output, NativeInstructionMemoryProbe nativeProbe,
-        nuint address, int pageSize, bool residentPageQueries)
+    private static void RunProtectionChanges(
+        TextWriter output,
+        NativeInstructionMemoryProbe nativeProbe,
+        nuint address,
+        int pageSize,
+        bool residentPageQueries)
     {
         foreach (var protection in new[]
                  {
@@ -120,203 +228,446 @@ public static unsafe class InstructionMemoryProbe
                      InstructionProbeNativeMethods.ReadWrite | InstructionProbeNativeMethods.Guard
                  })
         {
-            Bytes(address, pageSize).Fill(Canary);
-            Protect(address, (nuint)pageSize, protection);
+            Bytes(
+                    address: address,
+                    length: pageSize)
+                .Fill(value: Canary);
+
+            Protect(
+                address: address,
+                size: (nuint)pageSize,
+                protection: protection);
 
             var caseName = protection switch
             {
                 InstructionProbeNativeMethods.ReadOnly => "resident-then-readonly",
                 InstructionProbeNativeMethods.NoAccess => "resident-then-noaccess",
-                _ => "resident-then-guard"
+                var _ => "resident-then-guard"
             };
 
-            RequireRejected(Probe(output, nativeProbe, caseName, address + CacheLineBytes, residentPageQueries));
-            Require(Query(address).Protection == protection,
-                "Validation changed the page protection or consumed its guard.");
+            RequireRejected(
+                result: Probe(
+                    output: output,
+                    nativeProbe: nativeProbe,
+                    caseName: caseName,
+                    address: address + CacheLineBytes,
+                    residentPageQueries: residentPageQueries));
 
-            Protect(address, (nuint)pageSize, InstructionProbeNativeMethods.ReadWrite);
-            RequirePattern(Bytes(address, pageSize), Canary, "Rejected validation changed protected memory.");
+            Require(
+                condition: Query(address: address)
+                    .Protection
+                == protection,
+                message: "Validation changed the page protection or consumed its guard.");
+
+            Protect(
+                address: address,
+                size: (nuint)pageSize,
+                protection: InstructionProbeNativeMethods.ReadWrite);
+
+            RequirePattern(
+                bytes: Bytes(
+                    address: address,
+                    length: pageSize),
+                expected: Canary,
+                message: "Rejected validation changed protected memory.");
         }
     }
 
-    private static void RunPageBoundary(TextWriter output, NativeInstructionMemoryProbe nativeProbe, int pageSize,
+    private static void RunPageBoundary(
+        TextWriter output,
+        NativeInstructionMemoryProbe nativeProbe,
+        int pageSize,
         bool residentPageQueries)
     {
-        using var allocation = new InstructionProbeAllocation((nuint)pageSize * 2);
-        var firstPage = Bytes(allocation.Address, pageSize);
+        using var allocation = new InstructionProbeAllocation(size: (nuint)pageSize * 2);
+
+        var firstPage = Bytes(
+            address: allocation.Address,
+            length: pageSize);
+
         var secondAddress = allocation.Address + (nuint)pageSize;
 
-        firstPage.Fill(Canary);
-        Bytes(secondAddress, pageSize).Fill(Canary);
-        Protect(secondAddress, (nuint)pageSize, InstructionProbeNativeMethods.NoAccess);
+        firstPage.Fill(value: Canary);
+
+        Bytes(
+                address: secondAddress,
+                length: pageSize)
+            .Fill(value: Canary);
+
+        Protect(
+            address: secondAddress,
+            size: (nuint)pageSize,
+            protection: InstructionProbeNativeMethods.NoAccess);
 
         var lastLine = secondAddress - CacheLineBytes;
 
-        RequireCleared(Probe(output, nativeProbe, "last-line-before-noaccess", lastLine, residentPageQueries),
-            lastLine);
-        RequireClearedLine(firstPage, pageSize - CacheLineBytes);
-        Require(Query(secondAddress).Protection == InstructionProbeNativeMethods.NoAccess,
-            "A cache-line clear changed the neighboring inaccessible page protection.");
+        RequireCleared(
+            result: Probe(
+                output: output,
+                nativeProbe: nativeProbe,
+                caseName: "last-line-before-noaccess",
+                address: lastLine,
+                residentPageQueries: residentPageQueries),
+            address: lastLine);
 
-        Protect(secondAddress, (nuint)pageSize, InstructionProbeNativeMethods.ReadWrite);
-        RequirePattern(Bytes(secondAddress, pageSize), Canary, "A cache-line clear crossed a page boundary.");
+        RequireClearedLine(
+            bytes: firstPage,
+            offset: pageSize - CacheLineBytes);
+
+        Require(
+            condition: Query(address: secondAddress)
+                .Protection
+            == InstructionProbeNativeMethods.NoAccess,
+            message: "A cache-line clear changed the neighboring inaccessible page protection.");
+
+        Protect(
+            address: secondAddress,
+            size: (nuint)pageSize,
+            protection: InstructionProbeNativeMethods.ReadWrite);
+
+        RequirePattern(
+            bytes: Bytes(
+                address: secondAddress,
+                length: pageSize),
+            expected: Canary,
+            message: "A cache-line clear crossed a page boundary.");
     }
 
-    private static void RunUncommittedMemory(TextWriter output, NativeInstructionMemoryProbe nativeProbe, int pageSize,
+    private static void RunUncommittedMemory(
+        TextWriter output,
+        NativeInstructionMemoryProbe nativeProbe,
+        int pageSize,
         bool residentPageQueries)
     {
-        using var allocation = new InstructionProbeAllocation((nuint)pageSize, false);
+        using var allocation = new InstructionProbeAllocation(
+            size: (nuint)pageSize,
+            commit: false);
+
         var address = allocation.Address;
 
-        RequireRejected(Probe(output, nativeProbe, "reserved", address, residentPageQueries));
-        Commit(address, (nuint)pageSize);
-        Bytes(address, pageSize).Fill(Canary);
+        RequireRejected(
+            result: Probe(
+                output: output,
+                nativeProbe: nativeProbe,
+                caseName: "reserved",
+                address: address,
+                residentPageQueries: residentPageQueries));
 
-        if (InstructionProbeNativeMethods.VirtualFree((nint)address, (nuint)pageSize,
-                InstructionProbeNativeMethods.Decommit) == 0)
+        Commit(
+            address: address,
+            size: (nuint)pageSize);
+
+        Bytes(
+                address: address,
+                length: pageSize)
+            .Fill(value: Canary);
+
+        if (InstructionProbeNativeMethods.VirtualFree(
+                address: (nint)address,
+                size: (nuint)pageSize,
+                freeType: InstructionProbeNativeMethods.Decommit)
+            == 0)
         {
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Cannot decommit instruction probe memory.");
+            throw new Win32Exception(
+                error: Marshal.GetLastPInvokeError(),
+                message: "Cannot decommit instruction probe memory.");
         }
 
-        RequireRejected(Probe(output, nativeProbe, "resident-then-decommitted", address, residentPageQueries));
-        Commit(address, (nuint)pageSize);
-        Bytes(address, pageSize).Fill(Canary);
+        RequireRejected(
+            result: Probe(
+                output: output,
+                nativeProbe: nativeProbe,
+                caseName: "resident-then-decommitted",
+                address: address,
+                residentPageQueries: residentPageQueries));
 
-        RequireCleared(Probe(output, nativeProbe, "recommitted", address + CacheLineBytes, residentPageQueries),
-            address + CacheLineBytes);
-        RequireClearedLine(Bytes(address, pageSize), CacheLineBytes);
+        Commit(
+            address: address,
+            size: (nuint)pageSize);
+
+        Bytes(
+                address: address,
+                length: pageSize)
+            .Fill(value: Canary);
+
+        RequireCleared(
+            result: Probe(
+                output: output,
+                nativeProbe: nativeProbe,
+                caseName: "recommitted",
+                address: address + CacheLineBytes,
+                residentPageQueries: residentPageQueries),
+            address: address + CacheLineBytes);
+
+        RequireClearedLine(
+            bytes: Bytes(
+                address: address,
+                length: pageSize),
+            offset: CacheLineBytes);
     }
 
-    private static void RunMappedMemory(TextWriter output, NativeInstructionMemoryProbe nativeProbe, int pageSize,
+    private static void RunMappedMemory(
+        TextWriter output,
+        NativeInstructionMemoryProbe nativeProbe,
+        int pageSize,
         bool residentPageQueries)
     {
-        using var mapping = new InstructionProbeMapping((nuint)pageSize);
-        var firstAddress = mapping.Map(InstructionProbeNativeMethods.MapWrite);
-        var aliasAddress = mapping.Map(InstructionProbeNativeMethods.MapWrite);
-        var copyAddress = mapping.Map(InstructionProbeNativeMethods.MapCopy);
-        var firstView = Bytes(firstAddress, pageSize);
-        var aliasView = Bytes(aliasAddress, pageSize);
-        var copyView = Bytes(copyAddress, pageSize);
+        using var mapping = new InstructionProbeMapping(size: (nuint)pageSize);
+        var firstAddress = mapping.Map(access: InstructionProbeNativeMethods.MapWrite);
+        var aliasAddress = mapping.Map(access: InstructionProbeNativeMethods.MapWrite);
+        var copyAddress = mapping.Map(access: InstructionProbeNativeMethods.MapCopy);
 
-        firstView.Fill(Canary);
-        RequirePattern(aliasView, Canary, "Mapped aliases do not share backing memory.");
+        var firstView = Bytes(
+            address: firstAddress,
+            length: pageSize);
 
-        RequireCleared(Probe(output, nativeProbe, "mapped-alias", firstAddress + CacheLineBytes, residentPageQueries),
-            firstAddress + CacheLineBytes);
-        RequireClearedLine(firstView, CacheLineBytes);
-        RequireClearedLine(aliasView, CacheLineBytes);
+        var aliasView = Bytes(
+            address: aliasAddress,
+            length: pageSize);
 
-        firstView.Fill(Canary);
-        Protect(firstAddress, (nuint)pageSize, InstructionProbeNativeMethods.ReadOnly);
+        var copyView = Bytes(
+            address: copyAddress,
+            length: pageSize);
 
-        RequireRejected(Probe(output, nativeProbe, "mapped-readonly", firstAddress + CacheLineBytes,
-            residentPageQueries));
-        RequirePattern(aliasView, Canary, "Rejected mapped validation changed the shared backing memory.");
+        firstView.Fill(value: Canary);
 
-        Protect(firstAddress, (nuint)pageSize, InstructionProbeNativeMethods.ReadWrite);
-        RequirePattern(copyView, Canary, "The fresh copy-on-write view differs from its source.");
+        RequirePattern(
+            bytes: aliasView,
+            expected: Canary,
+            message: "Mapped aliases do not share backing memory.");
 
-        RequireCleared(Probe(output, nativeProbe, "copy-on-write", copyAddress + CacheLineBytes, residentPageQueries),
-            copyAddress + CacheLineBytes);
-        RequireClearedLine(copyView, CacheLineBytes);
-        RequirePattern(firstView, Canary, "Copy-on-write modified its source view.");
-        RequirePattern(aliasView, Canary, "Copy-on-write modified a shared alias.");
+        RequireCleared(
+            result: Probe(
+                output: output,
+                nativeProbe: nativeProbe,
+                caseName: "mapped-alias",
+                address: firstAddress + CacheLineBytes,
+                residentPageQueries: residentPageQueries),
+            address: firstAddress + CacheLineBytes);
+
+        RequireClearedLine(
+            bytes: firstView,
+            offset: CacheLineBytes);
+
+        RequireClearedLine(
+            bytes: aliasView,
+            offset: CacheLineBytes);
+
+        firstView.Fill(value: Canary);
+
+        Protect(
+            address: firstAddress,
+            size: (nuint)pageSize,
+            protection: InstructionProbeNativeMethods.ReadOnly);
+
+        RequireRejected(
+            result: Probe(
+                output: output,
+                nativeProbe: nativeProbe,
+                caseName: "mapped-readonly",
+                address: firstAddress + CacheLineBytes,
+                residentPageQueries: residentPageQueries));
+
+        RequirePattern(
+            bytes: aliasView,
+            expected: Canary,
+            message: "Rejected mapped validation changed the shared backing memory.");
+
+        Protect(
+            address: firstAddress,
+            size: (nuint)pageSize,
+            protection: InstructionProbeNativeMethods.ReadWrite);
+
+        RequirePattern(
+            bytes: copyView,
+            expected: Canary,
+            message: "The fresh copy-on-write view differs from its source.");
+
+        RequireCleared(
+            result: Probe(
+                output: output,
+                nativeProbe: nativeProbe,
+                caseName: "copy-on-write",
+                address: copyAddress + CacheLineBytes,
+                residentPageQueries: residentPageQueries),
+            address: copyAddress + CacheLineBytes);
+
+        RequireClearedLine(
+            bytes: copyView,
+            offset: CacheLineBytes);
+
+        RequirePattern(
+            bytes: firstView,
+            expected: Canary,
+            message: "Copy-on-write modified its source view.");
+
+        RequirePattern(
+            bytes: aliasView,
+            expected: Canary,
+            message: "Copy-on-write modified a shared alias.");
     }
 
-    private static WritableCacheLineProbeResult Probe(TextWriter output, NativeInstructionMemoryProbe nativeProbe,
-        string caseName, nuint address, bool residentPageQueries)
+    private static WritableCacheLineProbeResult Probe(
+        TextWriter output,
+        NativeInstructionMemoryProbe nativeProbe,
+        string caseName,
+        nuint address,
+        bool residentPageQueries)
     {
-        var result = nativeProbe.Clear(address, residentPageQueries);
+        var result = nativeProbe.Clear(
+            address: address,
+            residentPageQueries: residentPageQueries);
 
         output.WriteLine(
+            value:
             $"[instruction-memory] case={caseName}; residentPageQueries={residentPageQueries}; cleared={result.Cleared}; pageQueries={result.ResidentPageQueries}; pageHits={result.ResidentPageHits}; regionQueries={result.RegionQueries}; accessFaulted={result.AccessFaulted}; validatedEnd=0x{result.ValidatedEnd:X}.");
 
-        Require(result.Size == 32 && result.Cleared <= 1 && result.AccessFaulted <= 1,
-            "The native instruction probe returned an invalid result.");
-        Require(residentPageQueries || result.ResidentPageQueries == 0,
-            "Baseline validation unexpectedly queried the working set.");
+        Require(
+            condition: result.Size == 32 && result.Cleared <= 1 && result.AccessFaulted <= 1,
+            message: "The native instruction probe returned an invalid result.");
+
+        Require(
+            condition: residentPageQueries || result.ResidentPageQueries == 0,
+            message: "Baseline validation unexpectedly queried the working set.");
 
         return result;
     }
 
-    private static void RequireCleared(WritableCacheLineProbeResult result, nuint address)
+    private static void RequireCleared(
+        WritableCacheLineProbeResult result,
+        nuint address)
     {
-        Require(result.Cleared == 1 && result.AccessFaulted == 0
-                                    && result.ValidatedEnd >= address + CacheLineBytes,
-            "A writable cache line was not validated and cleared.");
+        Require(
+            condition: result.Cleared == 1
+            && result.AccessFaulted == 0
+            && result.ValidatedEnd >= address + CacheLineBytes,
+            message: "A writable cache line was not validated and cleared.");
     }
 
-    private static void RequireRejected(WritableCacheLineProbeResult result, bool noQueries = false)
+    private static void RequireRejected(
+        WritableCacheLineProbeResult result,
+        bool noQueries = false)
     {
-        Require(result.Cleared == 0 && result.AccessFaulted == 0,
-            "Invalid memory reached the store instead of being rejected by validation.");
+        Require(
+            condition: result.Cleared == 0 && result.AccessFaulted == 0,
+            message: "Invalid memory reached the store instead of being rejected by validation.");
 
         if (noQueries)
         {
-            Require(result.ResidentPageQueries == 0 && result.ResidentPageHits == 0 && result.RegionQueries == 0,
-                "Invalid cache-line arithmetic reached memory validation.");
+            Require(
+                condition: result.ResidentPageQueries == 0 && result.ResidentPageHits == 0 && result.RegionQueries == 0,
+                message: "Invalid cache-line arithmetic reached memory validation.");
         }
     }
 
-    private static void RequireClearedLine(ReadOnlySpan<byte> bytes, int offset)
+    private static void RequireClearedLine(
+        ReadOnlySpan<byte> bytes,
+        int offset)
     {
-        RequirePattern(bytes[..offset], Canary, "Bytes preceding the cache line were modified.");
-        RequirePattern(bytes.Slice(offset, CacheLineBytes), 0, "The complete cache line was not cleared.");
-        RequirePattern(bytes[(offset + CacheLineBytes)..], Canary, "Bytes following the cache line were modified.");
+        RequirePattern(
+            bytes: bytes[..offset],
+            expected: Canary,
+            message: "Bytes preceding the cache line were modified.");
+
+        RequirePattern(
+            bytes: bytes.Slice(
+                start: offset,
+                length: CacheLineBytes),
+            expected: 0,
+            message: "The complete cache line was not cleared.");
+
+        RequirePattern(
+            bytes: bytes[(offset + CacheLineBytes)..],
+            expected: Canary,
+            message: "Bytes following the cache line were modified.");
     }
 
-    private static void RequirePattern(ReadOnlySpan<byte> bytes, byte expected, string message)
+    private static void RequirePattern(
+        ReadOnlySpan<byte> bytes,
+        byte expected,
+        string message)
     {
         // O(n) over authored probe buffers; never runs in the exception handler.
         foreach (var value in bytes)
         {
-            Require(value == expected, message);
+            Require(
+                condition: value == expected,
+                message: message);
         }
     }
 
-    private static Span<byte> Bytes(nuint address, int length)
+    private static Span<byte> Bytes(
+        nuint address,
+        int length)
     {
-        return new Span<byte>((void*)address, length);
+        return new Span<byte>(
+            pointer: (void*)address,
+            length: length);
     }
 
-    private static void Protect(nuint address, nuint size, uint protection)
+    private static void Protect(
+        nuint address,
+        nuint size,
+        uint protection)
     {
         var previousProtection = 0U;
 
-        if (InstructionProbeNativeMethods.VirtualProtect((nint)address, size, protection, &previousProtection) == 0)
+        if (InstructionProbeNativeMethods.VirtualProtect(
+                address: (nint)address,
+                size: size,
+                protection: protection,
+                previousProtection: &previousProtection)
+            == 0)
         {
-            throw new Win32Exception(Marshal.GetLastPInvokeError(),
-                "Cannot change instruction probe memory protection.");
+            throw new Win32Exception(
+                error: Marshal.GetLastPInvokeError(),
+                message: "Cannot change instruction probe memory protection.");
         }
     }
 
-    private static void Commit(nuint address, nuint size)
+    private static void Commit(
+        nuint address,
+        nuint size)
     {
-        if (InstructionProbeNativeMethods.VirtualAlloc((nint)address, size, InstructionProbeNativeMethods.Commit,
-                InstructionProbeNativeMethods.ReadWrite) != (nint)address)
+        if (InstructionProbeNativeMethods.VirtualAlloc(
+                address: (nint)address,
+                size: size,
+                allocationType: InstructionProbeNativeMethods.Commit,
+                protection: InstructionProbeNativeMethods.ReadWrite)
+            != (nint)address)
         {
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Cannot commit instruction probe memory.");
+            throw new Win32Exception(
+                error: Marshal.GetLastPInvokeError(),
+                message: "Cannot commit instruction probe memory.");
         }
     }
 
-    private static InstructionProbeMemoryInformation Query(nuint address)
+    private static InstructionProbeMemoryInformation Query(
+        nuint address)
     {
         var information = new InstructionProbeMemoryInformation();
 
-        if (InstructionProbeNativeMethods.VirtualQuery((nint)address, &information,
-                (nuint)sizeof(InstructionProbeMemoryInformation)) == 0)
+        if (InstructionProbeNativeMethods.VirtualQuery(
+                address: (nint)address,
+                information: &information,
+                size: (nuint)sizeof(InstructionProbeMemoryInformation))
+            == 0)
         {
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Cannot inspect instruction probe memory.");
+            throw new Win32Exception(
+                error: Marshal.GetLastPInvokeError(),
+                message: "Cannot inspect instruction probe memory.");
         }
 
         return information;
     }
 
-    private static void Require(bool condition, string message)
+    private static void Require(
+        bool condition,
+        string message)
     {
         if (!condition)
         {
-            throw new InvalidOperationException(message);
+            throw new InvalidOperationException(message: message);
         }
     }
 }

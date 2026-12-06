@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file NativeResourceBinding.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Native\Models\NativeResourceBinding.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 namespace IraRationis.Shaders.Native.Models;
 
@@ -13,7 +19,8 @@ public readonly record struct NativeResourceBinding(
     byte UserData,
     byte Slot)
 {
-    public bool TryGetTableByteOffset(out ulong offset)
+    public bool TryGetTableByteOffset(
+        out ulong offset)
     {
         offset = 0;
 

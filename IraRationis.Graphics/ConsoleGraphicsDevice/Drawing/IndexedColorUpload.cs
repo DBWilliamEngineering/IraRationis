@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file IndexedColorUpload.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Drawing\IndexedColorUpload.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Buffers;
 using System.Buffers.Binary;
@@ -11,12 +17,17 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int MaximumCompactIndexBytes = 8 * 1024;
+
     private const int MaximumCompactVertexBytes = 64 * 1024;
+
     private static readonly bool EnableCompactIndexedUpload =
-        Environment.GetEnvironmentVariable("IRX_COMPACT_INDEX_UPLOAD") != "0";
+        Environment.GetEnvironmentVariable(variable: "IRX_COMPACT_INDEX_UPLOAD") != "0";
+
     private static int _compactIndexedColorUploads;
 
-    private static bool TryPrepareCompactIndexedColorUpload(RectangleUpload upload, IndexedUploadPlan plan)
+    private static bool TryPrepareCompactIndexedColorUpload(
+        RectangleUpload upload,
+        IndexedUploadPlan plan)
     {
         if (plan.IndexBytes is <= 0 or > MaximumCompactIndexBytes)
         {
@@ -25,15 +36,21 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         Span<byte> indices = stackalloc byte[plan.IndexBytes];
 
-        if (!TryReadGuestMemory(plan.IndexAddress, indices))
+        if (!TryReadGuestMemory(
+                address: plan.IndexAddress,
+                destination: indices))
         {
-            Environment.FailFast("[graphics] Indexed color compact staging could not read the guest indices.");
+            Environment.FailFast(message: "[graphics] Indexed color compact staging could not read the guest indices.");
         }
 
-        if (!TryGetVertexRange(plan, indices, out var vertexOffset, out var vertexBytes))
+        if (!TryGetVertexRange(
+                plan: plan,
+                indices: indices,
+                byteOffset: out var vertexOffset,
+                byteCount: out var vertexBytes))
         {
             Environment.FailFast(
-                "[graphics] Indexed color compact staging found an index outside the guest vertex view.");
+                message: "[graphics] Indexed color compact staging found an index outside the guest vertex view.");
         }
 
         if (vertexBytes > MaximumCompactVertexBytes || vertexBytes >= plan.VertexBytes)
@@ -42,80 +59,132 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var stagingBytes = vertexBytes + upload.ConstantBytes;
-        var rented = stagingBytes > RectangleStackSnapshotLimit ? ArrayPool<byte>.Shared.Rent(stagingBytes) : null;
+
+        var rented = stagingBytes > RectangleStackSnapshotLimit
+            ? ArrayPool<byte>.Shared.Rent(minimumLength: stagingBytes)
+            : null;
 
         try
         {
-            var staging = rented == null ? stackalloc byte[stagingBytes] : rented.AsSpan(0, stagingBytes);
+            var staging = rented == null
+                ? stackalloc byte[stagingBytes]
+                : rented.AsSpan(
+                    start: 0,
+                    length: stagingBytes);
+
             var vertices = staging[..vertexBytes];
             var constants = staging[vertexBytes..];
             Span<byte> token = stackalloc byte[16];
             Span<byte> recheck = stackalloc byte[16];
 
-            if (!TryReadGuestMemory(upload.Table, token)
-                || BinaryPrimitives.ReadUInt32LittleEndian(token) != ConstantTag ||
-                !TryReadGuestMemory(upload.Vertex + (ulong)vertexOffset, vertices))
+            if (!TryReadGuestMemory(
+                    address: upload.Table,
+                    destination: token)
+                || BinaryPrimitives.ReadUInt32LittleEndian(source: token) != ConstantTag
+                || !TryReadGuestMemory(
+                    address: upload.Vertex + (ulong)vertexOffset,
+                    destination: vertices))
             {
                 Environment.FailFast(
+                    message:
                     "[graphics] Indexed color compact staging could not read the guest descriptor or vertices.");
             }
 
             var requiredBytes = upload.ConstantBytes;
 
-            if (upload.IndexedArray && !TryConstantExtent(plan, vertices, indices, out requiredBytes, vertexOffset))
+            if (upload.IndexedArray
+                && !TryConstantExtent(
+                    plan: plan,
+                    vertices: vertices,
+                    indices: indices,
+                    bytes: out requiredBytes,
+                    vertexOffset: vertexOffset))
             {
                 Environment.FailFast(
-                    "[graphics] Indexed color compact staging could not determine the constant extent.");
+                    message: "[graphics] Indexed color compact staging could not determine the constant extent.");
             }
 
-            var address = BinaryPrimitives.ReadUInt64LittleEndian(token[8..]);
-            var declaredBytes = BinaryPrimitives.ReadUInt32LittleEndian(token[4..]);
+            var address = BinaryPrimitives.ReadUInt64LittleEndian(source: token[8..]);
+            var declaredBytes = BinaryPrimitives.ReadUInt32LittleEndian(source: token[4..]);
 
-            if (address == 0 || requiredBytes > constants.Length || declaredBytes < (uint)requiredBytes ||
-                address > ulong.MaxValue - (ulong)requiredBytes ||
-                !TryReadGuestMemory(address, constants[..requiredBytes]) ||
-                !TryReadGuestMemory(upload.Table, recheck) || !token.SequenceEqual(recheck))
+            if (address == 0
+                || requiredBytes > constants.Length
+                || declaredBytes < (uint)requiredBytes
+                || address > ulong.MaxValue - (ulong)requiredBytes
+                || !TryReadGuestMemory(
+                    address: address,
+                    destination: constants[..requiredBytes])
+                || !TryReadGuestMemory(
+                    address: upload.Table,
+                    destination: recheck)
+                || !token.SequenceEqual(other: recheck))
             {
-                Environment.FailFast("[graphics] Indexed color compact staging found unreadable or changed constants.");
+                Environment.FailFast(
+                    message: "[graphics] Indexed color compact staging found unreadable or changed constants.");
             }
 
-            constants[requiredBytes..].Clear();
-            WriteCompactIndexedUpload(upload.Slice.Host, upload.Slice.Offset, upload.Capacity, upload.ConstantOffset,
-                RectangleVertexOffset + vertexOffset, plan.IndexOffset, constants, vertices, indices);
+            constants[requiredBytes..]
+                .Clear();
+
+            WriteCompactIndexedUpload(
+                host: upload.Slice.Host,
+                hostOffset: upload.Slice.Offset,
+                capacity: upload.Capacity,
+                constantDestination: upload.ConstantOffset,
+                vertexDestination: RectangleVertexOffset + vertexOffset,
+                indexDestination: plan.IndexOffset,
+                constants: constants,
+                vertices: vertices,
+                indices: indices);
         }
         finally
         {
             if (rented != null)
             {
-                ArrayPool<byte>.Shared.Return(rented, true);
+                ArrayPool<byte>.Shared.Return(
+                    array: rented,
+                    clearArray: true);
             }
         }
 
-        var count = Interlocked.Increment(ref _compactIndexedColorUploads);
+        var count = Interlocked.Increment(location: ref _compactIndexedColorUploads);
 
-        if (GraphicsLogSampling.IsSample(count))
+        if (GraphicsLogSampling.IsSample(count: count))
         {
-            Console.Error.WriteLine($"[performance] Indexed color compact upload: observations={count}; " +
-                                    $"vertexOffset={vertexOffset}; vertexBytes={vertexBytes}; indexBytes={plan.IndexBytes}; "
-                                    +
-                                    $"constantBytes={upload.ConstantBytes}; copiedBytes={stagingBytes + plan.IndexBytes}; allocationBytes={upload.Capacity}.");
+            Console.Error.WriteLine(
+                value: $"[performance] Indexed color compact upload: observations={count}; "
+                + $"vertexOffset={vertexOffset}; vertexBytes={vertexBytes}; indexBytes={plan.IndexBytes}; "
+                + $"constantBytes={upload.ConstantBytes}; copiedBytes={stagingBytes + plan.IndexBytes}; allocationBytes={upload.Capacity}.");
         }
 
         return true;
     }
 
-    private static void WriteCompactIndexedUpload(nint host, int hostOffset, int capacity, int constantDestination,
-        int vertexDestination, int indexDestination, ReadOnlySpan<byte> constants, ReadOnlySpan<byte> vertices,
+    private static void WriteCompactIndexedUpload(
+        nint host,
+        int hostOffset,
+        int capacity,
+        int constantDestination,
+        int vertexDestination,
+        int indexDestination,
+        ReadOnlySpan<byte> constants,
+        ReadOnlySpan<byte> vertices,
         ReadOnlySpan<byte> indices)
     {
         var noRead = default(HostRange);
         var mapped = (void*)null;
-        var result = ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(host, 8))
-            (host, 0, &noRead, &mapped);
+
+        var result = ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(
+            value: host,
+            index: 8))(
+            host,
+            0,
+            &noRead,
+            &mapped);
 
         if (result < 0 || mapped == null)
         {
-            Environment.FailFast($"[graphics] Compact indexed upload Map HRESULT=0x{result:X8}.");
+            Environment.FailFast(message: $"[graphics] Compact indexed upload Map HRESULT=0x{result:X8}.");
         }
 
         var written = default(HostRange);
@@ -123,19 +192,48 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             // Retain the original input-assembler addresses and base vertex.
-            var destination = new Span<byte>((byte*)mapped + hostOffset, capacity);
-            vertices.CopyTo(destination.Slice(vertexDestination, vertices.Length));
-            indices.CopyTo(destination.Slice(indexDestination, indices.Length));
-            constants.CopyTo(destination.Slice(constantDestination, constants.Length));
+            var destination = new Span<byte>(
+                pointer: (byte*)mapped + hostOffset,
+                length: capacity);
+
+            vertices.CopyTo(
+                destination: destination.Slice(
+                    start: vertexDestination,
+                    length: vertices.Length));
+
+            indices.CopyTo(
+                destination: destination.Slice(
+                    start: indexDestination,
+                    length: indices.Length));
+
+            constants.CopyTo(
+                destination: destination.Slice(
+                    start: constantDestination,
+                    length: constants.Length));
 
             written.Begin =
-                (nuint)(hostOffset + Math.Min(constantDestination, Math.Min(vertexDestination, indexDestination)));
-            written.End = (nuint)(hostOffset + Math.Max(constantDestination + constants.Length,
-                Math.Max(vertexDestination + vertices.Length, indexDestination + indices.Length)));
+                (nuint)(hostOffset
+                    + Math.Min(
+                        val1: constantDestination,
+                        val2: Math.Min(
+                            val1: vertexDestination,
+                            val2: indexDestination)));
+
+            written.End = (nuint)(hostOffset
+                + Math.Max(
+                    val1: constantDestination + constants.Length,
+                    val2: Math.Max(
+                        val1: vertexDestination + vertices.Length,
+                        val2: indexDestination + indices.Length)));
         }
         finally
         {
-            ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(host, 9))(host, 0, &written);
+            ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(
+                value: host,
+                index: 9))(
+                host,
+                0,
+                &written);
         }
     }
 }

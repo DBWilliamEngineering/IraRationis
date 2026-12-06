@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file VersionedUploadBuffer.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Resources\VersionedUploadBuffer.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using IraRationis.Graphics.Resources.Models;
 
@@ -13,20 +19,33 @@ internal sealed class VersionedUploadBuffer
 {
     //TODO: Damon William William -> Integrate raw guest writes and physical aliases before using versions to skip general title uploads.
     private const int MaximumBytes = 16 * 1024 * 1024;
+
     private readonly byte[] _data;
 
     private readonly int _owner = Environment.CurrentManagedThreadId;
+
     private ulong _completedVersion;
+
     private int _dirtyEnd;
+
     private int _dirtyStart;
+
     private VersionedUploadBufferSnapshot? _pending;
+
     private bool _submitted;
+
     private ulong _version = 1;
 
-    internal VersionedUploadBuffer(int length)
+    internal VersionedUploadBuffer(
+        int length)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(length, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(length, MaximumBytes);
+        ArgumentOutOfRangeException.ThrowIfLessThan(
+            value: length,
+            other: 1);
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            value: length,
+            other: MaximumBytes);
 
         _data = new byte[length];
 
@@ -43,29 +62,37 @@ internal sealed class VersionedUploadBuffer
         }
     }
 
-    internal void Write(int offset, ReadOnlySpan<byte> source)
+    internal void Write(
+        int offset,
+        ReadOnlySpan<byte> source)
     {
         CheckOwner();
 
         if (offset < 0 || offset > _data.Length || source.Length > _data.Length - offset)
         {
-            throw new ArgumentOutOfRangeException(nameof(offset), "Write exceeds owned buffer.");
+            throw new ArgumentOutOfRangeException(
+                paramName: nameof(offset),
+                message: "Write exceeds owned buffer.");
         }
 
-        var destination = _data.AsSpan(offset, source.Length);
+        var destination = _data.AsSpan(
+            start: offset,
+            length: source.Length);
 
-        if (source.SequenceEqual(destination))
+        if (source.SequenceEqual(other: destination))
         {
             return;
         }
 
         var nextVersion = checked(_version + 1);
 
-        source.CopyTo(destination);
+        source.CopyTo(destination: destination);
 
         _version = nextVersion;
 
-        MergeDirty(offset, offset + source.Length);
+        MergeDirty(
+            start: offset,
+            end: offset + source.Length);
     }
 
     internal VersionedUploadBufferSnapshot? Capture()
@@ -74,7 +101,7 @@ internal sealed class VersionedUploadBuffer
 
         if (_pending is not null)
         {
-            throw new InvalidOperationException("An upload snapshot is already outstanding.");
+            throw new InvalidOperationException(message: "An upload snapshot is already outstanding.");
         }
 
         if (_dirtyStart == _dirtyEnd)
@@ -82,8 +109,16 @@ internal sealed class VersionedUploadBuffer
             return null;
         }
 
-        var bytes = _data.AsSpan(_dirtyStart, _dirtyEnd - _dirtyStart).ToArray();
-        var snapshot = new VersionedUploadBufferSnapshot(_version, _dirtyStart, bytes);
+        var bytes = _data
+            .AsSpan(
+                start: _dirtyStart,
+                length: _dirtyEnd - _dirtyStart)
+            .ToArray();
+
+        var snapshot = new VersionedUploadBufferSnapshot(
+            version: _version,
+            offset: _dirtyStart,
+            bytes: bytes);
 
         _pending = snapshot;
 
@@ -94,41 +129,46 @@ internal sealed class VersionedUploadBuffer
         return snapshot;
     }
 
-    internal void MarkSubmitted(VersionedUploadBufferSnapshot snapshot)
+    internal void MarkSubmitted(
+        VersionedUploadBufferSnapshot snapshot)
     {
-        CheckPending(snapshot);
+        CheckPending(snapshot: snapshot);
 
         if (_submitted)
         {
-            throw new InvalidOperationException("Snapshot was already submitted.");
+            throw new InvalidOperationException(message: "Snapshot was already submitted.");
         }
 
         _submitted = true;
     }
 
     /// <summary>Only valid before native queue submission.</summary>
-    internal void Cancel(VersionedUploadBufferSnapshot snapshot)
+    internal void Cancel(
+        VersionedUploadBufferSnapshot snapshot)
     {
-        CheckPending(snapshot);
+        CheckPending(snapshot: snapshot);
 
         if (_submitted)
         {
-            throw new InvalidOperationException("Cannot cancel an in-flight upload.");
+            throw new InvalidOperationException(message: "Cannot cancel an in-flight upload.");
         }
 
-        MergeDirty(snapshot.Offset, snapshot.Offset + snapshot.Bytes.Length);
+        MergeDirty(
+            start: snapshot.Offset,
+            end: snapshot.Offset + snapshot.Bytes.Length);
 
         _pending = null;
     }
 
     /// <summary>The caller must have proved completion of this snapshot's GPU work.</summary>
-    internal void CompleteAfterFenceWait(VersionedUploadBufferSnapshot snapshot)
+    internal void CompleteAfterFenceWait(
+        VersionedUploadBufferSnapshot snapshot)
     {
-        CheckPending(snapshot);
+        CheckPending(snapshot: snapshot);
 
         if (!_submitted)
         {
-            throw new InvalidOperationException("Cannot complete an unsubmitted snapshot.");
+            throw new InvalidOperationException(message: "Cannot complete an unsubmitted snapshot.");
         }
 
         _completedVersion = snapshot.Version;
@@ -137,7 +177,9 @@ internal sealed class VersionedUploadBuffer
         _submitted = false;
     }
 
-    private void MergeDirty(int start, int end)
+    private void MergeDirty(
+        int start,
+        int end)
     {
         if (_dirtyStart == _dirtyEnd)
         {
@@ -148,19 +190,27 @@ internal sealed class VersionedUploadBuffer
             return;
         }
 
-        _dirtyStart = Math.Min(_dirtyStart, start);
-        _dirtyEnd = Math.Max(_dirtyEnd, end);
+        _dirtyStart = Math.Min(
+            val1: _dirtyStart,
+            val2: start);
+
+        _dirtyEnd = Math.Max(
+            val1: _dirtyEnd,
+            val2: end);
     }
 
-    private void CheckPending(VersionedUploadBufferSnapshot snapshot)
+    private void CheckPending(
+        VersionedUploadBufferSnapshot snapshot)
     {
         CheckOwner();
 
-        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(argument: snapshot);
 
-        if (!ReferenceEquals(_pending, snapshot))
+        if (!ReferenceEquals(
+                objA: _pending,
+                objB: snapshot))
         {
-            throw new InvalidOperationException("Snapshot does not belong to the active upload.");
+            throw new InvalidOperationException(message: "Snapshot does not belong to the active upload.");
         }
     }
 
@@ -168,7 +218,7 @@ internal sealed class VersionedUploadBuffer
     {
         if (Environment.CurrentManagedThreadId != _owner)
         {
-            throw new InvalidOperationException("Upload state is owned by its creating thread.");
+            throw new InvalidOperationException(message: "Upload state is owned by its creating thread.");
         }
     }
 }

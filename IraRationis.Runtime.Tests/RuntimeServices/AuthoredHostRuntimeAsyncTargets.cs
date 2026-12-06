@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file AuthoredHostRuntimeAsyncTargets.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\RuntimeServices\AuthoredHostRuntimeAsyncTargets.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -9,34 +15,61 @@ namespace IraRationis.Runtime.Tests.RuntimeServices;
 internal static unsafe class AuthoredHostRuntimeAsyncTargets
 {
     internal const int IncomingSystemError = 421;
+
     internal const int IncomingPInvokeError = 527;
+
     internal const int OutgoingSystemError = 631;
+
     internal const int OutgoingPInvokeError = 739;
+
     internal const int FailureResult = unchecked((int)0x89245104);
 
     internal static int ReferenceCount;
+
     internal static int AddReferenceCalls;
+
     internal static int ReleaseReferenceCalls;
+
     internal static int TargetCalls;
+
     internal static int ObservedSystemError;
+
     internal static int ObservedPInvokeError;
+
     internal static nint Instance;
+
     internal static nint AsyncBlock;
+
     internal static nint Context;
+
     internal static nint Identity;
+
     internal static nint IdentityName;
+
     internal static nint ProviderCallback;
+
     internal static uint DelayMilliseconds;
+
     internal static int CompletionResult;
+
     internal static nuint BufferSize;
+
     internal static nint Buffer;
+
     internal static nint BufferUsed;
+
     internal static nint Queue;
+
     internal static uint Port;
+
     internal static nint QueueCallback;
+
     internal static int Result;
+
     internal static Action? DuringBegin;
+
     internal static bool CallbackFailed;
+
     internal static int ReferencesAfterCallback;
 
     internal static void Reset()
@@ -53,15 +86,16 @@ internal static unsafe class AuthoredHostRuntimeAsyncTargets
 
     internal static void SetIncomingErrors()
     {
-        Marshal.SetLastPInvokeError(IncomingPInvokeError);
-        Marshal.SetLastSystemError(IncomingSystemError);
+        Marshal.SetLastPInvokeError(error: IncomingPInvokeError);
+        Marshal.SetLastSystemError(error: IncomingSystemError);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    internal static uint AddReference(nint instance)
+    internal static uint AddReference(
+        nint instance)
     {
-        Interlocked.Increment(ref AddReferenceCalls);
-        var references = Interlocked.Increment(ref ReferenceCount);
+        Interlocked.Increment(location: ref AddReferenceCalls);
+        var references = Interlocked.Increment(location: ref ReferenceCount);
 
         DisturbErrors();
 
@@ -69,10 +103,11 @@ internal static unsafe class AuthoredHostRuntimeAsyncTargets
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    internal static uint ReleaseReference(nint instance)
+    internal static uint ReleaseReference(
+        nint instance)
     {
-        Interlocked.Increment(ref ReleaseReferenceCalls);
-        var references = Interlocked.Decrement(ref ReferenceCount);
+        Interlocked.Increment(location: ref ReleaseReferenceCalls);
+        var references = Interlocked.Decrement(location: ref ReferenceCount);
 
         DisturbErrors();
 
@@ -80,10 +115,18 @@ internal static unsafe class AuthoredHostRuntimeAsyncTargets
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    internal static int Begin(nint instance, XAsyncBlock* asyncBlock, nint context, nint identity, byte* identityName,
+    internal static int Begin(
+        nint instance,
+        XAsyncBlock* asyncBlock,
+        nint context,
+        nint identity,
+        byte* identityName,
         nint providerCallback)
     {
-        RecordCall(instance, asyncBlock);
+        RecordCall(
+            instance: instance,
+            asyncBlock: asyncBlock);
+
         Context = context;
         Identity = identity;
         IdentityName = (nint)identityName;
@@ -105,9 +148,15 @@ internal static unsafe class AuthoredHostRuntimeAsyncTargets
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    internal static int Schedule(nint instance, XAsyncBlock* asyncBlock, uint delayMilliseconds)
+    internal static int Schedule(
+        nint instance,
+        XAsyncBlock* asyncBlock,
+        uint delayMilliseconds)
     {
-        RecordCall(instance, asyncBlock);
+        RecordCall(
+            instance: instance,
+            asyncBlock: asyncBlock);
+
         DelayMilliseconds = delayMilliseconds;
         SetOutgoingErrors();
 
@@ -115,19 +164,34 @@ internal static unsafe class AuthoredHostRuntimeAsyncTargets
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    internal static void Complete(nint instance, XAsyncBlock* asyncBlock, int result, nuint requiredBufferSize)
+    internal static void Complete(
+        nint instance,
+        XAsyncBlock* asyncBlock,
+        int result,
+        nuint requiredBufferSize)
     {
-        RecordCall(instance, asyncBlock);
+        RecordCall(
+            instance: instance,
+            asyncBlock: asyncBlock);
+
         CompletionResult = result;
         BufferSize = requiredBufferSize;
         SetOutgoingErrors();
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    internal static int GetResult(nint instance, XAsyncBlock* asyncBlock, nint identity, nuint bufferSize, nint buffer,
+    internal static int GetResult(
+        nint instance,
+        XAsyncBlock* asyncBlock,
+        nint identity,
+        nuint bufferSize,
+        nint buffer,
         nuint* bufferUsed)
     {
-        RecordCall(instance, asyncBlock);
+        RecordCall(
+            instance: instance,
+            asyncBlock: asyncBlock);
+
         Identity = identity;
         BufferSize = bufferSize;
         Buffer = buffer;
@@ -144,9 +208,17 @@ internal static unsafe class AuthoredHostRuntimeAsyncTargets
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    internal static int SubmitCallback(nint instance, nint queue, uint port, nint context, nint callback)
+    internal static int SubmitCallback(
+        nint instance,
+        nint queue,
+        uint port,
+        nint context,
+        nint callback)
     {
-        RecordCall(instance, null);
+        RecordCall(
+            instance: instance,
+            asyncBlock: null);
+
         Queue = queue;
         Port = port;
         Context = context;
@@ -156,24 +228,26 @@ internal static unsafe class AuthoredHostRuntimeAsyncTargets
         return Result;
     }
 
-    private static void RecordCall(nint instance, XAsyncBlock* asyncBlock)
+    private static void RecordCall(
+        nint instance,
+        XAsyncBlock* asyncBlock)
     {
         ObservedSystemError = Marshal.GetLastSystemError();
         ObservedPInvokeError = Marshal.GetLastPInvokeError();
-        Interlocked.Increment(ref TargetCalls);
+        Interlocked.Increment(location: ref TargetCalls);
         Instance = instance;
         AsyncBlock = (nint)asyncBlock;
     }
 
     private static void SetOutgoingErrors()
     {
-        Marshal.SetLastPInvokeError(OutgoingPInvokeError);
-        Marshal.SetLastSystemError(OutgoingSystemError);
+        Marshal.SetLastPInvokeError(error: OutgoingPInvokeError);
+        Marshal.SetLastSystemError(error: OutgoingSystemError);
     }
 
     private static void DisturbErrors()
     {
-        Marshal.SetLastPInvokeError(811);
-        Marshal.SetLastSystemError(919);
+        Marshal.SetLastPInvokeError(error: 811);
+        Marshal.SetLastSystemError(error: 919);
     }
 }

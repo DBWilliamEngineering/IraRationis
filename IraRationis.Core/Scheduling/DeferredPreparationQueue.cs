@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file DeferredPreparationQueue.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Core\Scheduling\DeferredPreparationQueue.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 namespace IraRationis.Core.Scheduling;
 
@@ -10,29 +16,51 @@ namespace IraRationis.Core.Scheduling;
 public sealed class DeferredPreparationQueue<TInput, TPrepared> : IDisposable
 {
     private readonly int _capacity;
+
     private readonly int _owner = Environment.CurrentManagedThreadId;
+
     private readonly Queue<Task<TPrepared>> _pending;
+
     private readonly Func<TInput, CancellationToken, TPrepared> _prepare;
+
     private readonly CancellationTokenSource _stop = new();
+
     private readonly SemaphoreSlim _workers;
+
     private bool _disposed;
 
-    public DeferredPreparationQueue(Func<TInput, CancellationToken, TPrepared> prepare,
-        int workerCount = 4, int capacity = 16)
+    public DeferredPreparationQueue(
+        Func<TInput, CancellationToken, TPrepared> prepare,
+        int workerCount = 4,
+        int capacity = 16)
     {
-        ArgumentNullException.ThrowIfNull(prepare);
-        ArgumentOutOfRangeException.ThrowIfLessThan(workerCount, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(workerCount, 32);
-        ArgumentOutOfRangeException.ThrowIfLessThan(capacity, workerCount);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(capacity, 256);
+        ArgumentNullException.ThrowIfNull(argument: prepare);
+
+        ArgumentOutOfRangeException.ThrowIfLessThan(
+            value: workerCount,
+            other: 1);
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            value: workerCount,
+            other: 32);
+
+        ArgumentOutOfRangeException.ThrowIfLessThan(
+            value: capacity,
+            other: workerCount);
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            value: capacity,
+            other: 256);
 
         _prepare = prepare;
 
         _capacity = capacity;
 
-        _pending = new Queue<Task<TPrepared>>(capacity);
+        _pending = new Queue<Task<TPrepared>>(capacity: capacity);
 
-        _workers = new SemaphoreSlim(workerCount, workerCount);
+        _workers = new SemaphoreSlim(
+            initialCount: workerCount,
+            maxCount: workerCount);
     }
 
     public int PendingCount
@@ -64,11 +92,13 @@ public sealed class DeferredPreparationQueue<TInput, TPrepared> : IDisposable
         {
             // Join all admitted work before disposing the semaphore. Preparation must
             // cooperate with cancellation. Unconsumed managed snapshots are discarded.
-            while (_pending.TryDequeue(out var task))
+            while (_pending.TryDequeue(result: out var task))
             {
                 try
                 {
-                    _ = task.GetAwaiter().GetResult();
+                    _ = task
+                        .GetAwaiter()
+                        .GetResult();
                 }
                 catch (Exception)
                 {
@@ -82,7 +112,8 @@ public sealed class DeferredPreparationQueue<TInput, TPrepared> : IDisposable
     }
 
     /// <summary>False means the caller must consume work before retrying admission.</summary>
-    public bool TryEnqueue(TInput input)
+    public bool TryEnqueue(
+        TInput input)
     {
         CheckUsable();
 
@@ -93,42 +124,51 @@ public sealed class DeferredPreparationQueue<TInput, TPrepared> : IDisposable
 
         var token = _stop.Token;
 
-        var task = Task.Run(async () =>
-        {
-            await _workers.WaitAsync(token).ConfigureAwait(false);
-
-            try
+        var task = Task.Run(
+            function: async () =>
             {
-                token.ThrowIfCancellationRequested();
+                await _workers
+                    .WaitAsync(cancellationToken: token)
+                    .ConfigureAwait(continueOnCapturedContext: false);
 
-                return _prepare(input, token);
-            }
-            finally
-            {
-                _ = _workers.Release();
-            }
-        }, token);
+                try
+                {
+                    token.ThrowIfCancellationRequested();
 
-        _pending.Enqueue(task);
+                    return _prepare(
+                        arg1: input,
+                        arg2: token);
+                }
+                finally
+                {
+                    _ = _workers.Release();
+                }
+            },
+            cancellationToken: token);
+
+        _pending.Enqueue(item: task);
 
         return true;
     }
 
     /// <summary>Never blocks. Later results cannot overtake the oldest admitted item.</summary>
-    public bool TryTakeNext(out TPrepared? result)
+    public bool TryTakeNext(
+        out TPrepared? result)
     {
         CheckUsable();
 
-        if (!_pending.TryPeek(out var task) || !task.IsCompleted)
+        if (!_pending.TryPeek(result: out var task) || !task.IsCompleted)
         {
-            result = default;
+            result = default(TPrepared);
 
             return false;
         }
 
         _ = _pending.Dequeue();
 
-        result = task.GetAwaiter().GetResult();
+        result = task
+            .GetAwaiter()
+            .GetResult();
 
         return true;
     }
@@ -138,16 +178,18 @@ public sealed class DeferredPreparationQueue<TInput, TPrepared> : IDisposable
     {
         CheckUsable();
 
-        return !_pending.TryDequeue(out var task)
-            ? throw new InvalidOperationException("No deferred preparation is pending.")
-            : task.GetAwaiter().GetResult();
+        return !_pending.TryDequeue(result: out var task)
+            ? throw new InvalidOperationException(message: "No deferred preparation is pending.")
+            : task
+                .GetAwaiter()
+                .GetResult();
     }
 
     private void CheckOwner()
     {
         if (Environment.CurrentManagedThreadId != _owner)
         {
-            throw new InvalidOperationException("Deferred preparation is owned by its creating thread.");
+            throw new InvalidOperationException(message: "Deferred preparation is owned by its creating thread.");
         }
     }
 
@@ -155,6 +197,8 @@ public sealed class DeferredPreparationQueue<TInput, TPrepared> : IDisposable
     {
         CheckOwner();
 
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(
+            condition: _disposed,
+            instance: this);
     }
 }

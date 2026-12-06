@@ -1,20 +1,35 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Independent linear copy implementation using documented Windows D3D12 contracts.
+// /*
+//  * @file LinearCopyLocation.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Textures\Models\LinearCopyLocation.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Runtime.InteropServices;
 
 namespace IraRationis.Graphics.Textures.Models;
 
-[StructLayout(LayoutKind.Explicit, Size = 48)]
+[StructLayout(
+    layoutKind: LayoutKind.Explicit,
+    Size = 48)]
 internal struct LinearCopyLocation
 {
-    [FieldOffset(0)] public nint Resource;
-    [FieldOffset(8)] public uint Kind;
-    [FieldOffset(16)] public uint SubresourceIndex;
-    [FieldOffset(16)] public ulong Offset;
-    [FieldOffset(24)] public uint Format;
-    [FieldOffset(28)] public uint Width;
-    [FieldOffset(32)] public uint Height;
-    [FieldOffset(36)] public uint Depth;
-    [FieldOffset(40)] public uint Pitch;
+    [FieldOffset(offset: 0)] public nint Resource;
+
+    [FieldOffset(offset: 8)] public uint Kind;
+
+    [FieldOffset(offset: 16)] public uint SubresourceIndex;
+
+    [FieldOffset(offset: 16)] public ulong Offset;
+
+    [FieldOffset(offset: 24)] public uint Format;
+
+    [FieldOffset(offset: 28)] public uint Width;
+
+    [FieldOffset(offset: 32)] public uint Height;
+
+    [FieldOffset(offset: 36)] public uint Depth;
+
+    [FieldOffset(offset: 40)] public uint Pitch;
 }

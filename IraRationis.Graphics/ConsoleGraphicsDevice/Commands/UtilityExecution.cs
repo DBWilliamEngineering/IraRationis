@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file UtilityExecution.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Commands\UtilityExecution.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Diagnostics.Models;
@@ -8,80 +14,109 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int MaximumIdleUtilityContexts = 8;
+
     private const ulong MaximumIdleUtilityBytes = 64UL << 20;
+
     private static readonly bool UtilityPoolingEnabled =
-        Environment.GetEnvironmentVariable("IRX_RUNTIME_UTILITY_POOL") != "0";
+        Environment.GetEnvironmentVariable(variable: "IRX_RUNTIME_UTILITY_POOL") != "0";
     private static readonly bool EnableOrderedTextureUploads =
-        Environment.GetEnvironmentVariable("IRX_ORDERED_TEXTURE_UPLOADS") == "1";
+        Environment.GetEnvironmentVariable(variable: "IRX_ORDERED_TEXTURE_UPLOADS") == "1";
     private static readonly bool EnableBatchedTextureUploads =
-        Environment.GetEnvironmentVariable("IRX_BATCH_TEXTURE_UPLOADS") == "1";
+        Environment.GetEnvironmentVariable(variable: "IRX_BATCH_TEXTURE_UPLOADS") == "1";
     private static readonly bool EnableOrderedLutDispatch =
-        Environment.GetEnvironmentVariable("IRX_ORDERED_LUT_DISPATCH") == "1";
+        Environment.GetEnvironmentVariable(variable: "IRX_ORDERED_LUT_DISPATCH") == "1";
+
     private static long _lutSegmentFencesReused;
+
     private static long _lutFallbackFences;
+
     private static long _orderedTextureUploads;
+
     private static long _textureUploadSubmitsSaved;
+
     private static readonly Lock UtilityPoolGate = new();
+
     private static readonly List<UtilityContext> IdleUtilityContexts = new();
+
     private static ulong _idleUtilityBytes;
+
     internal static long UtilityCreated, UtilityReused, UtilityUploadBytes, UtilityUploadSkipped;
 
-    internal static void RecordTextureUploadSubmitsSaved(int saved)
+    internal static void RecordTextureUploadSubmitsSaved(
+        int saved)
     {
         if (saved > 0)
         {
-            Interlocked.Add(ref _textureUploadSubmitsSaved, saved);
+            Interlocked.Add(
+                location1: ref _textureUploadSubmitsSaved,
+                value: saved);
         }
     }
 
-    internal static void ReportOrderedTextureUploads(int count)
+    internal static void ReportOrderedTextureUploads(
+        int count)
     {
-        var total = Interlocked.Add(ref _orderedTextureUploads, count);
+        var total = Interlocked.Add(
+            location1: ref _orderedTextureUploads,
+            value: count);
 
         if (total <= 8 || (total & (total - 1)) == 0 || total % 256 < count)
         {
-            Console.Error.WriteLine($"[graphics] IRX-R76-ORDERED-UPLOAD: completed={total}; lastBatch={count}.");
+            Console.Error.WriteLine(value: $"[graphics] IRX-R76-ORDERED-UPLOAD: completed={total}; lastBatch={count}.");
         }
     }
 
-    internal static void ReportOrderedLutDispatch(string completionMessage, bool reusedSegmentFence)
+    internal static void ReportOrderedLutDispatch(
+        string completionMessage,
+        bool reusedSegmentFence)
     {
         if (reusedSegmentFence)
         {
-            Interlocked.Increment(ref _lutSegmentFencesReused);
+            Interlocked.Increment(location: ref _lutSegmentFencesReused);
         }
         else
         {
-            Interlocked.Increment(ref _lutFallbackFences);
+            Interlocked.Increment(location: ref _lutFallbackFences);
         }
 
-        TraceGraphicsSuccess(completionMessage);
+        TraceGraphicsSuccess(message: completionMessage);
     }
 
-    private static bool SubmitLutDispatch(nint queue, OrderedTextureUploads? ordered, UtilityContext utility,
+    private static bool SubmitLutDispatch(
+        nint queue,
+        OrderedTextureUploads? ordered,
+        UtilityContext utility,
         string completionMessage)
     {
         if (ordered is null)
         {
-            utility.SubmitAndWait(queue);
+            utility.SubmitAndWait(queue: queue);
 
             return false;
         }
 
-        ordered.SubmitLutDispatch(utility, completionMessage);
+        ordered.SubmitLutDispatch(
+            context: utility,
+            completionMessage: completionMessage);
 
         return true;
     }
 
     // Only completed DIRECT utility work is pooled. Never use this for a guest-owned
     // allocator, a deferred command list, or a resource with unproven GPU completion.
-    internal static UtilityContext AcquireUtilityContext(ulong uploadBytes, uint descriptorCount,
+    internal static UtilityContext AcquireUtilityContext(
+        ulong uploadBytes,
+        uint descriptorCount,
         bool versioned = false)
     {
-        if (_host == null || descriptorCount > 64 || uploadBytes > MaximumHostResourceBytes ||
-            (versioned && (uploadBytes == 0 || uploadBytes > 16UL * 1024 * 1024)))
+        if (_host == null
+            || descriptorCount > 64
+            || uploadBytes > MaximumHostResourceBytes
+            || (versioned && (uploadBytes == 0 || uploadBytes > 16UL * 1024 * 1024)))
         {
-            throw new ArgumentOutOfRangeException(nameof(uploadBytes), "Invalid utility context request.");
+            throw new ArgumentOutOfRangeException(
+                paramName: nameof(uploadBytes),
+                message: "Invalid utility context request.");
         }
 
         var device = (nint)_host;
@@ -92,16 +127,18 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             for (var index = IdleUtilityContexts.Count - 1; index >= 0; index--)
             {
-                var candidate = IdleUtilityContexts[index];
+                var candidate = IdleUtilityContexts[index: index];
 
-                if (candidate.Device != device || candidate.UploadBytes != uploadBytes ||
-                    candidate.DescriptorCount != descriptorCount || candidate.Versioned != versioned ||
-                    (versioned && candidate.Owner != owner))
+                if (candidate.Device != device
+                    || candidate.UploadBytes != uploadBytes
+                    || candidate.DescriptorCount != descriptorCount
+                    || candidate.Versioned != versioned
+                    || (versioned && candidate.Owner != owner))
                 {
                     continue;
                 }
 
-                IdleUtilityContexts.RemoveAt(index);
+                IdleUtilityContexts.RemoveAt(index: index);
 
                 _idleUtilityBytes -= candidate.UploadBytes;
 
@@ -113,11 +150,15 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (context is null)
         {
-            using var allocationTiming = BeginTiming(GraphicsStage.AllocateUtilityContext);
+            using var allocationTiming = BeginTiming(stage: GraphicsStage.AllocateUtilityContext);
 
-            context = new UtilityContext(device, uploadBytes, descriptorCount, versioned);
+            context = new UtilityContext(
+                device: device,
+                uploadBytes: uploadBytes,
+                descriptorCount: descriptorCount,
+                versioned: versioned);
 
-            Interlocked.Increment(ref UtilityCreated);
+            Interlocked.Increment(location: ref UtilityCreated);
         }
         else
         {
@@ -132,34 +173,39 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw;
             }
 
-            Interlocked.Increment(ref UtilityReused);
+            Interlocked.Increment(location: ref UtilityReused);
         }
 
         return context;
     }
 
-    internal static void ReturnUtilityContext(UtilityContext context)
+    internal static void ReturnUtilityContext(
+        UtilityContext context)
     {
         UtilityContext? oldest = null;
         var retained = false;
 
         lock (UtilityPoolGate)
         {
-            if (UtilityPoolingEnabled && context.Device == (nint)_host
-                                      && context.UploadBytes <= MaximumIdleUtilityBytes)
+            if (UtilityPoolingEnabled
+                && context.Device == (nint)_host
+                && context.UploadBytes <= MaximumIdleUtilityBytes)
             {
-                if (!HasRoomForUtilityContext(context.UploadBytes) && IdleUtilityContexts.Count != 0 &&
-                    context.UploadBytes <= MaximumIdleUtilityBytes - _idleUtilityBytes
-                    + IdleUtilityContexts[0].UploadBytes)
+                if (!HasRoomForUtilityContext(uploadBytes: context.UploadBytes)
+                    && IdleUtilityContexts.Count != 0
+                    && context.UploadBytes
+                    <= MaximumIdleUtilityBytes
+                    - _idleUtilityBytes
+                    + IdleUtilityContexts[index: 0].UploadBytes)
                 {
-                    oldest = IdleUtilityContexts[0];
-                    IdleUtilityContexts.RemoveAt(0);
+                    oldest = IdleUtilityContexts[index: 0];
+                    IdleUtilityContexts.RemoveAt(index: 0);
                     _idleUtilityBytes -= oldest.UploadBytes;
                 }
 
-                if (HasRoomForUtilityContext(context.UploadBytes))
+                if (HasRoomForUtilityContext(uploadBytes: context.UploadBytes))
                 {
-                    IdleUtilityContexts.Add(context);
+                    IdleUtilityContexts.Add(item: context);
                     _idleUtilityBytes += context.UploadBytes;
                     retained = true;
                 }
@@ -174,17 +220,19 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private static bool HasRoomForUtilityContext(ulong uploadBytes)
+    private static bool HasRoomForUtilityContext(
+        ulong uploadBytes)
     {
-        return IdleUtilityContexts.Count < MaximumIdleUtilityContexts &&
-               uploadBytes <= MaximumIdleUtilityBytes - _idleUtilityBytes;
+        return IdleUtilityContexts.Count < MaximumIdleUtilityContexts
+            && uploadBytes <= MaximumIdleUtilityBytes - _idleUtilityBytes;
     }
 
     private static void ReportUtilityExecution()
     {
-        TraceGraphicsSuccess($"[graphics] IRX-R53-UTILITY: created={Interlocked.Read(ref UtilityCreated)}; " +
-                             $"reused={Interlocked.Read(ref UtilityReused)}; " +
-                             $"versionedUploadBytes={Interlocked.Read(ref UtilityUploadBytes)}; " +
-                             $"unchangedUploads={Interlocked.Read(ref UtilityUploadSkipped)}.");
+        TraceGraphicsSuccess(
+            message: $"[graphics] IRX-R53-UTILITY: created={Interlocked.Read(location: ref UtilityCreated)}; "
+            + $"reused={Interlocked.Read(location: ref UtilityReused)}; "
+            + $"versionedUploadBytes={Interlocked.Read(location: ref UtilityUploadBytes)}; "
+            + $"unchangedUploads={Interlocked.Read(location: ref UtilityUploadSkipped)}.");
     }
 }

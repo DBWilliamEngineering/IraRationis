@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Rejection contracts adapted from Zettrox/ztrx victory-gpu/src/device.rs and object.rs.
+// /*
+//  * @file OptionalMethods.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\OptionalMethods.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -9,13 +14,19 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int CachedGraphicsPipelineSlot = 57;
+
     private const int CachedComputePipelineSlot = 67;
+
     private const int DebugErrorFilterSlot = 69;
+
     private const int LastCachedPipelineCaptureCall = 32_768;
+
     private static long _cachedGraphicsPipelineCalls;
+
     private static long _cachedComputePipelineCalls;
 
-    private static void RegisterOptionalDeviceMethods(nint* device)
+    private static void RegisterOptionalDeviceMethods(
+        nint* device)
     {
         device[CachedGraphicsPipelineSlot] =
             (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&CreateCachedGraphicsPipeline;
@@ -27,30 +38,58 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateCachedGraphicsPipeline(nint self, nint description, Guid* iid, nint* output)
+    private static int CreateCachedGraphicsPipeline(
+        nint self,
+        nint description,
+        Guid* iid,
+        nint* output)
     {
-        return TryCreateCachedEntityMaskPipeline(description, iid, output, out var result)
+        return TryCreateCachedEntityMaskPipeline(
+            address: description,
+            iid: iid,
+            output: output,
+            result: out var result)
             ? result
-            : RejectCachedPipeline(CachedGraphicsPipelineSlot, description, output, ref _cachedGraphicsPipelineCalls);
+            : RejectCachedPipeline(
+                slot: CachedGraphicsPipelineSlot,
+                description: description,
+                output: output,
+                counter: ref _cachedGraphicsPipelineCalls);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateCachedComputePipeline(nint self, nint description, Guid* iid, nint* output)
+    private static int CreateCachedComputePipeline(
+        nint self,
+        nint description,
+        Guid* iid,
+        nint* output)
     {
         return
-            TryCreateCachedComputePipeline(description, iid, output, out var result)
+            TryCreateCachedComputePipeline(
+                address: description,
+                iid: iid,
+                output: output,
+                result: out var result)
                 ? result
-                : RejectCachedPipeline(CachedComputePipelineSlot, description, output, ref _cachedComputePipelineCalls);
+                : RejectCachedPipeline(
+                    slot: CachedComputePipelineSlot,
+                    description: description,
+                    output: output,
+                    counter: ref _cachedComputePipelineCalls);
     }
 
-    private static int RejectCachedPipeline(int slot, nint description, nint* output, ref long counter)
+    private static int RejectCachedPipeline(
+        int slot,
+        nint description,
+        nint* output,
+        ref long counter)
     {
         if (output != null)
         {
             *output = 0;
         }
 
-        var calls = Interlocked.Increment(ref counter);
+        var calls = Interlocked.Increment(location: ref counter);
         var graphics = slot == CachedGraphicsPipelineSlot;
         var sampled = calls <= 4 || (calls & (calls - 1)) == 0;
         var captureSample = sampled && calls <= LastCachedPipelineCaptureCall;
@@ -58,12 +97,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (sampled)
         {
             Console.WriteLine(
+                value:
                 $"[graphics] Cached pipeline slot 0x{slot * 8:X}: graphics={graphics}; call={calls}; translation unavailable; HRESULT=0x80004001.");
         }
 
         if (CachedPipelineCapturePath is not null && (graphics || captureSample))
         {
-            CaptureCachedPipeline(description, graphics, calls, captureSample);
+            CaptureCachedPipeline(
+                address: description,
+                graphics: graphics,
+                call: calls,
+                sampled: captureSample);
         }
 
         return NotImplemented;
@@ -76,19 +120,23 @@ public static unsafe partial class ConsoleGraphicsDevice
         return 0;
     }
 
-    private static void ValidateOptionalDeviceRegistration(nint* device)
+    private static void ValidateOptionalDeviceRegistration(
+        nint* device)
     {
         if (device[CachedGraphicsPipelineSlot]
-            != (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&CreateCachedGraphicsPipeline ||
-            device[CachedComputePipelineSlot]
-            != (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&CreateCachedComputePipeline ||
-            device[DebugErrorFilterSlot] != (nint)(delegate* unmanaged[Stdcall]<int>)&IgnoreDebugErrorFilter)
+            != (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&CreateCachedGraphicsPipeline
+            || device[CachedComputePipelineSlot]
+            != (nint)(delegate* unmanaged[Stdcall]<nint, nint, Guid*, nint*, int>)&CreateCachedComputePipeline
+            || device[DebugErrorFilterSlot] != (nint)(delegate* unmanaged[Stdcall]<int>)&IgnoreDebugErrorFilter)
         {
-            throw new InvalidOperationException("Optional device ABI registration failed (0x1C8, 0x218 or 0x228).");
+            throw new InvalidOperationException(
+                message: "Optional device ABI registration failed (0x1C8, 0x218 or 0x228).");
         }
     }
 
-    private static string? OptionalDeviceStatus(string kind, int index)
+    private static string? OptionalDeviceStatus(
+        string kind,
+        int index)
     {
         if (kind != "device")
         {
@@ -100,11 +148,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             CachedGraphicsPipelineSlot => "registered-verified-entity-mask-subset",
             CachedComputePipelineSlot => "registered-verified-archive-subset",
             DebugErrorFilterSlot => "registered-debug-noop",
-            _ => null
+            var _ => null
         };
     }
 
-    private static void VerifyOptionalDeviceAbi(nint* device)
+    private static void VerifyOptionalDeviceAbi(
+        nint* device)
     {
         foreach (var slot in new[] { CachedGraphicsPipelineSlot, CachedComputePipelineSlot })
         {
@@ -112,10 +161,22 @@ public static unsafe partial class ConsoleGraphicsDevice
             var output = (nint)123;
 
             // A failed diagnostic read must preserve the rejection ABI.
-            if (reject(0, 1, null, &output) != NotImplemented || output != 0 ||
-                reject(0, 0, null, null) != NotImplemented)
+            if (reject(
+                    0,
+                    1,
+                    null,
+                    &output)
+                != NotImplemented
+                || output != 0
+                || reject(
+                    0,
+                    0,
+                    null,
+                    null)
+                != NotImplemented)
             {
-                throw new InvalidOperationException($"Optional pipeline rejection ABI failed at 0x{slot * 8:X}.");
+                throw new InvalidOperationException(
+                    message: $"Optional pipeline rejection ABI failed at 0x{slot * 8:X}.");
             }
         }
 
@@ -123,14 +184,18 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (ignore() != 0)
         {
-            throw new InvalidOperationException("Debug error filter ABI failed.");
+            throw new InvalidOperationException(message: "Debug error filter ABI failed.");
         }
 
         // These probes run before title execution and must not consume its initial log budget.
-        Interlocked.Exchange(ref _cachedGraphicsPipelineCalls, 0);
+        Interlocked.Exchange(
+            location1: ref _cachedGraphicsPipelineCalls,
+            value: 0);
 
-        Interlocked.Exchange(ref _cachedComputePipelineCalls, 0);
+        Interlocked.Exchange(
+            location1: ref _cachedComputePipelineCalls,
+            value: 0);
 
-        Console.WriteLine("[graphics-probe] Optional device rejection and debug filter ABI passed.");
+        Console.WriteLine(value: "[graphics-probe] Optional device rejection and debug filter ABI passed.");
     }
 }

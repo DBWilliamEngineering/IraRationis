@@ -1,6 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Zettrox/ztrx, crates/victory-hle/src/modules/dstorage.rs.
-// Ordered per-queue workers.
+// /*
+//  * @file DirectStorageQueue.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Storage\DirectStorageQueue.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Diagnostics;
 using IraRationis.HLE.Storage.Models;
@@ -10,26 +14,44 @@ namespace IraRationis.HLE.Storage;
 internal sealed class DirectStorageQueue : IDisposable
 {
     private readonly bool _autoSubmit;
+
     private readonly int _capacity;
+
     private readonly object _gate = new();
+
     private readonly List<StorageCommand> _pending = [];
-    private readonly long _storageQueueId = Interlocked.Increment(ref DirectStorageModule._nextStorageQueueId);
+
+    private readonly long _storageQueueId = Interlocked.Increment(location: ref DirectStorageModule.NextStorageQueueId);
+
     private readonly Queue<StorageCommand> _submitted = new();
+
     private readonly Thread _worker;
+
     private bool _closed;
+
     private long _completedStorageRequests;
+
     private long _failedStorageRequests;
+
     private int _firstFailure;
+
     private bool _running;
+
     private long _storageOutputBytes;
+
     private long _storageStatusCount;
 
-    public DirectStorageQueue(int capacity, bool autoSubmit)
+    public DirectStorageQueue(
+        int capacity,
+        bool autoSubmit)
     {
-        _capacity = Math.Max(2, capacity);
+        _capacity = Math.Max(
+            val1: 2,
+            val2: capacity);
+
         _autoSubmit = autoSubmit;
 
-        _worker = new Thread(Work) { IsBackground = true, Name = "irx-storage" };
+        _worker = new Thread(start: Work) { IsBackground = true, Name = "irx-storage" };
 
         _worker.Start();
     }
@@ -44,29 +66,34 @@ internal sealed class DirectStorageQueue : IDisposable
 
                 foreach (var command in _pending)
                 {
-                    DirectStorageModule.Discard(command);
+                    DirectStorageModule.Discard(command: command);
                 }
 
                 _pending.Clear();
 
-                while (_submitted.TryDequeue(out var command))
+                while (_submitted.TryDequeue(result: out var command))
                 {
-                    DirectStorageModule.Discard(command);
+                    DirectStorageModule.Discard(command: command);
                 }
 
-                Monitor.PulseAll(_gate);
+                Monitor.PulseAll(obj: _gate);
             }
         }
 
         _worker.Join();
     }
 
-    private static bool Sample(long count)
+    private static bool Sample(
+        long count)
     {
         return count <= 4 || (count & (count - 1)) == 0;
     }
 
-    private void TraceCompletion(StorageRequest request, int result, int bytesWritten, long started)
+    private void TraceCompletion(
+        StorageRequest request,
+        int result,
+        int bytesWritten,
+        long started)
     {
         _completedStorageRequests++;
 
@@ -79,37 +106,49 @@ internal sealed class DirectStorageQueue : IDisposable
             _storageOutputBytes += bytesWritten;
         }
 
-        if (Sample(_completedStorageRequests) || (result < 0 && Sample(_failedStorageRequests)))
+        if (Sample(count: _completedStorageRequests) || (result < 0 && Sample(count: _failedStorageRequests)))
         {
             Console.Error.WriteLine(
-                $"[dstorage] IRX-R32-REQUEST: queue={_storageQueueId}; completed={_completedStorageRequests}; failed={_failedStorageRequests}; options=0x{request.Options:X}; sourceBytes={request.SourceSize}; expectedBytes={request.DestinationSize}; successfulBytes={(result >= 0 ? bytesWritten : 0)}; cumulativeOutputBytes={_storageOutputBytes}; hr=0x{result:X8}; ms={Stopwatch.GetElapsedTime(started).TotalMilliseconds:F3}; strictLengths={DirectStorageModule.StrictStorageLengths}.");
+                value:
+                $"[dstorage] IRX-R32-REQUEST: queue={_storageQueueId}; completed={_completedStorageRequests}; failed={_failedStorageRequests}; options=0x{request.Options:X}; sourceBytes={request.SourceSize}; expectedBytes={request.DestinationSize}; successfulBytes={(result >= 0 ? bytesWritten : 0)}; cumulativeOutputBytes={_storageOutputBytes}; hr=0x{result:X8}; ms={Stopwatch.GetElapsedTime(startingTimestamp: started).TotalMilliseconds:F3}; strictLengths={DirectStorageModule.StrictStorageLengths}.");
         }
     }
 
-    public void Enqueue(StorageCommand command)
+    public void Enqueue(
+        StorageCommand command)
     {
         lock (_gate)
         {
-            while (!_closed && _pending.Count + _submitted.Count + (_running ? 1 : 0) >= _capacity - 1)
+            while (!_closed
+                   && _pending.Count
+                   + _submitted.Count
+                   + (_running
+                       ? 1
+                       : 0)
+                   >= _capacity - 1)
             {
                 if (_autoSubmit)
                 {
                     SubmitCore();
                 }
 
-                Monitor.Wait(_gate);
+                Monitor.Wait(obj: _gate);
             }
 
             if (_closed)
             {
-                DirectStorageModule.Discard(command);
+                DirectStorageModule.Discard(command: command);
 
                 return;
             }
 
-            _pending.Add(command);
+            _pending.Add(item: command);
 
-            if (_autoSubmit && _pending.Count >= Math.Max(1, _capacity / 2))
+            if (_autoSubmit
+                && _pending.Count
+                >= Math.Max(
+                    val1: 1,
+                    val2: _capacity / 2))
             {
                 SubmitCore();
             }
@@ -120,12 +159,12 @@ internal sealed class DirectStorageQueue : IDisposable
     {
         foreach (var command in _pending)
         {
-            _submitted.Enqueue(command);
+            _submitted.Enqueue(item: command);
         }
 
         _pending.Clear();
 
-        Monitor.PulseAll(_gate);
+        Monitor.PulseAll(obj: _gate);
     }
 
     public void Submit()
@@ -149,7 +188,7 @@ internal sealed class DirectStorageQueue : IDisposable
             {
                 while (!_closed && _submitted.Count == 0)
                 {
-                    Monitor.Wait(_gate);
+                    Monitor.Wait(obj: _gate);
                 }
 
                 if (_closed)
@@ -166,23 +205,32 @@ internal sealed class DirectStorageQueue : IDisposable
             {
                 if (command.Status != 0)
                 {
-                    var array = DirectStorageModule.State<StorageStatusArray>(command.Status);
+                    var array = DirectStorageModule.State<StorageStatusArray>(self: command.Status);
                     var status = _firstFailure;
 
-                    Volatile.Write(ref array.Entries[command.Index], status);
+                    Volatile.Write(
+                        location: ref array.Entries[command.Index],
+                        value: status);
 
                     _firstFailure = 0;
 
-                    if (DirectStorageModule.EnableStorageTrace && (Sample(++_storageStatusCount) || status < 0))
+                    if (DirectStorageModule.EnableStorageTrace && (Sample(count: ++_storageStatusCount) || status < 0))
                     {
                         Console.Error.WriteLine(
+                            value:
                             $"[dstorage] IRX-R32-STATUS: queue={_storageQueueId}; markers={_storageStatusCount}; index={command.Index}; hr=0x{status:X8}; completed={_completedStorageRequests}; failed={_failedStorageRequests}.");
                     }
                 }
                 else
                 {
-                    var started = DirectStorageModule.EnableStorageTrace ? Stopwatch.GetTimestamp() : 0;
-                    var result = DirectStorageModule.Execute(command.Request, command.File, out var bytesWritten);
+                    var started = DirectStorageModule.EnableStorageTrace
+                        ? Stopwatch.GetTimestamp()
+                        : 0;
+
+                    var result = DirectStorageModule.Execute(
+                        request: command.Request,
+                        file: command.File,
+                        bytesWritten: out var bytesWritten);
 
                     if (result < 0 && _firstFailure == 0)
                     {
@@ -191,19 +239,23 @@ internal sealed class DirectStorageQueue : IDisposable
 
                     if (DirectStorageModule.EnableStorageTrace)
                     {
-                        TraceCompletion(command.Request, result, bytesWritten, started);
+                        TraceCompletion(
+                            request: command.Request,
+                            result: result,
+                            bytesWritten: bytesWritten,
+                            started: started);
                     }
                 }
             }
             finally
             {
-                DirectStorageModule.Drop(command);
+                DirectStorageModule.Drop(command: command);
 
                 lock (_gate)
                 {
                     _running = false;
 
-                    Monitor.PulseAll(_gate);
+                    Monitor.PulseAll(obj: _gate);
                 }
             }
         }

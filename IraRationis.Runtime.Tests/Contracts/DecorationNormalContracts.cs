@@ -1,3 +1,11 @@
+// /*
+//  * @file DecorationNormalContracts.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\Contracts\DecorationNormalContracts.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
+
 /*
  * @file DecorationNormalContracts.cs
  * @description Verifies decoration normal bindings, material ranges, and fail-closed packing.
@@ -36,42 +44,105 @@ internal static class DecorationNormalContracts
         var stride = DecorationAtlasCompiler.MaterialBytes;
         var materials = new byte[recordCount * stride];
         var upload = new byte[DecorationAtlasCompiler.UploadBytes];
-        var layer = materials.AsSpan(selectedLayer * stride, stride);
 
-        BinaryPrimitives.WriteUInt32LittleEndian(constants, recordCount);
-        BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(baseExtentOffset), baseExtent);
-        BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(primaryBaseOffset), primaryBaseIndex);
-        BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(normalBaseOffset), normalBaseIndex);
-        BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(beginOffset), selectedLayer);
-        BinaryPrimitives.WriteUInt32LittleEndian(constants.AsSpan(endOffset), followingLayer);
-        BinaryPrimitives.WriteUInt32LittleEndian(layer[materialFlagsOffset..],
-            bypassProjection | texturedNormal | DecorationAtlasCompiler.ConstantColor);
-        BinaryPrimitives.WriteSingleLittleEndian(layer[opacityOffset..], 0.5f);
-        BinaryPrimitives.WriteSingleLittleEndian(layer[saturationOffset..], 1.0f);
+        var layer = materials.AsSpan(
+            start: selectedLayer * stride,
+            length: stride);
 
-        if (!DecorationNormalCompiler.TryPack(constants, materials, upload, out var begin, out var end,
-                out var primary, out var normal, out var readsPrimary, out var readsNormal, out var reason) ||
-            begin != selectedLayer || end != followingLayer || primary != primaryBaseIndex || normal != normalBaseIndex
-            ||
-            !readsPrimary || !readsNormal || DecorationNormalCompiler.NeedsPrimaryTexture(layer) ||
-            !DecorationNormalCompiler.NeedsNormalTexture(layer) ||
-            !upload.AsSpan(uploadHeaderBytes, stride).SequenceEqual(layer))
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: constants,
+            value: recordCount);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: constants.AsSpan(start: baseExtentOffset),
+            value: baseExtent);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: constants.AsSpan(start: primaryBaseOffset),
+            value: primaryBaseIndex);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: constants.AsSpan(start: normalBaseOffset),
+            value: normalBaseIndex);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: constants.AsSpan(start: beginOffset),
+            value: selectedLayer);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: constants.AsSpan(start: endOffset),
+            value: followingLayer);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: layer[materialFlagsOffset..],
+            value: bypassProjection | texturedNormal | DecorationAtlasCompiler.ConstantColor);
+
+        BinaryPrimitives.WriteSingleLittleEndian(
+            destination: layer[opacityOffset..],
+            value: 0.5f);
+
+        BinaryPrimitives.WriteSingleLittleEndian(
+            destination: layer[saturationOffset..],
+            value: 1.0f);
+
+        if (!DecorationNormalCompiler.TryPack(
+                constants: constants,
+                materials: materials,
+                upload: upload,
+                begin: out var begin,
+                end: out var end,
+                baseColorIndex: out var primary,
+                baseNormalIndex: out var normal,
+                readsBaseColor: out var readsPrimary,
+                readsBaseNormal: out var readsNormal,
+                reason: out var reason)
+            || begin != selectedLayer
+            || end != followingLayer
+            || primary != primaryBaseIndex
+            || normal != normalBaseIndex
+            || !readsPrimary
+            || !readsNormal
+            || DecorationNormalCompiler.NeedsPrimaryTexture(layer: layer)
+            || !DecorationNormalCompiler.NeedsNormalTexture(layer: layer)
+            || !upload
+                .AsSpan(
+                    start: uploadHeaderBytes,
+                    length: stride)
+                .SequenceEqual(other: layer))
         {
             throw new InvalidOperationException(
-                $"Decoration normal packing changed a selected input or layer: {reason}.");
+                message: $"Decoration normal packing changed a selected input or layer: {reason}.");
         }
 
-        BinaryPrimitives.WriteUInt32LittleEndian(materials.AsSpan(followingLayer * stride + materialFlagsOffset),
-            dependentMask);
-        upload.AsSpan().Fill(byte.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: materials.AsSpan(start: followingLayer * stride + materialFlagsOffset),
+            value: dependentMask);
 
-        if (DecorationNormalCompiler.TryPack(constants, materials, upload, out _, out _, out _, out _, out _, out _,
-                out _) || upload.AsSpan().IndexOfAnyExcept(byte.MaxValue) >= 0)
+        upload
+            .AsSpan()
+            .Fill(value: byte.MaxValue);
+
+        if (DecorationNormalCompiler.TryPack(
+                constants: constants,
+                materials: materials,
+                upload: upload,
+                begin: out var _,
+                end: out var _,
+                baseColorIndex: out var _,
+                baseNormalIndex: out var _,
+                readsBaseColor: out var _,
+                readsBaseNormal: out var _,
+                reason: out var _)
+            || upload
+                .AsSpan()
+                .IndexOfAnyExcept(value: byte.MaxValue)
+            >= 0)
         {
             throw new InvalidOperationException(
-                "Decoration normal admitted a dependent mask or partially wrote its upload.");
+                message: "Decoration normal admitted a dependent mask or partially wrote its upload.");
         }
 
-        Console.WriteLine("Decoration color/normal material and independent texture contracts passed (CPU only).");
+        Console.WriteLine(
+            value: "Decoration color/normal material and independent texture contracts passed (CPU only).");
     }
 }

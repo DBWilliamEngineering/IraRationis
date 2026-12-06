@@ -1,3 +1,11 @@
+// /*
+//  * @file ColorLutInputProbe.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Shaders\ColorLutInputProbe.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file        ColorLutInputProbe.cs
  * @description Verifies GPU upload and readback of a borrowed private color LUT texture.
@@ -18,51 +26,63 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static void VerifyColorLutInputUpload(nint queue)
+    private static void VerifyColorLutInputUpload(
+        nint queue)
     {
         const int width = 2;
         const int height = 2;
         const int bytesPerPixel = 16;
 
-        var description = RasterTexture(width, height, 0x300004);
+        var description = RasterTexture(
+            width: width,
+            height: height,
+            flags: 0x300004);
 
         description.Format = ColorLutInputFormat;
         description.Layout = 0x102;
 
-        if (!TryPlanTextureTexture(description, out var plan) || plan is null)
+        if (!TryPlanTextureTexture(
+                description: description,
+                plan: out var plan)
+            || plan is null)
         {
-            throw new InvalidOperationException("Color LUT input probe could not plan the tiled texture.");
+            throw new InvalidOperationException(message: "Color LUT input probe could not plan the tiled texture.");
         }
 
         ReadOnlySpan<float> texels = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
-        var expected = MemoryMarshal.AsBytes(texels);
+        var expected = MemoryMarshal.AsBytes(span: texels);
+
         // The production writable-address history is deliberately conservative and
         // survives the release of earlier fixtures. A reused heap address is not
         // suitable for this positive CPU-backing test. Keep rejected allocations
         // alive while finding a clean address; do not erase the history or bypass it.
         const int maximumFixtureAttempts = 64;
-        var rejectedBackings = new List<nint>(maximumFixtureAttempts);
+        var rejectedBackings = new List<nint>(capacity: maximumFixtureAttempts);
         nint backingResource = 0;
         nint guest = 0;
         nint readback = 0;
 
         try
         {
-            if (!ResourceFootprint(description, out var extent))
+            if (!ResourceFootprint(
+                    description: description,
+                    info: out var extent))
             {
-                throw new InvalidOperationException("Color LUT fixture footprint unavailable.");
+                throw new InvalidOperationException(message: "Color LUT fixture footprint unavailable.");
             }
 
             for (var attempt = 0; attempt < maximumFixtureAttempts; attempt++)
             {
-                backingResource = CreateTransferProbeResource(description);
+                backingResource = CreateTransferProbeResource(description: description);
                 var candidate = ((ResourceObject*)backingResource)->Address;
                 string? rejection;
 
                 lock (GpuWritableBackingGate)
                 {
-                    rejection = GetColorLutBackingRejection(candidate, extent.Size);
+                    rejection = GetColorLutBackingRejection(
+                        address: candidate,
+                        bytes: extent.Size);
                 }
 
                 if (rejection == null)
@@ -72,23 +92,25 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (rejection != "backing overlaps a GPU-writable allocation")
                 {
-                    throw new InvalidOperationException($"Color LUT fixture backing refused: {rejection}.");
+                    throw new InvalidOperationException(message: $"Color LUT fixture backing refused: {rejection}.");
                 }
 
-                rejectedBackings.Add(backingResource);
+                rejectedBackings.Add(item: backingResource);
                 backingResource = 0;
             }
 
             if (backingResource == 0)
             {
-                throw new InvalidOperationException($"Color LUT fixture: all {maximumFixtureAttempts} " +
-                                                    "candidate addresses overlap the conservative GPU-writable history.");
+                throw new InvalidOperationException(
+                    message: $"Color LUT fixture: all {maximumFixtureAttempts} "
+                    + "candidate addresses overlap the conservative GPU-writable history.");
             }
 
             if (rejectedBackings.Count != 0)
             {
-                Console.WriteLine($"[graphics-probe] Color LUT fixture avoided {rejectedBackings.Count} " +
-                                  "previously GPU-writable backing ranges; production policy unchanged.");
+                Console.WriteLine(
+                    value: $"[graphics-probe] Color LUT fixture avoided {rejectedBackings.Count} "
+                    + "previously GPU-writable backing ranges; production policy unchanged.");
             }
 
             var iid = ResourceId;
@@ -96,34 +118,61 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             var properties = new GraphicsHeapProperties { Kind = 1, CreationNodes = 1, VisibleNodes = 1 };
 
-            CheckHostResult(NewResource(description, properties, 0, address, 0, 0, &iid, &guest),
-                "borrowed color LUT input resource");
+            CheckHostResult(
+                resultCode: NewResource(
+                    description: description,
+                    properties: properties,
+                    flags: 0,
+                    address: address,
+                    heap: 0,
+                    owned: 0,
+                    iid: &iid,
+                    output: &guest),
+                operation: "borrowed color LUT input resource");
 
             var resource = (ResourceObject*)guest;
-            var source = new TextureSource(0, 0, 18, guest, resource->Generation, null);
 
-            if (!TryGetTextureView(source, out var inputFormat))
+            var source = new TextureSource(
+                Handle: 0,
+                Token: 0,
+                Kind: 18,
+                Resource: guest,
+                Generation: resource->Generation,
+                Description: null);
+
+            if (!TryGetTextureView(
+                    source: source,
+                    viewFormat: out var inputFormat))
             {
-                throw new InvalidOperationException("Color LUT input probe rejected the default texture view.");
+                throw new InvalidOperationException(
+                    message: "Color LUT input probe rejected the default texture view.");
             }
 
-            var inputRejection = GetColorLutCpuInputRejection(source, inputFormat);
+            var inputRejection = GetColorLutCpuInputRejection(
+                input: source,
+                viewFormat: inputFormat);
 
             if (inputRejection != null)
             {
-                throw new InvalidOperationException($"Color LUT input probe refused the positive RGBA32_FLOAT " +
-                                                    $"fixture: format={inputFormat}; address=0x{address:X}; reason={inputRejection}.");
+                throw new InvalidOperationException(
+                    message: $"Color LUT input probe refused the positive RGBA32_FLOAT "
+                    + $"fixture: format={inputFormat}; address=0x{address:X}; reason={inputRejection}.");
             }
 
-            if (IsCpuBackedColorLutInput(source, 28))
+            if (IsCpuBackedColorLutInput(
+                    input: source,
+                    viewFormat: 28))
             {
-                throw new InvalidOperationException("Color LUT input probe incorrectly admitted RGBA8_UNORM.");
+                throw new InvalidOperationException(message: "Color LUT input probe incorrectly admitted RGBA8_UNORM.");
             }
 
             var plane = plan.Layout.Planes[0];
             var mip = plane.Mips[0];
             var patterns = plane.Patterns();
-            var backing = new Span<byte>((void*)(nuint)address, checked((int)plan.Layout.Size));
+
+            var backing = new Span<byte>(
+                pointer: (void*)(nuint)address,
+                length: checked((int)plan.Layout.Size));
 
             for (var row = 0; row < height; row++)
             {
@@ -133,57 +182,115 @@ public static unsafe partial class ConsoleGraphicsDevice
                     var tiledY = (uint)row + mip.TailY;
 
                     var tile = (ulong)(tiledY / plane.TileHeight) * (mip.Pitch / plane.TileWidth)
-                               + tiledX / plane.TileWidth;
-                    var withinTile = patterns[0][tiledX % plane.TileWidth] |
-                                     patterns[1][tiledY % plane.TileHeight] | patterns[2][0];
+                        + tiledX / plane.TileWidth;
+
+                    var withinTile = patterns[0][tiledX % plane.TileWidth]
+                        | patterns[1][tiledY % plane.TileHeight]
+                        | patterns[2][0];
+
                     var offset = checked((int)(plane.Offset + mip.Offset + tile * plane.Alignment + withinTile));
 
-                    expected.Slice((row * width + column) * bytesPerPixel, bytesPerPixel).CopyTo(backing[offset..]);
+                    expected
+                        .Slice(
+                            start: (row * width + column) * bytesPerPixel,
+                            length: bytesPerPixel)
+                        .CopyTo(destination: backing[offset..]);
                 }
             }
 
-            CheckHostResult(MaterializeHostResource(guest, out var texture), "color LUT input texture");
-            RequireHostObject(texture, "color LUT input texture");
+            CheckHostResult(
+                resultCode: MaterializeHostResource(
+                    value: guest,
+                    host: out var texture),
+                operation: "color LUT input texture");
 
-            if (!UploadTextureTexture(queue, guest, texture, out _, allowUnorderedAccess: true))
+            RequireHostObject(
+                value: texture,
+                name: "color LUT input texture");
+
+            if (!UploadTextureTexture(
+                    queue: queue,
+                    guest: guest,
+                    host: texture,
+                    failure: out var _,
+                    allowUnorderedAccess: true))
             {
-                throw new InvalidOperationException("Color LUT input probe upload failed.");
+                throw new InvalidOperationException(message: "Color LUT input probe upload failed.");
             }
 
-            CheckHostResult(CreateHostResource(HostBufferDescription(plan.Bytes), 3, CopyDestination, &readback),
-                "color LUT input readback");
-            RequireHostObject(readback, "color LUT input readback");
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: HostBufferDescription(bytes: plan.Bytes),
+                    heapKind: 3,
+                    state: CopyDestination,
+                    output: &readback),
+                operation: "color LUT input readback");
 
-            using var copy = AcquireUtilityContext(0, 0);
+            RequireHostObject(
+                value: readback,
+                name: "color LUT input readback");
 
-            TransitionHostResource(copy.List, texture, 0, CopySource);
+            using var copy = AcquireUtilityContext(
+                uploadBytes: 0,
+                descriptorCount: 0);
 
-            var footprint = new HostTextureTransferFootprint(0, ColorLutInputFormat, width, height, plan.Pitches[0], 0);
+            TransitionHostResource(
+                list: copy.List,
+                resource: texture,
+                before: 0,
+                after: CopySource);
 
-            RecordHostTextureTransfer(copy.List, texture, readback, plan.Bytes, footprint, false);
-            TransitionHostResource(copy.List, texture, CopySource, 0);
+            var footprint = new HostTextureTransferFootprint(
+                Subresource: 0,
+                Format: ColorLutInputFormat,
+                Width: width,
+                Height: height,
+                RowPitch: plan.Pitches[0],
+                Offset: 0);
 
-            copy.SubmitAndWait(queue);
+            RecordHostTextureTransfer(
+                list: copy.List,
+                texture: texture,
+                buffer: readback,
+                bufferBytes: plan.Bytes,
+                footprint: footprint,
+                upload: false);
 
-            var pixels = ReadRasterPixels(readback, width, height, checked((int)plan.Pitches[0]), bytesPerPixel);
+            TransitionHostResource(
+                list: copy.List,
+                resource: texture,
+                before: CopySource,
+                after: 0);
 
-            if (!pixels.AsSpan().SequenceEqual(expected))
+            copy.SubmitAndWait(queue: queue);
+
+            var pixels = ReadRasterPixels(
+                readback: readback,
+                width: width,
+                height: height,
+                pitch: checked((int)plan.Pitches[0]),
+                bytesPerPixel: bytesPerPixel);
+
+            if (!pixels
+                    .AsSpan()
+                    .SequenceEqual(other: expected))
             {
-                throw new InvalidOperationException("Color LUT input probe readback differs from the authored texels.");
+                throw new InvalidOperationException(
+                    message: "Color LUT input probe readback differs from the authored texels.");
             }
 
-            Console.WriteLine("[graphics-probe] Borrowed private color LUT input GPU readback passed.");
+            Console.WriteLine(value: "[graphics-probe] Borrowed private color LUT input GPU readback passed.");
         }
         finally
         {
-            ReleaseHostObject(readback);
-            ReleaseProbe(ref guest);
-            ReleaseProbe(ref backingResource);
+            ReleaseHostObject(value: readback);
+            ReleaseProbe(value: ref guest);
+            ReleaseProbe(value: ref backingResource);
 
             foreach (var rejected in rejectedBackings)
             {
                 var resource = rejected;
-                ReleaseProbe(ref resource);
+                ReleaseProbe(value: ref resource);
             }
         }
     }

@@ -1,3 +1,11 @@
+// /*
+//  * @file PresentationProbeFrame.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Presentation\PresentationProbeFrame.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file        PresentationProbeFrame.cs
  * @description Owns the back buffer, upload and allocator for one presentation probe slot.
@@ -23,19 +31,31 @@ namespace IraRationis.Graphics.Presentation;
 internal sealed unsafe class PresentationProbeFrame : IDisposable
 {
     private const uint HorizontalGradientStepPerFrame = 4;
+
     private const uint VerticalGradientStepPerFrame = 2;
+
     private const uint CheckerTileExtentPixels = 64;
+
     private const uint FramesPerCheckerPhase = 8;
+
     private const uint BrightCheckerBlue = 220;
+
     private const uint DarkCheckerBlue = 30;
+
     private const int GreenChannelShift = 8;
+
     private const int BlueChannelShift = 16;
+
     private const uint OpaqueRgba8Alpha = 0xFF000000;
+
     private ComPtr<ID3D12CommandAllocator> _allocator;
+
     private D3D12_PLACED_SUBRESOURCE_FOOTPRINT _footprint;
+
     private byte* _mappedUpload;
 
     private ComPtr<ID3D12Resource> _target;
+
     private ComPtr<ID3D12Resource> _upload;
 
     internal ID3D12CommandAllocator* Allocator
@@ -49,6 +69,7 @@ internal sealed unsafe class PresentationProbeFrame : IDisposable
     internal ulong FenceValue
     {
         get;
+
         set;
     }
 
@@ -56,7 +77,10 @@ internal sealed unsafe class PresentationProbeFrame : IDisposable
     {
         if (_mappedUpload != null)
         {
-            _upload.Get()->Unmap(0, null);
+            _upload.Get()->Unmap(
+                Subresource: 0,
+                pWrittenRange: null);
+
             _mappedUpload = null;
         }
 
@@ -65,13 +89,20 @@ internal sealed unsafe class PresentationProbeFrame : IDisposable
         _target.Dispose();
     }
 
-    internal int Create(ID3D12Device* device, IDXGISwapChain3* swapChain, uint index, D3D12_HEAP_TYPE heapType)
+    internal int Create(
+        ID3D12Device* device,
+        IDXGISwapChain3* swapChain,
+        uint index,
+        D3D12_HEAP_TYPE heapType)
     {
         int result;
 
         fixed (ID3D12Resource** target = _target)
         {
-            result = swapChain->GetBuffer(index, Win32.__uuidof<ID3D12Resource>(), (void**)target);
+            result = swapChain->GetBuffer(
+                Buffer: index,
+                riid: Win32.__uuidof<ID3D12Resource>(),
+                ppSurface: (void**)target);
         }
 
         if (result < 0)
@@ -82,10 +113,21 @@ internal sealed unsafe class PresentationProbeFrame : IDisposable
         var description = _target.Get()->GetDesc();
         var footprint = default(D3D12_PLACED_SUBRESOURCE_FOOTPRINT);
         ulong uploadBytes = 0;
-        device->GetCopyableFootprints(&description, 0, 1, 0, &footprint, null, null, &uploadBytes);
+
+        device->GetCopyableFootprints(
+            pResourceDesc: &description,
+            FirstSubresource: 0,
+            NumSubresources: 1,
+            BaseOffset: 0,
+            pLayouts: &footprint,
+            pNumRows: null,
+            pRowSizeInBytes: null,
+            pTotalBytes: &uploadBytes);
+
         _footprint = footprint;
 
         var heap = new D3D12_HEAP_PROPERTIES { Type = heapType, CreationNodeMask = 1, VisibleNodeMask = 1 };
+
         var uploadDescription = new D3D12_RESOURCE_DESC
         {
             Dimension = D3D12_RESOURCE_DIMENSION_BUFFER,
@@ -99,8 +141,14 @@ internal sealed unsafe class PresentationProbeFrame : IDisposable
 
         fixed (ID3D12Resource** upload = _upload)
         {
-            result = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &uploadDescription,
-                D3D12_RESOURCE_STATE_GENERIC_READ, null, Win32.__uuidof<ID3D12Resource>(), (void**)upload);
+            result = device->CreateCommittedResource(
+                pHeapProperties: &heap,
+                HeapFlags: D3D12_HEAP_FLAG_NONE,
+                pDesc: &uploadDescription,
+                InitialResourceState: D3D12_RESOURCE_STATE_GENERIC_READ,
+                pOptimizedClearValue: null,
+                riidResource: Win32.__uuidof<ID3D12Resource>(),
+                ppvResource: (void**)upload);
         }
 
         if (result < 0)
@@ -110,7 +158,11 @@ internal sealed unsafe class PresentationProbeFrame : IDisposable
 
         var noRead = default(D3D12_RANGE);
         void* mapped = null;
-        result = _upload.Get()->Map(0, &noRead, &mapped);
+
+        result = _upload.Get()->Map(
+            Subresource: 0,
+            pReadRange: &noRead,
+            ppData: &mapped);
 
         if (result < 0)
         {
@@ -121,12 +173,17 @@ internal sealed unsafe class PresentationProbeFrame : IDisposable
 
         fixed (ID3D12CommandAllocator** allocator = _allocator)
         {
-            return device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
-                Win32.__uuidof<ID3D12CommandAllocator>(), (void**)allocator);
+            return device->CreateCommandAllocator(
+                type: D3D12_COMMAND_LIST_TYPE_DIRECT,
+                riid: Win32.__uuidof<ID3D12CommandAllocator>(),
+                ppCommandAllocator: (void**)allocator);
         }
     }
 
-    internal void Fill(int width, int height, uint frameNumber)
+    internal void Fill(
+        int width,
+        int height,
+        uint frameNumber)
     {
         // O(width * height) with sequential, write-only access to the mapped buffer.
         for (var rowIndex = 0; rowIndex < height; rowIndex++)
@@ -139,13 +196,18 @@ internal sealed unsafe class PresentationProbeFrame : IDisposable
             {
                 var red = ((uint)column + frameNumber * HorizontalGradientStepPerFrame) & byte.MaxValue;
                 var tileColumn = (uint)column / CheckerTileExtentPixels;
-                var blue = ((tileColumn + tileRow) & 1) != 0 ? BrightCheckerBlue : DarkCheckerBlue;
+
+                var blue = ((tileColumn + tileRow) & 1) != 0
+                    ? BrightCheckerBlue
+                    : DarkCheckerBlue;
+
                 row[column] = OpaqueRgba8Alpha | (blue << BlueChannelShift) | (green << GreenChannelShift) | red;
             }
         }
     }
 
-    internal int RecordCopy(ID3D12GraphicsCommandList* commands)
+    internal int RecordCopy(
+        ID3D12GraphicsCommandList* commands)
     {
         int result = _allocator.Get()->Reset();
 
@@ -154,7 +216,9 @@ internal sealed unsafe class PresentationProbeFrame : IDisposable
             return result;
         }
 
-        result = commands->Reset(_allocator.Get(), null);
+        result = commands->Reset(
+            pAllocator: _allocator.Get(),
+            pInitialState: null);
 
         if (result < 0)
         {
@@ -179,18 +243,31 @@ internal sealed unsafe class PresentationProbeFrame : IDisposable
             Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
             PlacedFootprint = _footprint
         };
+
         var destination = new D3D12_TEXTURE_COPY_LOCATION
         {
             pResource = _target.Get(),
             Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX
         };
 
-        commands->ResourceBarrier(1, &barrier);
-        commands->CopyTextureRegion(&destination, 0, 0, 0, &source, null);
+        commands->ResourceBarrier(
+            NumBarriers: 1,
+            pBarriers: &barrier);
+
+        commands->CopyTextureRegion(
+            pDst: &destination,
+            DstX: 0,
+            DstY: 0,
+            DstZ: 0,
+            pSrc: &source,
+            pSrcBox: null);
 
         barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
         barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
-        commands->ResourceBarrier(1, &barrier);
+
+        commands->ResourceBarrier(
+            NumBarriers: 1,
+            pBarriers: &barrier);
 
         return commands->Close();
     }

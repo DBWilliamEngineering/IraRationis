@@ -1,6 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// IRX diagnostic palette only: deliberately does not reproduce native texture/material sampling.
-// The first 64 bytes remain the mesh projection constants. Pixel color is at byte 64.
+// /*
+// * @file MeshDecorationColorProbe.hlsl
+// * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Mesh\MeshDecorationColorProbe.hlsl
+// * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+// * @author Damon William
+// * @date 12-06-2026::16:12:40
+// */
+
 cbuffer DiagnosticMaterial : register(b0)
 {
     float4 ProbeColor : packoffset(c4);

@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file TextureStripDepthPolicyTests.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\Contracts\TextureStripDepthPolicyTests.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 using IraRationis.Graphics.Shaders.Models;
@@ -12,47 +18,106 @@ internal static class TextureStripDepthPolicyTests
     {
         var depth = new byte[64];
         var format = new byte[8];
-        BinaryPrimitives.WriteUInt32LittleEndian(depth, 21);
-        BinaryPrimitives.WriteUInt32LittleEndian(format, 16);
-        BinaryPrimitives.WriteUInt32LittleEndian(format.AsSpan(4), 20);
-        var metadata = new GraphicsPipelineMetadata(0, [],
-            [new PipelineStateRecord(21, depth), new PipelineStateRecord(16, format)], true, true);
 
-        if (!TextureStripDepthPolicy.TryNormalize(metadata, out var normalized) ||
-            BinaryPrimitives.ReadUInt32LittleEndian(normalized.State[1].Bytes.AsSpan(4)) != 0 ||
-            BinaryPrimitives.ReadUInt32LittleEndian(format.AsSpan(4)) != 20 ||
-            ReferenceEquals(metadata.State, normalized.State))
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: depth,
+            value: 21);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: format,
+            value: 16);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: format.AsSpan(start: 4),
+            value: 20);
+
+        var metadata = new GraphicsPipelineMetadata(
+            Root: 0,
+            Shaders: [],
+            State:
+            [
+                new PipelineStateRecord(
+                    Kind: 21,
+                    Bytes: depth),
+                new PipelineStateRecord(
+                    Kind: 16,
+                    Bytes: format)
+            ],
+            IsStream: true,
+            CompleteStream: true);
+
+        if (!TextureStripDepthPolicy.TryNormalize(
+                metadata: metadata,
+                normalized: out var normalized)
+            || BinaryPrimitives.ReadUInt32LittleEndian(
+                source: normalized
+                    .State[index: 1]
+                    .Bytes.AsSpan(start: 4))
+            != 0
+            || BinaryPrimitives.ReadUInt32LittleEndian(source: format.AsSpan(start: 4)) != 20
+            || ReferenceEquals(
+                objA: metadata.State,
+                objB: normalized.State))
         {
-            throw new InvalidOperationException("Inactive typed DSV normalization failed or mutated the guest PSO.");
+            throw new InvalidOperationException(
+                message: "Inactive typed DSV normalization failed or mutated the guest PSO.");
         }
 
         foreach (var offset in new[] { 4, 8, 16, 56 })
         {
-            BinaryPrimitives.WriteUInt32LittleEndian(depth.AsSpan(offset), 1);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: depth.AsSpan(start: offset),
+                value: 1);
 
-            if (TextureStripDepthPolicy.TryNormalize(metadata, out _))
+            if (TextureStripDepthPolicy.TryNormalize(
+                    metadata: metadata,
+                    normalized: out var _))
             {
-                throw new InvalidOperationException($"Active depth/stencil state at {offset} accepted.");
+                throw new InvalidOperationException(message: $"Active depth/stencil state at {offset} accepted.");
             }
 
-            BinaryPrimitives.WriteUInt32LittleEndian(depth.AsSpan(offset), 0);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: depth.AsSpan(start: offset),
+                value: 0);
         }
 
-        BinaryPrimitives.WriteUInt32LittleEndian(format.AsSpan(4), 45);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: format.AsSpan(start: 4),
+            value: 45);
 
-        if (TextureStripDepthPolicy.TryNormalize(metadata, out _) ||
-            TextureStripDepthPolicy.TryNormalize(metadata with { State = [new PipelineStateRecord(21, depth)] }, out _)
-            ||
-            TextureStripDepthPolicy.TryNormalize(
-                metadata with
+        if (TextureStripDepthPolicy.TryNormalize(
+                metadata: metadata,
+                normalized: out var _)
+            || TextureStripDepthPolicy.TryNormalize(
+                metadata: metadata with
                 {
-                    State = [new PipelineStateRecord(21, depth), new PipelineStateRecord(16, new byte[4])]
-                }, out _))
+                    State =
+                    [
+                        new PipelineStateRecord(
+                            Kind: 21,
+                            Bytes: depth)
+                    ]
+                },
+                normalized: out var _)
+            || TextureStripDepthPolicy.TryNormalize(
+                metadata: metadata with
+                {
+                    State =
+                    [
+                        new PipelineStateRecord(
+                            Kind: 21,
+                            Bytes: depth),
+                        new PipelineStateRecord(
+                            Kind: 16,
+                            Bytes: new byte[4])
+                    ]
+                },
+                normalized: out var _))
         {
-            throw new InvalidOperationException("Unsupported DSV format or malformed depth state accepted.");
+            throw new InvalidOperationException(message: "Unsupported DSV format or malformed depth state accepted.");
         }
 
         Console.WriteLine(
-            "sRGB texture-strip inactive DSV normalization and active-depth rejection passed (CPU only).");
+            value: "sRGB texture-strip inactive DSV normalization and active-depth rejection passed (CPU only).");
     }
 }

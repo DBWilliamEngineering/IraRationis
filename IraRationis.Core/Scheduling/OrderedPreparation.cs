@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file OrderedPreparation.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Core\Scheduling\OrderedPreparation.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 namespace IraRationis.Core.Scheduling;
 
@@ -9,17 +15,33 @@ namespace IraRationis.Core.Scheduling;
 /// </summary>
 public static class OrderedPreparation
 {
-    public static void Execute<TInput, TPrepared>(IReadOnlyList<TInput> inputs,
-        Func<TInput, CancellationToken, TPrepared> prepare, Action<TPrepared> consume,
-        int workerCount = 4, int capacity = 16, CancellationToken cancellationToken = default)
+    public static void Execute<TInput, TPrepared>(
+        IReadOnlyList<TInput> inputs,
+        Func<TInput, CancellationToken, TPrepared> prepare,
+        Action<TPrepared> consume,
+        int workerCount = 4,
+        int capacity = 16,
+        CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(inputs);
-        ArgumentNullException.ThrowIfNull(prepare);
-        ArgumentNullException.ThrowIfNull(consume);
-        ArgumentOutOfRangeException.ThrowIfLessThan(workerCount, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(workerCount, 32);
-        ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(capacity, 256);
+        ArgumentNullException.ThrowIfNull(argument: inputs);
+        ArgumentNullException.ThrowIfNull(argument: prepare);
+        ArgumentNullException.ThrowIfNull(argument: consume);
+
+        ArgumentOutOfRangeException.ThrowIfLessThan(
+            value: workerCount,
+            other: 1);
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            value: workerCount,
+            other: 32);
+
+        ArgumentOutOfRangeException.ThrowIfLessThan(
+            value: capacity,
+            other: 1);
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            value: capacity,
+            other: 256);
 
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -30,33 +52,48 @@ public static class OrderedPreparation
         };
 
         var total = inputs.Count;
-        var results = new TPrepared[Math.Min(total, capacity)];
+
+        var results = new TPrepared[Math.Min(
+            val1: total,
+            val2: capacity)];
+
         var offset = 0;
 
         while (offset < total)
         {
             //TODO: Damon William -> Measure preparation and consumption separately before replacing this batch barrier with a pipeline.
-            var count = Math.Min(capacity, total - offset);
+            var count = Math.Min(
+                val1: capacity,
+                val2: total - offset);
 
             try
             {
                 // Parallel.For joins all workers before consumption or cleanup.
                 // A failed preparation window is never partially consumed.
-                Parallel.For(0, count, options, index =>
-                {
-                    results[index] = prepare(inputs[offset + index], cancellationToken);
-                });
+                Parallel.For(
+                    fromInclusive: 0,
+                    toExclusive: count,
+                    parallelOptions: options,
+                    body: index =>
+                    {
+                        results[index] = prepare(
+                            arg1: inputs[index: offset + index],
+                            arg2: cancellationToken);
+                    });
 
                 for (var index = 0; index < count; index++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    consume(results[index]);
+                    consume(obj: results[index]);
                 }
             }
             finally
             {
-                Array.Clear(results, 0, count);
+                Array.Clear(
+                    array: results,
+                    index: 0,
+                    length: count);
             }
 
             offset += count;

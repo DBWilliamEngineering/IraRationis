@@ -1,3 +1,11 @@
+// /*
+//  * @file SeparableFilterCompiler.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Raster\SeparableFilter\SeparableFilterCompiler.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
+
 /*
  * @file SeparableFilterCompiler.cs
  * @description Proves the bindings and scalar control flow of bounded native texture filters.
@@ -16,18 +24,29 @@ namespace IraRationis.Shaders.Raster.SeparableFilter;
 public static class SeparableFilterCompiler
 {
     public const int MaximumContainerBytes = 4096;
+
     private const int MaximumPixelCodeBytes = 1024;
+
     private const int MaximumVectorRegisters = 32;
+
     private const int CountGuardIndex = 9;
+
     private const uint WaitForScalarLoads = 0xBF8CC07F;
+
     private const uint SetSamplerClamp = 0xB0000092;
+
     private const uint CompareTapIndexAndCount = 0xBF061514;
+
     private const uint ScaleTapIndexInSamplerRegister = 0x8F008314;
+
     private const uint ScaleTapIndexInBufferRegister = 0x8F108314;
+
     private const uint IncrementTapIndex = 0x81148114;
+
     private const uint LoadTapPair = 0xF4240406;
 
-    public static bool MatchesVertex(NativeProgram program)
+    public static bool MatchesVertex(
+        NativeProgram program)
     {
         // SV_VertexID selects the two UV bits. FMA maps them into clip space and exports PARAM0.
         ReadOnlySpan<uint> fullscreenUvTriangle =
@@ -37,80 +56,136 @@ public static class SeparableFilterCompiler
             0xF80008CF, 0x05020403, 0xF800020F, 0x05020700, 0xBF810000
         ];
 
-        return program.Stage == NativeShaderStage.Vertex && program.UsedResources.Length == 0 &&
-               program.LocalBytes == 0 && Rdna2EntryPrelude.MatchesStraightLineBody(program.Code,
-                   MemoryMarshal.AsBytes(fullscreenUvTriangle));
+        return program.Stage == NativeShaderStage.Vertex
+            && program.UsedResources.Length == 0
+            && program.LocalBytes == 0
+            && Rdna2EntryPrelude.MatchesStraightLineBody(
+                code: program.Code,
+                expected: MemoryMarshal.AsBytes(span: fullscreenUvTriangle));
     }
 
-    public static SeparableFilterProgram? Translate(NativeProgram program)
+    public static SeparableFilterProgram? Translate(
+        NativeProgram program)
     {
-        if (program.Stage != NativeShaderStage.Pixel || !program.Wave64 || program.LocalBytes != 0 ||
-            program.Code.Length > MaximumPixelCodeBytes || program.VectorRegisters is 0 or > MaximumVectorRegisters ||
-            !Rdna2EntryPrelude.TrySkip(program.Code, out var preludeBytes))
+        if (program.Stage != NativeShaderStage.Pixel
+            || !program.Wave64
+            || program.LocalBytes != 0
+            || program.Code.Length > MaximumPixelCodeBytes
+            || program.VectorRegisters is 0 or > MaximumVectorRegisters
+            || !Rdna2EntryPrelude.TrySkip(
+                code: program.Code,
+                offset: out var preludeBytes))
         {
             return null;
         }
 
         try
         {
-            var bindings = NativeBindingMetadata.ReadArchiveResources(program.UsedResources);
+            var bindings = NativeBindingMetadata.ReadArchiveResources(table: program.UsedResources);
 
-            if (!MatchesBindings(bindings))
+            if (!MatchesBindings(bindings: bindings))
             {
                 return null;
             }
 
-            var code = program.Code.AsSpan(preludeBytes);
-            var instructions = Gfx10ControlFlow.Decode(code);
+            var code = program.Code.AsSpan(start: preludeBytes);
+            var instructions = Gfx10ControlFlow.Decode(code: code);
 
-            if (!TryReadCountGuard(instructions, out var limit) || !HasEndPadding(code, instructions))
+            if (!TryReadCountGuard(
+                    instructions: instructions,
+                    limit: out var limit)
+                || !HasEndPadding(
+                    code: code,
+                    instructions: instructions))
             {
                 return null;
             }
 
             var guard = instructions[CountGuardIndex];
-            var emptyStart = Array.FindIndex(instructions, instruction => instruction.Offset == guard.Target);
 
-            if (emptyStart <= CountGuardIndex + 2 || instructions[emptyStart - 1] is not
-                    { Encoding: Gfx10Encoding.Sopp, Opcode: 2, Flow: Gfx10Flow.Jump } exit ||
-                instructions[emptyStart - 2] is not
+            var emptyStart = Array.FindIndex(
+                array: instructions,
+                match: instruction => instruction.Offset == guard.Target);
+
+            if (emptyStart <= CountGuardIndex + 2
+                || instructions[emptyStart - 1] is not
+                    { Encoding: Gfx10Encoding.Sopp, Opcode: 2, Flow: Gfx10Flow.Jump } exit
+                || instructions[emptyStart - 2] is not
                     { Encoding: Gfx10Encoding.Sopp, Opcode: 4, Flow: Gfx10Flow.Conditional } loopBranch)
             {
                 return null;
             }
 
-            var loopStart = Array.FindIndex(instructions, instruction => instruction.Offset == loopBranch.Target);
-            var tailStart = Array.FindIndex(instructions, instruction => instruction.Offset == exit.Target);
+            var loopStart = Array.FindIndex(
+                array: instructions,
+                match: instruction => instruction.Offset == loopBranch.Target);
 
-            if (loopStart <= CountGuardIndex + 1 || loopStart >= emptyStart - 2 ||
-                tailStart <= emptyStart || tailStart >= instructions.Length - 1)
+            var tailStart = Array.FindIndex(
+                array: instructions,
+                match: instruction => instruction.Offset == exit.Target);
+
+            if (loopStart <= CountGuardIndex + 1
+                || loopStart >= emptyStart - 2
+                || tailStart <= emptyStart
+                || tailStart >= instructions.Length - 1)
             {
                 return null;
             }
 
-            var prepare = instructions.AsSpan(CountGuardIndex + 1, loopStart - CountGuardIndex - 1);
-            var loop = instructions.AsSpan(loopStart, emptyStart - 2 - loopStart);
-            var empty = instructions.AsSpan(emptyStart, tailStart - emptyStart);
-            var tail = instructions.AsSpan(tailStart, instructions.Length - tailStart - 1);
+            var prepare = instructions.AsSpan(
+                start: CountGuardIndex + 1,
+                length: loopStart - CountGuardIndex - 1);
 
-            if (!TryReadLoopSetup(prepare, out var stepOffset, out var samplerSet) ||
-                !TryGetVectorLoop(loop, samplerSet, out var vectorLoop) ||
-                SeparableFilterVectorLowering.Emit((int)program.VectorRegisters, prepare, vectorLoop, empty, tail) is
+            var loop = instructions.AsSpan(
+                start: loopStart,
+                length: emptyStart - 2 - loopStart);
+
+            var empty = instructions.AsSpan(
+                start: emptyStart,
+                length: tailStart - emptyStart);
+
+            var tail = instructions.AsSpan(
+                start: tailStart,
+                length: instructions.Length - tailStart - 1);
+
+            if (!TryReadLoopSetup(
+                    setup: prepare,
+                    stepOffset: out var stepOffset,
+                    samplerSet: out var samplerSet)
+                || !TryGetVectorLoop(
+                    body: loop,
+                    samplerSet: samplerSet,
+                    vectors: out var vectorLoop)
+                || SeparableFilterVectorLowering.Emit(
+                        registers: (int)program.VectorRegisters,
+                        prepare: prepare,
+                        loop: vectorLoop,
+                        empty: empty,
+                        tail: tail) is
                     not { } pixel)
             {
                 return null;
             }
 
-            return new SeparableFilterProgram(bindings[1], bindings[2], bindings[3], stepOffset, limit, pixel);
+            return new SeparableFilterProgram(
+                Taps: bindings[1],
+                Image: bindings[2],
+                Parameters: bindings[3],
+                StepOffset: stepOffset,
+                TapLimit: limit,
+                PixelSource: pixel);
         }
-        catch (Exception exception) when (exception is InvalidDataException or ArgumentException or
-                                              OverflowException or NotSupportedException)
+        catch (Exception exception) when (exception is InvalidDataException
+                                              or ArgumentException
+                                              or OverflowException
+                                              or NotSupportedException)
         {
             return null;
         }
     }
 
-    private static bool MatchesBindings(ReadOnlySpan<NativeResourceBinding> bindings)
+    private static bool MatchesBindings(
+        ReadOnlySpan<NativeResourceBinding> bindings)
     {
         // Native table DWORDs are independent of the desktop-visible root signature.
         return bindings is
@@ -122,11 +197,14 @@ public static class SeparableFilterCompiler
         ];
     }
 
-    private static bool TryReadCountGuard(ReadOnlySpan<Gfx10Instruction> instructions, out int limit)
+    private static bool TryReadCountGuard(
+        ReadOnlySpan<Gfx10Instruction> instructions,
+        out int limit)
     {
         limit = 0;
 
-        if (instructions.Length <= CountGuardIndex || instructions[..(CountGuardIndex + 1)] is not
+        if (instructions.Length <= CountGuardIndex
+            || instructions[..(CountGuardIndex + 1)] is not
             [
                 { Word0: 0xBE820309 }, { Word0: 0xBE890380 }, { Word0: 0xBE940380 },
                 { Word0: 0xF4080404, Word1: 0xFA000040 }, { Word0: WaitForScalarLoads },
@@ -143,12 +221,16 @@ public static class SeparableFilterCompiler
         return true;
     }
 
-    private static bool TryReadLoopSetup(ReadOnlySpan<Gfx10Instruction> setup, out int stepOffset, out bool samplerSet)
+    private static bool TryReadLoopSetup(
+        ReadOnlySpan<Gfx10Instruction> setup,
+        out int stepOffset,
+        out bool samplerSet)
     {
         stepOffset = 0;
         samplerSet = false;
 
-        if (setup.Length < 5 || setup[..5] is not
+        if (setup.Length < 5
+            || setup[..5] is not
             [
                 { Word0: 0xF4200008, Word1: 0xFA000078 }, { Word0: 0xF4080304, Word1: 0xFA000000 },
                 { Word0: 0xF40C0104, Word1: 0xFA000020 },
@@ -174,7 +256,7 @@ public static class SeparableFilterCompiler
                 return false;
             }
 
-            scalar[count++] = instruction;
+            scalar[index: count++] = instruction;
         }
 
         // Clamp-to-edge on both axes, bilinear XY, point mip selection and LOD interval [0, 12].
@@ -182,7 +264,8 @@ public static class SeparableFilterCompiler
             [
                 { Word0: 0xBE8103FF, Word1: 0x00C00000 }, { Word0: 0xBE8203FF, Word1: 0x14500000 },
                 { Word0: 0xBE830380 }, { Word0: WaitForScalarLoads }, ..
-            ] || (count == 5 && scalar[4].Word0 != SetSamplerClamp))
+            ]
+            || (count == 5 && scalar[index: 4].Word0 != SetSamplerClamp))
         {
             return false;
         }
@@ -193,11 +276,16 @@ public static class SeparableFilterCompiler
         return true;
     }
 
-    private static bool TryGetVectorLoop(ReadOnlySpan<Gfx10Instruction> body, bool samplerSet,
+    private static bool TryGetVectorLoop(
+        ReadOnlySpan<Gfx10Instruction> body,
+        bool samplerSet,
         out ReadOnlySpan<Gfx10Instruction> vectors)
     {
-        vectors = default;
-        var scalarCount = samplerSet ? 5 : 6;
+        vectors = default(ReadOnlySpan<Gfx10Instruction>);
+
+        var scalarCount = samplerSet
+            ? 5
+            : 6;
 
         if (body.Length <= scalarCount || body[^1].Flow != Gfx10Flow.Next)
         {
@@ -205,6 +293,7 @@ public static class SeparableFilterCompiler
         }
 
         var prefix = body[..scalarCount];
+
         var matches = samplerSet
             ? prefix is
             [
@@ -229,13 +318,17 @@ public static class SeparableFilterCompiler
         return true;
     }
 
-    private static bool HasEndPadding(ReadOnlySpan<byte> code, ReadOnlySpan<Gfx10Instruction> instructions)
+    private static bool HasEndPadding(
+        ReadOnlySpan<byte> code,
+        ReadOnlySpan<Gfx10Instruction> instructions)
     {
         if (instructions.IsEmpty || instructions[^1].Word0 != 0xBF810000)
         {
             return false;
         }
 
-        return !MemoryMarshal.Cast<byte, uint>(code[instructions[^1].Next..]).ContainsAnyExcept(0xBF9F0000U);
+        return !MemoryMarshal
+            .Cast<byte, uint>(span: code[instructions[^1].Next..])
+            .ContainsAnyExcept(value: 0xBF9F0000U);
     }
 }

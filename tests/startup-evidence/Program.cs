@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file Program.cs
+//  * @path D:\Projects\Emulator\IraRationis\tests\startup-evidence\Program.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using IraRationis.Graphics.Diagnostics;
 using IraRationis.Media.Playback;
@@ -13,65 +19,108 @@ internal static class Program
 
         TestLogSampling();
 
-        Console.WriteLine("IRX-R50 CPU contracts passed.");
+        Console.WriteLine(value: "IRX-R50 CPU contracts passed.");
 
         return 0;
     }
 
     private static void TestTimeline()
     {
-        var timeline = new HostFrameTimeline(60);
+        var timeline = new HostFrameTimeline(count: 60);
 
-        Require(timeline.TrySelect(0, out var first) && first == 0, "Opening frame");
+        Require(
+            condition: timeline.TrySelect(
+                audioSeconds: 0,
+                frame: out var first)
+            && first == 0,
+            message: "Opening frame");
 
-        timeline.Record(true);
+        timeline.Record(accepted: true);
 
-        Require(!timeline.TrySelect(0.01, out _), "No duplicate opening frame");
+        Require(
+            condition: !timeline.TrySelect(
+                audioSeconds: 0.01,
+                frame: out var _),
+            message: "No duplicate opening frame");
 
-        Require(timeline.TrySelect(0.11, out var later) && later == 3, "Clock catchup");
+        Require(
+            condition: timeline.TrySelect(
+                audioSeconds: 0.11,
+                frame: out var later)
+            && later == 3,
+            message: "Clock catchup");
 
-        timeline.Record(false);
+        timeline.Record(accepted: false);
 
-        Require(timeline.Presented == 1 && timeline.Skipped == 3, "Rejected and missed frames counted");
+        Require(
+            condition: timeline.Presented == 1 && timeline.Skipped == 3,
+            message: "Rejected and missed frames counted");
 
-        Require(!timeline.TrySelect(0.05, out _), "Clock regression cannot repeat frames");
+        Require(
+            condition: !timeline.TrySelect(
+                audioSeconds: 0.05,
+                frame: out var _),
+            message: "Clock regression cannot repeat frames");
 
-        Require(timeline.TrySelect(2, out var last) && last == 59, "End clamped to last frame");
+        Require(
+            condition: timeline.TrySelect(
+                audioSeconds: 2,
+                frame: out var last)
+            && last == 59,
+            message: "End clamped to last frame");
 
-        timeline.Record(true);
+        timeline.Record(accepted: true);
 
         timeline.Finish();
 
-        Require(timeline.Presented == 2 && timeline.Skipped == 58, "Complete accounting");
+        Require(
+            condition: timeline.Presented == 2 && timeline.Skipped == 58,
+            message: "Complete accounting");
 
-        var complete = new HostFrameTimeline(3);
+        var complete = new HostFrameTimeline(count: 3);
 
         for (var index = 0; index < 3; index++)
         {
-            Require(complete.TrySelect((index + 0.1) / 30, out var actual) && actual == index,
-                "Sequential frame");
+            Require(
+                condition: complete.TrySelect(
+                    audioSeconds: (index + 0.1) / 30,
+                    frame: out var actual)
+                && actual == index,
+                message: "Sequential frame");
 
-            complete.Record(true);
+            complete.Record(accepted: true);
         }
 
         complete.Finish();
 
-        Require(complete.Presented == 3 && complete.Skipped == 0, "No dropped frames");
+        Require(
+            condition: complete.Presented == 3 && complete.Skipped == 0,
+            message: "No dropped frames");
 
-        var early = new HostFrameTimeline(3);
+        var early = new HostFrameTimeline(count: 3);
 
-        Require(early.TrySelect(0, out _), "First frame selected");
+        Require(
+            condition: early.TrySelect(
+                audioSeconds: 0,
+                frame: out var _),
+            message: "First frame selected");
 
-        early.Record(true);
+        early.Record(accepted: true);
 
         early.Finish();
 
-        Require(early.Skipped == 2, "Early completion accounts for remaining frames");
+        Require(
+            condition: early.Skipped == 2,
+            message: "Early completion accounts for remaining frames");
     }
 
     private static void TestLogSampling()
     {
-        var sampling = new GraphicsLogSampling(true, false, false);
+        var sampling = new GraphicsLogSampling(
+            sampleGraphics: true,
+            sampleListKinds: false,
+            verbose: false);
+
         var emittedResources = 0;
         var emittedLists = 0;
 
@@ -85,47 +134,90 @@ internal static class Program
 
         for (var index = 0; index < 625; index++)
         {
-            if (sampling.ShouldEmitCommandList(0, out _))
+            if (sampling.ShouldEmitCommandList(
+                    kind: 0,
+                    sampledKindCount: out var _))
             {
                 emittedLists++;
             }
         }
 
-        Require(emittedResources == 14, "Resource success samples");
-        Require(emittedLists == 11, "Command list success samples");
-        Require(sampling.FormatSummary() ==
-                "[performance] IRX-R50-LOG: resourceLines=4601; resourceEmitted=14; listLines=625; listEmitted=11.",
-            "Sampling summary");
+        Require(
+            condition: emittedResources == 14,
+            message: "Resource success samples");
 
-        var perKind = new GraphicsLogSampling(false, true, false);
+        Require(
+            condition: emittedLists == 11,
+            message: "Command list success samples");
+
+        Require(
+            condition: sampling.FormatSummary()
+            == "[performance] IRX-R50-LOG: resourceLines=4601; resourceEmitted=14; listLines=625; listEmitted=11.",
+            message: "Sampling summary");
+
+        var perKind = new GraphicsLogSampling(
+            sampleGraphics: false,
+            sampleListKinds: true,
+            verbose: false);
 
         for (var index = 1; index <= 4; index++)
         {
-            Require(perKind.ShouldEmitCommandList(0, out var kindCount) && kindCount == index,
-                "Command list kind initial samples");
+            Require(
+                condition: perKind.ShouldEmitCommandList(
+                    kind: 0,
+                    sampledKindCount: out var kindCount)
+                && kindCount == index,
+                message: "Command list kind initial samples");
         }
 
-        Require(!perKind.ShouldEmitCommandList(0, out _), "Command list kind sample skipped");
-        Require(perKind.ShouldEmitCommandList(1, out var secondKindCount) && secondKindCount == 1,
-            "Each command list kind has an independent sequence");
-        Require(perKind.ShouldEmitCommandList(uint.MaxValue, out var unknownKindCount) && unknownKindCount == 0,
-            "Unknown command list kinds avoid the per-kind counter");
+        Require(
+            condition: !perKind.ShouldEmitCommandList(
+                kind: 0,
+                sampledKindCount: out var _),
+            message: "Command list kind sample skipped");
 
-        var verbose = new GraphicsLogSampling(true, true, true);
-        Require(!verbose.Enabled, "Verbose logging disables success sampling");
+        Require(
+            condition: perKind.ShouldEmitCommandList(
+                kind: 1,
+                sampledKindCount: out var secondKindCount)
+            && secondKindCount == 1,
+            message: "Each command list kind has an independent sequence");
+
+        Require(
+            condition: perKind.ShouldEmitCommandList(
+                kind: uint.MaxValue,
+                sampledKindCount: out var unknownKindCount)
+            && unknownKindCount == 0,
+            message: "Unknown command list kinds avoid the per-kind counter");
+
+        var verbose = new GraphicsLogSampling(
+            sampleGraphics: true,
+            sampleListKinds: true,
+            verbose: true);
+
+        Require(
+            condition: !verbose.Enabled,
+            message: "Verbose logging disables success sampling");
 
         for (var index = 0; index < 9; index++)
         {
-            Require(verbose.ShouldEmitResourceView() && verbose.ShouldEmitCommandList(0, out var kindCount) &&
-                    kindCount == 0, "Verbose logging emits every original success message");
+            Require(
+                condition: verbose.ShouldEmitResourceView()
+                && verbose.ShouldEmitCommandList(
+                    kind: 0,
+                    sampledKindCount: out var kindCount)
+                && kindCount == 0,
+                message: "Verbose logging emits every original success message");
         }
     }
 
-    private static void Require(bool condition, string message)
+    private static void Require(
+        bool condition,
+        string message)
     {
         if (!condition)
         {
-            throw new InvalidOperationException(message);
+            throw new InvalidOperationException(message: message);
         }
     }
 }

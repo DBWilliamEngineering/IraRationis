@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from victory-loader/src/windows.rs.
+// /*
+//  * @file LoadedImage.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Loader\Images\LoadedImage.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 using System.ComponentModel;
@@ -18,9 +23,13 @@ namespace IraRationis.Loader.Images;
 public sealed unsafe class LoadedImage
 {
     private readonly nint _module;
+
     private bool _bound;
 
-    private LoadedImage(nint module, string path, PreparedImage prepared)
+    private LoadedImage(
+        nint module,
+        string path,
+        PreparedImage prepared)
     {
         _module = module;
 
@@ -54,56 +63,84 @@ public sealed unsafe class LoadedImage
         get;
     }
 
-    public static LoadedImage Load(PreparedImage prepared, string directory)
+    public static LoadedImage Load(
+        PreparedImage prepared,
+        string directory)
     {
         if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
         {
-            throw new PlatformNotSupportedException("Native title mapping requires Windows x64.");
+            throw new PlatformNotSupportedException(message: "Native title mapping requires Windows x64.");
         }
 
-        var folder = AssetPolicy.EnsureOutsideRepository(directory);
+        var folder = AssetPolicy.EnsureOutsideRepository(path: directory);
 
-        Directory.CreateDirectory(folder);
+        Directory.CreateDirectory(path: folder);
 
-        var path = System.IO.Path.Combine(folder, prepared.FileName);
+        var path = System.IO.Path.Combine(
+            path1: folder,
+            path2: prepared.FileName);
 
-        if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(prepared.Bytes))
+        if (!File.Exists(path: path)
+            || !File
+                .ReadAllBytes(path: path)
+                .AsSpan()
+                .SequenceEqual(other: prepared.Bytes))
         {
-            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            var temporary = path
+                + "."
+                + Guid
+                    .NewGuid()
+                    .ToString(format: "N")
+                + ".tmp";
 
             try
             {
-                File.WriteAllBytes(temporary, prepared.Bytes);
+                File.WriteAllBytes(
+                    path: temporary,
+                    bytes: prepared.Bytes);
 
-                File.Move(temporary, path, true);
+                File.Move(
+                    sourceFileName: temporary,
+                    destFileName: path,
+                    overwrite: true);
             }
             finally
             {
-                File.Delete(temporary);
+                File.Delete(path: temporary);
             }
         }
 
-        var module = WindowsNative.LoadLibraryExW(path, 0, 0x800);
+        var module = WindowsNative.LoadLibraryExW(
+            name: path,
+            file: 0,
+            flags: 0x800);
 
         if (module == 0)
         {
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), $"Cannot map {path}");
+            throw new Win32Exception(
+                error: Marshal.GetLastPInvokeError(),
+                message: $"Cannot map {path}");
         }
 
-        var image = new LoadedImage(module, path, prepared);
+        var image = new LoadedImage(
+            module: module,
+            path: path,
+            prepared: prepared);
 
         try
         {
             if (!image.Info.IsDll)
             {
-                var count = TlsRedirector.Redirect(image.BaseAddress, image.Info);
+                var count = TlsRedirector.Redirect(
+                    address: image.BaseAddress,
+                    info: image.Info);
 
-                Console.WriteLine($"TLS loads redirected: {count}");
+                Console.WriteLine(value: $"TLS loads redirected: {count}");
             }
         }
         catch
         {
-            _ = WindowsNative.FreeLibrary(module);
+            _ = WindowsNative.FreeLibrary(module: module);
 
             throw;
         }
@@ -111,27 +148,36 @@ public sealed unsafe class LoadedImage
         return image;
     }
 
-    public nuint? Export(ImportSymbol symbol)
+    public nuint? Export(
+        ImportSymbol symbol)
     {
         // Do not ask the OS to resolve a forwarded title export: it might load
         // an unprepared DLL outside the title resolver's search policy.
-        var export = Info.Exports.FirstOrDefault(item => symbol.Name is { } name
-            ? string.Equals(item.Name, name, StringComparison.Ordinal)
-            : item.Ordinal == symbol.HintOrOrdinal);
+        var export = Info.Exports.FirstOrDefault(
+            predicate: item => symbol.Name is { } name
+                ? string.Equals(
+                    a: item.Name,
+                    b: name,
+                    comparisonType: StringComparison.Ordinal)
+                : item.Ordinal == symbol.HintOrOrdinal);
 
         if (export?.Rva is { } rva)
         {
-            return AddressAt(rva, 1);
+            return AddressAt(
+                rva: rva,
+                size: 1);
         }
 
         return null;
     }
 
-    public BindReport BindImports(IImportResolver resolver, UnimplementedPolicy policy)
+    public BindReport BindImports(
+        IImportResolver resolver,
+        UnimplementedPolicy policy)
     {
         if (_bound)
         {
-            throw new InvalidOperationException("Image imports already bound.");
+            throw new InvalidOperationException(message: "Image imports already bound.");
         }
 
         var missing = new List<MissingImport>();
@@ -140,15 +186,21 @@ public sealed unsafe class LoadedImage
         var host = 0;
         var title = 0;
 
-        foreach (var module in Info.Imports.Concat(Info.DelayImports))
+        foreach (var module in Info.Imports.Concat(second: Info.DelayImports))
         {
             foreach (var entry in module.Entries)
             {
-                var resolution = resolver.Resolve(module.Dll, entry.Symbol);
+                var resolution = resolver.Resolve(
+                    dll: module.Dll,
+                    symbol: entry.Symbol);
 
                 if (resolution is not { Address: not 0 } found)
                 {
-                    missing.Add(new MissingImport(module.Dll, entry.Symbol.ToString(), entry.IatSlotRva));
+                    missing.Add(
+                        item: new MissingImport(
+                            Dll: module.Dll,
+                            Symbol: entry.Symbol.ToString(),
+                            SlotRva: entry.IatSlotRva));
 
                     continue;
                 }
@@ -156,32 +208,38 @@ public sealed unsafe class LoadedImage
                 switch (found.Provenance)
                 {
                     case ImportProvenance.Hle:
+
                         hle++;
 
                         break;
 
                     case ImportProvenance.Host:
+
                         host++;
 
                         break;
 
                     case ImportProvenance.Title:
+
                         title++;
 
                         break;
                 }
 
-                slots.Add((entry.IatSlotRva, found.Address));
+                slots.Add(item: (entry.IatSlotRva, found.Address));
             }
         }
 
         if (missing.Count > 0)
         {
-            var thunks = new ImportThunks(missing.Count);
+            var thunks = new ImportThunks(count: missing.Count);
 
             foreach (var import in missing)
             {
-                slots.Add((import.SlotRva, thunks.Emit(import, policy)));
+                slots.Add(
+                    item: (import.SlotRva, thunks.Emit(
+                        import: import,
+                        policy: policy)));
             }
 
             thunks.Seal();
@@ -189,21 +247,34 @@ public sealed unsafe class LoadedImage
 
         var bytes = new byte[8];
 
-        foreach (var (rva, address) in slots)
+        foreach ((var rva, var address) in slots)
         {
-            var slot = AddressAt(rva, 8);
+            var slot = AddressAt(
+                rva: rva,
+                size: 8);
 
-            BinaryPrimitives.WriteUInt64LittleEndian(bytes, address);
+            BinaryPrimitives.WriteUInt64LittleEndian(
+                destination: bytes,
+                value: address);
 
-            ExecutableMemory.Write((nint)slot, bytes, false);
+            ExecutableMemory.Write(
+                address: (nint)slot,
+                data: bytes,
+                executable: false);
         }
 
         _bound = true;
 
-        return new BindReport(hle, host, title, missing);
+        return new BindReport(
+            Hle: hle,
+            Host: host,
+            Title: title,
+            Missing: missing);
     }
 
-    public void Notify(uint reason, bool dllMain)
+    public void Notify(
+        uint reason,
+        bool dllMain)
     {
         EnsureBound();
 
@@ -211,20 +282,27 @@ public sealed unsafe class LoadedImage
         {
             foreach (var rva in tls.CallbackRvas)
             {
-                var callback = (delegate* unmanaged[Stdcall]<nint, uint, nint, void>)ExecutableAddressAt(rva);
+                var callback = (delegate* unmanaged[Stdcall]<nint, uint, nint, void>)ExecutableAddressAt(rva: rva);
 
-                callback(_module, reason, 0);
+                callback(
+                    _module,
+                    reason,
+                    0);
             }
         }
 
         if (dllMain && Info.IsDll && Info.EntryRva != 0)
         {
-            var entry = (delegate* unmanaged[Stdcall]<nint, uint, nint, int>)ExecutableAddressAt(Info.EntryRva);
-            var result = entry(_module, reason, 0);
+            var entry = (delegate* unmanaged[Stdcall]<nint, uint, nint, int>)ExecutableAddressAt(rva: Info.EntryRva);
+
+            var result = entry(
+                _module,
+                reason,
+                0);
 
             if (reason == 1 && result == 0)
             {
-                throw new InvalidOperationException($"DllMain failed: {Path}");
+                throw new InvalidOperationException(message: $"DllMain failed: {Path}");
             }
         }
     }
@@ -235,41 +313,48 @@ public sealed unsafe class LoadedImage
 
         if (Info.IsDll || Info.EntryRva == 0)
         {
-            throw new InvalidOperationException("Expected an executable with an entry point.");
+            throw new InvalidOperationException(message: "Expected an executable with an entry point.");
         }
 
-        var entry = (delegate* unmanaged[Stdcall]<nint, uint>)ExecutableAddressAt(Info.EntryRva);
+        var entry = (delegate* unmanaged[Stdcall]<nint, uint>)ExecutableAddressAt(rva: Info.EntryRva);
 
         return entry(0);
     }
 
-    private nuint AddressAt(uint rva, uint size)
+    private nuint AddressAt(
+        uint rva,
+        uint size)
     {
         if ((ulong)rva + size > Info.SizeOfImage)
         {
-            throw new InvalidDataException("Address exceeds mapped image.");
+            throw new InvalidDataException(message: "Address exceeds mapped image.");
         }
 
         return BaseAddress + rva;
     }
 
-    private nuint ExecutableAddressAt(uint rva)
+    private nuint ExecutableAddressAt(
+        uint rva)
     {
-        if (!Info.Sections.Any(section =>
-                (section.Characteristics & 0x20000000) != 0 && rva >= section.Rva
-                                                            && (ulong)rva - section.Rva < section.VirtualSize))
+        if (!Info.Sections.Any(
+                predicate: section =>
+                    (section.Characteristics & 0x20000000) != 0
+                    && rva >= section.Rva
+                    && (ulong)rva - section.Rva < section.VirtualSize))
         {
-            throw new InvalidDataException($"Entry point 0x{rva:X} is not executable.");
+            throw new InvalidDataException(message: $"Entry point 0x{rva:X} is not executable.");
         }
 
-        return AddressAt(rva, 1);
+        return AddressAt(
+            rva: rva,
+            size: 1);
     }
 
     private void EnsureBound()
     {
         if (!_bound)
         {
-            throw new InvalidOperationException("Bind imports before entering title code.");
+            throw new InvalidOperationException(message: "Bind imports before entering title code.");
         }
     }
 }

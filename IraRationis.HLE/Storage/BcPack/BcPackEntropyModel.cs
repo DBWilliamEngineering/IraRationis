@@ -1,3 +1,11 @@
+// /*
+//  * @file BcPackEntropyModel.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Storage\BcPack\BcPackEntropyModel.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
+
 /*
  * @file        BcPackEntropyModel.cs
  * @description Builds integer probability models for BCPack rANS decoding.
@@ -14,13 +22,19 @@ namespace IraRationis.HLE.Storage.BcPack;
 internal static class BcPackEntropyModel
 {
     private const int ProbabilityBits = 16;
+
     private const int ProbabilityTotal = 1 << ProbabilityBits;
+
     private const int ModelCount = 16;
+
     private const int MaximumWidth = 8;
 
     private static readonly int[][] CumulativeFrequencies = BuildModels();
 
-    internal static byte Decode(ref uint state, int model, int width)
+    internal static byte Decode(
+        ref uint state,
+        int model,
+        int width)
     {
         var cumulative = CumulativeFrequencies[(width - 1) * ModelCount + model];
         var slot = (int)(state & (ProbabilityTotal - 1));
@@ -61,6 +75,7 @@ internal static class BcPackEntropyModel
     private static int[][] BuildModels()
     {
         var models = new int[MaximumWidth * ModelCount][];
+
         // Parameters from the published BCPack bitstream specification, checked against Silicon-rANS.
         ReadOnlySpan<double> decay =
         [
@@ -72,18 +87,22 @@ internal static class BcPackEntropyModel
         {
             var symbolCount = 1 << width;
 
-            models[(width - 1) * ModelCount] = BuildUniformModel(symbolCount);
+            models[(width - 1) * ModelCount] = BuildUniformModel(symbolCount: symbolCount);
 
             for (var model = 1; model < ModelCount; model++)
             {
-                models[(width - 1) * ModelCount + model] = BuildGeometricModel(width, symbolCount, decay[model]);
+                models[(width - 1) * ModelCount + model] = BuildGeometricModel(
+                    width: width,
+                    symbolCount: symbolCount,
+                    decay: decay[index: model]);
             }
         }
 
         return models;
     }
 
-    private static int[] BuildUniformModel(int symbolCount)
+    private static int[] BuildUniformModel(
+        int symbolCount)
     {
         var cumulative = new int[symbolCount + 1];
 
@@ -97,20 +116,23 @@ internal static class BcPackEntropyModel
         return cumulative;
     }
 
-    private static int[] BuildGeometricModel(int width, int symbolCount, double decay)
+    private static int[] BuildGeometricModel(
+        int width,
+        int symbolCount,
+        double decay)
     {
         Span<int> boundaries = stackalloc int[MaximumWidth + 2];
 
-        boundaries[width + 1] = ProbabilityTotal;
+        boundaries[index: width + 1] = ProbabilityTotal;
 
-        var distributionTotal = 1.0 - Math.Exp(-decay);
+        var distributionTotal = 1.0 - Math.Exp(d: -decay);
 
         for (var group = 1; group <= width; group++)
         {
             var firstSymbol = 1 << (group - 1);
-            var distribution = 1.0 - Math.Exp(-decay * firstSymbol / symbolCount);
+            var distribution = 1.0 - Math.Exp(d: -decay * firstSymbol / symbolCount);
 
-            boundaries[group] = (int)Math.Round(ProbabilityTotal * distribution / distributionTotal);
+            boundaries[index: group] = (int)Math.Round(a: ProbabilityTotal * distribution / distributionTotal);
         }
 
         var cumulative = new int[symbolCount + 1];
@@ -121,15 +143,21 @@ internal static class BcPackEntropyModel
         for (var group = width; group >= 1; group--)
         {
             var groupSize = 1 << (group - 1);
-            var upper = boundaries[group + 1];
-            var lower = Math.Min(boundaries[group], upper - groupSize);
-            var frequency = Math.Max(1, (int)Math.Round((double)(upper - lower) / groupSize));
+            var upper = boundaries[index: group + 1];
 
-            boundaries[group] = upper - frequency * groupSize;
+            var lower = Math.Min(
+                val1: boundaries[index: group],
+                val2: upper - groupSize);
+
+            var frequency = Math.Max(
+                val1: 1,
+                val2: (int)Math.Round(a: (double)(upper - lower) / groupSize));
+
+            boundaries[index: group] = upper - frequency * groupSize;
 
             for (var index = 0; index < groupSize; index++)
             {
-                cumulative[groupSize + index] = boundaries[group] + index * frequency;
+                cumulative[groupSize + index] = boundaries[index: group] + index * frequency;
             }
         }
 

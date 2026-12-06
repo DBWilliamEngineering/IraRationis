@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file AuthoredRuntimeAsyncHost.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\RuntimeServices\AuthoredRuntimeAsyncHost.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -11,27 +17,35 @@ namespace IraRationis.Runtime.Tests.RuntimeServices;
 internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
 {
     private readonly Queue<AuthoredRuntimeAsyncOperation> _completions = [];
+
     private readonly Dictionary<nint, AuthoredRuntimeAsyncOperation> _operations = [];
+
     private readonly Queue<AuthoredRuntimeAsyncOperation> _work = [];
+
     private AuthoredRuntimeAsyncHeader* _header;
+
     private int _references = 1;
 
     internal AuthoredRuntimeAsyncHost()
     {
-        var methods = (nint*)NativeMemory.AllocZeroed(19, (nuint)sizeof(nint));
+        var methods = (nint*)NativeMemory.AllocZeroed(
+            elementCount: 19,
+            elementSize: (nuint)sizeof(nint));
 
         methods[1] = (nint)(delegate* unmanaged[Stdcall]<nint, uint>)&AddReference;
         methods[2] = (nint)(delegate* unmanaged[Stdcall]<nint, uint>)&ReleaseReference;
         methods[7] = (nint)(delegate* unmanaged[Stdcall]<nint, XAsyncBlock*, nint, nint, byte*, nint, int>)&Begin;
         methods[9] = (nint)(delegate* unmanaged[Stdcall]<nint, XAsyncBlock*, uint, int>)&Schedule;
         methods[10] = (nint)(delegate* unmanaged[Stdcall]<nint, XAsyncBlock*, int, nuint, void>)&Complete;
+
         methods[11] =
             (nint)(delegate* unmanaged[Stdcall]<nint, XAsyncBlock*, nint, nuint, nint, nuint*, int>)&GetResult;
+
         methods[18] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, uint, nint, nint, int>)&SubmitCallback;
 
-        _header = (AuthoredRuntimeAsyncHeader*)NativeMemory.Alloc((nuint)sizeof(AuthoredRuntimeAsyncHeader));
+        _header = (AuthoredRuntimeAsyncHeader*)NativeMemory.Alloc(byteCount: (nuint)sizeof(AuthoredRuntimeAsyncHeader));
         _header->Methods = (nint)methods;
-        _header->Owner = GCHandle.ToIntPtr(GCHandle.Alloc(this));
+        _header->Owner = GCHandle.ToIntPtr(value: GCHandle.Alloc(value: this));
     }
 
     internal nint Address
@@ -45,78 +59,91 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
     internal int BeginResult
     {
         get;
+
         set;
     }
 
     internal int ScheduleResult
     {
         get;
+
         set;
     }
 
     internal int BeginCalls
     {
         get;
+
         private set;
     }
 
     internal int WorkCalls
     {
         get;
+
         private set;
     }
 
     internal int CompleteCalls
     {
         get;
+
         private set;
     }
 
     internal int ResultCalls
     {
         get;
+
         private set;
     }
 
     internal int CancelCalls
     {
         get;
+
         private set;
     }
 
     internal int CleanupCalls
     {
         get;
+
         private set;
     }
 
     internal int CompletionCallbacks
     {
         get;
+
         private set;
     }
 
     internal int BoundaryFailures
     {
         get;
+
         private set;
     }
 
     internal nint LastIdentity
     {
         get;
+
         private set;
     }
 
     internal int LastCompletedResult
     {
         get;
+
         private set;
     }
 
     internal nuint LastCompletedSize
     {
         get;
+
         private set;
     }
 
@@ -143,15 +170,18 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
             return;
         }
 
-        GCHandle.FromIntPtr(_header->Owner).Free();
-        NativeMemory.Free((void*)_header->Methods);
-        NativeMemory.Free(_header);
+        GCHandle
+            .FromIntPtr(value: _header->Owner)
+            .Free();
+
+        NativeMemory.Free(ptr: (void*)_header->Methods);
+        NativeMemory.Free(ptr: _header);
         _header = null;
     }
 
     internal bool DispatchWork()
     {
-        if (!_work.TryDequeue(out var operation))
+        if (!_work.TryDequeue(result: out var operation))
         {
             return false;
         }
@@ -163,11 +193,16 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
 
         WorkCalls++;
 
-        var result = InvokeProvider(operation, XAsyncOperation.DoWork);
+        var result = InvokeProvider(
+            operation: operation,
+            reason: XAsyncOperation.DoWork);
 
         if (result != RuntimeServiceResult.Pending && operation.Status == RuntimeServiceResult.Pending)
         {
-            CompleteOperation(operation, result, 0);
+            CompleteOperation(
+                operation: operation,
+                result: result,
+                size: 0);
         }
 
         return true;
@@ -175,7 +210,7 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
 
     internal bool DispatchCompletion()
     {
-        if (!_completions.TryDequeue(out var operation))
+        if (!_completions.TryDequeue(result: out var operation))
         {
             return false;
         }
@@ -188,14 +223,20 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
         return true;
     }
 
-    internal void Cancel(XAsyncBlock* asyncBlock)
+    internal void Cancel(
+        XAsyncBlock* asyncBlock)
     {
-        if (_operations.TryGetValue((nint)asyncBlock, out var operation) &&
-            operation.Status == RuntimeServiceResult.Pending && !operation.CleanupDelivered)
+        if (_operations.TryGetValue(
+                key: (nint)asyncBlock,
+                value: out var operation)
+            && operation.Status == RuntimeServiceResult.Pending
+            && !operation.CleanupDelivered)
         {
             CancelCalls++;
 
-            InvokeProvider(operation, XAsyncOperation.Cancel);
+            InvokeProvider(
+                operation: operation,
+                reason: XAsyncOperation.Cancel);
         }
     }
 
@@ -205,44 +246,61 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
         {
             if (operation.Status == RuntimeServiceResult.Pending)
             {
-                Cancel((XAsyncBlock*)operation.Block);
+                Cancel(asyncBlock: (XAsyncBlock*)operation.Block);
             }
 
-            Cleanup(operation);
+            Cleanup(operation: operation);
         }
 
         _work.Clear();
         _completions.Clear();
     }
 
-    private static AuthoredRuntimeAsyncHost FromObject(nint self)
+    private static AuthoredRuntimeAsyncHost FromObject(
+        nint self)
     {
-        return (AuthoredRuntimeAsyncHost)GCHandle.FromIntPtr(((AuthoredRuntimeAsyncHeader*)self)->Owner).Target!;
+        return (AuthoredRuntimeAsyncHost)GCHandle.FromIntPtr(value: ((AuthoredRuntimeAsyncHeader*)self)->Owner)
+            .Target!;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint AddReference(nint self)
+    private static uint AddReference(
+        nint self)
     {
-        return (uint)Interlocked.Increment(ref FromObject(self)._references);
+        return (uint)Interlocked.Increment(
+            location: ref FromObject(self: self)
+                ._references);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint ReleaseReference(nint self)
+    private static uint ReleaseReference(
+        nint self)
     {
-        return (uint)Interlocked.Decrement(ref FromObject(self)._references);
+        return (uint)Interlocked.Decrement(
+            location: ref FromObject(self: self)
+                ._references);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Begin(nint self, XAsyncBlock* block, nint context, nint identity, byte* identityName,
+    private static int Begin(
+        nint self,
+        XAsyncBlock* block,
+        nint context,
+        nint identity,
+        byte* identityName,
         nint provider)
     {
-        var instance = FromObject(self);
+        var instance = FromObject(self: self);
 
         try
         {
             instance.BeginCalls++;
 
-            return instance.BeginOperation(block, context, identity, provider);
+            return instance.BeginOperation(
+                block: block,
+                context: context,
+                identity: identity,
+                provider: provider);
         }
         catch
         {
@@ -252,16 +310,23 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
         }
     }
 
-    private int BeginOperation(XAsyncBlock* block, nint context, nint identity, nint provider)
+    private int BeginOperation(
+        XAsyncBlock* block,
+        nint context,
+        nint identity,
+        nint provider)
     {
         if (BeginResult < 0)
         {
             return BeginResult;
         }
 
-        if (block == null || provider == 0 ||
-            (_operations.TryGetValue((nint)block, out var previous) &&
-             (!previous.CleanupDelivered || !previous.CompletionDelivered)))
+        if (block == null
+            || provider == 0
+            || (_operations.TryGetValue(
+                    key: (nint)block,
+                    value: out var previous)
+                && (!previous.CleanupDelivered || !previous.CompletionDelivered)))
         {
             return RuntimeServiceResult.InvalidArgument;
         }
@@ -276,23 +341,31 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
             CompletionDelivered = block->Callback == 0
         };
 
-        _operations[(nint)block] = operation;
+        _operations[key: (nint)block] = operation;
         LastIdentity = identity;
 
-        var result = InvokeProvider(operation, XAsyncOperation.Begin);
+        var result = InvokeProvider(
+            operation: operation,
+            reason: XAsyncOperation.Begin);
 
         if (result < 0)
         {
-            CompleteOperation(operation, result, 0);
+            CompleteOperation(
+                operation: operation,
+                result: result,
+                size: 0);
         }
 
         return RuntimeServiceResult.Success;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Schedule(nint self, XAsyncBlock* block, uint delay)
+    private static int Schedule(
+        nint self,
+        XAsyncBlock* block,
+        uint delay)
     {
-        var instance = FromObject(self);
+        var instance = FromObject(self: self);
 
         try
         {
@@ -301,13 +374,15 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
                 return instance.ScheduleResult;
             }
 
-            if (!instance._operations.TryGetValue((nint)block, out var operation) ||
-                operation.Status != RuntimeServiceResult.Pending)
+            if (!instance._operations.TryGetValue(
+                    key: (nint)block,
+                    value: out var operation)
+                || operation.Status != RuntimeServiceResult.Pending)
             {
                 return RuntimeServiceResult.InvalidArgument;
             }
 
-            instance._work.Enqueue(operation);
+            instance._work.Enqueue(item: operation);
 
             return RuntimeServiceResult.Success;
         }
@@ -320,15 +395,24 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void Complete(nint self, XAsyncBlock* block, int result, nuint size)
+    private static void Complete(
+        nint self,
+        XAsyncBlock* block,
+        int result,
+        nuint size)
     {
-        var instance = FromObject(self);
+        var instance = FromObject(self: self);
 
         try
         {
-            if (instance._operations.TryGetValue((nint)block, out var operation))
+            if (instance._operations.TryGetValue(
+                    key: (nint)block,
+                    value: out var operation))
             {
-                instance.CompleteOperation(operation, result, size);
+                instance.CompleteOperation(
+                    operation: operation,
+                    result: result,
+                    size: size);
             }
         }
         catch
@@ -337,7 +421,10 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
         }
     }
 
-    private void CompleteOperation(AuthoredRuntimeAsyncOperation operation, int result, nuint size)
+    private void CompleteOperation(
+        AuthoredRuntimeAsyncOperation operation,
+        int result,
+        nuint size)
     {
         if (operation.Status != RuntimeServiceResult.Pending || result == RuntimeServiceResult.Pending)
         {
@@ -348,27 +435,41 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
         LastCompletedResult = result;
         LastCompletedSize = size;
         operation.Status = result;
-        operation.ResultSize = result < 0 ? 0 : size;
+
+        operation.ResultSize = result < 0
+            ? 0
+            : size;
 
         if (result < 0 || size == 0)
         {
-            Cleanup(operation);
+            Cleanup(operation: operation);
         }
 
         if (operation.CompletionCallback != 0)
         {
-            _completions.Enqueue(operation);
+            _completions.Enqueue(item: operation);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int GetResult(nint self, XAsyncBlock* block, nint identity, nuint capacity, nint buffer, nuint* used)
+    private static int GetResult(
+        nint self,
+        XAsyncBlock* block,
+        nint identity,
+        nuint capacity,
+        nint buffer,
+        nuint* used)
     {
-        var instance = FromObject(self);
+        var instance = FromObject(self: self);
 
         try
         {
-            return instance.TakeResult(block, identity, capacity, buffer, used);
+            return instance.TakeResult(
+                block: block,
+                identity: identity,
+                capacity: capacity,
+                buffer: buffer,
+                used: used);
         }
         catch
         {
@@ -378,10 +479,18 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
         }
     }
 
-    private int TakeResult(XAsyncBlock* block, nint identity, nuint capacity, nint buffer, nuint* used)
+    private int TakeResult(
+        XAsyncBlock* block,
+        nint identity,
+        nuint capacity,
+        nint buffer,
+        nuint* used)
     {
-        if (!_operations.TryGetValue((nint)block, out var operation) || operation.Identity != identity
-                                                                     || operation.ResultTaken)
+        if (!_operations.TryGetValue(
+                key: (nint)block,
+                value: out var operation)
+            || operation.Identity != identity
+            || operation.ResultTaken)
         {
             return RuntimeServiceResult.InvalidArgument;
         }
@@ -398,7 +507,11 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
 
         ResultCalls++;
 
-        var result = InvokeProvider(operation, XAsyncOperation.GetResult, capacity, buffer);
+        var result = InvokeProvider(
+            operation: operation,
+            reason: XAsyncOperation.GetResult,
+            bufferSize: capacity,
+            buffer: buffer);
 
         if (result >= 0 && used != null)
         {
@@ -406,12 +519,13 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
         }
 
         operation.ResultTaken = true;
-        Cleanup(operation);
+        Cleanup(operation: operation);
 
         return result;
     }
 
-    private void Cleanup(AuthoredRuntimeAsyncOperation operation)
+    private void Cleanup(
+        AuthoredRuntimeAsyncOperation operation)
     {
         if (operation.CleanupDelivered)
         {
@@ -421,11 +535,16 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
         operation.CleanupDelivered = true;
         CleanupCalls++;
 
-        InvokeProvider(operation, XAsyncOperation.Cleanup);
+        InvokeProvider(
+            operation: operation,
+            reason: XAsyncOperation.Cleanup);
     }
 
-    private static int InvokeProvider(AuthoredRuntimeAsyncOperation operation, XAsyncOperation reason,
-        nuint bufferSize = 0, nint buffer = 0)
+    private static int InvokeProvider(
+        AuthoredRuntimeAsyncOperation operation,
+        XAsyncOperation reason,
+        nuint bufferSize = 0,
+        nint buffer = 0)
     {
         var data = new XAsyncProviderData
         {
@@ -435,12 +554,18 @@ internal sealed unsafe class AuthoredRuntimeAsyncHost : IDisposable
             Buffer = buffer
         };
 
-        return ((delegate* unmanaged[Stdcall]<XAsyncOperation, XAsyncProviderData*, int>)operation.Provider)(reason,
+        return ((delegate* unmanaged[Stdcall]<XAsyncOperation, XAsyncProviderData*, int>)operation.Provider)(
+            reason,
             &data);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int SubmitCallback(nint self, nint queue, uint port, nint context, nint callback)
+    private static int SubmitCallback(
+        nint self,
+        nint queue,
+        uint port,
+        nint context,
+        nint callback)
     {
         return RuntimeServiceResult.NotImplemented;
     }

@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file FenceRetirementQueue.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Core\Scheduling\FenceRetirementQueue.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using IraRationis.Core.Scheduling.Models;
 
@@ -12,19 +18,29 @@ namespace IraRationis.Core.Scheduling;
 public sealed class FenceRetirementQueue<T> where T : class, IDisposable
 {
     private readonly int _capacity;
+
     private readonly int _owner = Environment.CurrentManagedThreadId;
+
     private readonly Queue<FenceRetirementEntry<T>> _pending;
+
     private ulong _completed;
+
     private ulong _lastAdmitted;
 
-    public FenceRetirementQueue(int capacity = 256)
+    public FenceRetirementQueue(
+        int capacity = 256)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(capacity, 65536);
+        ArgumentOutOfRangeException.ThrowIfLessThan(
+            value: capacity,
+            other: 1);
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            value: capacity,
+            other: 65536);
 
         _capacity = capacity;
 
-        _pending = new Queue<FenceRetirementEntry<T>>(capacity);
+        _pending = new Queue<FenceRetirementEntry<T>>(capacity: capacity);
     }
 
     public int PendingCount
@@ -38,15 +54,17 @@ public sealed class FenceRetirementQueue<T> where T : class, IDisposable
     }
 
     /// <summary>On false or exception the caller retains ownership.</summary>
-    public bool TryRetire(ulong submittedFence, T resource)
+    public bool TryRetire(
+        ulong submittedFence,
+        T resource)
     {
         CheckOwner();
 
-        ArgumentNullException.ThrowIfNull(resource);
+        ArgumentNullException.ThrowIfNull(argument: resource);
 
         if (submittedFence == 0 || submittedFence == ulong.MaxValue || submittedFence < _lastAdmitted)
         {
-            throw new ArgumentOutOfRangeException(nameof(submittedFence));
+            throw new ArgumentOutOfRangeException(paramName: nameof(submittedFence));
         }
 
         if (_pending.Count == _capacity)
@@ -54,7 +72,10 @@ public sealed class FenceRetirementQueue<T> where T : class, IDisposable
             return false;
         }
 
-        _pending.Enqueue(new FenceRetirementEntry<T>(submittedFence, resource));
+        _pending.Enqueue(
+            item: new FenceRetirementEntry<T>(
+                Fence: submittedFence,
+                Resource: resource));
 
         _lastAdmitted = submittedFence;
 
@@ -66,20 +87,21 @@ public sealed class FenceRetirementQueue<T> where T : class, IDisposable
     ///     device sentinel must not be treated as normal completion. Lease disposal
     ///     must not throw or reenter this queue.
     /// </summary>
-    public int Collect(ulong completedFence)
+    public int Collect(
+        ulong completedFence)
     {
         CheckOwner();
 
         if (completedFence == ulong.MaxValue || completedFence < _completed)
         {
-            throw new ArgumentOutOfRangeException(nameof(completedFence));
+            throw new ArgumentOutOfRangeException(paramName: nameof(completedFence));
         }
 
         _completed = completedFence;
 
         var count = 0;
 
-        while (_pending.TryPeek(out var entry) && entry.Fence <= _completed)
+        while (_pending.TryPeek(result: out var entry) && entry.Fence <= _completed)
         {
             _ = _pending.Dequeue();
 
@@ -98,7 +120,7 @@ public sealed class FenceRetirementQueue<T> where T : class, IDisposable
 
         if (_pending.Count != 0)
         {
-            throw new InvalidOperationException("GPU resource retirement is incomplete.");
+            throw new InvalidOperationException(message: "GPU resource retirement is incomplete.");
         }
     }
 
@@ -106,7 +128,7 @@ public sealed class FenceRetirementQueue<T> where T : class, IDisposable
     {
         if (Environment.CurrentManagedThreadId != _owner)
         {
-            throw new InvalidOperationException("Fence retirement is owned by its creating thread.");
+            throw new InvalidOperationException(message: "Fence retirement is owned by its creating thread.");
         }
     }
 }

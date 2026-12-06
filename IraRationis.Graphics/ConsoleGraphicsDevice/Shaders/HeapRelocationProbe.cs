@@ -1,3 +1,11 @@
+// /*
+//  * @file HeapRelocationProbe.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Shaders\HeapRelocationProbe.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file HeapRelocationProbe.cs
  * @description Verifies that indirect relocation consumes live compaction arguments and moves the authored allocations.
@@ -20,43 +28,62 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int RelocationProbeTableBytes = 160;
+
     private const int RelocationProbeSlabBytes = 64;
+
     private const int RelocationProbeHeapWords = 160;
+
     private const int RelocationProbeHeaderBytes = 8;
+
     private const int RelocationProbeUnitShift = 4;
+
     private const int RelocationProbeArenaStart = 128;
+
     private const int RelocationProbeFirstSource = 408;
+
     private const int RelocationProbeSecondSource = 504;
+
     private const int RelocationProbeFirstTarget = 136;
+
     private const int RelocationProbeSecondTarget = 216;
+
     private const int RelocationProbeFirstLocation = 20;
+
     private const int RelocationProbeSecondLocation = 24;
 
-    private static void VerifyHeapRelocationReplay(nint queue, nint allocator, nint root, nint compactionPipeline,
-        HeapCompactionBindings compactionBindings, nint heap, nint status, nint moves)
+    private static void VerifyHeapRelocationReplay(
+        nint queue,
+        nint allocator,
+        nint root,
+        nint compactionPipeline,
+        HeapCompactionBindings compactionBindings,
+        nint heap,
+        nint status,
+        nint moves)
     {
-        var shaderPath = Environment.GetEnvironmentVariable("IRX_HEAP_RELOCATION_PROBE_SHADER");
+        var shaderPath = Environment.GetEnvironmentVariable(variable: "IRX_HEAP_RELOCATION_PROBE_SHADER");
 
-        if (string.IsNullOrWhiteSpace(shaderPath))
+        if (string.IsNullOrWhiteSpace(value: shaderPath))
         {
             return;
         }
 
-        var file = new FileInfo(shaderPath);
+        var file = new FileInfo(fileName: shaderPath);
 
         if (!file.Exists || file.Length is <= 0 or > MaximumComputeShaderBytes)
         {
-            throw new InvalidDataException("Heap relocation replay requires a captured shader.");
+            throw new InvalidDataException(message: "Heap relocation replay requires a captured shader.");
         }
 
-        var shader = File.ReadAllBytes(file.FullName);
-        var hash = Convert.ToHexString(SHA256.HashData(shader));
-        var programs = NativeProgramReader.Read(ShaderContainer.Parse(shader));
+        var shader = File.ReadAllBytes(path: file.FullName);
+        var hash = Convert.ToHexString(inArray: SHA256.HashData(source: shader));
+        var programs = NativeProgramReader.Read(container: ShaderContainer.Parse(memory: shader));
 
-        if (!HeapRelocationProgram.IsSupportedContainer(hash) ||
-            programs is not [var program] || HeapRelocationProgram.Translate(program) is not { } relocation)
+        if (!HeapRelocationProgram.IsSupportedContainer(hash: hash)
+            || programs is not [var program]
+            || HeapRelocationProgram.Translate(program: program) is not { } relocation)
         {
-            throw new InvalidDataException("Heap relocation replay shader or binding layout refused.");
+            throw new InvalidDataException(message: "Heap relocation replay shader or binding layout refused.");
         }
 
         VerifyIndirectDispatchPacketAuthority();
@@ -65,42 +92,61 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var description = HostBufferDescription(RelocationProbeSlabBytes);
+            var description = HostBufferDescription(bytes: RelocationProbeSlabBytes);
             description.Flags = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-            bins = CreateTransferProbeResource(description);
+            bins = CreateTransferProbeResource(description: description);
             description.Flags |= ObservedCpuUavAdditionalFlag;
-            locations = CreateTransferProbeResource(description);
+            locations = CreateTransferProbeResource(description: description);
 
             var resultId = PipelineId;
 
             fixed (byte* code = shader)
             {
                 var compute = new ComputeDescription { Root = root, Code = code, Size = (nuint)shader.Length };
-                CheckHostResult(CreateComputePipelineCore(&compute, 0, &resultId, &pipeline),
-                    "relocation probe pipeline");
-                RequireHostObject(pipeline, "relocation probe pipeline");
+
+                CheckHostResult(
+                    resultCode: CreateComputePipelineCore(
+                        description: &compute,
+                        extensionCount: 0,
+                        iid: &resultId,
+                        output: &pipeline),
+                    operation: "relocation probe pipeline");
+
+                RequireHostObject(
+                    value: pipeline,
+                    name: "relocation probe pipeline");
             }
 
             var signatureId = CommandSignatureId;
+
             var signatureWords = stackalloc uint[SignatureArgumentDwords]
             {
                 (uint)D3D12_INDIRECT_ARGUMENT_TYPE.D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH, 0, 0, 0
             };
+
             var layout = new CommandSignatureDescription
             {
                 Stride = IndirectDispatchSource.Bytes,
                 Count = 1,
                 Arguments = signatureWords
             };
+
             delegate* unmanaged[Stdcall]<nint, CommandSignatureDescription*, nint, Guid*, nint*, int> createSignature =
                 &CreateCommandSignature;
-            CheckHostResult(createSignature(0, &layout, 0, &signatureId, &signature),
-                "relocation probe command signature");
 
-            const int FirstLength = 5;
-            const int SecondLength = 4;
-            const uint FirstSourceTag = 0x81000005;
-            const uint SecondSourceTag = 0x82000004;
+            CheckHostResult(
+                resultCode: createSignature(
+                    0,
+                    &layout,
+                    0,
+                    &signatureId,
+                    &signature),
+                operation: "relocation probe command signature");
+
+            const int firstLength = 5;
+            const int secondLength = 4;
+            const uint firstSourceTag = 0x81000005;
+            const uint secondSourceTag = 0x82000004;
             var heapAddress = ((ResourceObject*)heap)->Address;
             var statusAddress = ((ResourceObject*)status)->Address;
             var moveAddress = ((ResourceObject*)moves)->Address;
@@ -111,267 +157,525 @@ public static unsafe partial class ConsoleGraphicsDevice
             Span<uint> binsWords = stackalloc uint[RelocationProbeSlabBytes / sizeof(uint)];
             Span<uint> locationWords = stackalloc uint[RelocationProbeSlabBytes / sizeof(uint)];
             Span<uint> movesWords = stackalloc uint[CompactionProbeMoveBytes / sizeof(uint)];
-            heapWords.Fill(CompactionProbeCanary);
-            statusWords.Fill(CompactionProbeCanary);
-            binsWords.Fill(uint.MaxValue);
-            locationWords.Fill(CompactionProbeCanary);
-            movesWords.Fill(CompactionProbeCanary);
-            heapWords[RelocationProbeArenaStart / sizeof(uint)] = heapWords[392 / sizeof(uint)] = 0x12000010;
+            heapWords.Fill(value: CompactionProbeCanary);
+            statusWords.Fill(value: CompactionProbeCanary);
+            binsWords.Fill(value: uint.MaxValue);
+            locationWords.Fill(value: CompactionProbeCanary);
+            movesWords.Fill(value: CompactionProbeCanary);
 
-            PrepareRelocationProbeAllocation(heapWords, RelocationProbeFirstSource, FirstLength, FirstSourceTag,
-                RelocationProbeFirstLocation);
-            PrepareRelocationProbeAllocation(heapWords, RelocationProbeSecondSource, SecondLength, SecondSourceTag,
-                RelocationProbeSecondLocation);
+            heapWords[index: RelocationProbeArenaStart / sizeof(uint)]
+                = heapWords[index: 392 / sizeof(uint)] = 0x12000010;
 
-            WriteGuestBufferWords(heapAddress, heapWords);
-            WriteGuestBufferWords(statusAddress, statusWords);
-            WriteGuestBufferWords(moveAddress, movesWords);
-            WriteGuestBufferWords(binAddress, binsWords);
-            WriteGuestBufferWords(locationAddress, locationWords);
+            PrepareRelocationProbeAllocation(
+                heap: heapWords,
+                source: RelocationProbeFirstSource,
+                length: firstLength,
+                tag: firstSourceTag,
+                location: RelocationProbeFirstLocation);
+
+            PrepareRelocationProbeAllocation(
+                heap: heapWords,
+                source: RelocationProbeSecondSource,
+                length: secondLength,
+                tag: secondSourceTag,
+                location: RelocationProbeSecondLocation);
+
+            WriteGuestBufferWords(
+                address: heapAddress,
+                words: heapWords);
+
+            WriteGuestBufferWords(
+                address: statusAddress,
+                words: statusWords);
+
+            WriteGuestBufferWords(
+                address: moveAddress,
+                words: movesWords);
+
+            WriteGuestBufferWords(
+                address: binAddress,
+                words: binsWords);
+
+            WriteGuestBufferWords(
+                address: locationAddress,
+                words: locationWords);
 
             var compactionTableBytes = stackalloc byte[CompactionProbeTableBytes];
             var relocationTableBytes = stackalloc byte[RelocationProbeTableBytes];
             var compactionTable = (ulong)(nuint)compactionTableBytes;
             var relocationTable = (ulong)(nuint)relocationTableBytes;
             var bindings = relocation.Bindings;
-            RecordRawCoalescingProbeView(heap, compactionTable + compactionBindings.Heap, CompactionProbeHeapBytes);
-            RecordRawCoalescingProbeView(status, compactionTable + compactionBindings.Status,
-                CompactionProbeStatusBytes);
-            RecordRelocationProbeMoves(moves, compactionTable + compactionBindings.Moves);
-            RecordRawCoalescingProbeView(heap, relocationTable + bindings.Heap, CompactionProbeHeapBytes);
-            RecordRawCoalescingProbeView(bins, relocationTable + bindings.Bins, RelocationProbeSlabBytes);
-            RecordRawCoalescingProbeView(locations, relocationTable + bindings.Locations, RelocationProbeSlabBytes);
-            RecordRelocationProbeMoves(moves, relocationTable + bindings.Moves);
 
-            const int ScanEnd = RelocationProbeSecondSource + (SecondLength << RelocationProbeUnitShift);
-            const int SplitBias = (2 * RelocationProbeHeaderBytes) >> RelocationProbeUnitShift;
+            RecordRawCoalescingProbeView(
+                resource: heap,
+                handle: compactionTable + compactionBindings.Heap,
+                bytes: CompactionProbeHeapBytes);
+
+            RecordRawCoalescingProbeView(
+                resource: status,
+                handle: compactionTable + compactionBindings.Status,
+                bytes: CompactionProbeStatusBytes);
+
+            RecordRelocationProbeMoves(
+                resource: moves,
+                handle: compactionTable + compactionBindings.Moves);
+
+            RecordRawCoalescingProbeView(
+                resource: heap,
+                handle: relocationTable + bindings.Heap,
+                bytes: CompactionProbeHeapBytes);
+
+            RecordRawCoalescingProbeView(
+                resource: bins,
+                handle: relocationTable + bindings.Bins,
+                bytes: RelocationProbeSlabBytes);
+
+            RecordRawCoalescingProbeView(
+                resource: locations,
+                handle: relocationTable + bindings.Locations,
+                bytes: RelocationProbeSlabBytes);
+
+            RecordRelocationProbeMoves(
+                resource: moves,
+                handle: relocationTable + bindings.Moves);
+
+            const int scanEnd = RelocationProbeSecondSource + (secondLength << RelocationProbeUnitShift);
+            const int splitBias = (2 * RelocationProbeHeaderBytes) >> RelocationProbeUnitShift;
+
             var constants = stackalloc uint[HeapRelocationProgram.ConstantBytes / sizeof(uint)]
             {
-                0, 0, 0, RelocationProbeUnitShift, SplitBias, RelocationProbeHeaderBytes, RelocationProbeArenaStart,
-                ScanEnd, CompactionProbeMoveBytes / HeapRelocationProgram.MoveStride,
+                0, 0, 0, RelocationProbeUnitShift, splitBias, RelocationProbeHeaderBytes, RelocationProbeArenaStart,
+                scanEnd, CompactionProbeMoveBytes / HeapRelocationProgram.MoveStride,
                 RelocationProbeSlabBytes / sizeof(uint),
                 RelocationProbeSlabBytes, 0
             };
+
             var constantAddress = (ulong)(nuint)constants;
+
             var cbv = stackalloc uint[3]
                 { (uint)constantAddress, (uint)(constantAddress >> 32), HeapRelocationProgram.ConstantBytes };
+
             delegate* unmanaged[Stdcall]<nint, uint*, ulong, void> createCbv = &CreateCbv;
-            createCbv(0, cbv, compactionTable + compactionBindings.Constants);
-            createCbv(0, cbv, relocationTable + bindings.Constants);
+
+            createCbv(
+                0,
+                cbv,
+                compactionTable + compactionBindings.Constants);
+
+            createCbv(
+                0,
+                cbv,
+                relocationTable + bindings.Constants);
 
             var listId = HostListId;
-            CheckHostResult(NewList(0, (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT, allocator,
-                0, &listId, &list), "relocation probe list");
-            RequireHostObject(list, "relocation probe list");
-            BindRootCore(list, root, true);
-            BindPipelineCore(list, compactionPipeline);
-            BindTableCore(list, HeapCompactionProgram.TableSlot, compactionTable, true);
 
-            if (!TryRecordColorLutCompute(list, 1, 1, 1))
+            CheckHostResult(
+                resultCode: NewList(
+                    nodes: 0,
+                    kind: (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT,
+                    allocator: allocator,
+                    pipeline: 0,
+                    iid: &listId,
+                    output: &list),
+                operation: "relocation probe list");
+
+            RequireHostObject(
+                value: list,
+                name: "relocation probe list");
+
+            BindRootCore(
+                self: list,
+                root: root,
+                compute: true);
+
+            BindPipelineCore(
+                self: list,
+                pipeline: compactionPipeline);
+
+            BindTableCore(
+                self: list,
+                slot: HeapCompactionProgram.TableSlot,
+                handle: compactionTable,
+                compute: true);
+
+            if (!TryRecordColorLutCompute(
+                    self: list,
+                    coordinateX: 1,
+                    coordinateY: 1,
+                    coordinateZ: 1))
             {
-                throw new InvalidOperationException("Heap relocation probe producer refused.");
+                throw new InvalidOperationException(message: "Heap relocation probe producer refused.");
             }
 
-            BindPipelineCore(list, pipeline);
-            BindTableCore(list, HeapRelocationProgram.TableSlot, relocationTable, true);
+            BindPipelineCore(
+                self: list,
+                pipeline: pipeline);
 
-            if (!TryRecordIndirectDispatch(list, signature, 1, status, 0, 0, 0) ||
-                !TryReadMappingRecord(statusAddress, out uint before) || before != CompactionProbeCanary)
+            BindTableCore(
+                self: list,
+                slot: HeapRelocationProgram.TableSlot,
+                handle: relocationTable,
+                compute: true);
+
+            if (!TryRecordIndirectDispatch(
+                    list: list,
+                    signature: signature,
+                    max: 1,
+                    arguments: status,
+                    offset: 0,
+                    count: 0,
+                    countOffset: 0)
+                || !TryReadMappingRecord(
+                    address: statusAddress,
+                    result: out uint before)
+                || before != CompactionProbeCanary)
             {
-                throw new InvalidOperationException("Heap relocation probe read indirect arguments before submission.");
+                throw new InvalidOperationException(
+                    message: "Heap relocation probe read indirect arguments before submission.");
             }
 
             delegate* unmanaged[Stdcall]<nint, int> close = &CloseList;
-            CheckHostResult(close(list), "relocation probe close");
-            SubmitWithCommandMemory(queue, list, Host(list));
 
-            VerifyRelocationProbeAllocations(heapWords, FirstLength, SecondLength);
-            binsWords[1] = 208;
-            binsWords[2] = 304;
-            binsWords[4] = 400;
-            binsWords[5] = 496;
-            var locationUnit = hash == HeapRelocationProgram.VfxStartIndexContainerHash ? sizeof(ushort) : sizeof(byte);
-            locationWords[RelocationProbeFirstLocation / sizeof(uint)] =
+            CheckHostResult(
+                resultCode: close(list),
+                operation: "relocation probe close");
+
+            SubmitWithCommandMemory(
+                queue: queue,
+                list: list,
+                hostList: Host(value: list));
+
+            VerifyRelocationProbeAllocations(
+                expected: heapWords,
+                firstLength: firstLength,
+                secondLength: secondLength);
+
+            binsWords[index: 1] = 208;
+            binsWords[index: 2] = 304;
+            binsWords[index: 4] = 400;
+            binsWords[index: 5] = 496;
+
+            var locationUnit = hash == HeapRelocationProgram.VfxStartIndexContainerHash
+                ? sizeof(ushort)
+                : sizeof(byte);
+
+            locationWords[index: RelocationProbeFirstLocation / sizeof(uint)] =
                 (uint)(RelocationProbeSecondTarget / locationUnit);
-            locationWords[RelocationProbeSecondLocation / sizeof(uint)] =
-                (uint)(RelocationProbeFirstTarget / locationUnit);
-            statusWords[0] = 2;
-            statusWords[1] = statusWords[2] = 1;
-            movesWords[0] = RelocationProbeSecondSource;
-            movesWords[1] = RelocationProbeFirstTarget;
-            movesWords[2] = RelocationProbeFirstSource;
-            movesWords[3] = RelocationProbeSecondTarget;
 
-            RequireCompactionProbeOutput(heapAddress, heapWords, "relocated heap");
-            RequireCompactionProbeOutput(binAddress, binsWords, "relocation bins");
-            RequireCompactionProbeOutput(locationAddress, locationWords, "allocation locations");
-            RequireCompactionProbeOutput(statusAddress, statusWords, "indirect arguments");
-            RequireCompactionProbeOutput(moveAddress, movesWords, "relocation input list");
+            locationWords[index: RelocationProbeSecondLocation / sizeof(uint)] =
+                (uint)(RelocationProbeFirstTarget / locationUnit);
+
+            statusWords[index: 0] = 2;
+            statusWords[index: 1] = statusWords[index: 2] = 1;
+            movesWords[index: 0] = RelocationProbeSecondSource;
+            movesWords[index: 1] = RelocationProbeFirstTarget;
+            movesWords[index: 2] = RelocationProbeFirstSource;
+            movesWords[index: 3] = RelocationProbeSecondTarget;
+
+            RequireCompactionProbeOutput(
+                address: heapAddress,
+                expected: heapWords,
+                label: "relocated heap");
+
+            RequireCompactionProbeOutput(
+                address: binAddress,
+                expected: binsWords,
+                label: "relocation bins");
+
+            RequireCompactionProbeOutput(
+                address: locationAddress,
+                expected: locationWords,
+                label: "allocation locations");
+
+            RequireCompactionProbeOutput(
+                address: statusAddress,
+                expected: statusWords,
+                label: "indirect arguments");
+
+            RequireCompactionProbeOutput(
+                address: moveAddress,
+                expected: movesWords,
+                label: "relocation input list");
+
             Console.WriteLine(
+                value:
                 $"[graphics-probe] Heap relocation {hash}: indirect dispatch and two exact allocation moves passed.");
 
-            if (!TryResolveIndirectDispatchSource(status, 0, IndirectDispatchSource.Bytes, out var emptyPacket))
+            if (!TryResolveIndirectDispatchSource(
+                    value: status,
+                    offset: 0,
+                    bytes: IndirectDispatchSource.Bytes,
+                    source: out var emptyPacket))
             {
-                throw new InvalidOperationException("Empty relocation probe packet unavailable.");
+                throw new InvalidOperationException(message: "Empty relocation probe packet unavailable.");
             }
 
-            WriteGuestBufferWords(statusAddress, [0U, 1U, 1U]);
+            WriteGuestBufferWords(
+                address: statusAddress,
+                words: [0U, 1U, 1U]);
+
             // A zero invocation count must not inspect even a deliberately stale UAV.
-            ExecuteHeapRelocation(queue, new HeapRelocationBoundary(relocation, default, default, default,
-                default, 0, 0, emptyPacket, []));
-            RequireCompactionProbeOutput(heapAddress, heapWords, "empty relocation preserves heap");
-            RequireCompactionProbeOutput(binAddress, binsWords, "empty relocation preserves bins");
-            RequireCompactionProbeOutput(locationAddress, locationWords, "empty relocation preserves locations");
-            Console.WriteLine("[graphics-probe] Empty indirect relocation never accesses stale UAVs.");
+            ExecuteHeapRelocation(
+                queue: queue,
+                operation: new HeapRelocationBoundary(
+                    Program: relocation,
+                    Heap: default(CpuBufferView),
+                    Bins: default(CpuBufferView),
+                    Locations: default(CpuBufferView),
+                    Moves: default(CpuBufferView),
+                    ConstantHandle: 0,
+                    DirectGroupCount: 0,
+                    Indirect: emptyPacket,
+                    Backing: []));
+
+            RequireCompactionProbeOutput(
+                address: heapAddress,
+                expected: heapWords,
+                label: "empty relocation preserves heap");
+
+            RequireCompactionProbeOutput(
+                address: binAddress,
+                expected: binsWords,
+                label: "empty relocation preserves bins");
+
+            RequireCompactionProbeOutput(
+                address: locationAddress,
+                expected: locationWords,
+                label: "empty relocation preserves locations");
+
+            Console.WriteLine(value: "[graphics-probe] Empty indirect relocation never accesses stale UAVs.");
         }
         finally
         {
-            ReleaseProbe(ref list);
-            ReleaseProbe(ref pipeline);
-            ReleaseProbe(ref signature);
-            ReleaseProbe(ref bins);
-            ReleaseProbe(ref locations);
+            ReleaseProbe(value: ref list);
+            ReleaseProbe(value: ref pipeline);
+            ReleaseProbe(value: ref signature);
+            ReleaseProbe(value: ref bins);
+            ReleaseProbe(value: ref locations);
         }
     }
 
     private static void VerifyIndirectDispatchPacketAuthority()
     {
         const uint packetOffset = sizeof(uint);
-        var arguments = CreateTransferProbeResource(HostBufferDescription(RelocationProbeSlabBytes));
+
+        var arguments
+            = CreateTransferProbeResource(description: HostBufferDescription(bytes: RelocationProbeSlabBytes));
 
         try
         {
-            if (!TryResolveIndirectDispatchSource(arguments, packetOffset, IndirectDispatchSource.Bytes, out var source))
+            if (!TryResolveIndirectDispatchSource(
+                    value: arguments,
+                    offset: packetOffset,
+                    bytes: IndirectDispatchSource.Bytes,
+                    source: out var source))
             {
-                throw new InvalidOperationException("Indirect packet probe could not resolve its CPU input.");
+                throw new InvalidOperationException(message: "Indirect packet probe could not resolve its CPU input.");
             }
 
             ReadOnlySpan<uint> expected = [2, 1, 1];
-            WriteGuestBufferWords(source.Address, expected);
+
+            WriteGuestBufferWords(
+                address: source.Address,
+                words: expected);
 
             Span<uint> readback = stackalloc uint[IndirectDispatchSource.Bytes / sizeof(uint) + 2];
-            readback.Fill(CompactionProbeCanary);
+            readback.Fill(value: CompactionProbeCanary);
             var packet = readback[1..^1];
 
-            if (!TryReadIndirectDispatchPacket(source, packet, out var reason) || !packet.SequenceEqual(expected) ||
-                readback[0] != CompactionProbeCanary || readback[^1] != CompactionProbeCanary)
+            if (!TryReadIndirectDispatchPacket(
+                    source: source,
+                    dimensions: packet,
+                    reason: out var reason)
+                || !packet.SequenceEqual(other: expected)
+                || readback[index: 0] != CompactionProbeCanary
+                || readback[^1] != CompactionProbeCanary)
             {
-                throw new InvalidOperationException($"Indirect packet probe read the wrong extent or bytes: {reason}.");
+                throw new InvalidOperationException(
+                    message: $"Indirect packet probe read the wrong extent or bytes: {reason}.");
             }
 
             // The count lives in the first word, before the three argument words.
-            if (!TryResolveIndirectDispatchSource(arguments, 0, sizeof(uint), out var countView))
+            if (!TryResolveIndirectDispatchSource(
+                    value: arguments,
+                    offset: 0,
+                    bytes: sizeof(uint),
+                    source: out var countView))
             {
-                throw new InvalidOperationException("Indirect count probe could not resolve its CPU input.");
+                throw new InvalidOperationException(message: "Indirect count probe could not resolve its CPU input.");
             }
 
-            var count = new IndirectDispatchCountSource(countView.Resource, countView.Generation,
-                countView.Offset, countView.Address);
+            var count = new IndirectDispatchCountSource(
+                Resource: countView.Resource,
+                Generation: countView.Generation,
+                Offset: countView.Offset,
+                Address: countView.Address);
+
             var counted = source with { CountSource = count };
 
-            WriteGuestBufferWords(count.Address, [0U]);
+            WriteGuestBufferWords(
+                address: count.Address,
+                words: [0U]);
 
-            if (!TryReadIndirectDispatchPacket(counted, packet, out reason) || packet.IndexOfAnyExcept(0U) >= 0 ||
-                readback[0] != CompactionProbeCanary || readback[^1] != CompactionProbeCanary)
+            if (!TryReadIndirectDispatchPacket(
+                    source: counted,
+                    dimensions: packet,
+                    reason: out reason)
+                || packet.IndexOfAnyExcept(value: 0U) >= 0
+                || readback[index: 0] != CompactionProbeCanary
+                || readback[^1] != CompactionProbeCanary)
             {
-                throw new InvalidOperationException($"Zero count did not suppress the indirect packet: {reason}.");
+                throw new InvalidOperationException(
+                    message: $"Zero count did not suppress the indirect packet: {reason}.");
             }
 
             // A valid zero count must not access a packet that has no invocations.
-            if (!TryReadIndirectDispatchPacket(counted with { Generation = 0 }, packet, out reason) ||
-                packet.IndexOfAnyExcept(0U) >= 0 || readback[0] != CompactionProbeCanary ||
-                readback[^1] != CompactionProbeCanary)
+            if (!TryReadIndirectDispatchPacket(
+                    source: counted with { Generation = 0 },
+                    dimensions: packet,
+                    reason: out reason)
+                || packet.IndexOfAnyExcept(value: 0U) >= 0
+                || readback[index: 0] != CompactionProbeCanary
+                || readback[^1] != CompactionProbeCanary)
             {
-                throw new InvalidOperationException($"Zero count did not suppress the unused stale packet: {reason}.");
+                throw new InvalidOperationException(
+                    message: $"Zero count did not suppress the unused stale packet: {reason}.");
             }
 
-            WriteGuestBufferWords(count.Address, [uint.MaxValue]);
+            WriteGuestBufferWords(
+                address: count.Address,
+                words: [uint.MaxValue]);
 
-            if (!TryReadIndirectDispatchPacket(counted, packet, out reason) || !packet.SequenceEqual(expected))
+            if (!TryReadIndirectDispatchPacket(
+                    source: counted,
+                    dimensions: packet,
+                    reason: out reason)
+                || !packet.SequenceEqual(other: expected))
             {
-                throw new InvalidOperationException($"Nonzero count did not admit exactly one packet: {reason}.");
+                throw new InvalidOperationException(
+                    message: $"Nonzero count did not admit exactly one packet: {reason}.");
             }
 
-            readback.Fill(CompactionProbeCanary);
+            readback.Fill(value: CompactionProbeCanary);
 
-            if (TryReadIndirectDispatchPacket(counted with { CountSource = count with { Generation = 0 } }, packet, out _) ||
-                readback.IndexOfAnyExcept(CompactionProbeCanary) >= 0)
+            if (TryReadIndirectDispatchPacket(
+                    source: counted with { CountSource = count with { Generation = 0 } },
+                    dimensions: packet,
+                    reason: out var _)
+                || readback.IndexOfAnyExcept(value: CompactionProbeCanary) >= 0)
             {
-                throw new InvalidOperationException("Indirect count probe admitted a stale generation.");
+                throw new InvalidOperationException(message: "Indirect count probe admitted a stale generation.");
             }
 
-            readback.Fill(CompactionProbeCanary);
+            readback.Fill(value: CompactionProbeCanary);
 
-            if (TryReadIndirectDispatchPacket(source with { Generation = 0 }, packet, out _) ||
-                readback.IndexOfAnyExcept(CompactionProbeCanary) >= 0)
+            if (TryReadIndirectDispatchPacket(
+                    source: source with { Generation = 0 },
+                    dimensions: packet,
+                    reason: out var _)
+                || readback.IndexOfAnyExcept(value: CompactionProbeCanary) >= 0)
             {
-                throw new InvalidOperationException("Indirect packet probe accepted a stale generation.");
+                throw new InvalidOperationException(message: "Indirect packet probe accepted a stale generation.");
             }
 
-            CheckHostResult(MaterializeHostResource(arguments, out var host), "indirect packet probe host backing");
-            RequireHostObject(host, "indirect packet probe host backing");
+            CheckHostResult(
+                resultCode: MaterializeHostResource(
+                    value: arguments,
+                    host: out var host),
+                operation: "indirect packet probe host backing");
 
-            if (TryReadIndirectDispatchPacket(source, packet, out _) ||
-                readback.IndexOfAnyExcept(CompactionProbeCanary) >= 0)
+            RequireHostObject(
+                value: host,
+                name: "indirect packet probe host backing");
+
+            if (TryReadIndirectDispatchPacket(
+                    source: source,
+                    dimensions: packet,
+                    reason: out var _)
+                || readback.IndexOfAnyExcept(value: CompactionProbeCanary) >= 0)
             {
-                throw new InvalidOperationException("Indirect packet probe accepted a host-backed range.");
+                throw new InvalidOperationException(message: "Indirect packet probe accepted a host-backed range.");
             }
 
-            Console.WriteLine("[graphics-probe] Indirect packet bounds, retained generation, and CPU backing passed.");
+            Console.WriteLine(
+                value: "[graphics-probe] Indirect packet bounds, retained generation, and CPU backing passed.");
         }
         finally
         {
-            ReleaseProbe(ref arguments);
+            ReleaseProbe(value: ref arguments);
         }
     }
 
-    private static void RecordRelocationProbeMoves(nint resource, ulong handle)
+    private static void RecordRelocationProbeMoves(
+        nint resource,
+        ulong handle)
     {
         var view = new D3D12_UNORDERED_ACCESS_VIEW_DESC
         {
             Format = DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
             ViewDimension = D3D12_UAV_DIMENSION.D3D12_UAV_DIMENSION_BUFFER
         };
+
         view.Anonymous.Buffer.NumElements = CompactionProbeMoveBytes / HeapRelocationProgram.MoveStride;
         view.Anonymous.Buffer.StructureByteStride = HeapRelocationProgram.MoveStride;
-        RecordDescriptor(RawCoalescingUavToken, 0, handle, resource, 0, (uint*)&view,
-            RawCoalescingViewBytes / sizeof(uint));
+
+        RecordDescriptor(
+            kind: RawCoalescingUavToken,
+            heapKind: 0,
+            handle: handle,
+            resource: resource,
+            counter: 0,
+            description: (uint*)&view,
+            words: RawCoalescingViewBytes / sizeof(uint));
     }
 
-    private static void PrepareRelocationProbeAllocation(Span<uint> heap, int source, int length, uint tag,
+    private static void PrepareRelocationProbeAllocation(
+        Span<uint> heap,
+        int source,
+        int length,
+        uint tag,
         int location)
     {
         var header = (source - RelocationProbeHeaderBytes) / sizeof(uint);
         var footer = (source + (length << RelocationProbeUnitShift)) / sizeof(uint);
-        heap[header] = heap[footer] = tag;
-        heap[header + 1] = (uint)location;
+        heap[index: header] = heap[index: footer] = tag;
+        heap[index: header + 1] = (uint)location;
 
         for (var word = source / sizeof(uint); word < footer; word++)
         {
-            heap[word] = (uint)word ^ tag;
+            heap[index: word] = (uint)word ^ tag;
         }
     }
 
-    private static void VerifyRelocationProbeAllocations(Span<uint> expected, int firstLength, int secondLength)
+    private static void VerifyRelocationProbeAllocations(
+        Span<uint> expected,
+        int firstLength,
+        int secondLength)
     {
-        const uint FirstMovedTag = 0x93000004;
-        const uint SecondMovedTag = 0x94000005;
-        const uint RemainingTag = 0x14000005;
-        const uint MovedFooterMarker = 0xF0070000;
-        expected[128 / sizeof(uint)] = expected[200 / sizeof(uint)] = FirstMovedTag;
-        expected[132 / sizeof(uint)] = RelocationProbeSecondLocation;
-        expected[204 / sizeof(uint)] = MovedFooterMarker;
-        expected[208 / sizeof(uint)] = expected[296 / sizeof(uint)] = SecondMovedTag;
-        expected[212 / sizeof(uint)] = RelocationProbeFirstLocation;
-        expected[300 / sizeof(uint)] = MovedFooterMarker;
-        expected[304 / sizeof(uint)] = expected[392 / sizeof(uint)] = RemainingTag;
-        expected[400 / sizeof(uint)] = expected[488 / sizeof(uint)] = 0x01000005;
-        expected[496 / sizeof(uint)] = expected[568 / sizeof(uint)] = 0x02000004;
-        expected.Slice(RelocationProbeSecondSource / sizeof(uint),
-                (secondLength << RelocationProbeUnitShift) / sizeof(uint))
-            .CopyTo(expected[(RelocationProbeFirstTarget / sizeof(uint))..]);
-        expected.Slice(RelocationProbeFirstSource / sizeof(uint),
-                (firstLength << RelocationProbeUnitShift) / sizeof(uint))
-            .CopyTo(expected[(RelocationProbeSecondTarget / sizeof(uint))..]);
+        const uint firstMovedTag = 0x93000004;
+        const uint secondMovedTag = 0x94000005;
+        const uint remainingTag = 0x14000005;
+        const uint movedFooterMarker = 0xF0070000;
+        expected[index: 128 / sizeof(uint)] = expected[index: 200 / sizeof(uint)] = firstMovedTag;
+        expected[index: 132 / sizeof(uint)] = RelocationProbeSecondLocation;
+        expected[index: 204 / sizeof(uint)] = movedFooterMarker;
+        expected[index: 208 / sizeof(uint)] = expected[index: 296 / sizeof(uint)] = secondMovedTag;
+        expected[index: 212 / sizeof(uint)] = RelocationProbeFirstLocation;
+        expected[index: 300 / sizeof(uint)] = movedFooterMarker;
+        expected[index: 304 / sizeof(uint)] = expected[index: 392 / sizeof(uint)] = remainingTag;
+        expected[index: 400 / sizeof(uint)] = expected[index: 488 / sizeof(uint)] = 0x01000005;
+        expected[index: 496 / sizeof(uint)] = expected[index: 568 / sizeof(uint)] = 0x02000004;
+
+        expected
+            .Slice(
+                start: RelocationProbeSecondSource / sizeof(uint),
+                length: (secondLength << RelocationProbeUnitShift) / sizeof(uint))
+            .CopyTo(destination: expected[(RelocationProbeFirstTarget / sizeof(uint))..]);
+
+        expected
+            .Slice(
+                start: RelocationProbeFirstSource / sizeof(uint),
+                length: (firstLength << RelocationProbeUnitShift) / sizeof(uint))
+            .CopyTo(destination: expected[(RelocationProbeSecondTarget / sizeof(uint))..]);
     }
 }

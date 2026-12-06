@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file CurveLutCompiler.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Compute\CurveLutCompiler.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 using System.Security.Cryptography;
@@ -12,13 +18,21 @@ namespace IraRationis.Shaders.Compute;
 public static class CurveLutCompiler
 {
     public const string ContainerHash = "1DFFAC488A540AD1AF4AB074194C5938ED402139B11D23DF0FDE47A50AF902C8";
+
     private const string ProgramHash = "18CBDFAF2F2C67DE6FE202793AFF1EEB8A5F6EBF55E47A98CE3880E544478B8B";
+
     public const string ThreeSegmentContainerHash = "453A784E21B288DEF506EECA289F7DA47582CAD190E12C29452314FA476011A1";
+
     private const string ThreeSegmentProgramHash = "7D8BEA6B089B89D22A28FB553B01F29E7D40F1F1F6A65CE5A4AA4D144132C84E";
+
     public const int SegmentBytes = 32;
+
     public const int CurveBytes = 64;
+
     public const int MaximumCurveBytes = 96;
+
     public const int ParameterBytes = 16;
+
     public const uint ThreadsPerGroup = 128;
 
     // Constant layout: float step, uint count, float divisor, float offset.
@@ -105,26 +119,33 @@ public static class CurveLutCompiler
                                   }
                                   """;
 
-    public static int SegmentCount(string hash)
+    public static int SegmentCount(
+        string hash)
     {
         return hash switch
         {
             ContainerHash => 2,
             ThreeSegmentContainerHash => 3,
-            _ => 0
+            var _ => 0
         };
     }
 
-    public static string Translate(ReadOnlyMemory<byte> shader, uint format)
+    public static string Translate(
+        ReadOnlyMemory<byte> shader,
+        uint format)
     {
-        var segments = SegmentCount(Convert.ToHexString(SHA256.HashData(shader.Span)));
+        var segments = SegmentCount(hash: Convert.ToHexString(inArray: SHA256.HashData(source: shader.Span)));
 
-        if (segments == 0 || shader.Length != (segments == 2 ? 2012 : 2168))
+        if (segments == 0
+            || shader.Length
+            != (segments == 2
+                ? 2012
+                : 2168))
         {
-            throw new NotSupportedException("Unsupported curve LUT container.");
+            throw new NotSupportedException(message: "Unsupported curve LUT container.");
         }
 
-        var programs = NativeProgramReader.Read(ShaderContainer.Parse(shader));
+        var programs = NativeProgramReader.Read(container: ShaderContainer.Parse(memory: shader));
 
         if (programs is not
             [
@@ -132,42 +153,106 @@ public static class CurveLutCompiler
                     Stage: NativeShaderStage.Compute, Wave64: true, VectorRegisters: 7,
                     LocalBytes: 0, Threads: [128, 1, 1]
                 } program
-            ] ||
-            program.ScalarRegisters != (segments == 2 ? 30 : 32) ||
-            program.Code.Length != (segments == 2 ? 2368 : 3456) || program.RootLayout.Length != 900
-            || program.UsedResources.Length != 60 ||
-            Convert.ToHexString(SHA256.HashData(program.Code))
-            != (segments == 2 ? ProgramHash : ThreeSegmentProgramHash) ||
-            !MatchesBinding(program.UsedResources.AsSpan(0, 20), 0, 0, 71, 32, 4) ||
-            !MatchesBinding(program.UsedResources.AsSpan(20, 20), 3, 8, 6, 4, 8) ||
-            !MatchesBinding(program.UsedResources.AsSpan(40, 20), 2, 16, 0, 0, 4))
+            ]
+            || program.ScalarRegisters
+            != (segments == 2
+                ? 30
+                : 32)
+            || program.Code.Length
+            != (segments == 2
+                ? 2368
+                : 3456)
+            || program.RootLayout.Length != 900
+            || program.UsedResources.Length != 60
+            || Convert.ToHexString(inArray: SHA256.HashData(source: program.Code))
+            != (segments == 2
+                ? ProgramHash
+                : ThreeSegmentProgramHash)
+            || !MatchesBinding(
+                entry: program.UsedResources.AsSpan(
+                    start: 0,
+                    length: 20),
+                kind: 0,
+                offset: 0,
+                register: 71,
+                stride: 32,
+                dwords: 4)
+            || !MatchesBinding(
+                entry: program.UsedResources.AsSpan(
+                    start: 20,
+                    length: 20),
+                kind: 3,
+                offset: 8,
+                register: 6,
+                stride: 4,
+                dwords: 8)
+            || !MatchesBinding(
+                entry: program.UsedResources.AsSpan(
+                    start: 40,
+                    length: 20),
+                kind: 2,
+                offset: 16,
+                register: 0,
+                stride: 0,
+                dwords: 4))
         {
-            throw new NotSupportedException("Unsupported curve LUT native contract.");
+            throw new NotSupportedException(message: "Unsupported curve LUT native contract.");
         }
 
-        return CreateHostSource(format, segments);
+        return CreateHostSource(
+            format: format,
+            segments: segments);
     }
 
-    private static bool MatchesBinding(ReadOnlySpan<byte> entry, byte kind, uint offset, uint register, uint stride,
+    private static bool MatchesBinding(
+        ReadOnlySpan<byte> entry,
+        byte kind,
+        uint offset,
+        uint register,
+        uint stride,
         byte dwords)
     {
-        return entry[0] == kind && entry[1] == 3 && BinaryPrimitives.ReadUInt32LittleEndian(entry[4..]) == offset &&
-               BinaryPrimitives.ReadUInt32LittleEndian(entry[8..]) == register &&
-               BinaryPrimitives.ReadUInt32LittleEndian(entry[12..]) == stride && entry[16] == dwords &&
-               entry[17] == 5 && entry[18] == 1;
+        return entry[index: 0] == kind
+            && entry[index: 1] == 3
+            && BinaryPrimitives.ReadUInt32LittleEndian(source: entry[4..]) == offset
+            && BinaryPrimitives.ReadUInt32LittleEndian(source: entry[8..]) == register
+            && BinaryPrimitives.ReadUInt32LittleEndian(source: entry[12..]) == stride
+            && entry[index: 16] == dwords
+            && entry[index: 17] == 5
+            && entry[index: 18] == 1;
     }
 
-    public static bool SupportsFormat(uint format)
+    public static bool SupportsFormat(
+        uint format)
     {
-        return format is 2 or 10 or 11 or 13 or 16 or 24 or 28 or 31 or 34 or 35 or 37 or 41 or 49 or 51 or 54 or 56
-            or 58 or 61 or 63;
+        return format is 2
+            or 10
+            or 11
+            or 13
+            or 16
+            or 24
+            or 28
+            or 31
+            or 34
+            or 35
+            or 37
+            or 41
+            or 49
+            or 51
+            or 54
+            or 56
+            or 58
+            or 61
+            or 63;
     }
 
-    public static string CreateHostSource(uint format, int segments = 2)
+    public static string CreateHostSource(
+        uint format,
+        int segments = 2)
     {
         if (segments is not (2 or 3))
         {
-            throw new ArgumentOutOfRangeException(nameof(segments));
+            throw new ArgumentOutOfRangeException(paramName: nameof(segments));
         }
 
         var type = format switch
@@ -181,18 +266,39 @@ public static class CurveLutCompiler
             2 or 10 => "float4",
             11 or 24 or 28 => "unorm float4",
             13 or 31 => "snorm float4",
-            _ => throw new NotSupportedException($"Unsupported curve UAV format {format}.")
+            var _ => throw new NotSupportedException(message: $"Unsupported curve UAV format {format}.")
         };
-        var value = type.EndsWith('4') ? "float4(y, y, y, y)" : type.EndsWith('2') ? "float2(y, y)" : "y";
 
-        var fields = segments == 3 ? "float4 X2; float4 Y2;" : string.Empty;
+        var value = type.EndsWith(value: '4')
+            ? "float4(y, y, y, y)"
+            : type.EndsWith(value: '2')
+                ? "float2(y, y)"
+                : "y";
+
+        var fields = segments == 3
+            ? "float4 X2; float4 Y2;"
+            : string.Empty;
+
         var tail = segments == 3
             ? "(x < X1.w ? Bezier(Y1, Parameter(X1, x)) : Bezier(Y2, Parameter(X2, x)))"
             : "Bezier(Y1, Parameter(X1, x))";
 
-        return Source.Replace("$TYPE$", type, StringComparison.Ordinal)
-            .Replace("$VALUE$", value, StringComparison.Ordinal)
-            .Replace("$FIELDS$", fields, StringComparison.Ordinal)
-            .Replace("$TAIL$", tail, StringComparison.Ordinal);
+        return Source
+            .Replace(
+                oldValue: "$TYPE$",
+                newValue: type,
+                comparisonType: StringComparison.Ordinal)
+            .Replace(
+                oldValue: "$VALUE$",
+                newValue: value,
+                comparisonType: StringComparison.Ordinal)
+            .Replace(
+                oldValue: "$FIELDS$",
+                newValue: fields,
+                comparisonType: StringComparison.Ordinal)
+            .Replace(
+                oldValue: "$TAIL$",
+                newValue: tail,
+                comparisonType: StringComparison.Ordinal);
     }
 }

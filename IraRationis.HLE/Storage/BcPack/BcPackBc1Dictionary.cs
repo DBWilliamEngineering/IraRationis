@@ -1,3 +1,11 @@
+// /*
+//  * @file BcPackBc1Dictionary.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Storage\BcPack\BcPackBc1Dictionary.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
+
 /*
  * @file        BcPackBc1Dictionary.cs
  * @description Stores verified BC1 endpoint and selector dictionary entries.
@@ -14,13 +22,18 @@ namespace IraRationis.HLE.Storage.BcPack;
 internal sealed class BcPackBc1Dictionary
 {
     private const int HistorySize = 255;
+
     private const int SelectorCount = 256;
+
     private const int UniformSelectorCount = 4;
 
     private readonly uint?[] _endpointHistory;
+
     private readonly byte?[] _quadrantCodes;
 
-    private BcPackBc1Dictionary(uint?[] endpointHistory, byte?[] quadrantCodes)
+    private BcPackBc1Dictionary(
+        uint?[] endpointHistory,
+        byte?[] quadrantCodes)
     {
         _endpointHistory = endpointHistory;
         _quadrantCodes = quadrantCodes;
@@ -29,9 +42,13 @@ internal sealed class BcPackBc1Dictionary
     internal static BcPackBc1Dictionary Empty
     {
         get;
-    } = new([], []);
+    } = new(
+        endpointHistory: [],
+        quadrantCodes: []);
 
-    internal static bool TryCreate(ReadOnlySpan<uint?> endpointHistory, ReadOnlySpan<byte?> quadrantCodes,
+    internal static bool TryCreate(
+        ReadOnlySpan<uint?> endpointHistory,
+        ReadOnlySpan<byte?> quadrantCodes,
         out BcPackBc1Dictionary? dictionary)
     {
         dictionary = null;
@@ -47,14 +64,14 @@ internal sealed class BcPackBc1Dictionary
 
         for (var index = 0; index < UniformSelectorCount; index++)
         {
-            var code = UniformQuadrantCode(index);
+            var code = UniformQuadrantCode(selector: index);
 
-            if (quadrantCodes[index] is { } configured && configured != code)
+            if (quadrantCodes[index: index] is { } configured && configured != code)
             {
                 return false;
             }
 
-            used[code] = true;
+            used[index: code] = true;
         }
 
         foreach (var entry in quadrantCodes[UniformSelectorCount..])
@@ -64,20 +81,24 @@ internal sealed class BcPackBc1Dictionary
                 continue;
             }
 
-            if (used[code])
+            if (used[index: code])
             {
                 return false;
             }
 
-            used[code] = true;
+            used[index: code] = true;
         }
 
-        dictionary = new BcPackBc1Dictionary(endpointHistory.ToArray(), quadrantCodes.ToArray());
+        dictionary = new BcPackBc1Dictionary(
+            endpointHistory: endpointHistory.ToArray(),
+            quadrantCodes: quadrantCodes.ToArray());
 
         return true;
     }
 
-    internal bool TryGetEndpointPair(int distanceBeforeStart, out uint endpoints)
+    internal bool TryGetEndpointPair(
+        int distanceBeforeStart,
+        out uint endpoints)
     {
         var index = distanceBeforeStart - 1;
 
@@ -93,11 +114,13 @@ internal sealed class BcPackBc1Dictionary
         return false;
     }
 
-    internal bool TryGetQuadrantCode(byte selector, out byte code)
+    internal bool TryGetQuadrantCode(
+        byte selector,
+        out byte code)
     {
         if (selector < UniformSelectorCount)
         {
-            code = UniformQuadrantCode(selector);
+            code = UniformQuadrantCode(selector: selector);
 
             return true;
         }
@@ -114,7 +137,8 @@ internal sealed class BcPackBc1Dictionary
         return false;
     }
 
-    private static byte UniformQuadrantCode(int selector)
+    private static byte UniformQuadrantCode(
+        int selector)
     {
         return (byte)((selector ^ 2) * 0x55);
     }

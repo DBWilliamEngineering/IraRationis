@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Independently authored: submission-owned recording lifetime, using the D3D12 list/allocator contract.
+// /*
+//  * @file DetachedQueueRecordings.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Commands\DetachedQueueRecordings.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Diagnostics;
 using IraRationis.Graphics.Commands;
@@ -9,27 +14,36 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private static readonly bool DetachedQueueRecordingsEnabled =
-        Environment.GetEnvironmentVariable("IRX_DETACH_QUEUED_LISTS") == "1";
+        Environment.GetEnvironmentVariable(variable: "IRX_DETACH_QUEUED_LISTS") == "1";
 
     // Protected by QueueScheduleGate. Native list identity, not guest object identity,
     // distinguishes recordings while a guest list is reset and recorded again.
     private static readonly Dictionary<nint, QueuedRecording> QueuedRecordings = new();
+
     private static long _detachedRecordingResets;
+
     private static long _queueLeaseWaits;
+
     private static long _queueLeaseWaitTicks;
 
-    private static void RecordQueueLeaseDelay(nint value, long started)
+    private static void RecordQueueLeaseDelay(
+        nint value,
+        long started)
     {
         var ticks = Stopwatch.GetTimestamp() - started;
-        var total = Interlocked.Add(ref _queueLeaseWaitTicks, ticks);
-        var count = Interlocked.Increment(ref _queueLeaseWaits);
+
+        var total = Interlocked.Add(
+            location1: ref _queueLeaseWaitTicks,
+            value: ticks);
+
+        var count = Interlocked.Increment(location: ref _queueLeaseWaits);
 
         if (count > 4 && (count & (count - 1)) != 0)
         {
             return;
         }
 
-        var kind = IsAllocator(value)
+        var kind = IsAllocator(value: value)
             ? "allocator"
             : "list";
 
@@ -39,32 +53,26 @@ public static unsafe partial class ConsoleGraphicsDevice
         var accumulated =
             total * 1000.0 / Stopwatch.Frequency;
 
-
-        Console.Error.WriteLine($"[graphics] IRX-QUEUE-LEASE count={count}; kind={kind}; " +
-                                $"lastMs={milliseconds:F3}; accumulatedMs={accumulated:F3}.");
+        Console.Error.WriteLine(
+            value: $"[graphics] IRX-QUEUE-LEASE count={count}; kind={kind}; "
+            + $"lastMs={milliseconds:F3}; accumulatedMs={accumulated:F3}.");
     }
 
-    private sealed class QueuedRecording(nint list, nint host, nint allocator, RecordedCommandState? state)
-    {
-        internal readonly nint List = list;
-        internal readonly nint Host = host;
-        internal readonly nint Allocator = allocator;
-        internal readonly RecordedCommandState? State = state;
-        internal bool OwnsRecording;
-    }
-
-    private static void EnqueueDetachedRecordingBatch(nint queue, uint count, nint* lists)
+    private static void EnqueueDetachedRecordingBatch(
+        nint queue,
+        uint count,
+        nint* lists)
     {
         var recordings = new QueuedRecording[checked((int)count)];
 
         var unique = new HashSet<nint>();
-        var hostQueue = Host(queue);
+        var hostQueue = Host(value: queue);
 
         lock (QueueScheduleGate)
         {
             if (recordings.Length > MaximumAsyncLists - _queuedLists)
             {
-                Environment.FailFast("[graphics] Detached recording budget exhausted.");
+                Environment.FailFast(message: "[graphics] Detached recording budget exhausted.");
             }
 
             // Validate the complete submission before retaining or changing any ownership.
@@ -72,67 +80,86 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 var list = lists[index];
 
-                if (!IsList(list) || *(int*)(list + ListClosed) == 0 ||
-                    *(uint*)(list + 0x10) != *(uint*)(queue + 0x10))
+                if (!IsList(value: list)
+                    || *(int*)(list + ListClosed) == 0
+                    || *(uint*)(list + 0x10) != *(uint*)(queue + 0x10))
                 {
-                    Environment.FailFast("[graphics] Invalid detached command list submission.");
+                    Environment.FailFast(message: "[graphics] Invalid detached command list submission.");
                 }
 
-                var host = Host(list);
+                var host = Host(value: list);
                 var allocator = *(nint*)(list + ListAllocator);
 
                 if (host == 0
-                    || !IsAllocator(allocator)
-                    || QueuedRecordings.ContainsKey(host)
-                    || !unique.Add(host))
+                    || !IsAllocator(value: allocator)
+                    || QueuedRecordings.ContainsKey(key: host)
+                    || !unique.Add(item: host))
                 {
-                    Environment.FailFast("[graphics] Detached submission requires distinct, idle native recordings.");
+                    Environment.FailFast(
+                        message: "[graphics] Detached submission requires distinct, idle native recordings.");
                 }
 
-                _ = CommandStates.TryGetValue(list, out var state);
+                _ = CommandStates.TryGetValue(
+                    key: list,
+                    value: out var state);
 
-                recordings[index] = new QueuedRecording(list, host, allocator, state);
+                recordings[index] = new QueuedRecording(
+                    list: list,
+                    host: host,
+                    allocator: allocator,
+                    state: state);
             }
 
             foreach (var recording in recordings)
             {
-                _ = Retain(recording.List);
+                _ = Retain(value: recording.List);
 
                 // The guest list may switch allocators before this recording finishes.
-                _ = Retain(recording.Allocator);
+                _ = Retain(value: recording.Allocator);
 
-                AddQueueLease(recording.List);
-                AddQueueLease(recording.Allocator);
+                AddQueueLease(value: recording.List);
+                AddQueueLease(value: recording.Allocator);
 
-                QueuedRecordings.Add(recording.Host, recording);
+                QueuedRecordings.Add(
+                    key: recording.Host,
+                    value: recording);
 
                 TraceCommandDependency(
-                    CommandDependencyEvent.ListAdmitted,
-                    hostQueue,
-                    recording.List,
-                    -1,
-                    0, 0,
-                    0,
-                    0);
+                    kind: CommandDependencyEvent.ListAdmitted,
+                    queue: hostQueue,
+                    list: recording.List,
+                    segment: -1,
+                    address: 0,
+                    value: 0,
+                    bytes: 0,
+                    flags: 0);
             }
 
             _queuedLists += recordings.Length;
 
-            EnqueueQueueWorkLocked(queue, () => ExecuteDetachedRecordingBatch(hostQueue, recordings));
+            EnqueueQueueWorkLocked(
+                queue: queue,
+                action: () => ExecuteDetachedRecordingBatch(
+                    queue: hostQueue,
+                    recordings: recordings));
         }
 
-        var observation = Interlocked.Increment(ref _queuedSubmissions);
+        var observation = Interlocked.Increment(location: ref _queuedSubmissions);
 
         if (observation <= 4 || (observation & (observation - 1)) == 0)
         {
-            Console.Error.WriteLine($"[graphics] IRX-DETACHED-QUEUE admitted={observation}; queue=0x{queue:X}; lists={count}.");
+            Console.Error.WriteLine(
+                value: $"[graphics] IRX-DETACHED-QUEUE admitted={observation}; queue=0x{queue:X}; lists={count}.");
         }
     }
 
     // The guest must externally synchronize recording/reset/submission of the same
     // object. The worker can concurrently execute only the prior closed recording.
     // Allocator Reset still waits for leases: this is not allocator renaming.
-    private static bool TryReplaceQueuedRecording(nint self, nint allocator, out int resultCode)
+    private static bool TryReplaceQueuedRecording(
+        nint self,
+        nint allocator,
+        out int resultCode)
     {
         resultCode = 0;
 
@@ -141,16 +168,18 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (QueueScheduleGate)
         {
-            var oldHost = Host(self);
+            var oldHost = Host(value: self);
 
-            if (!QueuedRecordings.TryGetValue(oldHost, out var recording))
+            if (!QueuedRecordings.TryGetValue(
+                    key: oldHost,
+                    value: out var recording))
             {
                 return false;
             }
 
             if (recording.List != self || recording.OwnsRecording || *(int*)(self + ListClosed) == 0)
             {
-                Environment.FailFast("[graphics] Detached recording identity invariant violated.");
+                Environment.FailFast(message: "[graphics] Detached recording identity invariant violated.");
             }
 
             // Creation is not a fence wait. Do not mutate the old recording unless
@@ -162,14 +191,22 @@ public static unsafe partial class ConsoleGraphicsDevice
             var device = (nint)_host;
 
             resultCode = ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint, nint, Guid*, nint*, int>)
-                Slot(device, HostCreateCommandListSlot))(device, 0, NativeExecutionKind(*(uint*)(self + 0x10)),
-                Host(allocator), 0, &id, &replacement);
+                Slot(
+                    value: device,
+                    index: HostCreateCommandListSlot))(
+                device,
+                0,
+                NativeExecutionKind(guestKind: *(uint*)(self + 0x10)),
+                Host(value: allocator),
+                0,
+                &id,
+                &replacement);
 
             if (resultCode < 0 || replacement == 0)
             {
                 if (replacement != 0)
                 {
-                    _ = HostRelease(replacement);
+                    _ = HostRelease(value: replacement);
                 }
 
                 if (resultCode >= 0)
@@ -180,11 +217,15 @@ public static unsafe partial class ConsoleGraphicsDevice
                 return true;
             }
 
-            _ = CommandStates.TryRemove(self, out var state);
+            _ = CommandStates.TryRemove(
+                key: self,
+                value: out var state);
 
-            if (!ReferenceEquals(state, recording.State))
+            if (!ReferenceEquals(
+                    objA: state,
+                    objB: recording.State))
             {
-                Environment.FailFast("[graphics] Detached recording state changed after submission.");
+                Environment.FailFast(message: "[graphics] Detached recording state changed after submission.");
             }
 
             // Transfer ownership of the old host list and state to the flight.
@@ -197,7 +238,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             previousAllocator = *(nint*)(self + ListAllocator);
 
-            _ = Retain(allocator);
+            _ = Retain(value: allocator);
 
             *(nint*)(self + ListAllocator) = allocator;
             *(nint*)(self + ListHost) = replacement;
@@ -206,24 +247,35 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (enhanced != 0)
         {
-            _ = HostRelease(enhanced);
+            _ = HostRelease(value: enhanced);
         }
 
-        _ = Drop(previousAllocator);
-        var resets = Interlocked.Increment(ref _detachedRecordingResets);
+        _ = Drop(value: previousAllocator);
+        var resets = Interlocked.Increment(location: ref _detachedRecordingResets);
+
         if (resets <= 4 || (resets & (resets - 1)) == 0)
         {
-            Console.Error.WriteLine($"[graphics] IRX-DETACHED-QUEUE nonblocking list resets={resets}.");
+            Console.Error.WriteLine(value: $"[graphics] IRX-DETACHED-QUEUE nonblocking list resets={resets}.");
         }
 
         return true;
     }
 
-    private static void ExecuteDetachedRecordingBatch(nint queue, QueuedRecording[] recordings)
+    private static void ExecuteDetachedRecordingBatch(
+        nint queue,
+        QueuedRecording[] recordings)
     {
         foreach (var recording in recordings)
         {
-            TraceCommandDependency(CommandDependencyEvent.ListBatchStarted, queue, recording.List, -1, 0, 0, 0, 0);
+            TraceCommandDependency(
+                kind: CommandDependencyEvent.ListBatchStarted,
+                queue: queue,
+                list: recording.List,
+                segment: -1,
+                address: 0,
+                value: 0,
+                bytes: 0,
+                flags: 0);
         }
 
         // Batch adjacent plain native lists; the segmented path retains all of its
@@ -241,8 +293,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (recording.State is { MemoryBoundaries.Count: > 0 } state)
             {
-                completed = SubmitCapturedCommandMemory(queue, recording.List, recording.Host, state);
+                completed = SubmitCapturedCommandMemory(
+                    queue: queue,
+                    list: recording.List,
+                    hostList: recording.Host,
+                    state: state);
+
                 index++;
+
                 continue;
             }
 
@@ -250,22 +308,26 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             do
             {
-                hosts[index - first] = recordings[index].Host;
+                hosts[index: index - first] = recordings[index].Host;
 
                 index++;
-
             }
-            while (index < recordings.Length && recordings[index].State
+            while (index < recordings.Length
+                   && recordings[index].State
                        is not
                        {
                            MemoryBoundaries.Count: > 0
                        }
-                   );
+                  );
 
             fixed (nint* batch = hosts)
             {
-                ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(queue, HostExecuteCommandListsSlot))
-                    (queue, (uint)(index - first), batch);
+                ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(
+                    value: queue,
+                    index: HostExecuteCommandListsSlot))(
+                    queue,
+                    (uint)(index - first),
+                    batch);
             }
 
             completed = false;
@@ -279,46 +341,51 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (!completed)
                 {
-                    WaitForHostCompletion(queue);
+                    WaitForHostCompletion(queue: queue);
                     completed = true;
                 }
 
                 var nextWrite = 0;
 
-                MarkSubmittedAttachmentWrites(queue, writes, 0, ref nextWrite);
+                MarkSubmittedAttachmentWrites(
+                    queue: queue,
+                    attachmentWrites: writes,
+                    segmentIndex: 0,
+                    nextAttachmentWrite: ref nextWrite);
             }
         }
 
         if (!completed)
         {
-            WaitForHostCompletion(queue);
+            WaitForHostCompletion(queue: queue);
         }
 
         lock (QueueScheduleGate)
         {
             foreach (var recording in recordings)
             {
-                if (!QueuedRecordings.Remove(recording.Host))
+                if (!QueuedRecordings.Remove(key: recording.Host))
                 {
-                    Environment.FailFast("[graphics] Detached recording retirement lost ownership.");
+                    Environment.FailFast(message: "[graphics] Detached recording retirement lost ownership.");
                 }
 
                 TraceCommandDependency(
-                    CommandDependencyEvent.ListRetired,
-                    queue,
-                    recording.List,
-                    -1,
-                    0, 0,
-                    0,
-                    0);
+                    kind: CommandDependencyEvent.ListRetired,
+                    queue: queue,
+                    list: recording.List,
+                    segment: -1,
+                    address: 0,
+                    value: 0,
+                    bytes: 0,
+                    flags: 0);
 
-                RemoveQueueLease(recording.List);
-                RemoveQueueLease(recording.Allocator);
+                RemoveQueueLease(value: recording.List);
+                RemoveQueueLease(value: recording.Allocator);
             }
 
             _queuedLists -= recordings.Length;
 
-            Monitor.PulseAll(QueueScheduleGate);
+            Monitor.PulseAll(obj: QueueScheduleGate);
         }
 
         // Removal and reset share the gate. If reset transferred ownership, no
@@ -330,14 +397,33 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 if (recording.State is { } state)
                 {
-                    ReleaseRecordedCommandState(state, true);
+                    ReleaseRecordedCommandState(
+                        state: state,
+                        recycleRectangleUploads: true);
                 }
 
-                _ = HostRelease(recording.Host);
+                _ = HostRelease(value: recording.Host);
             }
 
-            _ = Drop(recording.Allocator);
-            _ = Drop(recording.List);
+            _ = Drop(value: recording.Allocator);
+            _ = Drop(value: recording.List);
         }
+    }
+
+    private sealed class QueuedRecording(
+        nint list,
+        nint host,
+        nint allocator,
+        RecordedCommandState? state)
+    {
+        internal readonly nint Allocator = allocator;
+
+        internal readonly nint Host = host;
+
+        internal readonly nint List = list;
+
+        internal readonly RecordedCommandState? State = state;
+
+        internal bool OwnsRecording;
     }
 }

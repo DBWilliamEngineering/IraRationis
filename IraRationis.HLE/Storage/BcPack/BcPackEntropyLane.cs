@@ -1,3 +1,11 @@
+// /*
+//  * @file BcPackEntropyLane.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Storage\BcPack\BcPackEntropyLane.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
+
 /*
  * @file        BcPackEntropyLane.cs
  * @description Tracks the record and symbol state of one BCPack entropy lane.
@@ -11,36 +19,54 @@
 
 namespace IraRationis.HLE.Storage.BcPack;
 
-internal struct BcPackEntropyLane(int baseWidth)
+internal struct BcPackEntropyLane(
+    int baseWidth)
 {
     private const uint NormalizedState = 1u << 24;
+
     private const uint FinalSlotMask = 0xffff;
+
     private const int LongRecordFlag = 0x20;
+
     private const int FlushFlag = 0x10;
+
     private const int ModelMask = 0x0f;
 
     private uint _state;
+
     private int _pendingByte = -1;
+
     private int _recordBytes;
+
     private int _stateBytesRead;
+
     private int _headerOffset;
+
     private int _symbolCount;
+
     private int _symbolWidth;
+
     private int _model;
+
     private bool _longRecord;
+
     private bool _readingHeader = true;
+
     private bool _initialStateReady;
+
     private byte _symbol;
 
     internal bool IsComplete
     {
         get;
+
         private set;
     }
 
     internal bool HasSymbol
     {
         get;
+
         private set;
     }
 
@@ -48,13 +74,14 @@ internal struct BcPackEntropyLane(int baseWidth)
     {
         get
         {
-            return !IsComplete &&
-                   (_readingHeader ||
-                    (_pendingByte < 0 && _recordBytes > 0 && (_state < NormalizedState || !HasSymbol)));
+            return !IsComplete
+                && (_readingHeader
+                    || (_pendingByte < 0 && _recordBytes > 0 && (_state < NormalizedState || !HasSymbol)));
         }
     }
 
-    internal bool AcceptByte(byte value)
+    internal bool AcceptByte(
+        byte value)
     {
         if (!_readingHeader)
         {
@@ -67,6 +94,7 @@ internal struct BcPackEntropyLane(int baseWidth)
         switch (_headerOffset++)
         {
             case 0:
+
                 _symbolWidth = baseWidth - (value >> 6);
                 _model = value & ModelMask;
                 _longRecord = (value & LongRecordFlag) != 0;
@@ -74,11 +102,16 @@ internal struct BcPackEntropyLane(int baseWidth)
                 return (value & FlushFlag) != 0 && _symbolWidth is >= 1 and <= 8;
 
             case 1:
-                _recordBytes = value + (_longRecord ? 257 : 1);
+
+                _recordBytes = value
+                    + (_longRecord
+                        ? 257
+                        : 1);
 
                 return true;
 
             case 2 when _longRecord:
+
                 _recordBytes += value << 8;
 
                 return true;
@@ -97,7 +130,10 @@ internal struct BcPackEntropyLane(int baseWidth)
         return true;
     }
 
-    internal bool Advance(bool waitingForTurn, int expectedSymbols, BcPackExactTables? exactTables = null)
+    internal bool Advance(
+        bool waitingForTurn,
+        int expectedSymbols,
+        BcPackExactTables? exactTables = null)
     {
         if (IsComplete || _readingHeader)
         {
@@ -133,7 +169,7 @@ internal struct BcPackEntropyLane(int baseWidth)
 
         if (IsFinalSlot())
         {
-            return FinishRecord(expectedSymbols);
+            return FinishRecord(expectedSymbols: expectedSymbols);
         }
 
         if (HasSymbol || waitingForTurn)
@@ -147,8 +183,15 @@ internal struct BcPackEntropyLane(int baseWidth)
         }
 
         _symbol = exactTables is null
-            ? BcPackEntropyModel.Decode(ref _state, _model, _symbolWidth)
-            : exactTables.Decode(ref _state, _model, _symbolWidth);
+            ? BcPackEntropyModel.Decode(
+                state: ref _state,
+                model: _model,
+                width: _symbolWidth)
+            : exactTables.Decode(
+                state: ref _state,
+                model: _model,
+                width: _symbolWidth);
+
         HasSymbol = true;
         _symbolCount++;
 
@@ -162,7 +205,7 @@ internal struct BcPackEntropyLane(int baseWidth)
             return false;
         }
 
-        return _state < NormalizedState || !IsFinalSlot() || FinishRecord(expectedSymbols);
+        return _state < NormalizedState || !IsFinalSlot() || FinishRecord(expectedSymbols: expectedSymbols);
     }
 
     internal byte TakeSymbol()
@@ -198,7 +241,8 @@ internal struct BcPackEntropyLane(int baseWidth)
         return true;
     }
 
-    private bool FinishRecord(int expectedSymbols)
+    private bool FinishRecord(
+        int expectedSymbols)
     {
         if (_state != NormalizedState || _recordBytes != 0 || _pendingByte >= 0)
         {

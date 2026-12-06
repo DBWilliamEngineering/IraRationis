@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Console method signatures from Zettrox/ztrx victory-gpu/src/list.rs.
+// /*
+//  * @file RasterState.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Drawing\RasterState.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -12,106 +17,167 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const uint RectangleRectangleTopology = 17;
+
     private const uint TriangleStripTopology = 5;
 
-    private static uint HostRasterTopology(uint guest)
+    private static uint HostRasterTopology(
+        uint guest)
     {
-        return guest == RectangleRectangleTopology ? 4U : guest;
+        return guest == RectangleRectangleTopology
+            ? 4U
+            : guest;
     }
 
-    private static nint OpenGraphicsList(nint self)
+    private static nint OpenGraphicsList(
+        nint self)
     {
-        if (!IsList(self) || *(int*)(self + ListClosed) != 0 || *(uint*)(self + 0x10) != 0)
+        if (!IsList(value: self) || *(int*)(self + ListClosed) != 0 || *(uint*)(self + 0x10) != 0)
         {
-            Environment.FailFast("[graphics] Raster state requires an open direct command list.");
+            Environment.FailFast(message: "[graphics] Raster state requires an open direct command list.");
         }
 
-        return Host(self);
+        return Host(value: self);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void SetTopology(nint self, uint topology)
+    private static void SetTopology(
+        nint self,
+        uint topology)
     {
-        var host = OpenGraphicsList(self);
+        var host = OpenGraphicsList(self: self);
 
-        StateFor(self).Topology = topology;
+        StateFor(self: self)
+            .Topology = topology;
 
-        ((delegate* unmanaged[Stdcall]<nint, uint, void>)Slot(host, 20))(host, HostRasterTopology(topology));
+        ((delegate* unmanaged[Stdcall]<nint, uint, void>)Slot(
+            value: host,
+            index: 20))(
+            host,
+            HostRasterTopology(guest: topology));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void SetViewports(nint self, uint count, D3D12_VIEWPORT* values)
+    private static void SetViewports(
+        nint self,
+        uint count,
+        D3D12_VIEWPORT* values)
     {
-        var host = OpenGraphicsList(self);
+        var host = OpenGraphicsList(self: self);
 
         if (count > 16 || (count != 0 && values == null))
         {
-            Environment.FailFast("[graphics] Invalid viewport array.");
+            Environment.FailFast(message: "[graphics] Invalid viewport array.");
         }
 
-        StateFor(self).Viewports = new ReadOnlySpan<D3D12_VIEWPORT>(values, (int)count).ToArray();
+        StateFor(self: self)
+            .Viewports = new ReadOnlySpan<D3D12_VIEWPORT>(
+            pointer: values,
+            length: (int)count).ToArray();
 
-        ((delegate* unmanaged[Stdcall]<nint, uint, D3D12_VIEWPORT*, void>)Slot(host, 21))(host, count, values);
+        ((delegate* unmanaged[Stdcall]<nint, uint, D3D12_VIEWPORT*, void>)Slot(
+            value: host,
+            index: 21))(
+            host,
+            count,
+            values);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void SetScissors(nint self, uint count, RECT* values)
+    private static void SetScissors(
+        nint self,
+        uint count,
+        RECT* values)
     {
-        var host = OpenGraphicsList(self);
+        var host = OpenGraphicsList(self: self);
 
         if (count > 16 || (count != 0 && values == null))
         {
-            Environment.FailFast("[graphics] Invalid scissor array.");
+            Environment.FailFast(message: "[graphics] Invalid scissor array.");
         }
 
-        StateFor(self).Scissors = new ReadOnlySpan<RECT>(values, (int)count).ToArray();
+        StateFor(self: self)
+            .Scissors = new ReadOnlySpan<RECT>(
+            pointer: values,
+            length: (int)count).ToArray();
 
-        ((delegate* unmanaged[Stdcall]<nint, uint, RECT*, void>)Slot(host, 22))(host, count, values);
+        ((delegate* unmanaged[Stdcall]<nint, uint, RECT*, void>)Slot(
+            value: host,
+            index: 22))(
+            host,
+            count,
+            values);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void SetBlendFactor(nint self, float* factor)
+    private static void SetBlendFactor(
+        nint self,
+        float* factor)
     {
-        var host = OpenGraphicsList(self);
-        var state = StateFor(self);
+        var host = OpenGraphicsList(self: self);
+        var state = StateFor(self: self);
 
-        state.Blend = factor == null ? null : new ReadOnlySpan<float>(factor, 4).ToArray();
+        state.Blend = factor == null
+            ? null
+            : new ReadOnlySpan<float>(
+                pointer: factor,
+                length: 4).ToArray();
 
         state.BlendSet = true;
 
-        ((delegate* unmanaged[Stdcall]<nint, float*, void>)Slot(host, 23))(host, factor);
+        ((delegate* unmanaged[Stdcall]<nint, float*, void>)Slot(
+            value: host,
+            index: 23))(
+            host,
+            factor);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void SetStencilReference(nint self, uint reference)
+    private static void SetStencilReference(
+        nint self,
+        uint reference)
     {
-        var host = OpenGraphicsList(self);
+        var host = OpenGraphicsList(self: self);
 
-        StateFor(self).Stencil = reference;
+        StateFor(self: self)
+            .Stencil = reference;
 
-        ((delegate* unmanaged[Stdcall]<nint, uint, void>)Slot(host, 24))(host, reference);
+        ((delegate* unmanaged[Stdcall]<nint, uint, void>)Slot(
+            value: host,
+            index: 24))(
+            host,
+            reference);
     }
 
-    private static void ReplayRasterState(nint self, RecordedCommandState state)
+    private static void ReplayRasterState(
+        nint self,
+        RecordedCommandState state)
     {
         if (*(uint*)(self + 0x10) != 0)
         {
             return;
         }
 
-        var host = Host(self);
+        var host = Host(value: self);
 
         if (state.Topology is { } topology)
         {
-            ((delegate* unmanaged[Stdcall]<nint, uint, void>)Slot(host, 20))(host, HostRasterTopology(topology));
+            ((delegate* unmanaged[Stdcall]<nint, uint, void>)Slot(
+                value: host,
+                index: 20))(
+                host,
+                HostRasterTopology(guest: topology));
         }
 
         if (state.Viewports is { } viewports)
         {
             fixed (D3D12_VIEWPORT* values = viewports)
             {
-                ((delegate* unmanaged[Stdcall]<nint, uint, D3D12_VIEWPORT*, void>)Slot(host, 21))(host,
-                    (uint)viewports.Length, values);
+                ((delegate* unmanaged[Stdcall]<nint, uint, D3D12_VIEWPORT*, void>)Slot(
+                    value: host,
+                    index: 21))(
+                    host,
+                    (uint)viewports.Length,
+                    values);
             }
         }
 
@@ -119,7 +185,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             fixed (RECT* values = scissors)
             {
-                ((delegate* unmanaged[Stdcall]<nint, uint, RECT*, void>)Slot(host, 22))(host, (uint)scissors.Length,
+                ((delegate* unmanaged[Stdcall]<nint, uint, RECT*, void>)Slot(
+                    value: host,
+                    index: 22))(
+                    host,
+                    (uint)scissors.Length,
                     values);
             }
         }
@@ -128,17 +198,26 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             fixed (float* values = state.Blend)
             {
-                ((delegate* unmanaged[Stdcall]<nint, float*, void>)Slot(host, 23))(host, values);
+                ((delegate* unmanaged[Stdcall]<nint, float*, void>)Slot(
+                    value: host,
+                    index: 23))(
+                    host,
+                    values);
             }
         }
 
         if (state.Stencil is { } stencil)
         {
-            ((delegate* unmanaged[Stdcall]<nint, uint, void>)Slot(host, 24))(host, stencil);
+            ((delegate* unmanaged[Stdcall]<nint, uint, void>)Slot(
+                value: host,
+                index: 24))(
+                host,
+                stencil);
         }
     }
 
-    private static void RegisterRasterMethods(nint* table)
+    private static void RegisterRasterMethods(
+        nint* table)
     {
         table[20] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, void>)&SetTopology;
 

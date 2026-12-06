@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Bounded, content-addressed candidate capture. Never publishes a guest pipeline.
+// /*
+//  * @file ProducerPipelineCapture.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Diagnostics\ProducerPipelineCapture.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Buffers.Binary;
 using System.Security.Cryptography;
@@ -11,21 +16,29 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int MaximumProducerCaptures = 32;
+
     private const long MaximumProducerCandidates = 4096;
+
     private static readonly Lock ProducerCaptureGate = new();
-    private static readonly HashSet<string> CapturedProducerIdentities = new(StringComparer.Ordinal);
+
+    private static readonly HashSet<string> CapturedProducerIdentities = new(comparer: StringComparer.Ordinal);
+
     private static int _producerCaptureCount;
+
     private static long _producerCandidateCount;
 
-    private static string? ReserveProducerCandidate(ReadOnlySpan<CachedPipelineRange> ranges, ulong root)
+    private static string? ReserveProducerCandidate(
+        ReadOnlySpan<CachedPipelineRange> ranges,
+        ulong root)
     {
-        if (Volatile.Read(ref _producerCaptureCount) >= MaximumProducerCaptures ||
-            Interlocked.Read(ref _producerCandidateCount) >= MaximumProducerCandidates || !IsRootSignature((nint)root))
+        if (Volatile.Read(location: ref _producerCaptureCount) >= MaximumProducerCaptures
+            || Interlocked.Read(location: ref _producerCandidateCount) >= MaximumProducerCandidates
+            || !IsRootSignature(value: (nint)root))
         {
             return null;
         }
 
-        var output = ranges[CachedPipelineDescriptorReader.OutputRangeIndex];
+        var output = ranges[index: CachedPipelineDescriptorReader.OutputRangeIndex];
 
         if (output.ByteCount is < 80 or > 16384)
         {
@@ -34,9 +47,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         Span<byte> outputBytes = stackalloc byte[output.ByteCount];
 
-        if (!TryReadGuestMemory(output.Address, outputBytes)
-            || !CachedGraphicsOutputReader.TryRead(outputBytes, out var layout) ||
-            layout.DepthFormat != 20 || layout.SampleCount != 1)
+        if (!TryReadGuestMemory(
+                address: output.Address,
+                destination: outputBytes)
+            || !CachedGraphicsOutputReader.TryRead(
+                metadata: outputBytes,
+                layout: out var layout)
+            || layout.DepthFormat != 20
+            || layout.SampleCount != 1)
         {
             return null;
         }
@@ -45,17 +63,17 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         // Depth-only, or potentially relevant color/depth passes. Actual producer identity
         // still depends on the stage code and state, not just the target formats.
-        if (!targets.IsEmpty && !targets.Contains((byte)28))
+        if (!targets.IsEmpty && !targets.Contains(value: (byte)28))
         {
             return null;
         }
 
-        if (Interlocked.Increment(ref _producerCandidateCount) > MaximumProducerCandidates)
+        if (Interlocked.Increment(location: ref _producerCandidateCount) > MaximumProducerCandidates)
         {
             return null;
         }
 
-        var rootBytes = RootSignatureBlob((nint)root);
+        var rootBytes = RootSignatureBlob(value: (nint)root);
 
         if (rootBytes.IsEmpty || rootBytes.Length > CachedPipelineSampleBudget)
         {
@@ -76,16 +94,23 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         // Hash field boundaries and all content, excluding guest addresses. This prevents
         // allocator movement or differently split stage bytes from aliasing the capture key.
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var hash = IncrementalHash.CreateHash(hashAlgorithm: HashAlgorithmName.SHA256);
         Span<byte> length = stackalloc byte[4];
-        BinaryPrimitives.WriteInt32LittleEndian(length, rootBytes.Length);
-        hash.AppendData(length);
-        hash.AppendData(rootBytes);
+
+        BinaryPrimitives.WriteInt32LittleEndian(
+            destination: length,
+            value: rootBytes.Length);
+
+        hash.AppendData(data: length);
+        hash.AppendData(data: rootBytes);
 
         foreach (var range in ranges)
         {
-            BinaryPrimitives.WriteInt32LittleEndian(length, range.ByteCount);
-            hash.AppendData(length);
+            BinaryPrimitives.WriteInt32LittleEndian(
+                destination: length,
+                value: range.ByteCount);
+
+            hash.AppendData(data: length);
 
             if (range.ByteCount == 0)
             {
@@ -94,24 +119,28 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             var bytes = new byte[range.ByteCount];
 
-            if (!TryReadGuestMemory(range.Address, bytes))
+            if (!TryReadGuestMemory(
+                    address: range.Address,
+                    destination: bytes))
             {
                 return null;
             }
 
-            hash.AppendData(bytes);
+            hash.AppendData(data: bytes);
         }
 
-        var identity = Convert.ToHexString(hash.GetHashAndReset());
+        var identity = Convert.ToHexString(inArray: hash.GetHashAndReset());
 
         lock (ProducerCaptureGate)
         {
-            if (_producerCaptureCount >= MaximumProducerCaptures || !CapturedProducerIdentities.Add(identity))
+            if (_producerCaptureCount >= MaximumProducerCaptures || !CapturedProducerIdentities.Add(item: identity))
             {
                 return null;
             }
 
-            Volatile.Write(ref _producerCaptureCount, CapturedProducerIdentities.Count);
+            Volatile.Write(
+                location: ref _producerCaptureCount,
+                value: CapturedProducerIdentities.Count);
         }
 
         return identity;

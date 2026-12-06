@@ -1,3 +1,11 @@
+// /*
+//  * @file PipelineCorpusEvidence.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Cli\Diagnostics\PipelineCorpusEvidence.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
+
 /*
  * @file PipelineCorpusEvidence.cs
  * @description Joins launch capture inventories with pipeline configuration and runtime evidence.
@@ -12,116 +20,194 @@ namespace IraRationis.Cli.Diagnostics;
 internal static class PipelineCorpusEvidence
 {
     private const string InventoryFolder = "pipeline-inventory";
+
     private const string InventoryManifest = "manifest-r24.tsv";
+
     private const int MaximumCaptureRecords = 32768;
+
     private const int MaximumEventRows = 8192;
+
     private const long MaximumManifestBytes = 16L << 20;
+
     private const long MaximumPipelineRecordBytes = 16L << 20;
+
     private const long MaximumTitleLogBytes = 256L << 20;
+
     private static readonly EnumerationOptions DirectFiles = new()
     {
         AttributesToSkip = FileAttributes.ReparsePoint
     };
 
-    internal static void WriteIfAvailable(string input, string output)
+    internal static void WriteIfAvailable(
+        string input,
+        string output)
     {
-        if (!Directory.Exists(input))
+        if (!Directory.Exists(path: input))
         {
             return;
         }
 
-        var directory = Path.TrimEndingDirectorySeparator(input);
-        var directInventory =
-            string.Equals(Path.GetFileName(directory), InventoryFolder, StringComparison.OrdinalIgnoreCase);
-        var inventory = directInventory ? directory : Path.Combine(directory, InventoryFolder);
-        var manifest = Path.Combine(inventory, InventoryManifest);
+        var directory = Path.TrimEndingDirectorySeparator(path: input);
 
-        if (!File.Exists(manifest))
+        var directInventory =
+            string.Equals(
+                a: Path.GetFileName(path: directory),
+                b: InventoryFolder,
+                comparisonType: StringComparison.OrdinalIgnoreCase);
+
+        var inventory = directInventory
+            ? directory
+            : Path.Combine(
+                path1: directory,
+                path2: InventoryFolder);
+
+        var manifest = Path.Combine(
+            path1: inventory,
+            path2: InventoryManifest);
+
+        if (!File.Exists(path: manifest))
         {
             return;
         }
 
         var launch = directInventory
-            ? Path.GetDirectoryName(directory)
-              ?? directory
+            ? Path.GetDirectoryName(path: directory)
+            ?? directory
             : directory;
 
-        WriteRootGroups(manifest, output);
-        WritePipelineCombinations(Path.Combine(launch, "pipeline-cache"), output);
-        WriteCaptureEvents(launch, output);
+        WriteRootGroups(
+            manifest: manifest,
+            output: output);
+
+        WritePipelineCombinations(
+            cache: Path.Combine(
+                path1: launch,
+                path2: "pipeline-cache"),
+            output: output);
+
+        WriteCaptureEvents(
+            launch: launch,
+            output: output);
     }
 
-    private static void WriteRootGroups(string manifest, string output)
+    private static void WriteRootGroups(
+        string manifest,
+        string output)
     {
         var groups =
             new Dictionary<(string Stage, string Root, string Capability), int>();
 
         var rows = 0;
 
-        foreach (var line in ReadBoundedLines(manifest, MaximumManifestBytes).Skip(1))
+        foreach (var line in ReadBoundedLines(
+                         path: manifest,
+                         maximumBytes: MaximumManifestBytes)
+                     .Skip(count: 1))
         {
             if (++rows > MaximumCaptureRecords)
             {
-                throw new InvalidDataException("Pipeline inventory row budget exceeded.");
+                throw new InvalidDataException(message: "Pipeline inventory row budget exceeded.");
             }
 
-            var fields = line.Split('\t');
+            var fields = line.Split(separator: '\t');
 
             if (fields.Length != 6)
             {
-                throw new InvalidDataException("Unexpected pipeline inventory column count.");
+                throw new InvalidDataException(message: "Unexpected pipeline inventory column count.");
             }
 
             var key = (fields[0], fields[2], fields[5]);
 
-            groups[key] = groups.GetValueOrDefault(key) + 1;
+            groups[key: key] = groups.GetValueOrDefault(key: key) + 1;
         }
 
-        using var writer = new StreamWriter(Path.Combine(output, "root-requirements.tsv"), false);
+        using var writer = new StreamWriter(
+            path: Path.Combine(
+                path1: output,
+                path2: "root-requirements.tsv"),
+            append: false);
 
-        writer.WriteLine("stage\trootSha256\treportedCapability\tshaderEntries");
+        writer.WriteLine(value: "stage\trootSha256\treportedCapability\tshaderEntries");
 
-        foreach (var (key, count) in groups.OrderByDescending(static group => group.Value)
-                     .ThenBy(static group => group.Key.Stage, StringComparer.Ordinal)
-                     .ThenBy(static group => group.Key.Root, StringComparer.Ordinal)
-                     .ThenBy(static group => group.Key.Capability, StringComparer.Ordinal))
+        foreach ((var key, var count) in groups
+                     .OrderByDescending(keySelector: static group => group.Value)
+                     .ThenBy(
+                         keySelector: static group => group.Key.Stage,
+                         comparer: StringComparer.Ordinal)
+                     .ThenBy(
+                         keySelector: static group => group.Key.Root,
+                         comparer: StringComparer.Ordinal)
+                     .ThenBy(
+                         keySelector: static group => group.Key.Capability,
+                         comparer: StringComparer.Ordinal))
         {
-            writer.WriteLine($"{key.Stage}\t{key.Root}\t{key.Capability}\t{count}");
+            writer.WriteLine(value: $"{key.Stage}\t{key.Root}\t{key.Capability}\t{count}");
         }
 
-        using var shared = new StreamWriter(Path.Combine(output, "root-coverage.tsv"), false);
-        shared.WriteLine("rootSha256\tshaderEntries\tstages");
+        using var shared = new StreamWriter(
+            path: Path.Combine(
+                path1: output,
+                path2: "root-coverage.tsv"),
+            append: false);
 
-        var roots = groups.Where(static entry => entry.Key.Root.Length == 64)
-            .GroupBy(static entry => entry.Key.Root, StringComparer.Ordinal)
-            .Select(static group =>
-            {
-                var stages = group.Select(static entry => entry.Key.Stage).Distinct().Order(StringComparer.Ordinal);
+        shared.WriteLine(value: "rootSha256\tshaderEntries\tstages");
 
-                return (Root: group.Key, Entries: group.Sum(static entry => entry.Value), Stages: string.Join(',', stages));
-            })
-            .OrderByDescending(static root => root.Entries)
-            .ThenBy(static root => root.Root, StringComparer.Ordinal);
+        var roots = groups
+            .Where(predicate: static entry => entry.Key.Root.Length == 64)
+            .GroupBy(
+                keySelector: static entry => entry.Key.Root,
+                comparer: StringComparer.Ordinal)
+            .Select(
+                selector: static group =>
+                {
+                    var stages = group
+                        .Select(selector: static entry => entry.Key.Stage)
+                        .Distinct()
+                        .Order(comparer: StringComparer.Ordinal);
+
+                    return (Root: group.Key, Entries: group.Sum(selector: static entry => entry.Value),
+                        Stages: string.Join(
+                            separator: ',',
+                            values: stages));
+                })
+            .OrderByDescending(keySelector: static root => root.Entries)
+            .ThenBy(
+                keySelector: static root => root.Root,
+                comparer: StringComparer.Ordinal);
 
         foreach (var root in roots)
         {
-            shared.WriteLine($"{root.Root}\t{root.Entries}\t{root.Stages}");
+            shared.WriteLine(value: $"{root.Root}\t{root.Entries}\t{root.Stages}");
         }
     }
 
-    private static void WritePipelineCombinations(string cache, string output)
+    private static void WritePipelineCombinations(
+        string cache,
+        string output)
     {
-        using var writer = new StreamWriter(Path.Combine(output, "pipeline-combinations.tsv"), false);
+        using var writer = new StreamWriter(
+            path: Path.Combine(
+                path1: output,
+                path2: "pipeline-combinations.tsv"),
+            append: false);
 
-        writer.WriteLine("capture\tkind\trootSha256\tstateSha256\toutputsSha256\tnativeStageSha256");
+        writer.WriteLine(value: "capture\tkind\trootSha256\tstateSha256\toutputsSha256\tnativeStageSha256");
 
         var rows = 0;
 
-        foreach (var capture in EnumerateCaptures(cache))
+        foreach (var capture in EnumerateCaptures(directory: cache))
         {
-            var name = Path.GetFileName(capture);
-            var kind = name.StartsWith("graphics-", StringComparison.Ordinal) ? "graphics"
-                : name.StartsWith("compute-", StringComparison.Ordinal) ? "compute" : "";
+            var name = Path.GetFileName(path: capture);
+
+            var kind = name.StartsWith(
+                value: "graphics-",
+                comparisonType: StringComparison.Ordinal)
+                ? "graphics"
+                : name.StartsWith(
+                    value: "compute-",
+                    comparisonType: StringComparison.Ordinal)
+                    ? "compute"
+                    : string.Empty;
 
             if (kind.Length == 0)
             {
@@ -130,134 +216,225 @@ internal static class PipelineCorpusEvidence
 
             if (++rows > MaximumCaptureRecords)
             {
-                throw new InvalidDataException("Pipeline combination row budget exceeded.");
+                throw new InvalidDataException(message: "Pipeline combination row budget exceeded.");
             }
 
-            var stages = string.Join(",", Directory.EnumerateFiles(capture, "*-code.bin", DirectFiles)
-                .Order(StringComparer.Ordinal)
-                .Select(static path => $"{Path.GetFileName(path)}={HashFile(path)}"));
+            var stages = string.Join(
+                separator: ",",
+                values: Directory
+                    .EnumerateFiles(
+                        path: capture,
+                        searchPattern: "*-code.bin",
+                        enumerationOptions: DirectFiles)
+                    .Order(comparer: StringComparer.Ordinal)
+                    .Select(selector: static path => $"{Path.GetFileName(path: path)}={HashFile(path: path)}"));
 
-            writer.WriteLine($"{name}\t{kind}\t{HashFile(Path.Combine(capture, "root.bin"))}\t" +
-                             $"{HashFile(Path.Combine(capture, "state.bin"))}\t{HashFile(Path.Combine(capture, "outputs.bin"))}\t{stages}");
+            writer.WriteLine(
+                value: $"{name}\t{kind}\t{HashFile(path: Path.Combine(path1: capture, path2: "root.bin"))}\t"
+                + $"{HashFile(path: Path.Combine(path1: capture, path2: "state.bin"))}\t{HashFile(path: Path.Combine(path1: capture, path2: "outputs.bin"))}\t{stages}");
         }
     }
 
-    private static void WriteCaptureEvents(string launch, string output)
+    private static void WriteCaptureEvents(
+        string launch,
+        string output)
     {
-        using var writer = new StreamWriter(Path.Combine(output, "capture-events.tsv"), false);
+        using var writer = new StreamWriter(
+            path: Path.Combine(
+                path1: output,
+                path2: "capture-events.tsv"),
+            append: false);
 
-        writer.WriteLine("source\tcategory\tevidence");
+        writer.WriteLine(value: "source\tcategory\tevidence");
 
         var rows = 0;
 
-        void WriteEvent(string source, string category, string detail)
+        void WriteEvent(
+            string source,
+            string category,
+            string detail)
         {
             if (++rows > MaximumEventRows)
             {
-                throw new InvalidDataException("Pipeline event row budget exceeded.");
+                throw new InvalidDataException(message: "Pipeline event row budget exceeded.");
             }
 
-            writer.WriteLine($"{source}\t{category}\t{detail.Replace('\t', ' ')}");
+            writer.WriteLine(value: $"{source}\t{category}\t{detail.Replace(oldChar: '\t', newChar: ' ')}");
         }
 
-        foreach (var (folder, file) in new[] { ("draw-captures", "draw.txt"), ("compute-captures", "compute.txt") })
+        foreach ((var folder, var file) in new[] { ("draw-captures", "draw.txt"), ("compute-captures", "compute.txt") })
         {
-            foreach (var capture in EnumerateCaptures(Path.Combine(launch, folder)))
+            foreach (var capture in EnumerateCaptures(
+                         directory: Path.Combine(
+                             path1: launch,
+                             path2: folder)))
             {
-                var path = Path.Combine(capture, file);
+                var path = Path.Combine(
+                    path1: capture,
+                    path2: file);
 
-                foreach (var line in ReadBoundedLines(path, MaximumManifestBytes))
+                foreach (var line in ReadBoundedLines(
+                             path: path,
+                             maximumBytes: MaximumManifestBytes))
                 {
-                    if (line.StartsWith("RTV[", StringComparison.Ordinal)
-                        || line.StartsWith("DSV", StringComparison.Ordinal))
+                    if (line.StartsWith(
+                            value: "RTV[",
+                            comparisonType: StringComparison.Ordinal)
+                        || line.StartsWith(
+                            value: "DSV",
+                            comparisonType: StringComparison.Ordinal))
                     {
-                        WriteEvent(Path.GetFileName(capture), "attachment", line);
+                        WriteEvent(
+                            source: Path.GetFileName(path: capture),
+                            category: "attachment",
+                            detail: line);
                     }
-                    else if (line.StartsWith("root table ", StringComparison.Ordinal) ||
-                             (line.Contains("descriptor[", StringComparison.Ordinal) &&
-                              (line.Contains("resource: format=", StringComparison.Ordinal) ||
-                               line.Contains("CBV bytes=", StringComparison.Ordinal))))
+                    else if (line.StartsWith(
+                                 value: "root table ",
+                                 comparisonType: StringComparison.Ordinal)
+                             || (line.Contains(
+                                     value: "descriptor[",
+                                     comparisonType: StringComparison.Ordinal)
+                                 && (line.Contains(
+                                         value: "resource: format=",
+                                         comparisonType: StringComparison.Ordinal)
+                                     || line.Contains(
+                                         value: "CBV bytes=",
+                                         comparisonType: StringComparison.Ordinal))))
                     {
-                        WriteEvent(Path.GetFileName(capture), "resource-binding", line);
+                        WriteEvent(
+                            source: Path.GetFileName(path: capture),
+                            category: "resource-binding",
+                            detail: line);
                     }
-                    else if (line.Contains("descriptor[", StringComparison.Ordinal) &&
-                             line.Contains("] view:", StringComparison.Ordinal))
+                    else if (line.Contains(
+                                 value: "descriptor[",
+                                 comparisonType: StringComparison.Ordinal)
+                             && line.Contains(
+                                 value: "] view:",
+                                 comparisonType: StringComparison.Ordinal))
                     {
-                        WriteEvent(Path.GetFileName(capture), "resource-view", line);
+                        WriteEvent(
+                            source: Path.GetFileName(path: capture),
+                            category: "resource-view",
+                            detail: line);
                     }
-                    else if (line.StartsWith("[graphics] compute capture ", StringComparison.Ordinal))
+                    else if (line.StartsWith(
+                                 value: "[graphics] compute capture ",
+                                 comparisonType: StringComparison.Ordinal))
                     {
-                        WriteEvent(Path.GetFileName(capture), "pipeline-identity", line);
+                        WriteEvent(
+                            source: Path.GetFileName(path: capture),
+                            category: "pipeline-identity",
+                            detail: line);
                     }
                 }
             }
         }
 
-        foreach (var line in ReadBoundedLines(Path.Combine(launch, "title.log"), MaximumTitleLogBytes))
+        foreach (var line in ReadBoundedLines(
+                     path: Path.Combine(
+                         path1: launch,
+                         path2: "title.log"),
+                     maximumBytes: MaximumTitleLogBytes))
         {
-            var category = ClassifyEvent(line);
+            var category = ClassifyEvent(line: line);
 
             if (category.Length != 0)
             {
-                WriteEvent("title.log", category, line);
+                WriteEvent(
+                    source: "title.log",
+                    category: category,
+                    detail: line);
             }
         }
     }
 
-    private static string ClassifyEvent(string line)
+    private static string ClassifyEvent(
+        string line)
     {
-        if (line.StartsWith("[graphics] DGTE SOURCE AUTHORITY:", StringComparison.Ordinal))
+        if (line.StartsWith(
+                value: "[graphics] DGTE SOURCE AUTHORITY:",
+                comparisonType: StringComparison.Ordinal))
         {
             return "texture-authority-refusal";
         }
 
-        if (line.StartsWith("[graphics] DGTE TEXTURE SNAPSHOT:", StringComparison.Ordinal))
+        if (line.StartsWith(
+                value: "[graphics] DGTE TEXTURE SNAPSHOT:",
+                comparisonType: StringComparison.Ordinal))
         {
             return "texture-authority-snapshot";
         }
 
-        if (line.StartsWith("[graphics] ", StringComparison.Ordinal) &&
-            line.Contains(" refused:", StringComparison.OrdinalIgnoreCase))
+        if (line.StartsWith(
+                value: "[graphics] ",
+                comparisonType: StringComparison.Ordinal)
+            && line.Contains(
+                value: " refused:",
+                comparisonType: StringComparison.OrdinalIgnoreCase))
         {
             return "graphics-operation-refusal";
         }
 
-        if (line.Contains("not executed:", StringComparison.Ordinal) ||
-            line.StartsWith("Process terminated.", StringComparison.Ordinal))
+        if (line.Contains(
+                value: "not executed:",
+                comparisonType: StringComparison.Ordinal)
+            || line.StartsWith(
+                value: "Process terminated.",
+                comparisonType: StringComparison.Ordinal))
         {
             return "runtime-refusal";
         }
 
-        if (line.StartsWith("[graphics] Host DXR", StringComparison.Ordinal))
+        if (line.StartsWith(
+                value: "[graphics] Host DXR",
+                comparisonType: StringComparison.Ordinal))
         {
             return "host-raytracing-capability";
         }
 
-        if (line.StartsWith("[dstorage] Request failed:", StringComparison.Ordinal))
+        if (line.StartsWith(
+                value: "[dstorage] Request failed:",
+                comparisonType: StringComparison.Ordinal))
         {
             return "storage-failure";
         }
 
-        if ((line.StartsWith("[loader]", StringComparison.Ordinal)
-             || line.StartsWith("[runtime]", StringComparison.Ordinal))
-            && line.Contains("missing", StringComparison.OrdinalIgnoreCase))
+        if ((line.StartsWith(
+                    value: "[loader]",
+                    comparisonType: StringComparison.Ordinal)
+                || line.StartsWith(
+                    value: "[runtime]",
+                    comparisonType: StringComparison.Ordinal))
+            && line.Contains(
+                value: "missing",
+                comparisonType: StringComparison.OrdinalIgnoreCase))
         {
             return "runtime-dependency";
         }
 
-        return "";
+        return string.Empty;
     }
 
-    private static IEnumerable<string> EnumerateCaptures(string directory)
+    private static IEnumerable<string> EnumerateCaptures(
+        string directory)
     {
-        return Directory.Exists(directory)
-            ? Directory.EnumerateDirectories(directory, "*", DirectFiles).Order(StringComparer.Ordinal)
+        return Directory.Exists(path: directory)
+            ? Directory
+                .EnumerateDirectories(
+                    path: directory,
+                    searchPattern: "*",
+                    enumerationOptions: DirectFiles)
+                .Order(comparer: StringComparer.Ordinal)
             : [];
     }
 
-    private static IEnumerable<string> ReadBoundedLines(string path, long maximumBytes)
+    private static IEnumerable<string> ReadBoundedLines(
+        string path,
+        long maximumBytes)
     {
-        var file = new FileInfo(path);
+        var file = new FileInfo(fileName: path);
 
         if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0)
         {
@@ -265,13 +442,14 @@ internal static class PipelineCorpusEvidence
         }
 
         return file.Length > maximumBytes
-            ? throw new InvalidDataException($"Oversized pipeline evidence file: {file.Name}.")
-            : File.ReadLines(path);
+            ? throw new InvalidDataException(message: $"Oversized pipeline evidence file: {file.Name}.")
+            : File.ReadLines(path: path);
     }
 
-    private static string HashFile(string path)
+    private static string HashFile(
+        string path)
     {
-        var file = new FileInfo(path);
+        var file = new FileInfo(fileName: path);
 
         if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0)
         {
@@ -280,11 +458,11 @@ internal static class PipelineCorpusEvidence
 
         if (file.Length > MaximumPipelineRecordBytes)
         {
-            throw new InvalidDataException($"Oversized captured pipeline record: {file.Name}.");
+            throw new InvalidDataException(message: $"Oversized captured pipeline record: {file.Name}.");
         }
 
         using var stream = file.OpenRead();
 
-        return Convert.ToHexString(SHA256.HashData(stream));
+        return Convert.ToHexString(inArray: SHA256.HashData(source: stream));
     }
 }

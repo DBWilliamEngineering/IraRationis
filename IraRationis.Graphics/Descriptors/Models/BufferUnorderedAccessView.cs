@@ -1,17 +1,25 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file BufferUnorderedAccessView.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Descriptors\Models\BufferUnorderedAccessView.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Runtime.InteropServices;
 
 namespace IraRationis.Graphics.Descriptors.Models;
 
-[StructLayout(LayoutKind.Explicit, Size = 40)]
+[StructLayout(
+    layoutKind: LayoutKind.Explicit,
+    Size = 40)]
 internal struct BufferUnorderedAccessView
 {
-    [FieldOffset(0)] public uint Format;
+    [FieldOffset(offset: 0)] public uint Format;
 
-    [FieldOffset(4)] public uint Dimension;
+    [FieldOffset(offset: 4)] public uint Dimension;
 
-    [FieldOffset(8)] public ulong FirstElement;
+    [FieldOffset(offset: 8)] public ulong FirstElement;
 
-    [FieldOffset(16)] public uint Elements;
+    [FieldOffset(offset: 16)] public uint Elements;
 }

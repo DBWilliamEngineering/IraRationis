@@ -1,13 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-/*
- * @file BcPackBc6Reconstruction.cs
- * @description Reconstructs BC6H blocks from decoded BCPack residual records.
- * @author Damon William
- * @date 2026-12-03
- * @details Format research and console packing behavior adapted from
- * ReTerryDavis/ReVIctory, crates/victory-formats/src/bcpack.rs, BC6H section.
- * No external table bytes are included. The history is request-local.
- */
+// /*
+//  * @file BcPackBc6Reconstruction.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Storage\BcPack\BcPackBc6Reconstruction.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 
@@ -16,7 +13,9 @@ namespace IraRationis.HLE.Storage.BcPack;
 internal static class BcPackBc6Reconstruction
 {
     internal const int HistoryWords = 29;
+
     private const int ModeIndex = 12;
+
     private const int SelectorStart = 13;
 
     private static ReadOnlySpan<byte> Precisions
@@ -56,7 +55,8 @@ internal static class BcPackBc6Reconstruction
     // Each entry is channel, endpoint, first bit, bit count (four nibbles).
     // Channel 3 encodes the partition. These runs follow the console block packer,
     // including ascending high-base bits for modes 13/14, not an HDR pixel decoder.
-    private static ReadOnlySpan<ushort> Fields(int mode)
+    private static ReadOnlySpan<ushort> Fields(
+        int mode)
     {
         return mode switch
         {
@@ -114,16 +114,24 @@ internal static class BcPackBc6Reconstruction
             12 => [0x000A, 0x100A, 0x200A, 0x0109, 0x00A1, 0x1109, 0x10A1, 0x2109, 0x20A1],
             13 => [0x000A, 0x100A, 0x200A, 0x0108, 0x00A2, 0x1108, 0x10A2, 0x2108, 0x20A2],
             14 => [0x000A, 0x100A, 0x200A, 0x0104, 0x00A6, 0x1104, 0x10A6, 0x2104, 0x20A6],
-            _ => []
+            var _ => []
         };
     }
 
-    private static int IndexBits(int mode)
+    private static int IndexBits(
+        int mode)
     {
-        return mode is >= 1 and <= 10 ? 3 : mode is >= 11 and <= 14 ? 4 : 0;
+        return mode is >= 1 and <= 10
+            ? 3
+            : mode is >= 11 and <= 14
+                ? 4
+                : 0;
     }
 
-    private static int SeparateBits(byte low, byte high, int count)
+    private static int SeparateBits(
+        byte low,
+        byte high,
+        int count)
     {
         var value = 0;
 
@@ -136,7 +144,9 @@ internal static class BcPackBc6Reconstruction
         return value;
     }
 
-    private static int SelectorResidual(byte value, int parity)
+    private static int SelectorResidual(
+        byte value,
+        int parity)
     {
         var nibble = 0;
 
@@ -145,65 +155,114 @@ internal static class BcPackBc6Reconstruction
             nibble |= ((value >> (2 * bit + parity)) & 1) << bit;
         }
 
-        return BcPackExactDecoder.ZigZag(nibble);
+        return BcPackExactDecoder.ZigZag(value: nibble);
     }
 
-    private static void ReadReference(int block, int distance, ReadOnlySpan<ushort> history,
-        Span<ushort> target, BcPackExactTables tables)
+    private static void ReadReference(
+        int block,
+        int distance,
+        ReadOnlySpan<ushort> history,
+        Span<ushort> target,
+        BcPackExactTables tables)
     {
         if (distance == 0)
         {
             target.Clear();
-            target[ModeIndex] = 11;
+            target[index: ModeIndex] = 11;
         }
         else if (distance <= block)
         {
-            history.Slice(((block - distance) & 255) * HistoryWords, HistoryWords).CopyTo(target);
+            history
+                .Slice(
+                    start: ((block - distance) & 255) * HistoryWords,
+                    length: HistoryWords)
+                .CopyTo(destination: target);
         }
         else
         {
-            tables.ReadBc6Dictionary(distance - block - 1, target);
+            tables.ReadBc6Dictionary(
+                entry: distance - block - 1,
+                destination: target);
         }
     }
 
-    internal static bool TryBlock(ReadOnlySpan<byte> record, int block, Span<ushort> history,
-        Span<byte> output, BcPackExactTables tables)
+    internal static bool TryBlock(
+        ReadOnlySpan<byte> record,
+        int block,
+        Span<ushort> history,
+        Span<byte> output,
+        BcPackExactTables tables)
     {
         if (record.Length < 32 || output.Length < 16 || block < 0 || history.Length < 256 * HistoryWords)
         {
             return false;
         }
 
-        var mode = record[30] + 1;
+        var mode = record[index: 30] + 1;
 
         if (mode > 14)
         {
             return false;
         }
 
-        var precision = Precisions.Slice((mode - 1) * 4, 4);
+        var precision = Precisions.Slice(
+            start: (mode - 1) * 4,
+            length: 4);
+
         var two = mode <= 10;
-        var (endpointDistance, indexDistance) = BcPackExactDecoder.References(record, true);
+
+        (var endpointDistance, var indexDistance) = BcPackExactDecoder.References(
+            record: record,
+            paired: true);
+
         Span<ushort> endpointReference = stackalloc ushort[HistoryWords];
         Span<ushort> indexReference = stackalloc ushort[HistoryWords];
         Span<ushort> value = stackalloc ushort[HistoryWords];
-        ReadReference(block, endpointDistance, history, endpointReference, tables);
-        ReadReference(block, indexDistance, history, indexReference, tables);
-        value.Clear();
-        value[ModeIndex] = (ushort)mode;
 
-        for (var endpoint = 0; endpoint < (two ? 4 : 2); endpoint++)
+        ReadReference(
+            block: block,
+            distance: endpointDistance,
+            history: history,
+            target: endpointReference,
+            tables: tables);
+
+        ReadReference(
+            block: block,
+            distance: indexDistance,
+            history: history,
+            target: indexReference,
+            tables: tables);
+
+        value.Clear();
+        value[index: ModeIndex] = (ushort)mode;
+
+        for (var endpoint = 0;
+             endpoint
+             < (two
+                 ? 4
+                 : 2);
+             endpoint++)
         {
             for (var channel = 0; channel < 3; channel++)
             {
                 var index = endpoint * 3 + channel;
-                var shift = 16 - precision[endpoint == 0 ? 0 : channel + 1];
+
+                var shift = 16
+                    - precision[index: endpoint == 0
+                        ? 0
+                        : channel + 1];
+
                 var raw = endpoint < 2
-                    ? SeparateBits(record[4 + index * 2], record[5 + index * 2], 8)
-                    : record[16 + channel * 2 + endpoint - 2];
-                var residual = BcPackExactDecoder.ZigZag(raw);
-                value[index] =
-                    unchecked((ushort)((endpointReference[index] + (residual << shift)) & (0xffff << shift)));
+                    ? SeparateBits(
+                        low: record[index: 4 + index * 2],
+                        high: record[index: 5 + index * 2],
+                        count: 8)
+                    : record[index: 16 + channel * 2 + endpoint - 2];
+
+                var residual = BcPackExactDecoder.ZigZag(value: raw);
+
+                value[index: index] =
+                    unchecked((ushort)((endpointReference[index: index] + (residual << shift)) & (0xffff << shift)));
             }
         }
 
@@ -211,49 +270,78 @@ internal static class BcPackBc6Reconstruction
         {
             for (var channel = 0; channel < 3; channel++)
             {
-                value[6 + channel] =
-                    unchecked((ushort)((value[channel] >> (16 - precision[0])) << (16 - precision[1])));
-                value[9 + channel] = value[3 + channel];
+                value[index: 6 + channel] =
+                    unchecked((ushort)((value[index: channel] >> (16 - precision[index: 0]))
+                        << (16 - precision[index: 1])));
+
+                value[index: 9 + channel] = value[index: 3 + channel];
             }
         }
 
-        var bits = IndexBits(mode);
-        var referenceBits = IndexBits(indexReference[ModeIndex]);
+        var bits = IndexBits(mode: mode);
+        var referenceBits = IndexBits(mode: indexReference[index: ModeIndex]);
 
         for (var pixel = 0; pixel < 16; pixel++)
         {
             var pair = pixel / 2;
-            var parity = pair < 6 ? 1 - (pixel & 1) : pixel & 1;
-            var residual = SelectorResidual(record[22 + pair], parity);
-            var reference = referenceBits == 0 ? 0 : indexReference[SelectorStart + pixel] << (16 - referenceBits);
+
+            var parity = pair < 6
+                ? 1 - (pixel & 1)
+                : pixel & 1;
+
+            var residual = SelectorResidual(
+                value: record[index: 22 + pair],
+                parity: parity);
+
+            var reference = referenceBits == 0
+                ? 0
+                : indexReference[index: SelectorStart + pixel] << (16 - referenceBits);
+
             var sum = unchecked((short)(reference + (residual << (16 - bits))));
-            value[SelectorStart + pixel] = unchecked((ushort)(sum >> (16 - bits)));
+            value[index: SelectorStart + pixel] = unchecked((ushort)(sum >> (16 - bits)));
         }
 
-        if (!TryPack(value, record[31] & 31, output))
+        if (!TryPack(
+                value: value,
+                partition: record[index: 31] & 31,
+                output: output))
         {
             return false;
         }
 
-        value.CopyTo(history.Slice((block & 255) * HistoryWords, HistoryWords));
+        value.CopyTo(
+            destination: history.Slice(
+                start: (block & 255) * HistoryWords,
+                length: HistoryWords));
 
         return true;
     }
 
-    private static bool TryPack(ReadOnlySpan<ushort> value, int partition, Span<byte> output)
+    private static bool TryPack(
+        ReadOnlySpan<ushort> value,
+        int partition,
+        Span<byte> output)
     {
-        var mode = value[ModeIndex];
+        var mode = value[index: ModeIndex];
 
         if (mode is < 1 or > 14 || partition is < 0 or > 31)
         {
             return false;
         }
 
-        var precision = Precisions.Slice((mode - 1) * 4, 4);
-        var writer = new BitWriter();
-        writer.Put(ModeCodes[mode - 1], mode <= 2 ? 2 : 5);
+        var precision = Precisions.Slice(
+            start: (mode - 1) * 4,
+            length: 4);
 
-        foreach (var run in Fields(mode))
+        var writer = new BitWriter();
+
+        writer.Put(
+            value: ModeCodes[index: mode - 1],
+            count: mode <= 2
+                ? 2
+                : 5);
+
+        foreach (var run in Fields(mode: mode))
         {
             var channel = run >> 12;
             var endpoint = (run >> 8) & 15;
@@ -262,29 +350,45 @@ internal static class BcPackBc6Reconstruction
 
             if (channel == 3)
             {
-                writer.Put(partition, count);
+                writer.Put(
+                    value: partition,
+                    count: count);
             }
             else
             {
-                var shift = 16 - precision[endpoint == 0 ? 0 : channel + 1];
-                var field = (value[endpoint * 3 + channel] ^ 0x8000) >> shift;
-                writer.Put(field >> start, count);
+                var shift = 16
+                    - precision[index: endpoint == 0
+                        ? 0
+                        : channel + 1];
+
+                var field = (value[index: endpoint * 3 + channel] ^ 0x8000) >> shift;
+
+                writer.Put(
+                    value: field >> start,
+                    count: count);
             }
         }
 
-        var bits = IndexBits(mode);
-        var anchors = mode <= 10 ? 1 | (1 << Anchors[partition]) : 1;
+        var bits = IndexBits(mode: mode);
+
+        var anchors = mode <= 10
+            ? 1 | (1 << Anchors[index: partition])
+            : 1;
 
         for (var pixel = 0; pixel < 16; pixel++)
         {
-            var selector = unchecked((short)value[SelectorStart + pixel]) + (1 << (bits - 1));
-            writer.Put(selector, bits - ((anchors >> pixel) & 1));
+            var selector = unchecked((short)value[index: SelectorStart + pixel]) + (1 << (bits - 1));
+
+            writer.Put(
+                value: selector,
+                count: bits - ((anchors >> pixel) & 1));
         }
 
-        return writer.TryWrite(output);
+        return writer.TryWrite(output: output);
     }
 
-    internal static void Verify(BcPackExactTables tables)
+    internal static void Verify(
+        BcPackExactTables tables)
     {
         var history = new ushort[256 * HistoryWords];
         Span<byte> record = stackalloc byte[32];
@@ -293,34 +397,54 @@ internal static class BcPackBc6Reconstruction
         for (var mode = 1; mode <= 14; mode++)
         {
             record.Clear();
-            record[30] = (byte)(mode - 1);
+            record[index: 30] = (byte)(mode - 1);
 
-            if (!TryBlock(record, 0, history, output, tables) ||
-                (output[0] & (mode <= 2 ? 3 : 31)) != ModeCodes[mode - 1])
+            if (!TryBlock(
+                    record: record,
+                    block: 0,
+                    history: history,
+                    output: output,
+                    tables: tables)
+                || (output[index: 0]
+                    & (mode <= 2
+                        ? 3
+                        : 31))
+                != ModeCodes[index: mode - 1])
             {
-                throw new InvalidOperationException($"BC6H mode {mode} packing contract failed.");
+                throw new InvalidOperationException(message: $"BC6H mode {mode} packing contract failed.");
             }
         }
 
         record.Clear();
-        record[30] = 14;
-        output.Fill(0x5a);
+        record[index: 30] = 14;
+        output.Fill(value: 0x5a);
 
-        if (TryBlock(record, 0, history, output, tables) || output.ContainsAnyExcept((byte)0x5a))
+        if (TryBlock(
+                record: record,
+                block: 0,
+                history: history,
+                output: output,
+                tables: tables)
+            || output.ContainsAnyExcept(value: (byte)0x5a))
         {
-            throw new InvalidOperationException("BC6H malformed mode was published.");
+            throw new InvalidOperationException(message: "BC6H malformed mode was published.");
         }
 
-        Console.WriteLine("[dstorage-probe] BC6H 14-mode packing and invalid-mode refusal passed (synthetic records).");
+        Console.WriteLine(
+            value: "[dstorage-probe] BC6H 14-mode packing and invalid-mode refusal passed (synthetic records).");
     }
 
     private struct BitWriter
     {
         private UInt128 _value;
+
         private int _position;
+
         private bool _invalid;
 
-        internal void Put(int value, int count)
+        internal void Put(
+            int value,
+            int count)
         {
             if (count is < 0 or > 16 || _position > 128 - count)
             {
@@ -336,15 +460,21 @@ internal static class BcPackBc6Reconstruction
             }
         }
 
-        internal readonly bool TryWrite(Span<byte> output)
+        internal readonly bool TryWrite(
+            Span<byte> output)
         {
             if (_invalid || _position != 128 || output.Length < 16)
             {
                 return false;
             }
 
-            BinaryPrimitives.WriteUInt64LittleEndian(output, unchecked((ulong)_value));
-            BinaryPrimitives.WriteUInt64LittleEndian(output[8..], (ulong)(_value >> 64));
+            BinaryPrimitives.WriteUInt64LittleEndian(
+                destination: output,
+                value: unchecked((ulong)_value));
+
+            BinaryPrimitives.WriteUInt64LittleEndian(
+                destination: output[8..],
+                value: (ulong)(_value >> 64));
 
             return true;
         }

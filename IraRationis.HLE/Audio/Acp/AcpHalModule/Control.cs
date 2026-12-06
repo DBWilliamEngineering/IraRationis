@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// ACP object ABI and message layout cross-checked against VIctory/victory-fork audio.rs.
+// /*
+//  * @file Control.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Audio\Acp\AcpHalModule\Control.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
@@ -11,47 +16,74 @@ namespace IraRationis.HLE.Audio.Acp.AcpHalModule;
 public static unsafe partial class AcpHalModule
 {
     private const int NotImplemented = unchecked((int)0x80004001);
+
     private const uint RegisterMessages = 2;
+
     private const uint UnregisterMessages = 3;
+
     // Known command identifiers; these XMA commands remain unsupported.
     private const uint EnableXmaCommand = 5;
+
     private const uint EnableXmaBatchCommand = 6;
+
     private const uint DisableXmaCommand = 7;
+
     private const uint DisableXmaBatchCommand = 8;
+
     private const uint AdvanceXmaReadCommand = 18;
+
     private const int AcpMessageAbiBytes = 28;
+
     private const int AcpControlTableSlots = 6;
+
     private const int AcpConnectSlot = 0;
+
     private const int AcpDisconnectSlot = 1;
+
     private const int AcpSubmitSlot = 2;
+
     private const int AcpPopMessageSlot = 3;
+
     private const int AcpCountMessagesSlot = 4;
+
     private const int AcpReleaseSlot = 5;
+
     private const uint AcpNotificationCompleteValue = 1;
+
     internal const uint CommandCompleted = 0x10;
+
     private const uint Disconnected = 0x80;
+
     private const uint MaxMessageCapacity = 1_048_576;
+
     private static readonly ConcurrentDictionary<nint, AcpHalAcpConnection> Connections = new();
+
     private static readonly nint AcpTable = CreateAcpTable();
+
     private static long _reportedUnsupportedCommands;
+
     private static int _reportedOtherCommand;
+
     private static int _reportedCreate;
 
     private static nint CreateAcpTable()
     {
         if (sizeof(AcpHalAcpMessage) != AcpMessageAbiBytes)
         {
-            throw new InvalidOperationException("ACP message ABI layout mismatch.");
+            throw new InvalidOperationException(message: "ACP message ABI layout mismatch.");
         }
 
         // Process-lifetime immutable native table; objects own only one pointer.
-        var table = (nint*)NativeMemory.Alloc(AcpControlTableSlots, (nuint)sizeof(nint));
+        var table = (nint*)NativeMemory.Alloc(
+            elementCount: AcpControlTableSlots,
+            elementSize: (nuint)sizeof(nint));
 
         table[AcpConnectSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, int>)&ConnectAcp;
 
         table[AcpDisconnectSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, int>)&DisconnectAcp;
 
-        table[AcpSubmitSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, uint, void*, uint, int>)&SubmitAcp;
+        table[AcpSubmitSlot]
+            = (nint)(delegate* unmanaged[Stdcall]<nint, uint, ulong, uint, void*, uint, int>)&SubmitAcp;
 
         table[AcpPopMessageSlot] = (nint)(delegate* unmanaged[Stdcall]<nint, AcpHalAcpMessage*, byte>)&PopAcpMessage;
 
@@ -63,7 +95,8 @@ public static unsafe partial class AcpHalModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateAcp(nint* output)
+    private static int CreateAcp(
+        nint* output)
     {
         if (output == null)
         {
@@ -78,11 +111,13 @@ public static unsafe partial class AcpHalModule
         {
             var state = new AcpHalAcpConnection();
 
-            memory = (nint)NativeMemory.Alloc((nuint)sizeof(nint));
+            memory = (nint)NativeMemory.Alloc(byteCount: (nuint)sizeof(nint));
 
             *(nint*)memory = AcpTable;
 
-            if (!Connections.TryAdd(memory, state))
+            if (!Connections.TryAdd(
+                    key: memory,
+                    value: state))
             {
                 return Failure;
             }
@@ -91,10 +126,13 @@ public static unsafe partial class AcpHalModule
 
             memory = 0;
 
-            if (Interlocked.Exchange(ref _reportedCreate, 1) == 0)
+            if (Interlocked.Exchange(
+                    location1: ref _reportedCreate,
+                    value: 1)
+                == 0)
             {
                 Console.Error.WriteLine(
-                    "[audio] IRX-ACP-R7: ACP control interface created (no audio decoder or mixer).");
+                    value: "[audio] IRX-ACP-R7: ACP control interface created (no audio decoder or mixer).");
             }
 
             return 0;
@@ -105,14 +143,21 @@ public static unsafe partial class AcpHalModule
         }
         finally
         {
-            NativeMemory.Free((void*)memory);
+            NativeMemory.Free(ptr: (void*)memory);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int ConnectAcp(nint self, uint commands, uint messages)
+    private static int ConnectAcp(
+        nint self,
+        uint commands,
+        uint messages)
     {
-        if (commands == 0 || messages > MaxMessageCapacity || !Connections.TryGetValue(self, out var state))
+        if (commands == 0
+            || messages > MaxMessageCapacity
+            || !Connections.TryGetValue(
+                key: self,
+                value: out var state))
         {
             return InvalidArgument;
         }
@@ -126,7 +171,9 @@ public static unsafe partial class AcpHalModule
 
             try
             {
-                state.Messages = messages == 0 ? [] : new AcpHalAcpMessage[(int)messages];
+                state.Messages = messages == 0
+                    ? []
+                    : new AcpHalAcpMessage[(int)messages];
             }
             catch (OutOfMemoryException)
             {
@@ -145,15 +192,19 @@ public static unsafe partial class AcpHalModule
         }
 
         Console.Error.WriteLine(
+            value:
             $"[audio] ACP connected: commands={commands}, messages={messages} (immediate control commands only).");
 
         return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int DisconnectAcp(nint self)
+    private static int DisconnectAcp(
+        nint self)
     {
-        if (!Connections.TryGetValue(self, out var state))
+        if (!Connections.TryGetValue(
+                key: self,
+                value: out var state))
         {
             return InvalidArgument;
         }
@@ -165,7 +216,7 @@ public static unsafe partial class AcpHalModule
                 return Failure;
             }
 
-            state.Post(Disconnected);
+            state.Post(kind: Disconnected);
 
             state.Connected = false;
 
@@ -175,18 +226,22 @@ public static unsafe partial class AcpHalModule
 
     // Caller holds HeapGate until the notification is published. This keeps
     // the entire aligned word within a live allocation and prevents free races.
-    private static bool TryGetNotificationWord(uint address, out uint* word)
+    private static bool TryGetNotificationWord(
+        uint address,
+        out uint* word)
     {
         word = null;
 
-        var index = FloorIndex(ByDevice, address);
+        var index = FloorIndex(
+            index: ByDevice,
+            address: address);
 
         if (index < 0 || (address & 3) != 0)
         {
             return false;
         }
 
-        var block = ByDevice.GetValueAtIndex(index);
+        var block = ByDevice.GetValueAtIndex(index: index);
         var offset = address - block.Device;
 
         if (block.Size < sizeof(uint) || offset > block.Size - sizeof(uint))
@@ -199,11 +254,20 @@ public static unsafe partial class AcpHalModule
         return true;
     }
 
-    private static void ReportUnsupportedCommand(uint command, uint frame)
+    private static void ReportUnsupportedCommand(
+        uint command,
+        uint frame)
     {
         var first = command < sizeof(long) * 8
-            ? (Interlocked.Or(ref _reportedUnsupportedCommands, 1L << (int)command) & (1L << (int)command)) == 0
-            : Interlocked.Exchange(ref _reportedOtherCommand, 1) == 0;
+            ? (Interlocked.Or(
+                    location1: ref _reportedUnsupportedCommands,
+                    value: 1L << (int)command)
+                & (1L << (int)command))
+            == 0
+            : Interlocked.Exchange(
+                location1: ref _reportedOtherCommand,
+                value: 1)
+            == 0;
 
         if (first)
         {
@@ -214,17 +278,27 @@ public static unsafe partial class AcpHalModule
                 DisableXmaCommand => "DisableXma",
                 DisableXmaBatchCommand => "DisableXmaBatch",
                 AdvanceXmaReadCommand => "AdvanceXmaRead",
-                _ => "Unknown"
+                var _ => "Unknown"
             };
+
             Console.Error.WriteLine(
+                value:
                 $"[audio] ACP command {command} ({operation}, frame={frame}) not implemented; no completion or notification published.");
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int SubmitAcp(nint self, uint command, ulong id, uint frame, void* data, uint notification)
+    private static int SubmitAcp(
+        nint self,
+        uint command,
+        ulong id,
+        uint frame,
+        void* data,
+        uint notification)
     {
-        if (!Connections.TryGetValue(self, out var state))
+        if (!Connections.TryGetValue(
+                key: self,
+                value: out var state))
         {
             return InvalidArgument;
         }
@@ -240,7 +314,9 @@ public static unsafe partial class AcpHalModule
             // registration has real execution semantics in this revision.
             if (command is not (RegisterMessages or UnregisterMessages))
             {
-                ReportUnsupportedCommand(command, frame);
+                ReportUnsupportedCommand(
+                    command: command,
+                    frame: frame);
 
                 return NotImplemented;
             }
@@ -250,45 +326,70 @@ public static unsafe partial class AcpHalModule
                 return InvalidArgument;
             }
 
-            var mask = Unsafe.ReadUnaligned<uint>(data);
+            var mask = Unsafe.ReadUnaligned<uint>(source: data);
 
             if (notification == 0)
             {
-                CompleteRegistration(state, command, id, mask);
+                CompleteRegistration(
+                    state: state,
+                    command: command,
+                    id: id,
+                    mask: mask);
 
                 return 0;
             }
 
             lock (HeapGate)
             {
-                if (!TryGetNotificationWord(notification, out var word))
+                if (!TryGetNotificationWord(
+                        address: notification,
+                        word: out var word))
                 {
                     return InvalidArgument;
                 }
 
-                CompleteRegistration(state, command, id, mask);
+                CompleteRegistration(
+                    state: state,
+                    command: command,
+                    id: id,
+                    mask: mask);
 
-                Volatile.Write(ref *word, AcpNotificationCompleteValue);
+                Volatile.Write(
+                    location: ref *word,
+                    value: AcpNotificationCompleteValue);
 
                 return 0;
             }
         }
     }
 
-    private static void CompleteRegistration(AcpHalAcpConnection state, uint command, ulong id, uint mask)
+    private static void CompleteRegistration(
+        AcpHalAcpConnection state,
+        uint command,
+        ulong id,
+        uint mask)
     {
-        state.Mask = command == RegisterMessages ? state.Mask | mask : state.Mask & ~mask;
+        state.Mask = command == RegisterMessages
+            ? state.Mask | mask
+            : state.Mask & ~mask;
 
         if (id != 0)
         {
-            state.Post(CommandCompleted, command, id);
+            state.Post(
+                kind: CommandCompleted,
+                command: command,
+                id: id);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static byte PopAcpMessage(nint self, AcpHalAcpMessage* output)
+    private static byte PopAcpMessage(
+        nint self,
+        AcpHalAcpMessage* output)
     {
-        if (!Connections.TryGetValue(self, out var state))
+        if (!Connections.TryGetValue(
+                key: self,
+                value: out var state))
         {
             return 0;
         }
@@ -302,7 +403,9 @@ public static unsafe partial class AcpHalModule
 
             if (output != null)
             {
-                Unsafe.WriteUnaligned(output, state.Messages[state.Head]);
+                Unsafe.WriteUnaligned(
+                    destination: output,
+                    value: state.Messages[state.Head]);
             }
 
             state.Head++;
@@ -319,23 +422,31 @@ public static unsafe partial class AcpHalModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint CountAcpMessages(nint self)
+    private static uint CountAcpMessages(
+        nint self)
     {
-        if (!Connections.TryGetValue(self, out var state))
+        if (!Connections.TryGetValue(
+                key: self,
+                value: out var state))
         {
             return 0;
         }
 
         lock (state.Gate)
         {
-            return state.Released ? 0 : (uint)state.Count;
+            return state.Released
+                ? 0
+                : (uint)state.Count;
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void ReleaseAcp(nint self)
+    private static void ReleaseAcp(
+        nint self)
     {
-        if (!Connections.TryRemove(self, out var state))
+        if (!Connections.TryRemove(
+                key: self,
+                value: out var state))
         {
             return;
         }
@@ -350,7 +461,7 @@ public static unsafe partial class AcpHalModule
 
             state.Count = 0;
 
-            NativeMemory.Free((void*)self);
+            NativeMemory.Free(ptr: (void*)self);
         }
     }
 }

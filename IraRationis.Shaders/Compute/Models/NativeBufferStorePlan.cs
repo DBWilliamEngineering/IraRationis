@@ -1,3 +1,11 @@
+// /*
+//  * @file NativeBufferStorePlan.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Compute\Models\NativeBufferStorePlan.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
+
 /*
  * @file NativeBufferStorePlan.cs
  * @description Describes a verified constant buffer store or a count-guarded typed fill.
@@ -20,13 +28,16 @@ public readonly record struct NativeBufferStorePlan(
     uint Fourth)
 {
     public const byte CountRootSlot = 1;
+
     public const uint IndexedGroupWidth = 64;
+
     public const uint MaximumDispatchGroups = 65535;
 
     // Indexed typed fills use a count guard. Raw strided stores instead use the inline scalar as a byte stride.
     public bool Strided
     {
         get;
+
         init;
     }
 
@@ -35,18 +46,29 @@ public readonly record struct NativeBufferStorePlan(
     public uint ByteOffset
     {
         get;
+
         init;
     }
 
-    public bool TryGetWriteWords(uint groupsX, uint groupsY, uint groupsZ, uint elementCount,
-        int viewWords, out int writeWords)
+    public bool TryGetWriteWords(
+        uint groupsX,
+        uint groupsY,
+        uint groupsZ,
+        uint elementCount,
+        int viewWords,
+        out int writeWords)
     {
         writeWords = 0;
 
-        if (groupsX > MaximumDispatchGroups || groupsY != 1 || groupsZ != 1 ||
-            (!Indexed && groupsX > 1) || WordsPerStore is < 1 or > 4 || viewWords < WordsPerStore ||
-            ByteOffset > 4092 || (ByteOffset & (sizeof(uint) - 1)) != 0 ||
-            (ByteOffset != 0 && (Indexed || Typed || Strided)))
+        if (groupsX > MaximumDispatchGroups
+            || groupsY != 1
+            || groupsZ != 1
+            || (!Indexed && groupsX > 1)
+            || WordsPerStore is < 1 or > 4
+            || viewWords < WordsPerStore
+            || ByteOffset > 4092
+            || (ByteOffset & (sizeof(uint) - 1)) != 0
+            || (ByteOffset != 0 && (Indexed || Typed || Strided)))
         {
             return false;
         }
@@ -58,8 +80,11 @@ public readonly record struct NativeBufferStorePlan(
 
         if (Strided)
         {
-            if (!Indexed || Typed || WordsPerStore is < 1 or > 4 || (elementCount & (sizeof(uint) - 1)) != 0 ||
-                elementCount < (uint)WordsPerStore * sizeof(uint))
+            if (!Indexed
+                || Typed
+                || WordsPerStore is < 1 or > 4
+                || (elementCount & (sizeof(uint) - 1)) != 0
+                || elementCount < (uint)WordsPerStore * sizeof(uint))
             {
                 return false;
             }
@@ -78,8 +103,11 @@ public readonly record struct NativeBufferStorePlan(
             return true;
         }
 
-        var words = Indexed ? Math.Min(groupsX * IndexedGroupWidth, elementCount) :
-            (uint)WordsPerStore + ByteOffset / sizeof(uint);
+        var words = Indexed
+            ? Math.Min(
+                val1: groupsX * IndexedGroupWidth,
+                val2: elementCount)
+            : (uint)WordsPerStore + ByteOffset / sizeof(uint);
 
         if (words > viewWords)
         {

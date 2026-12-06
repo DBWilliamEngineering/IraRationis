@@ -1,3 +1,11 @@
+// /*
+//  * @file NativeBufferStoreExecution.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Shaders\NativeBufferStoreExecution.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file NativeBufferStoreExecution.cs
  * @description Resolves typed and raw buffer initialization and publishes its exact writes in guest queue order.
@@ -26,45 +34,77 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const string OwnedBufferStoreBacking = "owned";
+
     private const int ZeroFillChunkBytes = 64 * 1024;
+
     private const uint PlacedBufferStoreUavKind = 71;
+
     private const int PlacedBufferStoreViewBytes = 64;
+
     private const int PlacedBufferStoreResourceBytes = 56;
+
     private const int PlacedBufferStoreAddressOffset = 40;
+
     private const int BufferStorePatternWords = 256;
+
     private static readonly uint[] BufferStoreZeroes = new uint[ZeroFillChunkBytes / sizeof(uint)];
+
     private static readonly ConditionalWeakTable<ComputePipelineState, StrongBox<NativeBufferStorePlan?>>
         BufferStorePlans = new();
     private static readonly ConditionalWeakTable<ComputeShaderContainer, StrongBox<NativeBufferStorePlan?>>
         BufferStoreShaderPlans = new();
 
-    private static NativeBufferStorePlan? PrepareNativeBufferStore(ComputePipelineState pipeline)
+    private static NativeBufferStorePlan? PrepareNativeBufferStore(
+        ComputePipelineState pipeline)
     {
-        if (!IsRootSignature(pipeline.Root)
+        if (!IsRootSignature(value: pipeline.Root)
             || pipeline.Shader.Bytes.Length > NativeBufferStoreCompiler.MaximumContainerBytes)
         {
             return null;
         }
 
-        var decoded = BufferStoreShaderPlans.GetValue(pipeline.Shader,
-            static shader => new StrongBox<NativeBufferStorePlan?>(NativeBufferStoreCompiler.Translate(shader.Bytes)));
+        var decoded = BufferStoreShaderPlans.GetValue(
+            key: pipeline.Shader,
+            createValueCallback: static shader =>
+                new StrongBox<NativeBufferStorePlan?>(
+                    value: NativeBufferStoreCompiler.Translate(container: shader.Bytes)));
 
-        return decoded.Value is { } plan && MatchesBufferStoreRoot(plan, RootSignatureBlob(pipeline.Root)) ? plan : null;
+        return decoded.Value is { } plan
+            && MatchesBufferStoreRoot(
+                plan: plan,
+                root: RootSignatureBlob(value: pipeline.Root))
+                ? plan
+                : null;
     }
 
-    private static bool MatchesBufferStoreRoot(NativeBufferStorePlan plan, ReadOnlySpan<byte> root)
+    private static bool MatchesBufferStoreRoot(
+        NativeBufferStorePlan plan,
+        ReadOnlySpan<byte> root)
     {
         // RTS0 validates the argument slots. The native binding supplies the console table byte offset.
-        return RootDescriptorResolver.HasSingleComputeUavTable(root, plan.Output.Slot,
-            plan.Indexed ? NativeBufferStorePlan.CountRootSlot : null);
+        return RootDescriptorResolver.HasSingleComputeUavTable(
+            blob: root,
+            tableSlot: plan.Output.Slot,
+            constantSlot: plan.Indexed
+                ? NativeBufferStorePlan.CountRootSlot
+                : null);
     }
 
-    private static bool TryRecordNativeBufferStore(nint list, RecordedCommandState state, ComputePipelineState pipeline,
-        uint groupsX, uint groupsY, uint groupsZ, uint flags, out bool recognized,
+    private static bool TryRecordNativeBufferStore(
+        nint list,
+        RecordedCommandState state,
+        ComputePipelineState pipeline,
+        uint groupsX,
+        uint groupsY,
+        uint groupsZ,
+        uint flags,
+        out bool recognized,
         IndirectDispatchSource? indirect = null)
     {
-        var preparation = BufferStorePlans.GetValue(pipeline,
-            static metadata => new StrongBox<NativeBufferStorePlan?>(PrepareNativeBufferStore(metadata)));
+        var preparation = BufferStorePlans.GetValue(
+            key: pipeline,
+            createValueCallback: static metadata =>
+                new StrongBox<NativeBufferStorePlan?>(value: PrepareNativeBufferStore(pipeline: metadata)));
 
         recognized = preparation.Value.HasValue;
 
@@ -77,35 +117,49 @@ public static unsafe partial class ConsoleGraphicsDevice
         // recorded in RecordedCommandState, not forwarded to the host command list.
         var listType = *(uint*)(list + 0x10);
 
-        if (_host == null || Host(list) == 0 || !IsBufferStoreCommandList(listType) || flags != 0)
+        if (_host == null || Host(value: list) == 0 || !IsBufferStoreCommandList(listType: listType) || flags != 0)
         {
             return RejectColorLutDispatch(
-                $"native buffer store command list or flags; type={listType}; flags=0x{flags:X}");
+                reason: $"native buffer store command list or flags; type={listType}; flags=0x{flags:X}");
         }
 
-        if (state.Compute.Signature != pipeline.Root || state.Compute.Views.Count != 0 ||
-            state.Compute.Tables.Count != 1 || state.MemoryBoundaries.Count >= MaximumMemoryOperations ||
-            !state.Compute.Tables.TryGetValue(plan.Output.Slot, out var table))
+        if (state.Compute.Signature != pipeline.Root
+            || state.Compute.Views.Count != 0
+            || state.Compute.Tables.Count != 1
+            || state.MemoryBoundaries.Count >= MaximumMemoryOperations
+            || !state.Compute.Tables.TryGetValue(
+                key: plan.Output.Slot,
+                value: out var table))
         {
-            return RejectColorLutDispatch("native buffer store root table or boundary budget");
+            return RejectColorLutDispatch(reason: "native buffer store root table or boundary budget");
         }
 
-        if (!TryReadBufferStoreCount(state.Compute, plan.Indexed, out var count))
+        if (!TryReadBufferStoreCount(
+                state: state.Compute,
+                indexed: plan.Indexed,
+                count: out var count))
         {
-            return RejectColorLutDispatch("native buffer store inline scalar missing or unwritten");
+            return RejectColorLutDispatch(reason: "native buffer store inline scalar missing or unwritten");
         }
 
-        if (!TryBufferInitializationHandle(table, plan.Output, out var handle))
+        if (!TryBufferInitializationHandle(
+                table: table,
+                binding: plan.Output,
+                handle: out var handle))
         {
-            return RejectColorLutDispatch("native buffer store descriptor table address");
+            return RejectColorLutDispatch(reason: "native buffer store descriptor table address");
         }
 
-        if (!TryResolveNativeBufferStoreTarget(handle, plan, out var view))
+        if (!TryResolveNativeBufferStoreTarget(
+                handle: handle,
+                plan: plan,
+                view: out var view))
         {
-            return RejectColorLutDispatch($"native buffer store UAV refused: shader={pipeline.Hash}; " +
-                                          $"typed={plan.Typed}; indexed={plan.Indexed}; strided={plan.Strided}; " +
-                                          $"nativeStride={plan.Output.ShapeOrStride}; offset={plan.ByteOffset}; " +
-                                          $"{DescribeBufferStoreUav(handle)}");
+            return RejectColorLutDispatch(
+                reason: $"native buffer store UAV refused: shader={pipeline.Hash}; "
+                + $"typed={plan.Typed}; indexed={plan.Indexed}; strided={plan.Strided}; "
+                + $"nativeStride={plan.Output.ShapeOrStride}; offset={plan.ByteOffset}; "
+                + $"{DescribeBufferStoreUav(handle: handle)}");
         }
 
         int words;
@@ -118,55 +172,91 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (words <= 0)
             {
-                return RejectColorLutDispatch("indirect buffer store empty view");
+                return RejectColorLutDispatch(reason: "indirect buffer store empty view");
             }
         }
-        else if (!plan.TryGetWriteWords(groupsX, groupsY, groupsZ, count, view.Bytes / sizeof(uint), out words))
+        else if (!plan.TryGetWriteWords(
+                     groupsX: groupsX,
+                     groupsY: groupsY,
+                     groupsZ: groupsZ,
+                     elementCount: count,
+                     viewWords: view.Bytes / sizeof(uint),
+                     writeWords: out words))
         {
             return RejectColorLutDispatch(
-                $"native buffer store geometry or extent; groups={groupsX}x{groupsY}x{groupsZ}; " +
-                $"scalar={count}; viewBytes={view.Bytes}; strided={plan.Strided}");
+                reason: $"native buffer store geometry or extent; groups={groupsX}x{groupsY}x{groupsZ}; "
+                + $"scalar={count}; viewBytes={view.Bytes}; strided={plan.Strided}");
         }
 
         if (words == 0)
         {
-            Interlocked.Increment(ref _dispatches);
+            Interlocked.Increment(location: ref _dispatches);
 
             return true;
         }
 
-        if (!TrySnapshotBufferStoreBacking(view, words, out var backingKind, out var backing))
+        if (!TrySnapshotBufferStoreBacking(
+                view: view,
+                words: words,
+                kind: out var backingKind,
+                backing: out var backing))
         {
-            return RejectColorLutDispatch("native buffer store requires writable CPU backing");
+            return RejectColorLutDispatch(reason: "native buffer store requires writable CPU backing");
         }
 
         if (view.Resource != 0)
         {
-            state.RetainObject(view.Resource);
+            state.RetainObject(value: view.Resource);
         }
 
         if (indirect is { } source)
         {
-            state.RetainObject(source.Resource);
+            state.RetainObject(value: source.Resource);
 
             if (source.CountSource is { } countSource)
             {
-                state.RetainObject(countSource.Resource);
+                state.RetainObject(value: countSource.Resource);
             }
         }
 
-        var operation = new NativeBufferStoreBoundary(view, plan, words, backingKind, backing,
-            plan.Strided ? groupsX * NativeBufferStorePlan.IndexedGroupWidth : 0,
-            plan.Strided ? count / sizeof(uint) : 0, indirect, count);
-        SealMemoryBoundary(list, state, null, null, new DeferredCopy(0, 0, 0, BufferStore: operation));
-        TraceGraphicsSuccess($"[graphics] IRX-BUFFER-STORE RECORDED: shader={pipeline.Hash}; typed={plan.Typed}; " +
-                             $"indexed={plan.Indexed}; strided={plan.Strided}; scalar={count}; words={words}; " +
-                             $"placed={view.Resource == 0}; backing={backingKind}.");
+        var operation = new NativeBufferStoreBoundary(
+            Target: view,
+            Plan: plan,
+            WordCount: words,
+            BackingKind: backingKind,
+            Backing: backing,
+            StoreCount: plan.Strided
+                ? groupsX * NativeBufferStorePlan.IndexedGroupWidth
+                : 0,
+            StrideWords: plan.Strided
+                ? count / sizeof(uint)
+                : 0,
+            Indirect: indirect,
+            InlineScalar: count);
+
+        SealMemoryBoundary(
+            self: list,
+            state: state,
+            write: null,
+            wait: null,
+            copy: new DeferredCopy(
+                Destination: 0,
+                Source: 0,
+                Size: 0,
+                BufferStore: operation));
+
+        TraceGraphicsSuccess(
+            message: $"[graphics] IRX-BUFFER-STORE RECORDED: shader={pipeline.Hash}; typed={plan.Typed}; "
+            + $"indexed={plan.Indexed}; strided={plan.Strided}; scalar={count}; words={words}; "
+            + $"placed={view.Resource == 0}; backing={backingKind}.");
 
         return true;
     }
 
-    private static bool TryReadBufferStoreCount(RecordedRootState state, bool indexed, out uint count)
+    private static bool TryReadBufferStoreCount(
+        RecordedRootState state,
+        bool indexed,
+        out uint count)
     {
         count = 0;
 
@@ -175,27 +265,55 @@ public static unsafe partial class ConsoleGraphicsDevice
             return state.Constants.Count == 0;
         }
 
-        return state.Constants.Count == 1 && state.TryGetFirstConstant(NativeBufferStorePlan.CountRootSlot, out count);
+        return state.Constants.Count == 1
+            && state.TryGetFirstConstant(
+                slot: NativeBufferStorePlan.CountRootSlot,
+                value: out count);
     }
 
-    private static bool TryResolveNativeBufferStoreTarget(ulong handle, NativeBufferStorePlan plan,
+    private static bool TryResolveNativeBufferStoreTarget(
+        ulong handle,
+        NativeBufferStorePlan plan,
         out CpuBufferView view)
     {
-        var typedFormat = plan.Typed ? DXGI_FORMAT.DXGI_FORMAT_R32_UINT : (DXGI_FORMAT?)null;
-        var scalarRaw = !plan.Typed && !plan.Indexed && !plan.Strided;
-        var structureStride = scalarRaw && plan.Output.ShapeOrStride != 1 ? plan.Output.ShapeOrStride : 0U;
-        var firstRecordBytes = scalarRaw ? plan.ByteOffset + (uint)plan.WordsPerStore * sizeof(uint) : 0U;
+        var typedFormat = plan.Typed
+            ? DXGI_FORMAT.DXGI_FORMAT_R32_UINT
+            : (DXGI_FORMAT?)null;
 
-        return TryResolveCpuBufferView(handle, structureStride, ObservedCpuUavAdditionalFlag, out view,
-                   typedFormat, firstRecordBytes) ||
-               TryResolvePlacedBufferStoreTarget(handle, plan.Typed, out view, structureStride, firstRecordBytes);
+        var scalarRaw = !plan.Typed && !plan.Indexed && !plan.Strided;
+
+        var structureStride = scalarRaw && plan.Output.ShapeOrStride != 1
+            ? plan.Output.ShapeOrStride
+            : 0U;
+
+        var firstRecordBytes = scalarRaw
+            ? plan.ByteOffset + (uint)plan.WordsPerStore * sizeof(uint)
+            : 0U;
+
+        return TryResolveCpuBufferView(
+                handle: handle,
+                structureStride: structureStride,
+                allowedAdditionalFlags: ObservedCpuUavAdditionalFlag,
+                view: out view,
+                typedFormat: typedFormat,
+                firstRecordBytes: firstRecordBytes)
+            || TryResolvePlacedBufferStoreTarget(
+                handle: handle,
+                typed: plan.Typed,
+                view: out view,
+                structureStride: structureStride,
+                firstRecordBytes: firstRecordBytes);
     }
 
     // Refusal-only diagnostics: preserve the live token and view shape for every failed dispatch,
     // including concurrent failures after the first full capture has already been taken.
-    private static string DescribeBufferStoreUav(ulong handle)
+    private static string DescribeBufferStoreUav(
+        ulong handle)
     {
-        if (!TryReadMappingRecord(handle, out DescriptorToken token) || token.Tag != DescriptorTag)
+        if (!TryReadMappingRecord(
+                address: handle,
+                result: out DescriptorToken token)
+            || token.Tag != DescriptorTag)
         {
             return $"handle=0x{handle:X}; invalid token";
         }
@@ -204,7 +322,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (DescriptorGate)
         {
-            _ = DescriptorRecords.TryGetValue(token.Id, out metadata);
+            _ = DescriptorRecords.TryGetValue(
+                key: token.Id,
+                value: out metadata);
         }
 
         if (metadata is not { Description: { Length: >= RawCoalescingViewBytes } bytes })
@@ -212,28 +332,36 @@ public static unsafe partial class ConsoleGraphicsDevice
             return $"handle=0x{handle:X}; token={token.Id}; kind={token.Kind}; metadata unavailable";
         }
 
-        var descriptor = MemoryMarshal.Read<D3D12_UNORDERED_ACCESS_VIEW_DESC>(bytes);
+        var descriptor = MemoryMarshal.Read<D3D12_UNORDERED_ACCESS_VIEW_DESC>(source: bytes);
         var buffer = descriptor.Anonymous.Buffer;
 
-        return $"handle=0x{handle:X}; token={token.Id}; kind={token.Kind}; resource=0x{metadata.Resource:X}; " +
-               $"generation={metadata.ResourceGeneration}; format={descriptor.Format}; dimension={descriptor.ViewDimension}; " +
-               $"first={buffer.FirstElement}; elements={buffer.NumElements}; stride={buffer.StructureByteStride}; " +
-               $"flags={buffer.Flags}; counterOffset={buffer.CounterOffsetInBytes}; counter=0x{metadata.Counter:X}";
+        return $"handle=0x{handle:X}; token={token.Id}; kind={token.Kind}; resource=0x{metadata.Resource:X}; "
+            + $"generation={metadata.ResourceGeneration}; format={descriptor.Format}; dimension={descriptor.ViewDimension}; "
+            + $"first={buffer.FirstElement}; elements={buffer.NumElements}; stride={buffer.StructureByteStride}; "
+            + $"flags={buffer.Flags}; counterOffset={buffer.CounterOffsetInBytes}; counter=0x{metadata.Counter:X}";
     }
 
-    private static bool IsBufferStoreCommandList(uint listType)
+    private static bool IsBufferStoreCommandList(
+        uint listType)
     {
-        return listType == (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT ||
-               listType == (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_COMPUTE;
+        return listType == (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT
+            || listType == (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_COMPUTE;
     }
 
-    private static bool TryResolvePlacedBufferStoreTarget(ulong handle, bool typed, out CpuBufferView view,
-        uint structureStride = 0, uint firstRecordBytes = 0)
+    private static bool TryResolvePlacedBufferStoreTarget(
+        ulong handle,
+        bool typed,
+        out CpuBufferView view,
+        uint structureStride = 0,
+        uint firstRecordBytes = 0)
     {
-        view = default;
+        view = default(CpuBufferView);
 
-        if (!TryReadMappingRecord(handle, out DescriptorToken token) || token.Tag != DescriptorTag ||
-            token.Kind != PlacedBufferStoreUavKind)
+        if (!TryReadMappingRecord(
+                address: handle,
+                result: out DescriptorToken token)
+            || token.Tag != DescriptorTag
+            || token.Kind != PlacedBufferStoreUavKind)
         {
             return false;
         }
@@ -242,7 +370,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (DescriptorGate)
         {
-            _ = DescriptorRecords.TryGetValue(token.Id, out metadata);
+            _ = DescriptorRecords.TryGetValue(
+                key: token.Id,
+                value: out metadata);
         }
 
         if (metadata is not
@@ -255,35 +385,60 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        var uav = MemoryMarshal.Read<D3D12_UNORDERED_ACCESS_VIEW_DESC>(description);
-        var resource = MemoryMarshal.Read<ResourceDescription>(backing);
-        var address = BinaryPrimitives.ReadUInt64LittleEndian(description.AsSpan(PlacedBufferStoreAddressOffset));
-        var format = typed ? DXGI_FORMAT.DXGI_FORMAT_R32_UINT : (DXGI_FORMAT?)null;
+        var uav = MemoryMarshal.Read<D3D12_UNORDERED_ACCESS_VIEW_DESC>(source: description);
+        var resource = MemoryMarshal.Read<ResourceDescription>(source: backing);
 
-        if (!CpuBufferUavLayout.TryNormalize(uav, resource, address, structureStride, format,
-                ObservedCpuUavAdditionalFlag, firstRecordBytes, out var start, out var length))
+        var address = BinaryPrimitives.ReadUInt64LittleEndian(
+            source: description.AsSpan(start: PlacedBufferStoreAddressOffset));
+
+        var format = typed
+            ? DXGI_FORMAT.DXGI_FORMAT_R32_UINT
+            : (DXGI_FORMAT?)null;
+
+        if (!CpuBufferUavLayout.TryNormalize(
+                view: uav,
+                resource: resource,
+                address: address,
+                structureStride: structureStride,
+                typedFormat: format,
+                allowedAdditionalFlags: ObservedCpuUavAdditionalFlag,
+                firstRecordBytes: firstRecordBytes,
+                start: out var start,
+                bytes: out var length))
         {
             return false;
         }
 
-        view = new CpuBufferView(handle, token.Id, 0, 0, start, length);
+        view = new CpuBufferView(
+            Handle: handle,
+            Token: token.Id,
+            Resource: 0,
+            Generation: 0,
+            Address: start,
+            Bytes: length);
 
         return true;
     }
 
-    private static bool TrySnapshotBufferStoreBacking(in CpuBufferView view, int words, out string kind,
+    private static bool TrySnapshotBufferStoreBacking(
+        in CpuBufferView view,
+        int words,
+        out string kind,
         out ImmutableArray<MappedBackingRun> backing)
     {
         kind = string.Empty;
-        backing = default;
+        backing = default(ImmutableArray<MappedBackingRun>);
         var size = (ulong)words * sizeof(uint);
 
-        if (!DescriptorRange(view.Address, size, true))
+        if (!DescriptorRange(
+                address: view.Address,
+                size: size,
+                writable: true))
         {
             return false;
         }
 
-        if (view.Resource != 0 && HasOwnedTextureBacking((ResourceObject*)view.Resource))
+        if (view.Resource != 0 && HasOwnedTextureBacking(resource: (ResourceObject*)view.Resource))
         {
             kind = OwnedBufferStoreBacking;
 
@@ -295,10 +450,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        var (source, _) = describe(view.Address, size, view.Address, size);
+        (var source, var _) = describe(
+            arg1: view.Address,
+            arg2: size,
+            arg3: view.Address,
+            arg4: size);
 
-        if (source.Status != PrivateTransferBacking &&
-            (source.Status != MappedTransferBacking || !CoversBacking(source.Runs, size)))
+        if (source.Status != PrivateTransferBacking
+            && (source.Status != MappedTransferBacking
+                || !CoversBacking(
+                    runs: source.Runs,
+                    bytes: size)))
         {
             return false;
         }
@@ -309,17 +471,25 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             lock (GpuWritableBackingGate)
             {
-                var overlapsGpuHistory = HasGpuWritableBackingOverlap(view.Address, size);
-                var physicalAllowed = source.Status == PrivateTransferBacking ||
-                                      (!_gpuWritableBackingHistoryIncomplete && !overlapsGpuHistory &&
-                                       TryUseMappedBufferAuthority(view.Address, size, source.Runs));
+                var overlapsGpuHistory = HasGpuWritableBackingOverlap(
+                    address: view.Address,
+                    bytes: size);
+
+                var physicalAllowed = source.Status == PrivateTransferBacking
+                    || (!_gpuWritableBackingHistoryIncomplete
+                        && !overlapsGpuHistory
+                        && TryUseMappedBufferAuthority(
+                            address: view.Address,
+                            bytes: size,
+                            runs: source.Runs));
 
                 if (_gpuWritableBackingHistoryIncomplete || overlapsGpuHistory || !physicalAllowed)
                 {
-                    Console.Error.WriteLine($"[graphics] Placed buffer store backing refused: status={source.Status}; " +
-                                            $"address=0x{view.Address:X}; bytes={size}; " +
-                                            $"historyIncomplete={_gpuWritableBackingHistoryIncomplete}; overlap={overlapsGpuHistory}; " +
-                                            $"physicalAllowed={physicalAllowed}; physicalHistoryIncomplete={_mappedGpuReservationHistoryIncomplete}.");
+                    Console.Error.WriteLine(
+                        value: $"[graphics] Placed buffer store backing refused: status={source.Status}; "
+                        + $"address=0x{view.Address:X}; bytes={size}; "
+                        + $"historyIncomplete={_gpuWritableBackingHistoryIncomplete}; overlap={overlapsGpuHistory}; "
+                        + $"physicalAllowed={physicalAllowed}; physicalHistoryIncomplete={_mappedGpuReservationHistoryIncomplete}.");
 
                     return false;
                 }
@@ -332,13 +502,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         return true;
     }
 
-    private static void ExecuteNativeBufferStore(nint queue, NativeBufferStoreBoundary operation)
+    private static void ExecuteNativeBufferStore(
+        nint queue,
+        NativeBufferStoreBoundary operation)
     {
         lock (HostResourceGate)
         {
             if (queue == 0)
             {
-                throw new InvalidOperationException("Native buffer store requires a live queue.");
+                throw new InvalidOperationException(message: "Native buffer store requires a live queue.");
             }
 
             // Preserve the exact original authority extent separately from the
@@ -349,29 +521,38 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 Span<uint> dimensions = stackalloc uint[IndirectDispatchSource.Bytes / sizeof(uint)];
 
-                if (!TryReadIndirectDispatchPacket(source, dimensions, out var reason))
+                if (!TryReadIndirectDispatchPacket(
+                        source: source,
+                        dimensions: dimensions,
+                        reason: out var reason))
                 {
-                    throw new InvalidOperationException($"Indirect buffer store packet refused: {reason}.");
+                    throw new InvalidOperationException(message: $"Indirect buffer store packet refused: {reason}.");
                 }
 
-                if (dimensions.Contains(0U))
+                if (dimensions.Contains(value: 0U))
                 {
-                    Interlocked.Increment(ref _dispatches);
+                    Interlocked.Increment(location: ref _dispatches);
 
                     return;
                 }
 
                 var plan = operation.Plan;
 
-                if (!plan.TryGetWriteWords(dimensions[0], dimensions[1], dimensions[2], operation.InlineScalar,
-                        proofWords, out var words))
+                if (!plan.TryGetWriteWords(
+                        groupsX: dimensions[index: 0],
+                        groupsY: dimensions[index: 1],
+                        groupsZ: dimensions[index: 2],
+                        elementCount: operation.InlineScalar,
+                        viewWords: proofWords,
+                        writeWords: out var words))
                 {
-                    throw new InvalidOperationException("Indirect buffer store geometry exceeds its proved view.");
+                    throw new InvalidOperationException(
+                        message: "Indirect buffer store geometry exceeds its proved view.");
                 }
 
                 if (words == 0)
                 {
-                    Interlocked.Increment(ref _dispatches);
+                    Interlocked.Increment(location: ref _dispatches);
 
                     return;
                 }
@@ -379,16 +560,29 @@ public static unsafe partial class ConsoleGraphicsDevice
                 operation = operation with
                 {
                     WordCount = words,
-                    StoreCount = plan.Strided ? dimensions[0] * NativeBufferStorePlan.IndexedGroupWidth : 0
+                    StoreCount = plan.Strided
+                        ? dimensions[index: 0] * NativeBufferStorePlan.IndexedGroupWidth
+                        : 0
                 };
             }
 
-            if (!TryResolveNativeBufferStoreTarget(operation.Target.Handle, operation.Plan, out var view) ||
-                view != operation.Target ||
-                !TrySnapshotBufferStoreBacking(view, proofWords, out var backingKind, out var backing) ||
-                backingKind != operation.BackingKind || !backing.AsSpan().SequenceEqual(operation.Backing.AsSpan()))
+            if (!TryResolveNativeBufferStoreTarget(
+                    handle: operation.Target.Handle,
+                    plan: operation.Plan,
+                    view: out var view)
+                || view != operation.Target
+                || !TrySnapshotBufferStoreBacking(
+                    view: view,
+                    words: proofWords,
+                    kind: out var backingKind,
+                    backing: out var backing)
+                || backingKind != operation.BackingKind
+                || !backing
+                    .AsSpan()
+                    .SequenceEqual(other: operation.Backing.AsSpan()))
             {
-                throw new InvalidOperationException("Native buffer store backing or view changed before publication.");
+                throw new InvalidOperationException(
+                    message: "Native buffer store backing or view changed before publication.");
             }
 
             if (view.Resource == 0)
@@ -399,39 +593,56 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     var size = (ulong)proofWords * sizeof(uint);
 
-                    if (_gpuWritableBackingHistoryIncomplete || HasGpuWritableBackingOverlap(view.Address, size))
+                    if (_gpuWritableBackingHistoryIncomplete
+                        || HasGpuWritableBackingOverlap(
+                            address: view.Address,
+                            bytes: size))
                     {
                         throw new InvalidOperationException(
-                            "Placed buffer store overlaps GPU-writable backing history.");
+                            message: "Placed buffer store overlaps GPU-writable backing history.");
                     }
 
                     if (backingKind == MappedTransferBacking)
                     {
                         // Recheck physical identity and hold the mapping lease through all writes.
-                        if (!TryUseMappedBufferAuthority(view.Address, size, backing,
-                                () => PublishNativeBufferStore(view, operation)))
+                        if (!TryUseMappedBufferAuthority(
+                                address: view.Address,
+                                bytes: size,
+                                runs: backing,
+                                publish: () => PublishNativeBufferStore(
+                                    view: view,
+                                    operation: operation)))
                         {
-                            throw new InvalidOperationException("Placed buffer store physical authority changed.");
+                            throw new InvalidOperationException(
+                                message: "Placed buffer store physical authority changed.");
                         }
                     }
                     else
                     {
-                        PublishNativeBufferStore(view, operation);
+                        PublishNativeBufferStore(
+                            view: view,
+                            operation: operation);
                     }
                 }
             }
             else
             {
-                PublishNativeBufferStore(view, operation);
+                PublishNativeBufferStore(
+                    view: view,
+                    operation: operation);
             }
         }
 
-        Interlocked.Increment(ref _dispatches);
-        TraceGraphicsSuccess($"[graphics] IRX-BUFFER-STORE COMPLETED: typed={operation.Plan.Typed}; " +
-                             $"indexed={operation.Plan.Indexed}; words={operation.WordCount}.");
+        Interlocked.Increment(location: ref _dispatches);
+
+        TraceGraphicsSuccess(
+            message: $"[graphics] IRX-BUFFER-STORE COMPLETED: typed={operation.Plan.Typed}; "
+            + $"indexed={operation.Plan.Indexed}; words={operation.WordCount}.");
     }
 
-    private static void PublishNativeBufferStore(in CpuBufferView view, NativeBufferStoreBoundary operation)
+    private static void PublishNativeBufferStore(
+        in CpuBufferView view,
+        NativeBufferStoreBoundary operation)
     {
         var plan = operation.Plan;
         ReadOnlySpan<uint> words = [plan.First, plan.Second, plan.Third, plan.Fourth];
@@ -440,13 +651,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (plan.Indexed)
             {
-                PublishNativeBufferZeroes(view.Address, operation.WordCount);
+                PublishNativeBufferZeroes(
+                    address: view.Address,
+                    wordCount: operation.WordCount);
             }
             else
             {
                 // WordCount covers the proved prefix extent, including an untouched offset.
                 // Only the actual store words are published; no padding or intervening bytes change.
-                WriteGuestBufferWords(view.Address + plan.ByteOffset, words[..plan.WordsPerStore]);
+                WriteGuestBufferWords(
+                    address: view.Address + plan.ByteOffset,
+                    words: words[..plan.WordsPerStore]);
             }
 
             return;
@@ -465,7 +680,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             for (var index = 0; index < chunkWords; index += pattern.Length)
             {
-                pattern.CopyTo(block[index..]);
+                pattern.CopyTo(destination: block[index..]);
             }
 
             var remaining = operation.WordCount;
@@ -473,8 +688,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             while (remaining != 0)
             {
-                var count = Math.Min(remaining, chunkWords);
-                WriteGuestBufferWords(address, block[..count]);
+                var count = Math.Min(
+                    val1: remaining,
+                    val2: chunkWords);
+
+                WriteGuestBufferWords(
+                    address: address,
+                    words: block[..count]);
+
                 address += (ulong)count * sizeof(uint);
                 remaining -= count;
             }
@@ -485,18 +706,28 @@ public static unsafe partial class ConsoleGraphicsDevice
         // The validated dispatch extent proves non-overlap and prevents 32-bit guest offset wrap.
         for (var record = 0U; record < operation.StoreCount; record++)
         {
-            WriteGuestBufferWords(view.Address + (ulong)record * stride * sizeof(uint), pattern);
+            WriteGuestBufferWords(
+                address: view.Address + (ulong)record * stride * sizeof(uint),
+                words: pattern);
         }
     }
 
-    private static void PublishNativeBufferZeroes(ulong address, int wordCount)
+    private static void PublishNativeBufferZeroes(
+        ulong address,
+        int wordCount)
     {
         // Each output byte is written once. The shared zero block bounds scratch and avoids an allocation per dispatch.
         while (wordCount != 0)
         {
-            var count = Math.Min(wordCount, BufferStoreZeroes.Length);
+            var count = Math.Min(
+                val1: wordCount,
+                val2: BufferStoreZeroes.Length);
 
-            WriteGuestBufferWords(address, BufferStoreZeroes.AsSpan(0, count));
+            WriteGuestBufferWords(
+                address: address,
+                words: BufferStoreZeroes.AsSpan(
+                    start: 0,
+                    length: count));
 
             address += (ulong)count * sizeof(uint);
             wordCount -= count;

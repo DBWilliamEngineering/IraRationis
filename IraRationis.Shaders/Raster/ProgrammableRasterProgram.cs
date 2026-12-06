@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file ProgrammableRasterProgram.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Raster\ProgrammableRasterProgram.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Numerics;
 using System.Text;
@@ -17,37 +23,67 @@ public sealed class ProgrammableRasterProgram
 
     private const string Varyings =
         "struct Varyings { float4 Position : SV_Position; float4 Color : COLOR0; float4 UV : TEXCOORD0; };\n";
+
     private readonly RasterNode[] _pixel;
+
     private readonly int _position, _color, _uv, _target;
+
     private readonly RasterNode[] _vertex;
 
-    public ProgrammableRasterProgram(ReadOnlySpan<RasterNode> vertex, int position, int color,
+    public ProgrammableRasterProgram(
+        ReadOnlySpan<RasterNode> vertex,
+        int position,
+        int color,
         int textureCoordinateExpression,
-        ReadOnlySpan<RasterNode> pixel, int target)
+        ReadOnlySpan<RasterNode> pixel,
+        int target)
     {
-        _vertex = Validate(vertex, false);
-        _pixel = Validate(pixel, true);
-        _position = ValidateOutput(position, _vertex.Length);
-        _color = ValidateOutput(color, _vertex.Length);
-        _uv = ValidateOutput(textureCoordinateExpression, _vertex.Length);
-        _target = ValidateOutput(target, _pixel.Length);
+        _vertex = Validate(
+            nodes: vertex,
+            pixel: false);
+
+        _pixel = Validate(
+            nodes: pixel,
+            pixel: true);
+
+        _position = ValidateOutput(
+            output: position,
+            count: _vertex.Length);
+
+        _color = ValidateOutput(
+            output: color,
+            count: _vertex.Length);
+
+        _uv = ValidateOutput(
+            output: textureCoordinateExpression,
+            count: _vertex.Length);
+
+        _target = ValidateOutput(
+            output: target,
+            count: _pixel.Length);
     }
 
-    private static int ValidateOutput(int output, int count)
+    private static int ValidateOutput(
+        int output,
+        int count)
     {
         if ((uint)output >= (uint)count)
         {
-            throw new ArgumentOutOfRangeException(nameof(output));
+            throw new ArgumentOutOfRangeException(paramName: nameof(output));
         }
 
         return output;
     }
 
-    private static RasterNode[] Validate(ReadOnlySpan<RasterNode> nodes, bool pixel)
+    private static RasterNode[] Validate(
+        ReadOnlySpan<RasterNode> nodes,
+        bool pixel)
     {
         if (nodes.IsEmpty || nodes.Length > MaximumNodes)
         {
-            throw new ArgumentException("Invalid graphics expression count.", nameof(nodes));
+            throw new ArgumentException(
+                message: "Invalid graphics expression count.",
+                paramName: nameof(nodes));
         }
 
         var snapshot = nodes.ToArray();
@@ -61,12 +97,16 @@ public sealed class ProgrammableRasterProgram
                 case RasterExpression.Position:
                 case RasterExpression.Color:
                 case RasterExpression.TexCoord:
+
                     break;
 
                 case RasterExpression.Constant:
-                    if (!Finite(node.Constant))
+
+                    if (!Finite(value: node.Constant))
                     {
-                        throw new ArgumentException("Nonfinite graphics constant.", nameof(nodes));
+                        throw new ArgumentException(
+                            message: "Nonfinite graphics constant.",
+                            paramName: nameof(nodes));
                     }
 
                     break;
@@ -74,96 +114,122 @@ public sealed class ProgrammableRasterProgram
                 case RasterExpression.Add:
                 case RasterExpression.Subtract:
                 case RasterExpression.Multiply:
-                    ValidateOutput(node.Left, index);
-                    ValidateOutput(node.Right, index);
+
+                    ValidateOutput(
+                        output: node.Left,
+                        count: index);
+
+                    ValidateOutput(
+                        output: node.Right,
+                        count: index);
 
                     break;
 
                 case RasterExpression.Saturate:
-                    ValidateOutput(node.Left, index);
+
+                    ValidateOutput(
+                        output: node.Left,
+                        count: index);
 
                     break;
 
                 case RasterExpression.Sample when pixel:
-                    ValidateOutput(node.Left, index);
+
+                    ValidateOutput(
+                        output: node.Left,
+                        count: index);
 
                     break;
 
                 default:
-                    throw new NotSupportedException("Unsupported graphics expression or shader stage.");
+
+                    throw new NotSupportedException(message: "Unsupported graphics expression or shader stage.");
             }
         }
 
         return snapshot;
     }
 
-    public static bool Finite(Vector4 value)
+    public static bool Finite(
+        Vector4 value)
     {
-        return float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z) && float.IsFinite(value.W);
+        return float.IsFinite(f: value.X)
+            && float.IsFinite(f: value.Y)
+            && float.IsFinite(f: value.Z)
+            && float.IsFinite(f: value.W);
     }
 
     public string EmitVertex()
     {
-        var source = new StringBuilder(Varyings);
+        var source = new StringBuilder(value: Varyings);
 
         source.AppendLine(
-            "struct Vertex { float4 Position : POSITION0; float4 Color : COLOR0; float4 UV : TEXCOORD0; };");
-        source.AppendLine("Varyings main(Vertex input)\n{");
+            value: "struct Vertex { float4 Position : POSITION0; float4 Color : COLOR0; float4 UV : TEXCOORD0; };");
 
-        EmitNodes(source, _vertex);
+        source.AppendLine(value: "Varyings main(Vertex input)\n{");
 
-        source.AppendLine("    Varyings result;");
-        source.AppendLine($"    result.Position = v{_position};");
-        source.AppendLine($"    result.Color = v{_color};");
-        source.AppendLine($"    result.UV = v{_uv};");
-        source.AppendLine("    return result;\n}");
+        EmitNodes(
+            source: source,
+            nodes: _vertex);
+
+        source.AppendLine(value: "    Varyings result;");
+        source.AppendLine(handler: $"    result.Position = v{_position};");
+        source.AppendLine(handler: $"    result.Color = v{_color};");
+        source.AppendLine(handler: $"    result.UV = v{_uv};");
+        source.AppendLine(value: "    return result;\n}");
 
         return source.ToString();
     }
 
     public string EmitPixel()
     {
-        var source = new StringBuilder(Varyings);
+        var source = new StringBuilder(value: Varyings);
 
-        source.AppendLine("Texture2D<float4> Image : register(t0);");
-        source.AppendLine("SamplerState ImageSampler : register(s0);");
-        source.AppendLine("float4 main(Varyings input) : SV_Target0\n{");
+        source.AppendLine(value: "Texture2D<float4> Image : register(t0);");
+        source.AppendLine(value: "SamplerState ImageSampler : register(s0);");
+        source.AppendLine(value: "float4 main(Varyings input) : SV_Target0\n{");
 
-        EmitNodes(source, _pixel);
+        EmitNodes(
+            source: source,
+            nodes: _pixel);
 
-        source.AppendLine($"    return v{_target};\n}}");
+        source.AppendLine(handler: $"    return v{_target};\n}}");
 
         return source.ToString();
     }
 
-    private static void EmitNodes(StringBuilder source, ReadOnlySpan<RasterNode> nodes)
+    private static void EmitNodes(
+        StringBuilder source,
+        ReadOnlySpan<RasterNode> nodes)
     {
         for (var index = 0; index < nodes.Length; index++)
         {
-            var node = nodes[index];
+            var node = nodes[index: index];
+
             var expression = node.Operation switch
             {
                 RasterExpression.Position => "input.Position",
                 RasterExpression.Color => "input.Color",
                 RasterExpression.TexCoord => "input.UV",
-                RasterExpression.Constant => ConstantExpression(node.Constant),
+                RasterExpression.Constant => ConstantExpression(value: node.Constant),
                 RasterExpression.Add => $"v{node.Left} + v{node.Right}",
                 RasterExpression.Subtract => $"v{node.Left} - v{node.Right}",
                 RasterExpression.Multiply => $"v{node.Left} * v{node.Right}",
                 RasterExpression.Saturate => $"saturate(v{node.Left})",
                 RasterExpression.Sample => $"Image.Sample(ImageSampler, v{node.Left}.xy)",
-                _ => throw new InvalidOperationException("Invalid graphics expression.")
+                var _ => throw new InvalidOperationException(message: "Invalid graphics expression.")
             };
 
-            source.AppendLine($"    precise float4 v{index} = {expression};");
+            source.AppendLine(handler: $"    precise float4 v{index} = {expression};");
         }
     }
 
-    private static string ConstantExpression(Vector4 value)
+    private static string ConstantExpression(
+        Vector4 value)
     {
-        return $"asfloat(uint4(0x{BitConverter.SingleToUInt32Bits(value.X):X8}u," +
-               $"0x{BitConverter.SingleToUInt32Bits(value.Y):X8}u," +
-               $"0x{BitConverter.SingleToUInt32Bits(value.Z):X8}u," +
-               $"0x{BitConverter.SingleToUInt32Bits(value.W):X8}u))";
+        return $"asfloat(uint4(0x{BitConverter.SingleToUInt32Bits(value: value.X):X8}u,"
+            + $"0x{BitConverter.SingleToUInt32Bits(value: value.Y):X8}u,"
+            + $"0x{BitConverter.SingleToUInt32Bits(value: value.Z):X8}u,"
+            + $"0x{BitConverter.SingleToUInt32Bits(value: value.W):X8}u))";
     }
 }

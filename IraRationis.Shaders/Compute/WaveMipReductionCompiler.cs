@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file WaveMipReductionCompiler.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Compute\WaveMipReductionCompiler.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 using System.Numerics;
@@ -9,12 +15,17 @@ namespace IraRationis.Shaders.Compute;
 public static class WaveMipReductionCompiler
 {
     public const string ContainerHash = "D33DA892D1839F5B417206CAA5EFC0C17DC5CBB7D5AC432BB83B02DCAC326AF2";
+
     public const string ThreeLevelContainerHash = "EB16D6C4C6CFA365CFD9DD1E95B5ADD0980AB0C56766DB567D1BA4221E1D5B8A";
+
     public const int GuestConstantBytes = 96;
+
     public const int Levels = 4;
+
     public const uint Threads = 8;
 
     private const int VerticalStepOffset = sizeof(float);
+
     private const int SampleLodOffset = 2 * sizeof(float);
 
     // The native program samples once per lane, then uses DS swizzles (xor 1/8,
@@ -81,65 +92,90 @@ public static class WaveMipReductionCompiler
                                      }
                                      """;
 
-    public static int GetLevelCount(string hash)
+    public static int GetLevelCount(
+        string hash)
     {
         return hash switch
         {
             ContainerHash => 4,
             ThreeLevelContainerHash => 3,
-            _ => 0
+            var _ => 0
         };
     }
 
-    public static ulong ConstantOffset(int levels)
+    public static ulong ConstantOffset(
+        int levels)
     {
         if (levels is not (3 or 4))
         {
-            throw new ArgumentOutOfRangeException(nameof(levels));
+            throw new ArgumentOutOfRangeException(paramName: nameof(levels));
         }
 
         return (ulong)(levels + 1) * 32;
     }
 
-    public static string GetHostSource(int levels)
+    public static string GetHostSource(
+        int levels)
     {
-        _ = ConstantOffset(levels);
+        _ = ConstantOffset(levels: levels);
 
-        return levels == 4 ? HostSource : "#define IRX_THREE_LEVELS 1\n" + HostSource;
+        return levels == 4
+            ? HostSource
+            : "#define IRX_THREE_LEVELS 1\n" + HostSource;
     }
 
-    public static bool TryValidateExtent(uint width, uint height, uint x, uint y, uint z)
+    public static bool TryValidateExtent(
+        uint width,
+        uint height,
+        uint x,
+        uint y,
+        uint z)
     {
-        return width is >= 16 and <= 16384 && height is >= 16 and <= 16384 &&
-               BitOperations.IsPow2(width) && BitOperations.IsPow2(height) &&
-               x == width / 16 && y == height / 16 && z == 1;
+        return width is >= 16 and <= 16384
+            && height is >= 16 and <= 16384
+            && BitOperations.IsPow2(value: width)
+            && BitOperations.IsPow2(value: height)
+            && x == width / 16
+            && y == height / 16
+            && z == 1;
     }
 
-    public static bool TryReadParameters(ReadOnlySpan<byte> bytes, uint width, uint height,
+    public static bool TryReadParameters(
+        ReadOnlySpan<byte> bytes,
+        uint width,
+        uint height,
         uint singleViewSourceMip = 0)
     {
-        if (bytes.Length != GuestConstantBytes || width == 0 || height == 0 ||
-            BinaryPrimitives.ReadSingleLittleEndian(bytes) != 2.0f / width ||
-            BinaryPrimitives.ReadSingleLittleEndian(bytes[VerticalStepOffset..]) != 2.0f / height)
+        if (bytes.Length != GuestConstantBytes
+            || width == 0
+            || height == 0
+            || BinaryPrimitives.ReadSingleLittleEndian(source: bytes) != 2.0f / width
+            || BinaryPrimitives.ReadSingleLittleEndian(source: bytes[VerticalStepOffset..]) != 2.0f / height)
         {
             return false;
         }
 
         // The host SRV exposes a single subresource. Both observed LOD encodings select it.
-        var sampleLod = BinaryPrimitives.ReadSingleLittleEndian(bytes[SampleLodOffset..]);
+        var sampleLod = BinaryPrimitives.ReadSingleLittleEndian(source: bytes[SampleLodOffset..]);
 
         return sampleLod == 0.0f || sampleLod == singleViewSourceMip;
     }
 
-    public static Vector4[][] Evaluate(ReadOnlySpan<Vector4> source, int width, int height, int levels = Levels)
+    public static Vector4[][] Evaluate(
+        ReadOnlySpan<Vector4> source,
+        int width,
+        int height,
+        int levels = Levels)
     {
-        _ = ConstantOffset(levels);
+        _ = ConstantOffset(levels: levels);
 
-        if (width is < 16 or > 16384 || height is < 16 or > 16384 ||
-            !BitOperations.IsPow2((uint)width) || !BitOperations.IsPow2((uint)height) ||
-            source.Length != checked(width * height))
+        if (width is < 16 or > 16384
+            || height is < 16 or > 16384
+            || !BitOperations.IsPow2(value: (uint)width)
+            || !BitOperations.IsPow2(value: (uint)height)
+            || source.Length != checked(width * height))
         {
-            throw new ArgumentException("Four-level reduction requires a complete power-of-two input.");
+            throw new ArgumentException(message: "Four-level reduction requires a complete power-of-two input.");
         }
 
         var result = new Vector4[levels][];
@@ -156,8 +192,13 @@ public static class WaveMipReductionCompiler
                 for (var x = 0; x < nextWidth; x++)
                 {
                     var i = 2 * y * width + 2 * x;
-                    output[y * nextWidth + x] = (previous[i] + previous[i + 1] +
-                                                 previous[i + width] + previous[i + width + 1]) * 0.25f;
+
+                    output[y * nextWidth + x]
+                        = (previous[index: i]
+                            + previous[index: i + 1]
+                            + previous[index: i + width]
+                            + previous[index: i + width + 1])
+                        * 0.25f;
                 }
             }
 

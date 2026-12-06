@@ -1,4 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+// * @file CacheLineMemoryQuery.h
+// * @path D:\Projects\Emulator\IraRationis\IraRationis.Native\Memory\CacheLineMemoryQuery.h
+// * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+// * @author Damon William
+// * @date 12-06-2026::16:12:40
+// */
+
 #pragma once
 
 #ifndef PSAPI_VERSION
@@ -28,7 +35,7 @@ namespace irx
         MEMORY_BASIC_INFORMATION information{};
 
         if (!VirtualQuery(reinterpret_cast<void*>(address), &information, sizeof(information)) ||
-            information.State != MEM_COMMIT || (information.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
+            information.State != MEM_COMMIT || information.Protect & (PAGE_GUARD | PAGE_NOACCESS))
         {
             return 0;
         }

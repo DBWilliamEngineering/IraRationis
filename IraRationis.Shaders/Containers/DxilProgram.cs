@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from victory-shader/src/dxbc.rs and dxil.rs, Zettrox/ztrx.
+// /*
+//  * @file DxilProgram.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Containers\DxilProgram.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using IraRationis.Core.Binary;
 
@@ -34,7 +39,7 @@ public sealed record DxilProgram(
     {
         get
         {
-            return Prefix.Span.StartsWith("XDAT"u8);
+            return Prefix.Span.StartsWith(value: "XDAT"u8);
         }
     }
 
@@ -42,60 +47,87 @@ public sealed record DxilProgram(
     {
         get
         {
-            return Trailer.Span.IndexOf("xbop"u8) >= 0;
+            return Trailer.Span.IndexOf(value: "xbop"u8) >= 0;
         }
     }
 
-    public static DxilProgram Parse(ReadOnlyMemory<byte> memory)
+    public static DxilProgram Parse(
+        ReadOnlyMemory<byte> memory)
     {
         var data = memory.Span;
-        var version = BinaryData.ReadUInt32(data, 0);
-        var size = 4L * BinaryData.ReadUInt32(data, 4);
+
+        var version = BinaryData.ReadUInt32(
+            data: data,
+            offset: 0);
+
+        var size = 4L
+            * BinaryData.ReadUInt32(
+                data: data,
+                offset: 4);
 
         if (size < 24 || size > data.Length)
         {
-            throw new InvalidDataException("Invalid DXIL program size.");
+            throw new InvalidDataException(message: "Invalid DXIL program size.");
         }
 
         memory = memory[..(int)size];
 
         data = memory.Span;
 
-        if (!data.Slice(8, 4).SequenceEqual("DXIL"u8))
+        if (!data
+                .Slice(
+                    start: 8,
+                    length: 4)
+                .SequenceEqual(other: "DXIL"u8))
         {
-            throw new InvalidDataException("Missing DXIL magic.");
+            throw new InvalidDataException(message: "Missing DXIL magic.");
         }
 
-        var start = 8L + BinaryData.ReadUInt32(data, 16);
-        var length = BinaryData.ReadUInt32(data, 20);
+        var start = 8L
+            + BinaryData.ReadUInt32(
+                data: data,
+                offset: 16);
+
+        var length = BinaryData.ReadUInt32(
+            data: data,
+            offset: 20);
 
         if (start < 24)
         {
-            throw new InvalidDataException("Invalid LLVM bitcode.");
+            throw new InvalidDataException(message: "Invalid LLVM bitcode.");
         }
 
-        var bitcode = BinaryData.Slice(data, start, length);
+        var bitcode = BinaryData.Slice(
+            data: data,
+            offset: start,
+            size: length);
 
-        if (bitcode.SequenceEqual("NOBC"u8))
+        if (bitcode.SequenceEqual(other: "NOBC"u8))
         {
             throw new InvalidDataException(
-                "Console DXIL contains a NOBC placeholder; native shader translation is required.");
+                message: "Console DXIL contains a NOBC placeholder; native shader translation is required.");
         }
 
-        if (!bitcode.StartsWith(LlvmBitcodeMagic))
+        if (!bitcode.StartsWith(value: LlvmBitcodeMagic))
         {
-            throw new InvalidDataException("Invalid LLVM bitcode.");
+            throw new InvalidDataException(message: "Invalid LLVM bitcode.");
         }
 
         var end = (int)(start + length);
 
         return new DxilProgram(
-            (ShaderKind)(version >> 16),
-            (byte)((version >> 4) & 15),
-            (byte)(version & 15),
-            BinaryData.ReadUInt32(data, 12),
-            memory.Slice((int)start, (int)length),
-            memory.Slice(24, (int)start - 24),
-            memory[end..]);
+            Kind: (ShaderKind)(version >> 16),
+            Major: (byte)((version >> 4) & 15),
+            Minor: (byte)(version & 15),
+            DxilVersion: BinaryData.ReadUInt32(
+                data: data,
+                offset: 12),
+            Bitcode: memory.Slice(
+                start: (int)start,
+                length: (int)length),
+            Prefix: memory.Slice(
+                start: 24,
+                length: (int)start - 24),
+            Trailer: memory[end..]);
     }
 }

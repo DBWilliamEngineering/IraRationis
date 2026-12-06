@@ -1,7 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Authored depth/stencil producer and explicit copy with native GPU readback.
+// /*
+//  * @file DepthStencilCopyProbe.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Textures\DepthStencilCopyProbe.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
-using System.Runtime.CompilerServices;
 using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Textures.Models;
@@ -11,26 +15,37 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static void VerifyDepthStencilCopy(nint queue, nint allocator)
+    private static void VerifyDepthStencilCopy(
+        nint queue,
+        nint allocator)
     {
         var description = new ResourceDescription
         {
             Dimension = 3, Width = 4, Height = 2, DepthOrArraySize = 1, MipLevels = 1,
             Format = HostTextureViewFormats.DepthStencilTypeless, SampleCount = 1, Flags = 2
         };
+
         var mismatch = description;
         mismatch.Width++;
 
-        if (!CanCopyDepthStencil(description, description) || CanCopyDepthStencil(description, mismatch))
+        if (!CanCopyDepthStencil(
+                source: description,
+                destination: description)
+            || CanCopyDepthStencil(
+                source: description,
+                destination: mismatch))
         {
-            throw new InvalidOperationException("Depth/stencil copy geometry contract failed.");
+            throw new InvalidOperationException(message: "Depth/stencil copy geometry contract failed.");
         }
 
         mismatch = description;
         mismatch.MipLevels = 2;
-        if (CanCopyDepthStencil(description, mismatch))
+
+        if (CanCopyDepthStencil(
+                source: description,
+                destination: mismatch))
         {
-            throw new InvalidOperationException("Depth/stencil copy admitted untracked plane layout.");
+            throw new InvalidOperationException(message: "Depth/stencil copy admitted untracked plane layout.");
         }
 
         var source = nint.Zero;
@@ -41,127 +56,299 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            source = CreateTransferProbeResource(description);
-            destination = CreateTransferProbeResource(description);
-            CheckHostResult(MaterializeHostResource(source, out var sourceHost), "depth copy probe source");
-            RequireHostObject(sourceHost, "depth copy probe source");
-            heap = CreateEntityMaskProbeHeap(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1);
+            source = CreateTransferProbeResource(description: description);
+            destination = CreateTransferProbeResource(description: description);
+
+            CheckHostResult(
+                resultCode: MaterializeHostResource(
+                    value: source,
+                    host: out var sourceHost),
+                operation: "depth copy probe source");
+
+            RequireHostObject(
+                value: sourceHost,
+                name: "depth copy probe source");
+
+            heap = CreateEntityMaskProbeHeap(
+                type: D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
+                count: 1);
+
             var handle = ((ID3D12DescriptorHeap*)heap)->GetCPUDescriptorHandleForHeapStart();
+
             var view = new D3D12_DEPTH_STENCIL_VIEW_DESC
             {
                 Format = DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT_S8X24_UINT,
                 ViewDimension = D3D12_DSV_DIMENSION.D3D12_DSV_DIMENSION_TEXTURE2D
             };
-            _host->CreateDepthStencilView((ID3D12Resource*)sourceHost, &view, handle);
 
-            using (var producer = AcquireUtilityContext(0, 0))
+            _host->CreateDepthStencilView(
+                pResource: (ID3D12Resource*)sourceHost,
+                pDesc: &view,
+                DestDescriptor: handle);
+
+            using (var producer = AcquireUtilityContext(
+                       uploadBytes: 0,
+                       descriptorCount: 0))
             {
                 var depthWrite = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE;
-                TransitionHostResource(producer.List, sourceHost, 0, depthWrite);
+
+                TransitionHostResource(
+                    list: producer.List,
+                    resource: sourceHost,
+                    before: 0,
+                    after: depthWrite);
+
                 var commands = (ID3D12GraphicsCommandList*)producer.List;
-                commands->ClearDepthStencilView(handle,
-                    D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_STENCIL,
-                    0.375f, 93, 0, null);
-                TransitionHostResource(producer.List, sourceHost, depthWrite, 0);
-                producer.SubmitAndWait(queue);
+
+                commands->ClearDepthStencilView(
+                    DepthStencilView: handle,
+                    ClearFlags: D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_STENCIL,
+                    Depth: 0.375f,
+                    Stencil: 93,
+                    NumRects: 0,
+                    pRects: null);
+
+                TransitionHostResource(
+                    list: producer.List,
+                    resource: sourceHost,
+                    before: depthWrite,
+                    after: 0);
+
+                producer.SubmitAndWait(queue: queue);
             }
 
-            PublishDepthStencilPlanes(source, queue, 3, true);
-            var id = HostListId;
-            CheckHostResult(NewList(0, 0, allocator, 0, &id, &list), "depth copy plane list");
-            RequireHostObject(list, "depth copy plane list");
+            PublishDepthStencilPlanes(
+                target: source,
+                queue: queue,
+                planes: 3,
+                completeCoverage: true);
 
-            if (!TryRecordDepthStencilTransfer(list, (ResourceObject*)destination, (ResourceObject*)source,
-                    new GpuTextureSubresourceCopy(0, 0)) ||
-                HasDepthStencilCopyAuthority(destination, queue, 1, true))
+            var id = HostListId;
+
+            CheckHostResult(
+                resultCode: NewList(
+                    nodes: 0,
+                    kind: 0,
+                    allocator: allocator,
+                    pipeline: 0,
+                    iid: &id,
+                    output: &list),
+                operation: "depth copy plane list");
+
+            RequireHostObject(
+                value: list,
+                name: "depth copy plane list");
+
+            if (!TryRecordDepthStencilTransfer(
+                    self: list,
+                    destination: (ResourceObject*)destination,
+                    source: (ResourceObject*)source,
+                    planes: new GpuTextureSubresourceCopy(
+                        Source: 0,
+                        Destination: 0))
+                || HasDepthStencilCopyAuthority(
+                    resource: destination,
+                    queue: queue,
+                    planes: 1,
+                    requireProducer: true))
             {
-                throw new InvalidOperationException("Depth copy recording or premature publication.");
+                throw new InvalidOperationException(message: "Depth copy recording or premature publication.");
             }
 
             var close = (delegate* unmanaged[Stdcall]<nint, int>)&CloseList;
-            CheckHostResult(close(list), "depth copy plane close");
-            SubmitWithCommandMemory(queue, list, Host(list));
-            WaitForHostCompletion(queue);
 
-            if (!HasDepthStencilCopyAuthority(destination, queue, 1, true) ||
-                HasDepthStencilCopyAuthority(destination, queue, 2, true))
+            CheckHostResult(
+                resultCode: close(list),
+                operation: "depth copy plane close");
+
+            SubmitWithCommandMemory(
+                queue: queue,
+                list: list,
+                hostList: Host(value: list));
+
+            WaitForHostCompletion(queue: queue);
+
+            if (!HasDepthStencilCopyAuthority(
+                    resource: destination,
+                    queue: queue,
+                    planes: 1,
+                    requireProducer: true)
+                || HasDepthStencilCopyAuthority(
+                    resource: destination,
+                    queue: queue,
+                    planes: 2,
+                    requireProducer: true))
             {
-                throw new InvalidOperationException("Depth-only copy incorrectly published stencil.");
+                throw new InvalidOperationException(message: "Depth-only copy incorrectly published stencil.");
             }
 
             var destinationHost = ((ResourceObject*)destination)->HostResource;
-            VerifyDepthStencilCopyPixels(queue, destinationHost, 0);
-            ReleaseProbe(ref list);
-            CheckHostResult(NewList(0, 0, allocator, 0, &id, &wholeList), "depth copy whole list");
-            RequireHostObject(wholeList, "depth copy whole list");
 
-            if (!TryRecordWholeGpuTextureCopy(wholeList, destination, source))
+            VerifyDepthStencilCopyPixels(
+                queue: queue,
+                resource: destinationHost,
+                plane: 0);
+
+            ReleaseProbe(value: ref list);
+
+            CheckHostResult(
+                resultCode: NewList(
+                    nodes: 0,
+                    kind: 0,
+                    allocator: allocator,
+                    pipeline: 0,
+                    iid: &id,
+                    output: &wholeList),
+                operation: "depth copy whole list");
+
+            RequireHostObject(
+                value: wholeList,
+                name: "depth copy whole list");
+
+            if (!TryRecordWholeGpuTextureCopy(
+                    self: wholeList,
+                    destination: destination,
+                    source: source))
             {
-                throw new InvalidOperationException("Whole depth/stencil copy refused.");
+                throw new InvalidOperationException(message: "Whole depth/stencil copy refused.");
             }
 
-            CheckHostResult(close(wholeList), "depth copy whole close");
-            SubmitWithCommandMemory(queue, wholeList, Host(wholeList));
-            WaitForHostCompletion(queue);
+            CheckHostResult(
+                resultCode: close(wholeList),
+                operation: "depth copy whole close");
 
-            if (!HasDepthStencilCopyAuthority(destination, queue, 3, true))
+            SubmitWithCommandMemory(
+                queue: queue,
+                list: wholeList,
+                hostList: Host(value: wholeList));
+
+            WaitForHostCompletion(queue: queue);
+
+            if (!HasDepthStencilCopyAuthority(
+                    resource: destination,
+                    queue: queue,
+                    planes: 3,
+                    requireProducer: true))
             {
-                throw new InvalidOperationException("Whole depth/stencil copy did not publish both planes.");
+                throw new InvalidOperationException(message: "Whole depth/stencil copy did not publish both planes.");
             }
 
-            VerifyDepthStencilCopyPixels(queue, destinationHost, 0);
-            VerifyDepthStencilCopyPixels(queue, destinationHost, 1);
-            Console.WriteLine("[graphics-probe] Explicit depth-only and whole depth/stencil copy GPU readback passed.");
+            VerifyDepthStencilCopyPixels(
+                queue: queue,
+                resource: destinationHost,
+                plane: 0);
+
+            VerifyDepthStencilCopyPixels(
+                queue: queue,
+                resource: destinationHost,
+                plane: 1);
+
+            Console.WriteLine(
+                value: "[graphics-probe] Explicit depth-only and whole depth/stencil copy GPU readback passed.");
         }
         finally
         {
-            ReleaseProbe(ref wholeList);
-            ReleaseProbe(ref list);
-            ReleaseProbe(ref destination);
-            ReleaseProbe(ref source);
-            ReleaseHostObject(heap);
+            ReleaseProbe(value: ref wholeList);
+            ReleaseProbe(value: ref list);
+            ReleaseProbe(value: ref destination);
+            ReleaseProbe(value: ref source);
+            ReleaseHostObject(value: heap);
         }
     }
 
-    private static void VerifyDepthStencilCopyPixels(nint queue, nint resource, uint plane)
+    private static void VerifyDepthStencilCopyPixels(
+        nint queue,
+        nint resource,
+        uint plane)
     {
         var description = ((ID3D12Resource*)resource)->GetDesc();
         var footprint = default(D3D12_PLACED_SUBRESOURCE_FOOTPRINT);
         var rowBytes = 0UL;
         var bytes = 0UL;
         uint rows = 0;
-        _host->GetCopyableFootprints(&description, plane, 1, 0, &footprint, &rows, &rowBytes, &bytes);
-        var elementBytes = plane == 0 ? sizeof(float) : sizeof(byte);
 
-        if (bytes is 0 or > 65536 || rows != 2 || rowBytes != (ulong)(4 * elementBytes) ||
-            footprint.Offset != 0 || footprint.Footprint.RowPitch < rowBytes ||
-            (ulong)footprint.Footprint.RowPitch + rowBytes > bytes)
+        _host->GetCopyableFootprints(
+            pResourceDesc: &description,
+            FirstSubresource: plane,
+            NumSubresources: 1,
+            BaseOffset: 0,
+            pLayouts: &footprint,
+            pNumRows: &rows,
+            pRowSizeInBytes: &rowBytes,
+            pTotalBytes: &bytes);
+
+        var elementBytes = plane == 0
+            ? sizeof(float)
+            : sizeof(byte);
+
+        if (bytes is 0 or > 65536
+            || rows != 2
+            || rowBytes != (ulong)(4 * elementBytes)
+            || footprint.Offset != 0
+            || footprint.Footprint.RowPitch < rowBytes
+            || footprint.Footprint.RowPitch + rowBytes > bytes)
         {
-            throw new InvalidOperationException("Depth/stencil copy readback footprint invalid.");
+            throw new InvalidOperationException(message: "Depth/stencil copy readback footprint invalid.");
         }
 
         var readback = nint.Zero;
 
         try
         {
-            CheckHostResult(CreateHostResource(HostBufferDescription(bytes), 3, CopyDestination, &readback),
-                "depth copy readback");
-            RequireHostObject(readback, "depth copy readback");
-            using var utility = AcquireUtilityContext(0, 0);
-            TransitionHostResource(utility.List, resource, 0, CopySource, plane);
-            CopyEntityMaskProbePlane((ID3D12GraphicsCommandList*)utility.List, resource, plane, readback, footprint);
-            TransitionHostResource(utility.List, resource, CopySource, 0, plane);
-            utility.SubmitAndWait(queue);
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: HostBufferDescription(bytes: bytes),
+                    heapKind: 3,
+                    state: CopyDestination,
+                    output: &readback),
+                operation: "depth copy readback");
+
+            RequireHostObject(
+                value: readback,
+                name: "depth copy readback");
+
+            using var utility = AcquireUtilityContext(
+                uploadBytes: 0,
+                descriptorCount: 0);
+
+            TransitionHostResource(
+                list: utility.List,
+                resource: resource,
+                before: 0,
+                after: CopySource,
+                subresource: plane);
+
+            CopyEntityMaskProbePlane(
+                commands: (ID3D12GraphicsCommandList*)utility.List,
+                resource: resource,
+                plane: plane,
+                readback: readback,
+                footprint: footprint);
+
+            TransitionHostResource(
+                list: utility.List,
+                resource: resource,
+                before: CopySource,
+                after: 0,
+                subresource: plane);
+
+            utility.SubmitAndWait(queue: queue);
             var native = (ID3D12Resource*)readback;
             var range = new D3D12_RANGE { End = (nuint)bytes };
             void* mapped = null;
-            CheckHostResult(native->Map(0, &range, &mapped), "depth copy readback map");
+
+            CheckHostResult(
+                resultCode: native->Map(
+                    Subresource: 0,
+                    pReadRange: &range,
+                    ppData: &mapped),
+                operation: "depth copy readback map");
 
             try
             {
                 if (mapped == null)
                 {
-                    throw new InvalidOperationException("Depth copy readback mapping unavailable.");
+                    throw new InvalidOperationException(message: "Depth copy readback mapping unavailable.");
                 }
 
                 for (var row = 0U; row < rows; row++)
@@ -170,9 +357,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                     for (var column = 0; column < 4; column++)
                     {
-                        if (plane == 0 ? ((float*)pixels)[column] != 0.375f : pixels[column] != 93)
+                        if (plane == 0
+                                ? ((float*)pixels)[column] != 0.375f
+                                : pixels[column] != 93)
                         {
-                            throw new InvalidOperationException("Depth/stencil copy GPU pixel differs.");
+                            throw new InvalidOperationException(message: "Depth/stencil copy GPU pixel differs.");
                         }
                     }
                 }
@@ -180,12 +369,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             finally
             {
                 var written = default(D3D12_RANGE);
-                native->Unmap(0, &written);
+
+                native->Unmap(
+                    Subresource: 0,
+                    pWrittenRange: &written);
             }
         }
         finally
         {
-            ReleaseHostObject(readback);
+            ReleaseHostObject(value: readback);
         }
     }
 }

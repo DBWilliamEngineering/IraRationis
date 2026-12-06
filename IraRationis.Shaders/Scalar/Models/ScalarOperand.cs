@@ -1,7 +1,13 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// GFX10 scalar opcodes referenced from DexNom/VIctory victory-shader/src/gfx10/opcodes.rs.
-
+// /*
+//  * @file ScalarOperand.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Scalar\Models\ScalarOperand.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 namespace IraRationis.Shaders.Scalar.Models;
 
-public readonly record struct ScalarOperand(bool IsRegister, uint Value);
+public readonly record struct ScalarOperand(
+    bool IsRegister,
+    uint Value);

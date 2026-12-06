@@ -1,3 +1,11 @@
+// /*
+//  * @file WorkgroupImageDecoderContracts.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Compute\Workgroups\WorkgroupImageDecoderContracts.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
+
 /*
  * @file WorkgroupImageDecoderContracts.cs
  * @description Verifies image instruction operand decoding and the reference admission boundary.
@@ -13,73 +21,161 @@ namespace IraRationis.Shaders.Compute.Workgroups;
 internal static class WorkgroupImageDecoderContracts
 {
     private const uint QueryHeader = 0xF0381308;
+
     private const uint MipLoadHeader = 0xF0041108;
+
     private const uint MipLoadExtendedHeader = 0xF004110A;
+
     private const uint SamplerFieldBit = 1U << 21;
+
     private const uint HalfPrecisionAddressBit = 1U << 30;
+
     private const uint HalfPrecisionDataBit = 1U << 31;
+
     private const uint TextureFaultEnableBit = 1U << 16;
+
     private const uint CoherentBit = 1U << 13;
+
     private const uint EndProgram = 0xBF810000;
+
     private const int VectorRegisters = 64;
 
     internal static void Verify()
     {
-        var query = Decode([QueryHeader, 0x00053B06, EndProgram]);
-        Require(WorkgroupImageDecoder.TryDecode(query, 0, VectorRegisters, out var dimensions) &&
-                dimensions == new WorkgroupImageAccess(20, 59, -1, -1, 6, 2) && dimensions.IsQuery,
-            "The dimensions query must read one mip register and write consecutive width/height.");
+        var query = Decode(words: [QueryHeader, 0x00053B06, EndProgram]);
 
-        var load = Decode([MipLoadHeader, 0x00012514, EndProgram]);
-        Require(WorkgroupImageDecoder.TryDecode(load, 0, VectorRegisters, out var texel) &&
-                texel == new WorkgroupImageAccess(4, 37, 20, 21, 22, 1) && !texel.IsQuery,
-            "A consecutive image load must read X, Y, and mip.");
+        Require(
+            condition: WorkgroupImageDecoder.TryDecode(
+                instruction: query,
+                addressWord: 0,
+                vectorRegisters: VectorRegisters,
+                access: out var dimensions)
+            && dimensions
+            == new WorkgroupImageAccess(
+                ResourceRegister: 20,
+                DestinationRegister: 59,
+                XRegister: -1,
+                YRegister: -1,
+                LodRegister: 6,
+                ResultCount: 2)
+            && dimensions.IsQuery,
+            failure: "The dimensions query must read one mip register and write consecutive width/height.");
+
+        var load = Decode(words: [MipLoadHeader, 0x00012514, EndProgram]);
+
+        Require(
+            condition: WorkgroupImageDecoder.TryDecode(
+                instruction: load,
+                addressWord: 0,
+                vectorRegisters: VectorRegisters,
+                access: out var texel)
+            && texel
+            == new WorkgroupImageAccess(
+                ResourceRegister: 4,
+                DestinationRegister: 37,
+                XRegister: 20,
+                YRegister: 21,
+                LodRegister: 22,
+                ResultCount: 1)
+            && !texel.IsQuery,
+            failure: "A consecutive image load must read X, Y, and mip.");
 
         const uint extendedAddress = 0x1F07;
-        var extended = Decode([MipLoadExtendedHeader, 0x00012514, extendedAddress, EndProgram]);
-        Require(WorkgroupImageDecoder.TryDecode(extended, extendedAddress, VectorRegisters, out var nonSequential) &&
-                nonSequential == new WorkgroupImageAccess(4, 37, 20, 7, 31, 1),
-            "A non-sequential image load must decode both explicit address bytes in order.");
+        var extended = Decode(words: [MipLoadExtendedHeader, 0x00012514, extendedAddress, EndProgram]);
 
-        VerifyRefusals(query, extended, extendedAddress);
+        Require(
+            condition: WorkgroupImageDecoder.TryDecode(
+                instruction: extended,
+                addressWord: extendedAddress,
+                vectorRegisters: VectorRegisters,
+                access: out var nonSequential)
+            && nonSequential
+            == new WorkgroupImageAccess(
+                ResourceRegister: 4,
+                DestinationRegister: 37,
+                XRegister: 20,
+                YRegister: 7,
+                LodRegister: 31,
+                ResultCount: 1),
+            failure: "A non-sequential image load must decode both explicit address bytes in order.");
+
+        VerifyRefusals(
+            query: query,
+            extended: extended,
+            extendedAddress: extendedAddress);
     }
 
-    private static void VerifyRefusals(Gfx10Instruction query, Gfx10Instruction extended, uint extendedAddress)
+    private static void VerifyRefusals(
+        Gfx10Instruction query,
+        Gfx10Instruction extended,
+        uint extendedAddress)
     {
         foreach (var flag in new[] { SamplerFieldBit, HalfPrecisionAddressBit, HalfPrecisionDataBit })
         {
-            Reject(extended with { Word1 = extended.Word1 | flag }, extendedAddress);
+            Reject(
+                instruction: extended with { Word1 = extended.Word1 | flag },
+                addressWord: extendedAddress);
         }
 
         foreach (var flag in new[] { TextureFaultEnableBit, CoherentBit })
         {
-            Reject(extended with { Word0 = extended.Word0 | flag }, extendedAddress);
+            Reject(
+                instruction: extended with { Word0 = extended.Word0 | flag },
+                addressWord: extendedAddress);
         }
 
-        Reject(query with { Word1 = 0x00053F06 }, 0);
-        Reject(query with { Word1 = 0x001A3B06 }, 0);
-        Reject(query with { Word0 = QueryHeader ^ (1U << 9) }, 0);
-        Reject(extended with { Bytes = 2 * sizeof(uint) }, extendedAddress);
-        Reject(extended, extendedAddress | 0x10000U);
-        Reject(extended, 0x4007U);
+        Reject(
+            instruction: query with { Word1 = 0x00053F06 },
+            addressWord: 0);
+
+        Reject(
+            instruction: query with { Word1 = 0x001A3B06 },
+            addressWord: 0);
+
+        Reject(
+            instruction: query with { Word0 = QueryHeader ^ (1U << 9) },
+            addressWord: 0);
+
+        Reject(
+            instruction: extended with { Bytes = 2 * sizeof(uint) },
+            addressWord: extendedAddress);
+
+        Reject(
+            instruction: extended,
+            addressWord: extendedAddress | 0x10000U);
+
+        Reject(
+            instruction: extended,
+            addressWord: 0x4007U);
     }
 
-    private static void Reject(Gfx10Instruction instruction, uint addressWord)
+    private static void Reject(
+        Gfx10Instruction instruction,
+        uint addressWord)
     {
-        Require(!WorkgroupImageDecoder.TryDecode(instruction, addressWord, VectorRegisters, out _),
-            "An unsupported image layout or register range was admitted.");
+        Require(
+            condition: !WorkgroupImageDecoder.TryDecode(
+                instruction: instruction,
+                addressWord: addressWord,
+                vectorRegisters: VectorRegisters,
+                access: out var _),
+            failure: "An unsupported image layout or register range was admitted.");
     }
 
-    private static Gfx10Instruction Decode(uint[] words)
+    private static Gfx10Instruction Decode(
+        uint[] words)
     {
-        return Gfx10ControlFlow.Decode(MemoryMarshal.AsBytes(words.AsSpan()))[0];
+        return Gfx10ControlFlow
+            .Decode(code: MemoryMarshal.AsBytes(span: words.AsSpan()))[0];
     }
 
-    private static void Require(bool condition, string failure)
+    private static void Require(
+        bool condition,
+        string failure)
     {
         if (!condition)
         {
-            throw new InvalidOperationException(failure);
+            throw new InvalidOperationException(message: failure);
         }
     }
 }

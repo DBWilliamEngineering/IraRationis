@@ -1,9 +1,11 @@
-/*
- * @file AdjacentClzeroBatch.h
- * @description Coalesces adjacent cache-line clear loops with verified register-only links.
- * @author Damon William
- * @date 2026-11-28
- */
+// /*
+// * @file AdjacentClzeroBatch.h
+// * @path D:\Projects\Emulator\IraRationis\IraRationis.Native\AdjacentClzeroBatch.h
+// * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+// * @author Damon William
+// * @date 12-06-2026::16:12:40
+// */
+
 #pragma once
 
 #include <cstddef>

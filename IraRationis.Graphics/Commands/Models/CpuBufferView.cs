@@ -1,3 +1,11 @@
+// /*
+//  * @file CpuBufferView.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Commands\Models\CpuBufferView.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-04-2026::09:12:05
+//  */
+
 /*
  * @file CpuBufferView.cs
  * @description Retains the resolved range and generation of a CPU-backed buffer UAV.

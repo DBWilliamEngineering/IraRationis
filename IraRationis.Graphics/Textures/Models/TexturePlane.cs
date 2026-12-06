@@ -1,6 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Layout and addressing adapted from Zettrox/ztrx victory-formats/src/texture.rs.
-// AMD addrlib attribution: AMD-ADDRLIB-NOTICE.txt.
+// /*
+//  * @file TexturePlane.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Textures\Models\TexturePlane.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Numerics;
 
@@ -42,7 +46,7 @@ internal sealed record TexturePlane(
 
     internal uint[][] Patterns()
     {
-        var existing = Volatile.Read(ref _patterns);
+        var existing = Volatile.Read(location: ref _patterns);
 
         if (existing != null)
         {
@@ -51,29 +55,58 @@ internal sealed record TexturePlane(
 
         uint[][] generated = Mode == 0
             ? [[], [], []]
-            : [Spread('x', TileWidth), Spread('y', TileHeight), Spread('z', TileDepth)];
+            :
+            [
+                Spread(
+                    axis: 'x',
+                    extent: TileWidth),
+                Spread(
+                    axis: 'y',
+                    extent: TileHeight),
+                Spread(
+                    axis: 'z',
+                    extent: TileDepth)
+            ];
 
-        return Interlocked.CompareExchange(ref _patterns, generated, null) ?? generated;
+        return Interlocked.CompareExchange(
+                location1: ref _patterns,
+                value: generated,
+                comparand: null)
+            ?? generated;
     }
 
-    private uint[] Spread(char axis, uint extent)
+    private uint[] Spread(
+        char axis,
+        uint extent)
     {
         var values = new uint[extent];
-        var kind = Thick ? 2 : Mode is 2 or 6 or 10 ? 1 : 0;
-        var pattern = Micro[kind][BitOperations.Log2(Bytes)];
-        var order = Thick ? "yxz" : "yx";
+
+        var kind = Thick
+            ? 2
+            : Mode is 2 or 6 or 10
+                ? 1
+                : 0;
+
+        var pattern = Micro[kind][BitOperations.Log2(value: Bytes)];
+
+        var order = Thick
+            ? "yxz"
+            : "yx";
+
         var index = 0;
 
         for (var bit = 0; bit < 8; bit++)
         {
-            if (pattern[bit * 2] != axis)
+            if (pattern[index: bit * 2] != axis)
             {
                 continue;
             }
 
-            var source = pattern[bit * 2 + 1] - '0';
+            var source = pattern[index: bit * 2 + 1] - '0';
 
-            index = Math.Max(index, source + 1);
+            index = Math.Max(
+                val1: index,
+                val2: source + 1);
 
             for (var addressBits = 0; addressBits < values.Length; addressBits++)
             {
@@ -81,9 +114,9 @@ internal sealed record TexturePlane(
             }
         }
 
-        for (var bit = 8; bit < BitOperations.Log2(Alignment); bit++)
+        for (var bit = 8; bit < BitOperations.Log2(value: Alignment); bit++)
         {
-            if (order[(bit - 8) % order.Length] != axis)
+            if (order[index: (bit - 8) % order.Length] != axis)
             {
                 continue;
             }

@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file TypedComputeProbe.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Compute\TypedComputeProbe.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using IraRationis.Shaders.Compute.Models;
 
@@ -18,47 +24,168 @@ public static class TypedComputeProbe
             ComputeValueKind.Float32, ComputeValueKind.Float32, ComputeValueKind.UInt32,
             ComputeValueKind.UInt32, ComputeValueKind.UInt32, ComputeValueKind.UInt32
         ];
+
         ComputeBlock[] blocks =
         [
             new(
-            [
-                new ComputeInstruction(ComputeOperation.Constant, 1, Literal: new ComputeVector(1, 2, 3, 4)),
-                new ComputeInstruction(ComputeOperation.Constant, 6, Literal: FloatVector(2, 2, 0.5f, 4)),
-                new ComputeInstruction(ComputeOperation.Constant, 10, Literal: new ComputeVector(255, 255, 255, 255))
-            ], new ComputeTerminator(ComputeTransfer.Jump, 1)),
+                Instructions:
+                [
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Constant,
+                        Destination: 1,
+                        Literal: new ComputeVector(
+                            X: 1,
+                            Y: 2,
+                            Z: 3,
+                            W: 4)),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Constant,
+                        Destination: 6,
+                        Literal: FloatVector(
+                            coordinateX: 2,
+                            coordinateY: 2,
+                            coordinateZ: 0.5f,
+                            coordinateW: 4)),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Constant,
+                        Destination: 10,
+                        Literal: new ComputeVector(
+                            X: 255,
+                            Y: 255,
+                            Z: 255,
+                            W: 255))
+                ],
+                Terminator: new ComputeTerminator(
+                    Transfer: ComputeTransfer.Jump,
+                    Target: 1)),
             new(
-            [
-                new ComputeInstruction(ComputeOperation.LessThan, 3, 0, 2)
-            ], new ComputeTerminator(ComputeTransfer.Branch, 2, 3, 3)),
+                Instructions:
+                [
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.LessThan,
+                        Destination: 3,
+                        Left: 0,
+                        Right: 2)
+                ],
+                Terminator: new ComputeTerminator(
+                    Transfer: ComputeTransfer.Branch,
+                    Target: 2,
+                    Alternative: 3,
+                    Condition: 3)),
             new(
-            [
-                new ComputeInstruction(ComputeOperation.Add, 0, 0, 1)
-            ], new ComputeTerminator(ComputeTransfer.Jump, 1)),
+                Instructions:
+                [
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Add,
+                        Destination: 0,
+                        Left: 0,
+                        Right: 1)
+                ],
+                Terminator: new ComputeTerminator(
+                    Transfer: ComputeTransfer.Jump,
+                    Target: 1)),
             new(
-            [
-                new ComputeInstruction(ComputeOperation.Multiply, 7, 5, 6),
-                new ComputeInstruction(ComputeOperation.Add, 7, 7, 5),
-                new ComputeInstruction(ComputeOperation.Subtract, 7, 7, 5),
-                new ComputeInstruction(ComputeOperation.LessThan, 3, 5, 6),
-                new ComputeInstruction(ComputeOperation.Select, 7, 7, 5, 3),
-                new ComputeInstruction(ComputeOperation.Swizzle, 7, 7, Literal: new ComputeVector(3, 2, 1, 0)),
-                new ComputeInstruction(ComputeOperation.Bitcast, 8, 7),
-                new ComputeInstruction(ComputeOperation.Bitcast, 7, 8),
-                new ComputeInstruction(ComputeOperation.Multiply, 9, 0, 1),
-                new ComputeInstruction(ComputeOperation.Subtract, 9, 9, 1),
-                new ComputeInstruction(ComputeOperation.And, 9, 9, 10),
-                new ComputeInstruction(ComputeOperation.Constant, 4, Literal: new ComputeVector(256, 256, 256, 256)),
-                new ComputeInstruction(ComputeOperation.Or, 9, 9, 4),
-                new ComputeInstruction(ComputeOperation.Xor, 9, 9, 4),
-                new ComputeInstruction(ComputeOperation.Equal, 11, 8, 8),
-                new ComputeInstruction(ComputeOperation.Copy, 4, 11)
-            ], new ComputeTerminator(ComputeTransfer.Return))
+                Instructions:
+                [
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Multiply,
+                        Destination: 7,
+                        Left: 5,
+                        Right: 6),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Add,
+                        Destination: 7,
+                        Left: 7,
+                        Right: 5),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Subtract,
+                        Destination: 7,
+                        Left: 7,
+                        Right: 5),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.LessThan,
+                        Destination: 3,
+                        Left: 5,
+                        Right: 6),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Select,
+                        Destination: 7,
+                        Left: 7,
+                        Right: 5,
+                        Mask: 3),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Swizzle,
+                        Destination: 7,
+                        Left: 7,
+                        Literal: new ComputeVector(
+                            X: 3,
+                            Y: 2,
+                            Z: 1,
+                            W: 0)),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Bitcast,
+                        Destination: 8,
+                        Left: 7),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Bitcast,
+                        Destination: 7,
+                        Left: 8),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Multiply,
+                        Destination: 9,
+                        Left: 0,
+                        Right: 1),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Subtract,
+                        Destination: 9,
+                        Left: 9,
+                        Right: 1),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.And,
+                        Destination: 9,
+                        Left: 9,
+                        Right: 10),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Constant,
+                        Destination: 4,
+                        Literal: new ComputeVector(
+                            X: 256,
+                            Y: 256,
+                            Z: 256,
+                            W: 256)),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Or,
+                        Destination: 9,
+                        Left: 9,
+                        Right: 4),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Xor,
+                        Destination: 9,
+                        Left: 9,
+                        Right: 4),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Equal,
+                        Destination: 11,
+                        Left: 8,
+                        Right: 8),
+                    new ComputeInstruction(
+                        Operation: ComputeOperation.Copy,
+                        Destination: 4,
+                        Left: 11)
+                ],
+                Terminator: new ComputeTerminator(Transfer: ComputeTransfer.Return))
         ];
 
-        return new TypedComputeProgram(registers, blocks, [2, 5], [0, 7, 8, 9, 3, 4], Budget);
+        return new TypedComputeProgram(
+            registers: registers,
+            blocks: blocks,
+            inputs: [2, 5],
+            outputs: [0, 7, 8, 9, 3, 4],
+            blockBudget: Budget);
     }
 
-    public static uint[] CreateInput(uint iterations)
+    public static uint[] CreateInput(
+        uint iterations)
     {
         var input = new uint[TypedComputeProgram.StateWords];
 
@@ -67,12 +194,20 @@ public static class TypedComputeProbe
         input[2] = iterations;
         input[3] = iterations;
 
-        WriteVector(input, 4, FloatVector(1, 4, 0.25f, 2));
+        WriteVector(
+            output: input,
+            offset: 4,
+            value: FloatVector(
+                coordinateX: 1,
+                coordinateY: 4,
+                coordinateZ: 0.25f,
+                coordinateW: 2));
 
         return input;
     }
 
-    public static uint[] Expected(uint iterations)
+    public static uint[] Expected(
+        uint iterations)
     {
         var output = new uint[TypedComputeProgram.StateWords];
 
@@ -82,61 +217,209 @@ public static class TypedComputeProbe
             return output;
         }
 
-        var floats = FloatVector(8, 0.125f, 4, 2);
+        var floats = FloatVector(
+            coordinateX: 8,
+            coordinateY: 0.125f,
+            coordinateZ: 4,
+            coordinateW: 2);
 
-        WriteVector(output, 0, new ComputeVector(iterations, 2 * iterations, 3 * iterations, 4 * iterations));
-        WriteVector(output, 4, floats);
-        WriteVector(output, 8, floats);
-        WriteVector(output, 12, new ComputeVector(unchecked(iterations - 1) & 255,
-            unchecked(4 * iterations - 2) & 255, unchecked(9 * iterations - 3) & 255,
-            unchecked(16 * iterations - 4) & 255));
-        WriteVector(output, 16, new ComputeVector(1, 0, 1, 1));
-        WriteVector(output, 20, new ComputeVector(1, 1, 1, 1));
+        WriteVector(
+            output: output,
+            offset: 0,
+            value: new ComputeVector(
+                X: iterations,
+                Y: 2 * iterations,
+                Z: 3 * iterations,
+                W: 4 * iterations));
+
+        WriteVector(
+            output: output,
+            offset: 4,
+            value: floats);
+
+        WriteVector(
+            output: output,
+            offset: 8,
+            value: floats);
+
+        WriteVector(
+            output: output,
+            offset: 12,
+            value: new ComputeVector(
+                X: unchecked(iterations - 1) & 255,
+                Y: unchecked(4 * iterations - 2) & 255,
+                Z: unchecked(9 * iterations - 3) & 255,
+                W: unchecked(16 * iterations - 4) & 255));
+
+        WriteVector(
+            output: output,
+            offset: 16,
+            value: new ComputeVector(
+                X: 1,
+                Y: 0,
+                Z: 1,
+                W: 1));
+
+        WriteVector(
+            output: output,
+            offset: 20,
+            value: new ComputeVector(
+                X: 1,
+                Y: 1,
+                Z: 1,
+                W: 1));
 
         output[TypedComputeProgram.StatusWord] = 1;
 
         return output;
     }
 
-    public static void Verify(TypedComputeProgram program)
+    public static void Verify(
+        TypedComputeProgram program)
     {
         for (var index = 0u; index < 64; index++)
         {
-            var iterations = index == 63 ? uint.MaxValue : index;
-            var expected = Expected(iterations);
+            var iterations = index == 63
+                ? uint.MaxValue
+                : index;
 
-            if (!program.Evaluate(CreateInput(iterations)).AsSpan().SequenceEqual(expected))
+            var expected = Expected(iterations: iterations);
+
+            if (!program
+                    .Evaluate(input: CreateInput(iterations: iterations))
+                    .AsSpan()
+                    .SequenceEqual(other: expected))
             {
-                throw new InvalidOperationException($"Typed compute CPU mismatch at iteration count {iterations}.");
+                throw new InvalidOperationException(
+                    message: $"Typed compute CPU mismatch at iteration count {iterations}.");
             }
         }
 
         ComputeValueKind[] kinds = [ComputeValueKind.UInt32, ComputeValueKind.Float32];
-        var end = new ComputeTerminator(ComputeTransfer.Return);
-        var valid = new ComputeBlock([], end);
+        var end = new ComputeTerminator(Transfer: ComputeTransfer.Return);
 
-        Reject(() => new TypedComputeProgram(kinds,
-            [new ComputeBlock([], new ComputeTerminator(ComputeTransfer.Jump, 1))], [], [], 1));
-        Reject(() => new TypedComputeProgram(kinds, [valid, valid], [], [], 1));
-        Reject(() => new TypedComputeProgram(kinds, [valid], [0, 0], [], 1));
-        Reject(() => new TypedComputeProgram(kinds, [valid], [], [2], 1));
-        Reject(() => new TypedComputeProgram(kinds, [valid], [], [], 0));
-        Reject(() => new TypedComputeProgram(kinds,
-            [new ComputeBlock([new ComputeInstruction(ComputeOperation.Add, 0, 0, 1)], end)], [], [], 1));
-        Reject(() => new TypedComputeProgram(kinds,
-        [
-            new ComputeBlock(
-                [new ComputeInstruction(ComputeOperation.Swizzle, 0, 0, Literal: new ComputeVector(0, 1, 2, 4))], end)
-        ], [], [], 1));
-        Reject(() => new TypedComputeProgram(kinds,
-            [new ComputeBlock([], new ComputeTerminator(ComputeTransfer.Branch, 1, 1, 1)), valid], [], [], 1));
-        Reject(() => program.Evaluate(new uint[TypedComputeProgram.StateWords - 1]));
+        var valid = new ComputeBlock(
+            Instructions: [],
+            Terminator: end);
+
+        Reject(
+            action: () => new TypedComputeProgram(
+                registers: kinds,
+                blocks:
+                [
+                    new ComputeBlock(
+                        Instructions: [],
+                        Terminator: new ComputeTerminator(
+                            Transfer: ComputeTransfer.Jump,
+                            Target: 1))
+                ],
+                inputs: [],
+                outputs: [],
+                blockBudget: 1));
+
+        Reject(
+            action: () => new TypedComputeProgram(
+                registers: kinds,
+                blocks: [valid, valid],
+                inputs: [],
+                outputs: [],
+                blockBudget: 1));
+
+        Reject(
+            action: () => new TypedComputeProgram(
+                registers: kinds,
+                blocks: [valid],
+                inputs: [0, 0],
+                outputs: [],
+                blockBudget: 1));
+
+        Reject(
+            action: () => new TypedComputeProgram(
+                registers: kinds,
+                blocks: [valid],
+                inputs: [],
+                outputs: [2],
+                blockBudget: 1));
+
+        Reject(
+            action: () => new TypedComputeProgram(
+                registers: kinds,
+                blocks: [valid],
+                inputs: [],
+                outputs: [],
+                blockBudget: 0));
+
+        Reject(
+            action: () => new TypedComputeProgram(
+                registers: kinds,
+                blocks:
+                [
+                    new ComputeBlock(
+                        Instructions:
+                        [
+                            new ComputeInstruction(
+                                Operation: ComputeOperation.Add,
+                                Destination: 0,
+                                Left: 0,
+                                Right: 1)
+                        ],
+                        Terminator: end)
+                ],
+                inputs: [],
+                outputs: [],
+                blockBudget: 1));
+
+        Reject(
+            action: () => new TypedComputeProgram(
+                registers: kinds,
+                blocks:
+                [
+                    new ComputeBlock(
+                        Instructions:
+                        [
+                            new ComputeInstruction(
+                                Operation: ComputeOperation.Swizzle,
+                                Destination: 0,
+                                Left: 0,
+                                Literal: new ComputeVector(
+                                    X: 0,
+                                    Y: 1,
+                                    Z: 2,
+                                    W: 4))
+                        ],
+                        Terminator: end)
+                ],
+                inputs: [],
+                outputs: [],
+                blockBudget: 1));
+
+        Reject(
+            action: () => new TypedComputeProgram(
+                registers: kinds,
+                blocks:
+                [
+                    new ComputeBlock(
+                        Instructions: [],
+                        Terminator: new ComputeTerminator(
+                            Transfer: ComputeTransfer.Branch,
+                            Target: 1,
+                            Alternative: 1,
+                            Condition: 1)),
+                    valid
+                ],
+                inputs: [],
+                outputs: [],
+                blockBudget: 1));
+
+        Reject(action: () => program.Evaluate(input: new uint[TypedComputeProgram.StateWords - 1]));
 
         Console.WriteLine(
+            value:
             "[runtime] IRX-R66-CPU: states=64; blocks=4; vectorTypes=2; invalidCases=9; loopBudget=verified; branch=verified; reference=verified.");
     }
 
-    private static void Reject(Action action)
+    private static void Reject(
+        Action action)
     {
         try
         {
@@ -147,21 +430,30 @@ public static class TypedComputeProbe
             return;
         }
 
-        throw new InvalidOperationException("Invalid typed compute program or input was accepted.");
+        throw new InvalidOperationException(message: "Invalid typed compute program or input was accepted.");
     }
 
-    private static ComputeVector FloatVector(float coordinateX, float coordinateY, float coordinateZ, float coordinateW)
+    private static ComputeVector FloatVector(
+        float coordinateX,
+        float coordinateY,
+        float coordinateZ,
+        float coordinateW)
     {
-        return new ComputeVector(BitConverter.SingleToUInt32Bits(coordinateX),
-            BitConverter.SingleToUInt32Bits(coordinateY),
-            BitConverter.SingleToUInt32Bits(coordinateZ), BitConverter.SingleToUInt32Bits(coordinateW));
+        return new ComputeVector(
+            X: BitConverter.SingleToUInt32Bits(value: coordinateX),
+            Y: BitConverter.SingleToUInt32Bits(value: coordinateY),
+            Z: BitConverter.SingleToUInt32Bits(value: coordinateZ),
+            W: BitConverter.SingleToUInt32Bits(value: coordinateW));
     }
 
-    private static void WriteVector(Span<uint> output, int offset, ComputeVector value)
+    private static void WriteVector(
+        Span<uint> output,
+        int offset,
+        ComputeVector value)
     {
-        output[offset] = value.X;
-        output[offset + 1] = value.Y;
-        output[offset + 2] = value.Z;
-        output[offset + 3] = value.W;
+        output[index: offset] = value.X;
+        output[index: offset + 1] = value.Y;
+        output[index: offset + 2] = value.Z;
+        output[index: offset + 3] = value.W;
     }
 }

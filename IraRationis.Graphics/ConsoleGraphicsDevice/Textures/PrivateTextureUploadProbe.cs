@@ -1,3 +1,11 @@
+// /*
+//  * @file PrivateTextureUploadProbe.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Textures\PrivateTextureUploadProbe.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file PrivateTextureUploadProbe.cs
  * @description Verifies private shader input reads and sampled uploads across GPU reservation retirement.
@@ -16,7 +24,8 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static void VerifyRetiredPrivateTextureUpload(nint queue)
+    private static void VerifyRetiredPrivateTextureUpload(
+        nint queue)
     {
         if (_captureMappedTextureBacking is null)
         {
@@ -33,21 +42,42 @@ public static unsafe partial class ConsoleGraphicsDevice
         const uint textureComponentMapping = 0x1688;
         const uint shaderResourceHeapKind = (uint)D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         const uint renderTargetFlag = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-        var lookupDescription = RasterTexture(width, 1, 0);
+
+        var lookupDescription = RasterTexture(
+            width: width,
+            height: 1,
+            flags: 0);
+
         lookupDescription.Format = (uint)DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT;
         lookupDescription.Layout = consoleLinearLayout;
-        var retiredDescription = RasterTexture(width, oldTargetHeight, renderTargetFlag);
 
-        if (!ResourceFootprint(retiredDescription, out var oldBacking) ||
-            !TryPlanTextureTexture(lookupDescription, out var plan) || plan is null ||
-            !TryGetDirectLinearUploadRange(plan, out var sourceOffset) ||
-            (ulong)lookupOffset + plan.Layout.Size > oldBacking.Size)
+        var retiredDescription = RasterTexture(
+            width: width,
+            height: oldTargetHeight,
+            flags: renderTargetFlag);
+
+        if (!ResourceFootprint(
+                description: retiredDescription,
+                info: out var oldBacking)
+            || !TryPlanTextureTexture(
+                description: lookupDescription,
+                plan: out var plan)
+            || plan is null
+            || !TryGetDirectLinearUploadRange(
+                plan: plan,
+                sourceOffset: out var sourceOffset)
+            || lookupOffset + plan.Layout.Size > oldBacking.Size)
         {
-            throw new InvalidOperationException("Private texture replay layout unavailable.");
+            throw new InvalidOperationException(message: "Private texture replay layout unavailable.");
         }
 
-        var memory = AllocateBacking(oldBacking.Size, oldBacking.Alignment);
-        RequireHostObject(memory, "private texture replay backing");
+        var memory = AllocateBacking(
+            size: oldBacking.Size,
+            alignment: oldBacking.Alignment);
+
+        RequireHostObject(
+            value: memory,
+            name: "private texture replay backing");
 
         nint previous = 0, guest = 0, readback = 0;
 
@@ -55,23 +85,58 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var address = (ulong)(nuint)memory + lookupOffset;
             var expected = new byte[width * bytesPerTexel];
-            var components = MemoryMarshal.Cast<byte, float>(expected.AsSpan());
+            var components = MemoryMarshal.Cast<byte, float>(span: expected.AsSpan());
 
             for (var componentIndex = 0; componentIndex < components.Length; componentIndex++)
             {
-                components[componentIndex] = (float)componentIndex / components.Length;
+                components[index: componentIndex] = (float)componentIndex / components.Length;
             }
 
-            expected.AsSpan().CopyTo(new Span<byte>((void*)(nuint)(address + sourceOffset), expected.Length));
+            expected
+                .AsSpan()
+                .CopyTo(
+                    destination: new Span<byte>(
+                        pointer: (void*)(nuint)(address + sourceOffset),
+                        length: expected.Length));
+
             var properties = new GraphicsHeapProperties { Kind = 1, CreationNodes = 1, VisibleNodes = 1 };
             var iid = ResourceId;
 
-            CheckHostResult(NewResource(retiredDescription, properties, 0, (ulong)(nuint)memory, 0, 0, &iid, &previous),
-                "previous GPU texture reservation");
-            CheckHostResult(MaterializeHostResource(previous, out _), "previous GPU texture");
-            CheckHostResult(NewResource(lookupDescription, properties, 0, address, 0, 0, &iid, &guest),
-                "private UI lookup texture");
-            CheckHostResult(MaterializeHostResource(guest, out var texture), "private UI lookup host texture");
+            CheckHostResult(
+                resultCode: NewResource(
+                    description: retiredDescription,
+                    properties: properties,
+                    flags: 0,
+                    address: (nuint)memory,
+                    heap: 0,
+                    owned: 0,
+                    iid: &iid,
+                    output: &previous),
+                operation: "previous GPU texture reservation");
+
+            CheckHostResult(
+                resultCode: MaterializeHostResource(
+                    value: previous,
+                    host: out var _),
+                operation: "previous GPU texture");
+
+            CheckHostResult(
+                resultCode: NewResource(
+                    description: lookupDescription,
+                    properties: properties,
+                    flags: 0,
+                    address: address,
+                    heap: 0,
+                    owned: 0,
+                    iid: &iid,
+                    output: &guest),
+                operation: "private UI lookup texture");
+
+            CheckHostResult(
+                resultCode: MaterializeHostResource(
+                    value: guest,
+                    host: out var texture),
+                operation: "private UI lookup host texture");
 
             var view = new D3D12_SHADER_RESOURCE_VIEW_DESC
             {
@@ -79,86 +144,179 @@ public static unsafe partial class ConsoleGraphicsDevice
                 ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2D,
                 Shader4ComponentMapping = textureComponentMapping
             };
-            view.Anonymous.Texture2D.MipLevels = 1;
-            var descriptor = stackalloc byte[(int)DescriptorStride(shaderResourceHeapKind)];
-            var handle = (ulong)(nuint)descriptor;
-            RecordDescriptor(18, shaderResourceHeapKind, handle, guest, 0, (uint*)&view,
-                sizeof(D3D12_SHADER_RESOURCE_VIEW_DESC) / sizeof(uint));
 
-            if (!TryReadMappingRecord(handle, out DescriptorToken token))
+            view.Anonymous.Texture2D.MipLevels = 1;
+            var descriptor = stackalloc byte[(int)DescriptorStride(kind: shaderResourceHeapKind)];
+            var handle = (ulong)(nuint)descriptor;
+
+            RecordDescriptor(
+                kind: 18,
+                heapKind: shaderResourceHeapKind,
+                handle: handle,
+                resource: guest,
+                counter: 0,
+                description: (uint*)&view,
+                words: sizeof(D3D12_SHADER_RESOURCE_VIEW_DESC) / sizeof(uint));
+
+            if (!TryReadMappingRecord(
+                    address: handle,
+                    result: out DescriptorToken token))
             {
-                throw new InvalidOperationException("Private UI lookup descriptor unavailable.");
+                throw new InvalidOperationException(message: "Private UI lookup descriptor unavailable.");
             }
 
-            var viewBytes = new ReadOnlySpan<byte>(&view, sizeof(D3D12_SHADER_RESOURCE_VIEW_DESC)).ToArray();
-            var source = new TextureSource(handle, token.Id, token.Kind, guest, ((ResourceObject*)guest)->Generation,
-                viewBytes);
-            var binding = new PlanarColorTextureBinding(source, texture);
+            var viewBytes = new ReadOnlySpan<byte>(
+                pointer: &view,
+                length: sizeof(D3D12_SHADER_RESOURCE_VIEW_DESC)).ToArray();
 
-            if (UploadSampledTextureView(queue, binding, out var live) ||
-                !live.Contains(nameof(MappedTextureSnapshotStatus.LiveGpuReservation), StringComparison.Ordinal))
+            var source = new TextureSource(
+                Handle: handle,
+                Token: token.Id,
+                Kind: token.Kind,
+                Resource: guest,
+                Generation: ((ResourceObject*)guest)->Generation,
+                Description: viewBytes);
+
+            var binding = new PlanarColorTextureBinding(
+                Source: source,
+                Host: texture);
+
+            if (UploadSampledTextureView(
+                    queue: queue,
+                    binding: binding,
+                    failure: out var live)
+                || !live.Contains(
+                    value: nameof(MappedTextureSnapshotStatus.LiveGpuReservation),
+                    comparisonType: StringComparison.Ordinal))
             {
-                throw new InvalidOperationException($"Private UI lookup did not reject a live GPU reservation. {live}");
+                throw new InvalidOperationException(
+                    message: $"Private UI lookup did not reject a live GPU reservation. {live}");
             }
 
             var shaderInputAddress = address + sourceOffset;
             Span<byte> shaderInput = stackalloc byte[shaderInputBytes];
-            shaderInput.Fill(untouchedShaderInput);
+            shaderInput.Fill(value: untouchedShaderInput);
 
-            if (TryReadCpuShaderInput(shaderInputAddress, shaderInput, out var liveShaderInput) ||
-                !liveShaderInput.Contains(nameof(MappedTextureSnapshotStatus.LiveGpuReservation), StringComparison.Ordinal) ||
-                shaderInput.IndexOfAnyExcept(untouchedShaderInput) >= 0)
+            if (TryReadCpuShaderInput(
+                    address: shaderInputAddress,
+                    destination: shaderInput,
+                    reason: out var liveShaderInput)
+                || !liveShaderInput.Contains(
+                    value: nameof(MappedTextureSnapshotStatus.LiveGpuReservation),
+                    comparisonType: StringComparison.Ordinal)
+                || shaderInput.IndexOfAnyExcept(value: untouchedShaderInput) >= 0)
             {
                 throw new InvalidOperationException(
+                    message:
                     $"Private shader input read did not leave its destination untouched under a live GPU reservation. {liveShaderInput}");
             }
 
-            ReleaseProbe(ref previous);
+            ReleaseProbe(value: ref previous);
 
-            if (!TryReadCpuShaderInput(shaderInputAddress, shaderInput, out var retiredShaderInput) ||
-                !shaderInput.SequenceEqual(expected.AsSpan(0, shaderInputBytes)))
+            if (!TryReadCpuShaderInput(
+                    address: shaderInputAddress,
+                    destination: shaderInput,
+                    reason: out var retiredShaderInput)
+                || !shaderInput.SequenceEqual(
+                    other: expected.AsSpan(
+                        start: 0,
+                        length: shaderInputBytes)))
             {
                 throw new InvalidOperationException(
+                    message:
                     $"Private shader input read failed its byte check after GPU reservation retirement. {retiredShaderInput}");
             }
 
-            Console.WriteLine("[graphics-probe] Private shader input snapshot passed live refusal and retired byte checks.");
+            Console.WriteLine(
+                value: "[graphics-probe] Private shader input snapshot passed live refusal and retired byte checks.");
 
-            if (UploadSampledTextureView(queue, binding, out var strict, requireBackingIdentity: true) ||
-                !strict.Contains(nameof(MappedTextureSnapshotStatus.Untracked), StringComparison.Ordinal))
+            if (UploadSampledTextureView(
+                    queue: queue,
+                    binding: binding,
+                    failure: out var strict,
+                    requireBackingIdentity: true)
+                || !strict.Contains(
+                    value: nameof(MappedTextureSnapshotStatus.Untracked),
+                    comparisonType: StringComparison.Ordinal))
             {
-                throw new InvalidOperationException($"Strict sampled upload accepted retired private memory. {strict}");
+                throw new InvalidOperationException(
+                    message: $"Strict sampled upload accepted retired private memory. {strict}");
             }
 
-            if (!UploadSampledTextureView(queue, binding, out var failure))
+            if (!UploadSampledTextureView(
+                    queue: queue,
+                    binding: binding,
+                    failure: out var failure))
             {
-                throw new InvalidOperationException($"Full private UI lookup upload failed. {failure}");
+                throw new InvalidOperationException(message: $"Full private UI lookup upload failed. {failure}");
             }
 
-            CheckHostResult(CreateHostResource(HostBufferDescription(plan.Bytes), 3, CopyDestination, &readback),
-                "private UI lookup readback");
-            using var copy = AcquireUtilityContext(0, 0);
-            var footprint = new HostTextureTransferFootprint(0, lookupDescription.Format, width, 1, plan.Pitches[0], 0);
-            TransitionHostResource(copy.List, texture, 0, CopySource);
-            RecordHostTextureTransfer(copy.List, texture, readback, plan.Bytes, footprint, false);
-            TransitionHostResource(copy.List, texture, CopySource, 0);
-            copy.SubmitAndWait(queue);
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: HostBufferDescription(bytes: plan.Bytes),
+                    heapKind: 3,
+                    state: CopyDestination,
+                    output: &readback),
+                operation: "private UI lookup readback");
 
-            var pixels = ReadRasterPixels(readback, width, 1, checked((int)plan.Pitches[0]), bytesPerTexel);
+            using var copy = AcquireUtilityContext(
+                uploadBytes: 0,
+                descriptorCount: 0);
 
-            if (!pixels.AsSpan().SequenceEqual(expected))
+            var footprint = new HostTextureTransferFootprint(
+                Subresource: 0,
+                Format: lookupDescription.Format,
+                Width: width,
+                Height: 1,
+                RowPitch: plan.Pitches[0],
+                Offset: 0);
+
+            TransitionHostResource(
+                list: copy.List,
+                resource: texture,
+                before: 0,
+                after: CopySource);
+
+            RecordHostTextureTransfer(
+                list: copy.List,
+                texture: texture,
+                buffer: readback,
+                bufferBytes: plan.Bytes,
+                footprint: footprint,
+                upload: false);
+
+            TransitionHostResource(
+                list: copy.List,
+                resource: texture,
+                before: CopySource,
+                after: 0);
+
+            copy.SubmitAndWait(queue: queue);
+
+            var pixels = ReadRasterPixels(
+                readback: readback,
+                width: width,
+                height: 1,
+                pitch: checked((int)plan.Pitches[0]),
+                bytesPerPixel: bytesPerTexel);
+
+            if (!pixels
+                    .AsSpan()
+                    .SequenceEqual(other: expected))
             {
-                throw new InvalidOperationException("Private UI lookup GPU readback differs from the authored texels.");
+                throw new InvalidOperationException(
+                    message: "Private UI lookup GPU readback differs from the authored texels.");
             }
 
-            Console.WriteLine("[graphics-probe] Private UI lookup upload passed retired range and GPU byte checks.");
+            Console.WriteLine(
+                value: "[graphics-probe] Private UI lookup upload passed retired range and GPU byte checks.");
         }
         finally
         {
-            ReleaseHostObject(readback);
-            ReleaseProbe(ref guest);
-            ReleaseProbe(ref previous);
-            NativeMemory.AlignedFree((void*)memory);
+            ReleaseHostObject(value: readback);
+            ReleaseProbe(value: ref guest);
+            ReleaseProbe(value: ref previous);
+            NativeMemory.AlignedFree(ptr: (void*)memory);
         }
     }
 }

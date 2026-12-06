@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file Program.cs
+//  * @path D:\Projects\Emulator\IraRationis\tests\versioned-upload\Program.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
@@ -18,120 +24,178 @@ internal static class Program
 
         TestPitchedPlaneCopy();
 
-        Console.WriteLine("IRX-R51 CPU contracts passed.");
+        Console.WriteLine(value: "IRX-R51 CPU contracts passed.");
 
         return 0;
     }
 
     private static void TestInitialAndPartialUpload()
     {
-        var buffer = new VersionedUploadBuffer(16);
-        var initial = Capture(buffer);
+        var buffer = new VersionedUploadBuffer(length: 16);
+        var initial = Capture(buffer: buffer);
 
-        Require(initial.Offset == 0 && initial.Bytes.Length == 16, "Initial full upload");
+        Require(
+            condition: initial.Offset == 0 && initial.Bytes.Length == 16,
+            message: "Initial full upload");
 
-        Require(initial.Bytes.SequenceEqual(new byte[16]), "Initial zero contents");
+        Require(
+            condition: initial.Bytes.SequenceEqual(other: new byte[16]),
+            message: "Initial zero contents");
 
-        Require(buffer.CompletedVersion == 0, "Initial host version unknown");
+        Require(
+            condition: buffer.CompletedVersion == 0,
+            message: "Initial host version unknown");
 
-        Complete(buffer, initial);
+        Complete(
+            buffer: buffer,
+            snapshot: initial);
 
-        Require(buffer.Capture() is null, "Clean buffer skips upload");
+        Require(
+            condition: buffer.Capture() is null,
+            message: "Clean buffer skips upload");
 
-        buffer.Write(4, [1, 2, 3]);
+        buffer.Write(
+            offset: 4,
+            source: [1, 2, 3]);
 
-        var partial = Capture(buffer);
+        var partial = Capture(buffer: buffer);
 
-        Require(partial.Offset == 4 && partial.Bytes.SequenceEqual(new byte[] { 1, 2, 3 }), "Exact partial upload");
+        Require(
+            condition: partial.Offset == 4 && partial.Bytes.SequenceEqual(other: new byte[] { 1, 2, 3 }),
+            message: "Exact partial upload");
 
-        Require(buffer.CompletedVersion == initial.Version, "Capture is not completion");
+        Require(
+            condition: buffer.CompletedVersion == initial.Version,
+            message: "Capture is not completion");
 
-        Complete(buffer, partial);
+        Complete(
+            buffer: buffer,
+            snapshot: partial);
 
-        buffer.Write(4, [1, 2, 3]);
+        buffer.Write(
+            offset: 4,
+            source: [1, 2, 3]);
 
-        buffer.Write(16, []);
+        buffer.Write(
+            offset: 16,
+            source: []);
 
-        Require(buffer.Capture() is null, "Identical and empty writes do not upload");
+        Require(
+            condition: buffer.Capture() is null,
+            message: "Identical and empty writes do not upload");
 
-        Require(buffer.CompletedVersion == partial.Version, "Partial version completed");
+        Require(
+            condition: buffer.CompletedVersion == partial.Version,
+            message: "Partial version completed");
     }
 
     private static void TestWritesDuringSubmission()
     {
-        var buffer = new VersionedUploadBuffer(16);
-        var initial = Capture(buffer);
+        var buffer = new VersionedUploadBuffer(length: 16);
+        var initial = Capture(buffer: buffer);
 
-        buffer.MarkSubmitted(initial);
+        buffer.MarkSubmitted(snapshot: initial);
 
-        buffer.Write(5, [9]);
+        buffer.Write(
+            offset: 5,
+            source: [9]);
 
-        Require(initial.Bytes[5] == 0, "Snapshot remains immutable after write");
+        Require(
+            condition: initial.Bytes[index: 5] == 0,
+            message: "Snapshot remains immutable after write");
 
-        Require(buffer.CompletedVersion == 0, "Submission does not complete version");
+        Require(
+            condition: buffer.CompletedVersion == 0,
+            message: "Submission does not complete version");
 
-        buffer.CompleteAfterFenceWait(initial);
+        buffer.CompleteAfterFenceWait(snapshot: initial);
 
-        var next = Capture(buffer);
+        var next = Capture(buffer: buffer);
 
-        Require(next.Offset == 5 && next.Bytes.Length == 1 && next.Bytes[0] == 9, "Late write stays dirty");
+        Require(
+            condition: next.Offset == 5 && next.Bytes.Length == 1 && next.Bytes[index: 0] == 9,
+            message: "Late write stays dirty");
 
-        Require(next.Version > initial.Version, "Versions increase");
+        Require(
+            condition: next.Version > initial.Version,
+            message: "Versions increase");
 
-        Complete(buffer, next);
+        Complete(
+            buffer: buffer,
+            snapshot: next);
 
-        Require(buffer.Capture() is null, "Late write acknowledged");
+        Require(
+            condition: buffer.Capture() is null,
+            message: "Late write acknowledged");
     }
 
     private static void TestCancellationAndInvalidTransitions()
     {
-        var buffer = new VersionedUploadBuffer(16);
-        var initial = Capture(buffer);
+        var buffer = new VersionedUploadBuffer(length: 16);
+        var initial = Capture(buffer: buffer);
 
-        Complete(buffer, initial);
+        Complete(
+            buffer: buffer,
+            snapshot: initial);
 
-        buffer.Write(2, [7]);
+        buffer.Write(
+            offset: 2,
+            source: [7]);
 
-        var cancelled = Capture(buffer);
+        var cancelled = Capture(buffer: buffer);
 
-        buffer.Write(8, [9]);
+        buffer.Write(
+            offset: 8,
+            source: [9]);
 
-        buffer.Cancel(cancelled);
+        buffer.Cancel(snapshot: cancelled);
 
-        var retry = Capture(buffer);
+        var retry = Capture(buffer: buffer);
 
-        Require(retry.Offset == 2 && retry.Bytes.Length == 7, "Cancelled and newer ranges coalesce");
+        Require(
+            condition: retry.Offset == 2 && retry.Bytes.Length == 7,
+            message: "Cancelled and newer ranges coalesce");
 
-        Require(retry.Bytes[0] == 7 && retry.Bytes[^1] == 9, "Retry retains latest contents");
+        Require(
+            condition: retry.Bytes[index: 0] == 7 && retry.Bytes[^1] == 9,
+            message: "Retry retains latest contents");
 
-        Expect<InvalidOperationException>(() => buffer.MarkSubmitted(cancelled));
+        Expect<InvalidOperationException>(action: () => buffer.MarkSubmitted(snapshot: cancelled));
 
-        Expect<InvalidOperationException>(() => buffer.CompleteAfterFenceWait(retry));
+        Expect<InvalidOperationException>(action: () => buffer.CompleteAfterFenceWait(snapshot: retry));
 
-        Expect<InvalidOperationException>(() => buffer.Capture());
+        Expect<InvalidOperationException>(action: () => buffer.Capture());
 
-        Expect<ArgumentOutOfRangeException>(() => buffer.Write(-1, [1]));
+        Expect<ArgumentOutOfRangeException>(
+            action: () => buffer.Write(
+                offset: -1,
+                source: [1]));
 
-        Expect<ArgumentOutOfRangeException>(() => buffer.Write(16, [1]));
+        Expect<ArgumentOutOfRangeException>(
+            action: () => buffer.Write(
+                offset: 16,
+                source: [1]));
 
-        var foreign = new VersionedUploadBuffer(16);
-        var foreignSnapshot = Capture(foreign);
+        var foreign = new VersionedUploadBuffer(length: 16);
+        var foreignSnapshot = Capture(buffer: foreign);
 
-        Expect<InvalidOperationException>(() => buffer.MarkSubmitted(foreignSnapshot));
+        Expect<InvalidOperationException>(action: () => buffer.MarkSubmitted(snapshot: foreignSnapshot));
 
-        foreign.Cancel(foreignSnapshot);
+        foreign.Cancel(snapshot: foreignSnapshot);
 
-        buffer.MarkSubmitted(retry);
+        buffer.MarkSubmitted(snapshot: retry);
 
-        Expect<InvalidOperationException>(() => buffer.MarkSubmitted(retry));
+        Expect<InvalidOperationException>(action: () => buffer.MarkSubmitted(snapshot: retry));
 
-        Expect<InvalidOperationException>(() => buffer.Cancel(retry));
+        Expect<InvalidOperationException>(action: () => buffer.Cancel(snapshot: retry));
 
-        buffer.CompleteAfterFenceWait(retry);
+        buffer.CompleteAfterFenceWait(snapshot: retry);
 
-        Expect<InvalidOperationException>(() => buffer.CompleteAfterFenceWait(retry));
+        Expect<InvalidOperationException>(action: () => buffer.CompleteAfterFenceWait(snapshot: retry));
 
-        Require(buffer.Capture() is null, "Retry completes all dirty ranges");
+        Require(
+            condition: buffer.Capture() is null,
+            message: "Retry completes all dirty ranges");
     }
 
     private static void TestPitchedPlaneCopy()
@@ -146,47 +210,96 @@ internal static class Program
         var chroma = new byte[width * chromaRows];
         var upload = new byte[pitch * (lumaRows + chromaRows)];
 
-        Array.Fill(luma, (byte)0x11);
+        Array.Fill(
+            array: luma,
+            value: (byte)0x11);
 
-        Array.Fill(chroma, (byte)0x22);
+        Array.Fill(
+            array: chroma,
+            value: (byte)0x22);
 
-        Array.Fill(upload, (byte)0xCC);
+        Array.Fill(
+            array: upload,
+            value: (byte)0xCC);
 
-        PitchedPlaneCopy.Copy(luma, width, upload, 0, pitch, width, lumaRows);
+        PitchedPlaneCopy.Copy(
+            source: luma,
+            sourceStride: width,
+            destination: upload,
+            destinationOffset: 0,
+            destinationStride: pitch,
+            rowBytes: width,
+            rows: lumaRows);
 
-        PitchedPlaneCopy.Copy(chroma, width, upload, chromaOffset, pitch, width, chromaRows);
+        PitchedPlaneCopy.Copy(
+            source: chroma,
+            sourceStride: width,
+            destination: upload,
+            destinationOffset: chromaOffset,
+            destinationStride: pitch,
+            rowBytes: width,
+            rows: chromaRows);
 
-        Require(upload[0] == 0x11 && upload[chromaOffset] == 0x22, "Planes copied independently");
+        Require(
+            condition: upload[0] == 0x11 && upload[chromaOffset] == 0x22,
+            message: "Planes copied independently");
 
-        Require(upload[width] == 0xCC && upload[chromaOffset + width] == 0xCC, "Padding preserved");
+        Require(
+            condition: upload[width] == 0xCC && upload[chromaOffset + width] == 0xCC,
+            message: "Padding preserved");
 
-        Require(upload[^1] == 0xCC && upload[upload.Length - pitch + width - 1] == 0x22,
-            "Final chroma row copied without touching padding");
+        Require(
+            condition: upload[^1] == 0xCC && upload[upload.Length - pitch + width - 1] == 0x22,
+            message: "Final chroma row copied without touching padding");
 
         var before = upload.ToArray();
 
-        Expect<ArgumentException>(() =>
-            PitchedPlaneCopy.Copy(chroma, width, upload, chromaOffset, pitch, width, lumaRows));
+        Expect<ArgumentException>(
+            action: () =>
+                PitchedPlaneCopy.Copy(
+                    source: chroma,
+                    sourceStride: width,
+                    destination: upload,
+                    destinationOffset: chromaOffset,
+                    destinationStride: pitch,
+                    rowBytes: width,
+                    rows: lumaRows));
 
-        Expect<ArgumentException>(() =>
-            PitchedPlaneCopy.Copy(chroma, width, upload, upload.Length, pitch, width, chromaRows));
+        Expect<ArgumentException>(
+            action: () =>
+                PitchedPlaneCopy.Copy(
+                    source: chroma,
+                    sourceStride: width,
+                    destination: upload,
+                    destinationOffset: upload.Length,
+                    destinationStride: pitch,
+                    rowBytes: width,
+                    rows: chromaRows));
 
-        Require(upload.AsSpan().SequenceEqual(before), "Invalid copies do not partially modify upload memory");
+        Require(
+            condition: upload
+                .AsSpan()
+                .SequenceEqual(other: before),
+            message: "Invalid copies do not partially modify upload memory");
     }
 
-    private static VersionedUploadBufferSnapshot Capture(VersionedUploadBuffer buffer)
+    private static VersionedUploadBufferSnapshot Capture(
+        VersionedUploadBuffer buffer)
     {
-        return buffer.Capture() ?? throw new InvalidOperationException("Expected dirty snapshot.");
+        return buffer.Capture() ?? throw new InvalidOperationException(message: "Expected dirty snapshot.");
     }
 
-    private static void Complete(VersionedUploadBuffer buffer, VersionedUploadBufferSnapshot snapshot)
+    private static void Complete(
+        VersionedUploadBuffer buffer,
+        VersionedUploadBufferSnapshot snapshot)
     {
-        buffer.MarkSubmitted(snapshot);
+        buffer.MarkSubmitted(snapshot: snapshot);
 
-        buffer.CompleteAfterFenceWait(snapshot);
+        buffer.CompleteAfterFenceWait(snapshot: snapshot);
     }
 
-    private static void Expect<TException>(Action action) where TException : Exception
+    private static void Expect<TException>(
+        Action action) where TException : Exception
     {
         try
         {
@@ -197,14 +310,16 @@ internal static class Program
             return;
         }
 
-        throw new InvalidOperationException($"Expected {typeof(TException).Name}.");
+        throw new InvalidOperationException(message: $"Expected {typeof(TException).Name}.");
     }
 
-    private static void Require(bool condition, string message)
+    private static void Require(
+        bool condition,
+        string message)
     {
         if (!condition)
         {
-            throw new InvalidOperationException(message);
+            throw new InvalidOperationException(message: message);
         }
     }
 }

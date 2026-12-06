@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Wired DualSense input provider. No virtual device, output reports or third-party driver.
+// /*
+//  * @file DualSenseProvider.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Input\DualSenseProvider.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.InteropServices;
 using IraRationis.HLE.Input.Diagnostics.Models;
@@ -11,11 +16,12 @@ namespace IraRationis.HLE.Input;
 internal sealed unsafe class DualSenseProvider
 {
     private DualSenseReadingState? _latest;
+
     private int _reports;
 
     public DualSenseProvider()
     {
-        var thread = new Thread(Run) { IsBackground = true, Name = "irx DualSense HID" };
+        var thread = new Thread(start: Run) { IsBackground = true, Name = "irx DualSense HID" };
 
         thread.Start();
     }
@@ -24,7 +30,8 @@ internal sealed unsafe class DualSenseProvider
     {
         get
         {
-            return Volatile.Read(ref _latest)?.Pad;
+            return Volatile.Read(location: ref _latest)
+                ?.Pad;
         }
     }
 
@@ -38,17 +45,19 @@ internal sealed unsafe class DualSenseProvider
             }
             catch (Exception exception)
             {
-                Console.Error.WriteLine($"[input] IRX-R30-HID: reader error: {exception.Message}");
+                Console.Error.WriteLine(value: $"[input] IRX-R30-HID: reader error: {exception.Message}");
             }
             finally
             {
-                if (Interlocked.Exchange(ref _latest, null) is not null)
+                if (Interlocked.Exchange(
+                        location1: ref _latest,
+                        value: null) is not null)
                 {
-                    Console.WriteLine("[input] IRX-R30-HID: disconnected");
+                    Console.WriteLine(value: "[input] IRX-R30-HID: disconnected");
                 }
             }
 
-            Thread.Sleep(1000);
+            Thread.Sleep(millisecondsTimeout: 1000);
         }
     }
 
@@ -64,13 +73,21 @@ internal sealed unsafe class DualSenseProvider
         // A blocking read is isolated on this background thread. No guest thread or hub lock waits on HID.
         fixed (char* name = path)
         {
-            var handle = GameInput.HidOpen(name, 0x80000000, 3, 0, 3, 0, 0);
+            var handle = GameInput.HidOpen(
+                path: name,
+                access: 0x80000000,
+                share: 3,
+                security: 0,
+                creation: 3,
+                flags: 0,
+                template: 0);
 
             if (handle == -1)
             {
-                if (GameInput.TraceInput && GameInput.SampleInput(Interlocked.Increment(ref _reports)))
+                if (GameInput.TraceInput && GameInput.SampleInput(value: Interlocked.Increment(location: ref _reports)))
                 {
-                    Console.Error.WriteLine($"[input] IRX-R30-HID: open failed ({Marshal.GetLastPInvokeError()})");
+                    Console.Error.WriteLine(
+                        value: $"[input] IRX-R30-HID: open failed ({Marshal.GetLastPInvokeError()})");
                 }
 
                 return;
@@ -78,17 +95,19 @@ internal sealed unsafe class DualSenseProvider
 
             try
             {
-                if (!IsUsbReport(handle))
+                if (!IsUsbReport(handle: handle))
                 {
-                    if (GameInput.TraceInput && GameInput.SampleInput(Interlocked.Increment(ref _reports)))
+                    if (GameInput.TraceInput
+                        && GameInput.SampleInput(value: Interlocked.Increment(location: ref _reports)))
                     {
-                        Console.Error.WriteLine("[input] IRX-R30-HID: unsupported report length; wired USB only");
+                        Console.Error.WriteLine(
+                            value: "[input] IRX-R30-HID: unsupported report length; wired USB only");
                     }
 
                     return;
                 }
 
-                Console.WriteLine("[input] IRX-R30-HID: Sony DualSense USB opened (054C:0CE6)");
+                Console.WriteLine(value: "[input] IRX-R30-HID: Sony DualSense USB opened (054C:0CE6)");
 
                 Span<byte> report = stackalloc byte[64];
 
@@ -96,26 +115,40 @@ internal sealed unsafe class DualSenseProvider
 
                 fixed (byte* data = report)
                 {
-                    while (GameInput.HidRead(handle, data, 64, out var bytes, 0) != 0)
+                    while (GameInput.HidRead(
+                               handle: handle,
+                               data: data,
+                               bytes: 64,
+                               read: out var bytes,
+                               overlapped: 0)
+                           != 0)
                     {
-                        if (bytes != 64 || !GameInput.TryDecodeDualSenseUsb(report, out var pad))
+                        if (bytes != 64
+                            || !GameInput.TryDecodeDualSenseUsb(
+                                report: report,
+                                pad: out var pad))
                         {
                             Console.Error.WriteLine(
-                                $"[input] IRX-R30-HID: unsupported report bytes={bytes}; id=0x{report[0]:X2}");
+                                value:
+                                $"[input] IRX-R30-HID: unsupported report bytes={bytes}; id=0x{report[index: 0]:X2}");
 
                             return;
                         }
 
-                        var latest = Volatile.Read(ref _latest);
+                        var latest = Volatile.Read(location: ref _latest);
 
                         if (latest is null || latest.Pad != pad)
                         {
-                            Volatile.Write(ref _latest, new DualSenseReadingState(pad));
+                            Volatile.Write(
+                                location: ref _latest,
+                                value: new DualSenseReadingState(Pad: pad));
                         }
 
                         if (GameInput.TraceInput && previous != pad.Buttons)
                         {
-                            ReportButtons(previous, pad.Buttons);
+                            ReportButtons(
+                                previousButtons: previous,
+                                currentButtons: pad.Buttons);
                         }
 
                         previous = pad.Buttons;
@@ -124,17 +157,19 @@ internal sealed unsafe class DualSenseProvider
 
                 if (GameInput.TraceInput)
                 {
-                    Console.WriteLine($"[input] IRX-R30-HID: read ended ({Marshal.GetLastPInvokeError()})");
+                    Console.WriteLine(value: $"[input] IRX-R30-HID: read ended ({Marshal.GetLastPInvokeError()})");
                 }
             }
             finally
             {
-                _ = GameInput.HidClose(handle);
+                _ = GameInput.HidClose(handle: handle);
             }
         }
     }
 
-    private static void ReportButtons(uint previousButtons, uint currentButtons)
+    private static void ReportButtons(
+        uint previousButtons,
+        uint currentButtons)
     {
         var category = InputDiagnosticCategory.HidButtonsChanged;
 
@@ -149,8 +184,10 @@ internal sealed unsafe class DualSenseProvider
                 : InputDiagnosticCategory.HidYReleased;
         }
 
-        GameInput.InputDiagnostics.Write(category, currentButtons,
-            static buttons => $"buttons=0x{buttons:X8}; Y={(buttons & 32) != 0}");
+        GameInput.InputDiagnostics.Write(
+            category: category,
+            state: currentButtons,
+            describe: static buttons => $"buttons=0x{buttons:X8}; Y={(buttons & 32) != 0}");
     }
 
     private static string? FindDualSensePath()
@@ -159,7 +196,12 @@ internal sealed unsafe class DualSenseProvider
 
         var entrySize = (uint)sizeof(GameInputRawDevice);
 
-        if (GameInput.RawList(null, ref count, entrySize) == uint.MaxValue || count is 0 or > 4096)
+        if (GameInput.RawList(
+                list: null,
+                count: ref count,
+                entrySize: entrySize)
+            == uint.MaxValue
+            || count is 0 or > 4096)
         {
             return null;
         }
@@ -168,7 +210,10 @@ internal sealed unsafe class DualSenseProvider
 
         fixed (GameInputRawDevice* entries = devices)
         {
-            var found = GameInput.RawList(entries, ref count, entrySize);
+            var found = GameInput.RawList(
+                list: entries,
+                count: ref count,
+                entrySize: entrySize);
 
             if (found == uint.MaxValue || found > devices.Length)
             {
@@ -185,17 +230,30 @@ internal sealed unsafe class DualSenseProvider
                 var info = new GameInputRawInfo { Size = (uint)sizeof(GameInputRawInfo) };
                 var bytes = info.Size;
 
-                if (GameInput.RawInfoQuery(entries[index].Handle, 0x2000000B, &info, ref bytes) == uint.MaxValue ||
-                    info.Type != 2 || info.Vendor != 0x054C || info.Product != 0x0CE6 ||
-                    info.UsagePage != 1 || info.Usage is not (4 or 5))
+                if (GameInput.RawInfoQuery(
+                        device: entries[index].Handle,
+                        command: 0x2000000B,
+                        data: &info,
+                        size: ref bytes)
+                    == uint.MaxValue
+                    || info.Type != 2
+                    || info.Vendor != 0x054C
+                    || info.Product != 0x0CE6
+                    || info.UsagePage != 1
+                    || info.Usage is not (4 or 5))
                 {
                     continue;
                 }
 
                 uint chars = 0;
 
-                if (GameInput.RawInfoQuery(entries[index].Handle, 0x20000007, null, ref chars) == uint.MaxValue ||
-                    chars is 0 or > 4096)
+                if (GameInput.RawInfoQuery(
+                        device: entries[index].Handle,
+                        command: 0x20000007,
+                        data: null,
+                        size: ref chars)
+                    == uint.MaxValue
+                    || chars is 0 or > 4096)
                 {
                     continue;
                 }
@@ -204,16 +262,26 @@ internal sealed unsafe class DualSenseProvider
 
                 fixed (char* buffer = name)
                 {
-                    if (GameInput.RawInfoQuery(entries[index].Handle, 0x20000007, buffer, ref chars) == uint.MaxValue)
+                    if (GameInput.RawInfoQuery(
+                            device: entries[index].Handle,
+                            command: 0x20000007,
+                            data: buffer,
+                            size: ref chars)
+                        == uint.MaxValue)
                     {
                         continue;
                     }
 
-                    var end = Array.IndexOf(name, '\0');
+                    var end = Array.IndexOf(
+                        array: name,
+                        value: '\0');
 
                     if (end > 0)
                     {
-                        return new string(name, 0, end);
+                        return new string(
+                            value: name,
+                            startIndex: 0,
+                            length: end);
                     }
                 }
             }
@@ -222,9 +290,14 @@ internal sealed unsafe class DualSenseProvider
         return null;
     }
 
-    private static bool IsUsbReport(nint handle)
+    private static bool IsUsbReport(
+        nint handle)
     {
-        if (GameInput.HidPreparsed(handle, out var data) == 0 || data == 0)
+        if (GameInput.HidPreparsed(
+                handle: handle,
+                data: out var data)
+            == 0
+            || data == 0)
         {
             return false;
         }
@@ -234,12 +307,17 @@ internal sealed unsafe class DualSenseProvider
             // HIDP_CAPS is 64 bytes; its first four USHORT fields are usage, usage page, input and output sizes.
             GameInputHidCaps caps = default;
 
-            return GameInput.HidGetCaps(data, &caps) == 0x00110000 && caps.InputReportBytes == 64 &&
-                   caps.UsagePage == 1 && caps.Usage is 4 or 5;
+            return GameInput.HidGetCaps(
+                    preparsed: data,
+                    caps: &caps)
+                == 0x00110000
+                && caps.InputReportBytes == 64
+                && caps.UsagePage == 1
+                && caps.Usage is 4 or 5;
         }
         finally
         {
-            _ = GameInput.HidFreePreparsed(data);
+            _ = GameInput.HidFreePreparsed(data: data);
         }
     }
 }

@@ -1,3 +1,11 @@
+// /*
+//  * @file InstructionProfileCommand.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Cli\Diagnostics\Instructions\InstructionProfileCommand.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
+
 /*
  * @file InstructionProfileCommand.cs
  * @description Summarizes sampled VEH counters and instruction locations after a title exits.
@@ -14,9 +22,13 @@ namespace IraRationis.Cli.Diagnostics.Instructions;
 internal static partial class InstructionProfileCommand
 {
     private const string CheckpointPrefix = "[performance] IRX-R28-VEH: kind=";
+
     private const int MaximumDistinctKeys = 65_536;
 
-    internal static int Execute(string titleLog, string reportDirectory, TextWriter output)
+    internal static int Execute(
+        string titleLog,
+        string reportDirectory,
+        TextWriter output)
     {
         var instructionCounts =
             new Dictionary<(ulong Thread, string Kind), ulong>();
@@ -29,14 +41,17 @@ internal static partial class InstructionProfileCommand
 
         var unmatched = 0;
 
-        foreach (var line in File.ReadLines(titleLog))
+        foreach (var line in File.ReadLines(path: titleLog))
         {
-            if (!line.StartsWith(CheckpointPrefix, StringComparison.Ordinal))
+            if (!line.StartsWith(
+                    value: CheckpointPrefix,
+                    comparisonType: StringComparison.Ordinal))
             {
                 continue;
             }
 
-            var match = CheckpointPattern().Match(line);
+            var match = CheckpointPattern()
+                .Match(input: line);
 
             if (!match.Success)
             {
@@ -45,65 +60,104 @@ internal static partial class InstructionProfileCommand
                 continue;
             }
 
-            var thread = ReadHex(match, "thread");
-            var kind = match.Groups["kind"].Value;
+            var thread = ReadHex(
+                match: match,
+                field: "thread");
+
+            var kind = match.Groups[groupname: "kind"].Value;
             var key = (thread, kind);
 
-            instructionCounts[key] =
-                Math.Max(instructionCounts.GetValueOrDefault(key), ReadHex(match, "handled"));
+            instructionCounts[key: key] =
+                Math.Max(
+                    val1: instructionCounts.GetValueOrDefault(key: key),
+                    val2: ReadHex(
+                        match: match,
+                        field: "handled"));
 
-            var work = threadWork.GetValueOrDefault(thread);
+            var work = threadWork.GetValueOrDefault(key: thread);
 
-            threadWork[thread] = (Math.Max(work.InstructionQueries, ReadHex(match, "instructionQueries")),
-                Math.Max(work.DestinationQueries, ReadHex(match, "destinationQueries")),
-                Math.Max(work.ZeroedLines, ReadHex(match, "zeroedLines")));
+            threadWork[key: thread] = (Math.Max(
+                    val1: work.InstructionQueries,
+                    val2: ReadHex(
+                        match: match,
+                        field: "instructionQueries")),
+                Math.Max(
+                    val1: work.DestinationQueries,
+                    val2: ReadHex(
+                        match: match,
+                        field: "destinationQueries")),
+                Math.Max(
+                    val1: work.ZeroedLines,
+                    val2: ReadHex(
+                        match: match,
+                        field: "zeroedLines")));
 
-            if (match.Groups["rva"].Success)
+            if (match.Groups[groupname: "rva"].Success)
             {
-                var rip = ReadHex(match, "rip");
-                var rva = ReadHex(match, "rva");
+                var rip = ReadHex(
+                    match: match,
+                    field: "rip");
+
+                var rva = ReadHex(
+                    match: match,
+                    field: "rva");
 
                 if (rva <= rip)
                 {
                     var site = (rip - rva, rva, kind);
 
-                    siteSamples[site] = siteSamples.GetValueOrDefault(site) + 1;
+                    siteSamples[key: site] = siteSamples.GetValueOrDefault(key: site) + 1;
                 }
             }
 
             if (instructionCounts.Count > MaximumDistinctKeys || siteSamples.Count > MaximumDistinctKeys)
             {
-                throw new InvalidDataException("Instruction profile exceeds the distinct thread or site budget.");
+                throw new InvalidDataException(
+                    message: "Instruction profile exceeds the distinct thread or site budget.");
             }
         }
 
-        Directory.CreateDirectory(reportDirectory);
+        Directory.CreateDirectory(path: reportDirectory);
 
-        using var counts = File.CreateText(Path.Combine(reportDirectory, "instruction-emulation.tsv"));
+        using var counts = File.CreateText(
+            path: Path.Combine(
+                path1: reportDirectory,
+                path2: "instruction-emulation.tsv"));
 
-        counts.WriteLine("threadId\tkind\thandledLowerBound");
+        counts.WriteLine(value: "threadId\tkind\thandledLowerBound");
 
         var handled = (UInt128)0;
 
-        foreach (var (key, count) in instructionCounts.OrderByDescending(static pair => pair.Value)
-                     .ThenBy(static pair => pair.Key.Thread)
-                     .ThenBy(static pair => pair.Key.Kind, StringComparer.Ordinal))
+        foreach ((var key, var count) in instructionCounts
+                     .OrderByDescending(keySelector: static pair => pair.Value)
+                     .ThenBy(keySelector: static pair => pair.Key.Thread)
+                     .ThenBy(
+                         keySelector: static pair => pair.Key.Kind,
+                         comparer: StringComparer.Ordinal))
         {
-            counts.WriteLine(FormattableString.Invariant($"0x{key.Thread:X}\t{key.Kind}\t{count}"));
+            counts.WriteLine(value: FormattableString.Invariant(formattable: $"0x{key.Thread:X}\t{key.Kind}\t{count}"));
 
             handled += count;
         }
 
-        using var sites = File.CreateText(Path.Combine(reportDirectory, "instruction-sites.tsv"));
+        using var sites = File.CreateText(
+            path: Path.Combine(
+                path1: reportDirectory,
+                path2: "instruction-sites.tsv"));
 
-        sites.WriteLine("imageBase\trva\tkind\tcheckpointRecords");
+        sites.WriteLine(value: "imageBase\trva\tkind\tcheckpointRecords");
 
-        foreach (var (site, samples) in siteSamples.OrderByDescending(static pair => pair.Value)
-                     .ThenBy(static pair => pair.Key.ImageBase).ThenBy(static pair => pair.Key.Rva)
-                     .ThenBy(static pair => pair.Key.Kind, StringComparer.Ordinal))
+        foreach ((var site, var samples) in siteSamples
+                     .OrderByDescending(keySelector: static pair => pair.Value)
+                     .ThenBy(keySelector: static pair => pair.Key.ImageBase)
+                     .ThenBy(keySelector: static pair => pair.Key.Rva)
+                     .ThenBy(
+                         keySelector: static pair => pair.Key.Kind,
+                         comparer: StringComparer.Ordinal))
         {
             sites.WriteLine(
-                FormattableString.Invariant($"0x{site.ImageBase:X}\t0x{site.Rva:X}\t{site.Kind}\t{samples}"));
+                value: FormattableString.Invariant(
+                    formattable: $"0x{site.ImageBase:X}\t0x{site.Rva:X}\t{site.Kind}\t{samples}"));
         }
 
         var instructionQueries = (UInt128)0;
@@ -117,28 +171,38 @@ internal static partial class InstructionProfileCommand
             zeroedLines += work.ZeroedLines;
         }
 
-        output.WriteLine(FormattableString.Invariant(
-            $"[instruction-profile] reportingThreads={threadWork.Count}; reportedSites={siteSamples.Count}; malformedCheckpoints={unmatched}."));
+        output.WriteLine(
+            value: FormattableString.Invariant(
+                formattable:
+                $"[instruction-profile] reportingThreads={threadWork.Count}; reportedSites={siteSamples.Count}; malformedCheckpoints={unmatched}."));
 
-        output.WriteLine(FormattableString.Invariant(
-            $"[instruction-profile] sampled lower bounds: handled={handled}; instructionRegionQueries={instructionQueries}; destinationRegionQueries={destinationQueries}; zeroedLines={zeroedLines}."));
+        output.WriteLine(
+            value: FormattableString.Invariant(
+                formattable:
+                $"[instruction-profile] sampled lower bounds: handled={handled}; instructionRegionQueries={instructionQueries}; destinationRegionQueries={destinationQueries}; zeroedLines={zeroedLines}."));
 
         return 0;
     }
 
-    private static ulong ReadHex(Match match, string field)
+    private static ulong ReadHex(
+        Match match,
+        string field)
     {
-        return ulong.Parse(match.Groups[field].ValueSpan, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        return ulong.Parse(
+            s: match.Groups[groupname: field].ValueSpan,
+            style: NumberStyles.HexNumber,
+            provider: CultureInfo.InvariantCulture);
     }
 
     [GeneratedRegex(
-        "^" + @"\[performance\] IRX-R28-VEH: kind=(?<kind>[A-Z0-9_]{1,24}) tid=0x(?<thread>[0-9A-Fa-f]{1,16})" +
-        @" handled=0x(?<handled>[0-9A-Fa-f]{1,16}) zeroedLines=0x(?<zeroedLines>[0-9A-Fa-f]{1,16})" +
-        @" regionQueries=0x[0-9A-Fa-f]{1,16} instructionQueries=0x(?<instructionQueries>[0-9A-Fa-f]{1,16})" +
-        @" destinationQueries=0x(?<destinationQueries>[0-9A-Fa-f]{1,16})" +
-        @" (?:residentQueries|residentHits|batchRuns|batchedLines|adjacentBatchRuns)=0x[0-9A-Fa-f]{1,16}" +
-        @"(?: (?:residentQueries|residentHits|batchRuns|batchedLines|adjacentBatchRuns)=0x[0-9A-Fa-f]{1,16}){0,4}" +
-        @" rip=0x(?<rip>[0-9A-Fa-f]{1,16})(?: rva=0x(?<rva>[0-9A-Fa-f]{1,16}))?$",
-        RegexOptions.CultureInvariant)]
+        pattern: "^"
+        + @"\[performance\] IRX-R28-VEH: kind=(?<kind>[A-Z0-9_]{1,24}) tid=0x(?<thread>[0-9A-Fa-f]{1,16})"
+        + @" handled=0x(?<handled>[0-9A-Fa-f]{1,16}) zeroedLines=0x(?<zeroedLines>[0-9A-Fa-f]{1,16})"
+        + @" regionQueries=0x[0-9A-Fa-f]{1,16} instructionQueries=0x(?<instructionQueries>[0-9A-Fa-f]{1,16})"
+        + @" destinationQueries=0x(?<destinationQueries>[0-9A-Fa-f]{1,16})"
+        + @" (?:residentQueries|residentHits|batchRuns|batchedLines|adjacentBatchRuns)=0x[0-9A-Fa-f]{1,16}"
+        + @"(?: (?:residentQueries|residentHits|batchRuns|batchedLines|adjacentBatchRuns)=0x[0-9A-Fa-f]{1,16}){0,4}"
+        + @" rip=0x(?<rip>[0-9A-Fa-f]{1,16})(?: rva=0x(?<rva>[0-9A-Fa-f]{1,16}))?$",
+        options: RegexOptions.CultureInvariant)]
     private static partial Regex CheckpointPattern();
 }

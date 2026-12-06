@@ -1,3 +1,11 @@
+// /*
+//  * @file RenderTargetClearView.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Resources\Models\RenderTargetClearView.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file RenderTargetClearView.cs
  * @description Identifies the mip and array slice range written by a color clear.
@@ -19,20 +27,30 @@ internal readonly record struct RenderTargetClearView(
     {
         get;
     } =
-        new(D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2D, 0, 0, 1);
+        new(
+            Dimension: D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2D,
+            Mip: 0,
+            FirstSlice: 0,
+            SliceCount: 1);
 
     internal static RenderTargetClearView MultisampleTexture
     {
         get;
     } =
-        new(D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2DMS, 0, 0, 1);
+        new(
+            Dimension: D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2DMS,
+            Mip: 0,
+            FirstSlice: 0,
+            SliceCount: 1);
 
-    internal bool CoversAllSubresources(in ResourceDescription texture)
+    internal bool CoversAllSubresources(
+        in ResourceDescription texture)
     {
         return Mip == 0 && texture.MipLevels == 1 && FirstSlice == 0 && SliceCount == texture.DepthOrArraySize;
     }
 
-    internal D3D12_RENDER_TARGET_VIEW_DESC CreateHostView(uint format)
+    internal D3D12_RENDER_TARGET_VIEW_DESC CreateHostView(
+        uint format)
     {
         var view = new D3D12_RENDER_TARGET_VIEW_DESC { Format = (DXGI_FORMAT)format, ViewDimension = Dimension };
 

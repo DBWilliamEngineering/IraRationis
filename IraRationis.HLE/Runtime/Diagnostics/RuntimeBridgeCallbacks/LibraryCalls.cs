@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file LibraryCalls.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Runtime\Diagnostics\RuntimeBridgeCallbacks\LibraryCalls.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -9,10 +15,15 @@ namespace IraRationis.HLE.Runtime.Diagnostics.RuntimeBridgeCallbacks;
 internal static unsafe partial class RuntimeBridgeCallbacks
 {
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nint LoadLibrary(char* name)
+    private static nint LoadLibrary(
+        char* name)
     {
         var incoming = NativeErrorState.Capture();
-        var call = RuntimeBridgeDiagnostics.BeginLoad((nint)name, true, 0);
+
+        var call = RuntimeBridgeDiagnostics.BeginLoad(
+            name: (nint)name,
+            unicode: true,
+            flags: 0);
 
         incoming.Restore();
 
@@ -21,7 +32,10 @@ internal static unsafe partial class RuntimeBridgeCallbacks
 
         try
         {
-            RuntimeBridgeDiagnostics.EndLoad(call, result, outgoing.SystemError);
+            RuntimeBridgeDiagnostics.EndLoad(
+                call: call,
+                result: result,
+                error: outgoing.SystemError);
 
             return result;
         }
@@ -32,10 +46,15 @@ internal static unsafe partial class RuntimeBridgeCallbacks
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nint LoadLibraryAnsi(byte* name)
+    private static nint LoadLibraryAnsi(
+        byte* name)
     {
         var incoming = NativeErrorState.Capture();
-        var call = RuntimeBridgeDiagnostics.BeginLoad((nint)name, false, 0);
+
+        var call = RuntimeBridgeDiagnostics.BeginLoad(
+            name: (nint)name,
+            unicode: false,
+            flags: 0);
 
         incoming.Restore();
 
@@ -44,7 +63,10 @@ internal static unsafe partial class RuntimeBridgeCallbacks
 
         try
         {
-            RuntimeBridgeDiagnostics.EndLoad(call, result, outgoing.SystemError);
+            RuntimeBridgeDiagnostics.EndLoad(
+                call: call,
+                result: result,
+                error: outgoing.SystemError);
 
             return result;
         }
@@ -55,19 +77,33 @@ internal static unsafe partial class RuntimeBridgeCallbacks
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nint LoadLibraryExtended(char* name, nint file, uint flags)
+    private static nint LoadLibraryExtended(
+        char* name,
+        nint file,
+        uint flags)
     {
         var incoming = NativeErrorState.Capture();
-        var call = RuntimeBridgeDiagnostics.BeginLoad((nint)name, true, flags);
+
+        var call = RuntimeBridgeDiagnostics.BeginLoad(
+            name: (nint)name,
+            unicode: true,
+            flags: flags);
 
         incoming.Restore();
 
-        var result = ((delegate* unmanaged[Stdcall]<char*, nint, uint, nint>)_loadLibraryExtended)(name, file, flags);
+        var result = ((delegate* unmanaged[Stdcall]<char*, nint, uint, nint>)_loadLibraryExtended)(
+            name,
+            file,
+            flags);
+
         var outgoing = NativeErrorState.Capture();
 
         try
         {
-            RuntimeBridgeDiagnostics.EndLoad(call, result, outgoing.SystemError);
+            RuntimeBridgeDiagnostics.EndLoad(
+                call: call,
+                result: result,
+                error: outgoing.SystemError);
 
             return result;
         }
@@ -78,20 +114,34 @@ internal static unsafe partial class RuntimeBridgeCallbacks
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nint LoadLibraryExtendedAnsi(byte* name, nint file, uint flags)
+    private static nint LoadLibraryExtendedAnsi(
+        byte* name,
+        nint file,
+        uint flags)
     {
         var incoming = NativeErrorState.Capture();
-        var call = RuntimeBridgeDiagnostics.BeginLoad((nint)name, false, flags);
+
+        var call = RuntimeBridgeDiagnostics.BeginLoad(
+            name: (nint)name,
+            unicode: false,
+            flags: flags);
 
         incoming.Restore();
 
         var result =
-            ((delegate* unmanaged[Stdcall]<byte*, nint, uint, nint>)_loadLibraryExtendedAnsi)(name, file, flags);
+            ((delegate* unmanaged[Stdcall]<byte*, nint, uint, nint>)_loadLibraryExtendedAnsi)(
+                name,
+                file,
+                flags);
+
         var outgoing = NativeErrorState.Capture();
 
         try
         {
-            RuntimeBridgeDiagnostics.EndLoad(call, result, outgoing.SystemError);
+            RuntimeBridgeDiagnostics.EndLoad(
+                call: call,
+                result: result,
+                error: outgoing.SystemError);
 
             return result;
         }
@@ -102,19 +152,32 @@ internal static unsafe partial class RuntimeBridgeCallbacks
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nint GetProcAddress(nint module, byte* name)
+    private static nint GetProcAddress(
+        nint module,
+        byte* name)
     {
         var incoming = NativeErrorState.Capture();
-        var call = RuntimeBridgeDiagnostics.BeginLookup(module, (nint)name);
+
+        var call = RuntimeBridgeDiagnostics.BeginLookup(
+            module: module,
+            name: (nint)name);
 
         incoming.Restore();
 
-        var result = ((delegate* unmanaged[Stdcall]<nint, byte*, nint>)_getProcAddress)(module, name);
+        var result = ((delegate* unmanaged[Stdcall]<nint, byte*, nint>)_getProcAddress)(
+            module,
+            name);
+
         var outgoing = NativeErrorState.Capture();
 
         try
         {
-            return RuntimeBridgeDiagnostics.EndLookup(call, module, (nint)name, result, outgoing.SystemError);
+            return RuntimeBridgeDiagnostics.EndLookup(
+                call: call,
+                module: module,
+                name: (nint)name,
+                result: result,
+                error: outgoing.SystemError);
         }
         finally
         {

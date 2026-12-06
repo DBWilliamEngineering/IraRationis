@@ -1,3 +1,11 @@
+// /*
+//  * @file CachedPipelineStateContracts.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\Contracts\CachedPipelineStateContracts.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
+
 /*
  * @file CachedPipelineStateContracts.cs
  * @description Verifies render-target, packed vertex input and compute group metadata bounds.
@@ -14,18 +22,31 @@ namespace IraRationis.Runtime.Tests.Contracts;
 internal static class CachedPipelineStateContracts
 {
     private const int VertexTableOffset = 0x4C;
+
     private const int FirstVertexElementOffset = 0x50;
+
     private const int VertexTableSizeOffset = 0x38;
+
     private const int TargetFormatsOffset = 0x10;
+
     private const int SampleMaskOffset = 0x1C;
+
     private const int DepthFormatOffset = 0x24;
+
     private const int TargetCountOffset = 0x25;
+
     private const int TopologyOffset = 0x26;
+
     private const int SampleCountOffset = 0x28;
+
     private const byte Rgba8Unorm = 28;
+
     private const byte D32FloatS8 = 20;
+
     private const byte TriangleTopology = 3;
+
     private const byte RectangleModifier = 0x10;
+
     private const uint Rg32Float = 16;
 
     internal static void Run()
@@ -34,7 +55,7 @@ internal static class CachedPipelineStateContracts
         VerifyComputeDispatch();
         VerifyCachedLutRoot();
 
-        Console.WriteLine("Cached pipeline output layout and compute group metadata contracts passed.");
+        Console.WriteLine(value: "Cached pipeline output layout and compute group metadata contracts passed.");
     }
 
     private static void VerifyGraphicsOutputs()
@@ -51,47 +72,74 @@ internal static class CachedPipelineStateContracts
 
         metadata.Clear();
 
-        metadata[TargetFormatsOffset] = Rgba8Unorm;
-        metadata[DepthFormatOffset] = D32FloatS8;
-        metadata[TargetCountOffset] = 1;
-        metadata[TopologyOffset] = TriangleTopology | RectangleModifier;
-        metadata[SampleCountOffset] = 1;
+        metadata[index: TargetFormatsOffset] = Rgba8Unorm;
+        metadata[index: DepthFormatOffset] = D32FloatS8;
+        metadata[index: TargetCountOffset] = 1;
+        metadata[index: TopologyOffset] = TriangleTopology | RectangleModifier;
+        metadata[index: SampleCountOffset] = 1;
 
-        BinaryPrimitives.WriteUInt32LittleEndian(metadata[SampleMaskOffset..], uint.MaxValue);
-        BinaryPrimitives.WriteUInt32LittleEndian(metadata[VertexTableSizeOffset..], (uint)tableBytes);
-        BinaryPrimitives.WriteUInt32LittleEndian(metadata[VertexTableOffset..], 1);
-        BinaryPrimitives.WriteUInt32LittleEndian(metadata[FirstVertexElementOffset..], (uint)semantic.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: metadata[SampleMaskOffset..],
+            value: uint.MaxValue);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: metadata[VertexTableSizeOffset..],
+            value: (uint)tableBytes);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: metadata[VertexTableOffset..],
+            value: 1);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: metadata[FirstVertexElementOffset..],
+            value: (uint)semantic.Length);
 
         const int nameOffset = FirstVertexElementOffset + sizeof(uint);
 
-        semantic.CopyTo(metadata[nameOffset..]);
+        semantic.CopyTo(destination: metadata[nameOffset..]);
 
-        BinaryPrimitives.WriteUInt32LittleEndian(metadata[(nameOffset + semantic.Length + sizeof(uint))..], Rg32Float);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: metadata[(nameOffset + semantic.Length + sizeof(uint))..],
+            value: Rg32Float);
 
-        if (!CachedGraphicsOutputReader.TryRead(metadata, out var layout) || layout.RenderTargetFormats.Length != 1 ||
-            layout.RenderTargetFormats.Span[0] != Rgba8Unorm || layout.DepthFormat != D32FloatS8 ||
-            layout.Topology != TriangleTopology || layout.TopologyModifiers != RectangleModifier ||
-            layout.SampleMask != uint.MaxValue || layout.SampleCount != 1 ||
-            layout.VertexInputs is not [{ Name: "POSITION", Format: Rg32Float }])
+        if (!CachedGraphicsOutputReader.TryRead(
+                metadata: metadata,
+                layout: out var layout)
+            || layout.RenderTargetFormats.Length != 1
+            || layout.RenderTargetFormats.Span[index: 0] != Rgba8Unorm
+            || layout.DepthFormat != D32FloatS8
+            || layout.Topology != TriangleTopology
+            || layout.TopologyModifiers != RectangleModifier
+            || layout.SampleMask != uint.MaxValue
+            || layout.SampleCount != 1
+            || layout.VertexInputs is not [{ Name: "POSITION", Format: Rg32Float }])
         {
             throw new InvalidOperationException(
-                "Cached graphics metadata did not preserve the authored pipeline layout.");
+                message: "Cached graphics metadata did not preserve the authored pipeline layout.");
         }
 
-        metadata[TargetFormatsOffset + 1] = Rgba8Unorm;
+        metadata[index: TargetFormatsOffset + 1] = Rgba8Unorm;
 
-        if (CachedGraphicsOutputReader.TryRead(metadata, out _))
+        if (CachedGraphicsOutputReader.TryRead(
+                metadata: metadata,
+                layout: out var _))
         {
-            throw new InvalidOperationException("Cached graphics metadata accepted a format outside the target count.");
+            throw new InvalidOperationException(
+                message: "Cached graphics metadata accepted a format outside the target count.");
         }
 
-        metadata[TargetFormatsOffset + 1] = 0;
-        metadata[nameOffset + semantic.Length - 1] = (byte)'!';
+        metadata[index: TargetFormatsOffset + 1] = 0;
+        metadata[index: nameOffset + semantic.Length - 1] = (byte)'!';
 
-        if (CachedGraphicsOutputReader.TryRead(metadata, out _) ||
-            CachedGraphicsOutputReader.TryRead(metadata[..(unpaddedBytes - 1)], out _))
+        if (CachedGraphicsOutputReader.TryRead(
+                metadata: metadata,
+                layout: out var _)
+            || CachedGraphicsOutputReader.TryRead(
+                metadata: metadata[..(unpaddedBytes - 1)],
+                layout: out var _))
         {
-            throw new InvalidOperationException("Cached graphics metadata accepted an incomplete vertex element.");
+            throw new InvalidOperationException(
+                message: "Cached graphics metadata accepted an incomplete vertex element.");
         }
     }
 
@@ -106,28 +154,50 @@ internal static class CachedPipelineStateContracts
 
         metadata.Clear();
 
-        BinaryPrimitives.WriteUInt32LittleEndian(metadata, stateVersion);
-        BinaryPrimitives.WriteUInt32LittleEndian(metadata[sizeof(uint)..], stateLayout);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: metadata,
+            value: stateVersion);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: metadata[sizeof(uint)..],
+            value: stateLayout);
 
         var group = metadata[workgroupOffset..];
 
-        BinaryPrimitives.WriteUInt16LittleEndian(group, 32);
-        BinaryPrimitives.WriteUInt16LittleEndian(group[sizeof(ushort)..], 1);
-        BinaryPrimitives.WriteUInt16LittleEndian(group[(2 * sizeof(ushort))..], 1);
-        BinaryPrimitives.WriteUInt16LittleEndian(group[(3 * sizeof(ushort))..], wave32);
+        BinaryPrimitives.WriteUInt16LittleEndian(
+            destination: group,
+            value: 32);
 
-        if (!CachedComputeDispatchLayout.TryRead(metadata, out var dispatch) ||
-            dispatch is not { ThreadsX: 32, ThreadsY: 1, ThreadsZ: 1, Wave32: true })
+        BinaryPrimitives.WriteUInt16LittleEndian(
+            destination: group[sizeof(ushort)..],
+            value: 1);
+
+        BinaryPrimitives.WriteUInt16LittleEndian(
+            destination: group[(2 * sizeof(ushort))..],
+            value: 1);
+
+        BinaryPrimitives.WriteUInt16LittleEndian(
+            destination: group[(3 * sizeof(ushort))..],
+            value: wave32);
+
+        if (!CachedComputeDispatchLayout.TryRead(
+                state: metadata,
+                dispatch: out var dispatch)
+            || dispatch is not { ThreadsX: 32, ThreadsY: 1, ThreadsZ: 1, Wave32: true })
         {
             throw new InvalidOperationException(
-                "Cached compute metadata did not preserve the authored dispatch shape.");
+                message: "Cached compute metadata did not preserve the authored dispatch shape.");
         }
 
-        BinaryPrimitives.WriteUInt16LittleEndian(group[(2 * sizeof(ushort))..], ushort.MaxValue);
+        BinaryPrimitives.WriteUInt16LittleEndian(
+            destination: group[(2 * sizeof(ushort))..],
+            value: ushort.MaxValue);
 
-        if (CachedComputeDispatchLayout.TryRead(metadata, out _))
+        if (CachedComputeDispatchLayout.TryRead(
+                state: metadata,
+                dispatch: out var _))
         {
-            throw new InvalidOperationException("Cached compute metadata accepted an oversized group.");
+            throw new InvalidOperationException(message: "Cached compute metadata accepted an oversized group.");
         }
     }
 
@@ -142,17 +212,21 @@ internal static class CachedPipelineStateContracts
             0, 1, 23, 0, 1, uint.MaxValue,
             1, 1, 6, 1, 1, uint.MaxValue
         ];
+
         Span<byte> root = stackalloc byte[words.Length * sizeof(uint)];
 
         for (var index = 0; index < words.Length; index++)
         {
-            BinaryPrimitives.WriteUInt32LittleEndian(root[(index * sizeof(uint))..], words[index]);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                destination: root[(index * sizeof(uint))..],
+                value: words[index: index]);
         }
 
-        if (!CachedLutRootLayout.MatchesSignature(root) || CachedLutRootLayout.MatchesSignature(root[..^1]))
+        if (!CachedLutRootLayout.MatchesSignature(signature: root)
+            || CachedLutRootLayout.MatchesSignature(signature: root[..^1]))
         {
             throw new InvalidOperationException(
-                "Cached LUT root tables did not preserve their validated range bounds.");
+                message: "Cached LUT root tables did not preserve their validated range bounds.");
         }
     }
 }

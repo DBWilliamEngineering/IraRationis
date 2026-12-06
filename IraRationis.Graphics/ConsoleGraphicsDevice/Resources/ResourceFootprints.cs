@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Console ABI and placement rules adapted from Zettrox/ztrx victory-gpu/src/resource.rs.
+// /*
+//  * @file ResourceFootprints.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Resources\ResourceFootprints.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -10,11 +15,12 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static void RegisterFootprintMethods(nint* device)
+    private static void RegisterFootprintMethods(
+        nint* device)
     {
         if (sizeof(ResourceDescription1) != 72 || sizeof(AllocationInfo1) != 24 || sizeof(CopyFootprint) != 32)
         {
-            throw new InvalidOperationException("Unexpected footprint ABI layout.");
+            throw new InvalidOperationException(message: "Unexpected footprint ABI layout.");
         }
 
         device[38] =
@@ -26,12 +32,17 @@ public static unsafe partial class ConsoleGraphicsDevice
                 AllocationInfo1*, AllocationInfo*>)&GetResourceAllocationInfo2;
     }
 
-    private static ulong AlignFootprint(ulong value, ulong alignment)
+    private static ulong AlignFootprint(
+        ulong value,
+        ulong alignment)
     {
         return checked(value + alignment - 1) & ~(alignment - 1);
     }
 
-    private static bool TryCopyFormat(uint format, out uint element, out uint block)
+    private static bool TryCopyFormat(
+        uint format,
+        out uint element,
+        out uint block)
     {
         block = 1;
 
@@ -46,7 +57,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             >= 60 and <= 65 or 190 => 1,
             >= 70 and <= 72 or >= 79 and <= 81 => 8,
             >= 73 and <= 78 or >= 82 and <= 84 or >= 94 and <= 99 => 16,
-            _ => 0
+            var _ => 0
         };
 
         if (format is >= 70 and <= 84 or >= 94 and <= 99)
@@ -57,10 +68,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         return element != 0;
     }
 
-    private static bool TryCopyFootprint(ResourceDescription desc, uint index, out CopyFootprint footprint,
-        out uint rows, out ulong rowSize)
+    private static bool TryCopyFootprint(
+        ResourceDescription desc,
+        uint index,
+        out CopyFootprint footprint,
+        out uint rows,
+        out ulong rowSize)
     {
-        footprint = default;
+        footprint = default(CopyFootprint);
 
         rows = 0;
 
@@ -73,7 +88,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (desc.Dimension == 1)
         {
-            if (index != 0 || desc.Width > uint.MaxValue || AlignFootprint(desc.Width, 256) > uint.MaxValue)
+            if (index != 0
+                || desc.Width > uint.MaxValue
+                || AlignFootprint(
+                    value: desc.Width,
+                    alignment: 256)
+                > uint.MaxValue)
             {
                 return false;
             }
@@ -83,7 +103,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                 Width = (uint)desc.Width,
                 Height = 1,
                 Depth = 1,
-                RowPitch = (uint)AlignFootprint(desc.Width, 256)
+                RowPitch = (uint)AlignFootprint(
+                    value: desc.Width,
+                    alignment: 256)
             };
 
             rows = 1;
@@ -93,15 +115,33 @@ public static unsafe partial class ConsoleGraphicsDevice
             return true;
         }
 
-        if (desc.Dimension is < 2 or > 4 || desc.Height == 0 || desc.DepthOrArraySize == 0 || desc.Width > uint.MaxValue
-            || !TryCopyFormat(desc.Format, out var element, out var block))
+        if (desc.Dimension is < 2 or > 4
+            || desc.Height == 0
+            || desc.DepthOrArraySize == 0
+            || desc.Width > uint.MaxValue
+            || !TryCopyFormat(
+                format: desc.Format,
+                element: out var element,
+                block: out var block))
         {
             return false;
         }
 
-        var extent = Math.Max(desc.Width, Math.Max(desc.Height, desc.Dimension == 4 ? desc.DepthOrArraySize : 1UL));
-        var mips = desc.MipLevels == 0 ? (uint)(BitOperations.Log2(extent) + 1) : desc.MipLevels;
-        var slices = desc.Dimension == 4 ? 1U : desc.DepthOrArraySize;
+        var extent = Math.Max(
+            val1: desc.Width,
+            val2: Math.Max(
+                val1: desc.Height,
+                val2: desc.Dimension == 4
+                    ? desc.DepthOrArraySize
+                    : 1UL));
+
+        var mips = desc.MipLevels == 0
+            ? (uint)(BitOperations.Log2(value: extent) + 1)
+            : desc.MipLevels;
+
+        var slices = desc.Dimension == 4
+            ? 1U
+            : desc.DepthOrArraySize;
 
         if (mips > 32 || index / mips >= slices)
         {
@@ -109,13 +149,30 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var mip = (int)(index % mips);
-        var width = AlignFootprint(Math.Max(1UL, desc.Width >> mip), block);
-        var height = AlignFootprint(Math.Max(1UL, (ulong)desc.Height >> mip), block);
-        var depth = desc.Dimension == 4 ? Math.Max(1U, (uint)desc.DepthOrArraySize >> mip) : 1U;
+
+        var width = AlignFootprint(
+            value: Math.Max(
+                val1: 1UL,
+                val2: desc.Width >> mip),
+            alignment: block);
+
+        var height = AlignFootprint(
+            value: Math.Max(
+                val1: 1UL,
+                val2: (ulong)desc.Height >> mip),
+            alignment: block);
+
+        var depth = desc.Dimension == 4
+            ? Math.Max(
+                val1: 1U,
+                val2: (uint)desc.DepthOrArraySize >> mip)
+            : 1U;
 
         rowSize = checked(width / block * element);
 
-        var pitch = AlignFootprint(rowSize, 256);
+        var pitch = AlignFootprint(
+            value: rowSize,
+            alignment: 256);
 
         if (width > uint.MaxValue || height > uint.MaxValue || pitch > uint.MaxValue)
         {
@@ -137,8 +194,16 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void GetCopyableFootprints(nint self, ResourceDescription* description, uint first, uint count,
-        ulong baseOffset, CopyFootprint* layouts, uint* rows, ulong* rowSizes, ulong* total)
+    private static void GetCopyableFootprints(
+        nint self,
+        ResourceDescription* description,
+        uint first,
+        uint count,
+        ulong baseOffset,
+        CopyFootprint* layouts,
+        uint* rows,
+        ulong* rowSizes,
+        ulong* total)
     {
         if (total != null)
         {
@@ -161,13 +226,21 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             try
             {
-                if (valid && TryCopyFootprint(*description, checked(first + index), out var candidate,
-                        out var candidateRows, out var candidateRowSize))
+                if (valid
+                    && TryCopyFootprint(
+                        desc: *description,
+                        index: checked(first + index),
+                        footprint: out var candidate,
+                        rows: out var candidateRows,
+                        rowSize: out var candidateRowSize))
                 {
-                    candidate.Offset = AlignFootprint(end, 512);
+                    candidate.Offset = AlignFootprint(
+                        value: end,
+                        alignment: 512);
 
-                    end = checked(candidate.Offset + candidate.RowPitch * ((ulong)candidateRows * candidate.Depth - 1)
-                                                   + candidateRowSize);
+                    end = checked(candidate.Offset
+                        + candidate.RowPitch * ((ulong)candidateRows * candidate.Depth - 1)
+                        + candidateRowSize);
 
                     footprint = candidate;
 
@@ -208,13 +281,18 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (!valid)
         {
-            Console.Error.WriteLine("[graphics] GetCopyableFootprints: invalid or unsupported subresource.");
+            Console.Error.WriteLine(value: "[graphics] GetCopyableFootprints: invalid or unsupported subresource.");
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static AllocationInfo* GetResourceAllocationInfo2(AllocationInfo* output, nint self, uint visible,
-        uint count, ResourceDescription1* descriptions, AllocationInfo1* each)
+    private static AllocationInfo* GetResourceAllocationInfo2(
+        AllocationInfo* output,
+        nint self,
+        uint visible,
+        uint count,
+        ResourceDescription1* descriptions,
+        AllocationInfo1* each)
     {
         if (output == null)
         {
@@ -245,18 +323,28 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 var description = descriptions[index].Description;
 
-                if (!ResourceFootprint(description, out var info))
+                if (!ResourceFootprint(
+                        description: description,
+                        info: out var info))
                 {
-                    ReportResourceAllocation(index, count, description, "unsupported allocation info2 footprint");
+                    ReportResourceAllocation(
+                        index: index,
+                        count: count,
+                        description: description,
+                        reason: "unsupported allocation info2 footprint");
 
                     return output;
                 }
 
-                var offset = AlignFootprint(size, info.Alignment);
+                var offset = AlignFootprint(
+                    value: size,
+                    alignment: info.Alignment);
 
                 size = checked(offset + info.Size);
 
-                alignment = Math.Max(alignment, info.Alignment);
+                alignment = Math.Max(
+                    val1: alignment,
+                    val2: info.Alignment);
 
                 if (each != null)
                 {

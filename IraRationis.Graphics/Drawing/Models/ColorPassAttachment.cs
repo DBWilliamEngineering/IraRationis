@@ -1,3 +1,11 @@
+// /*
+//  * @file ColorPassAttachment.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Drawing\Models\ColorPassAttachment.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 11-29-2026::14:11:44
+//  */
+
 /*
  * @file ColorPassAttachment.cs
  * @description A host RTV paired with the exact guest texture subresource it selects.

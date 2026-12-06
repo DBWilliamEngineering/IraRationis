@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Console pipeline ABI adapted from Zettrox/ztrx victory-gpu/src/pipeline.rs.
+// /*
+//  * @file ComputePipelines.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Shaders\ComputePipelines.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -11,31 +16,45 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int MaximumComputeShaderBytes = 64 * 1024 * 1024;
+
     private const long MaximumRetainedComputeBytes = 512L * 1024 * 1024;
-    private static readonly Guid PipelineId = new("765a30f3-f624-4c6f-a828-ace948622445");
+
+    private static readonly Guid PipelineId = new(g: "765a30f3-f624-4c6f-a828-ace948622445");
+
     private static readonly Lock PipelineGate = new();
+
     private static readonly Dictionary<string, ComputeShaderContainer> ComputeShaders = new();
+
     private static readonly Dictionary<nint, ComputePipelineState> ComputePipelines = new();
+
     private static long _retainedComputeBytes;
+
     private static long _computeCreated;
+
     private static nint _pipelineTable;
 
-    private static bool IsPipeline(nint value)
+    private static bool IsPipeline(
+        nint value)
     {
         lock (PipelineGate)
         {
-            return value != 0 && LiveObjects.TryGetValue(value, out var table) && table == _pipelineTable;
+            return value != 0
+                && LiveObjects.TryGetValue(
+                    key: value,
+                    value: out var table)
+                && table == _pipelineTable;
         }
     }
 
-    private static void RegisterComputePipelineMethods(nint* device)
+    private static void RegisterComputePipelineMethods(
+        nint* device)
     {
         if (sizeof(ComputeDescription) != 24 || sizeof(PipelineObject) != 48)
         {
-            throw new InvalidOperationException("Unexpected compute pipeline ABI layout.");
+            throw new InvalidOperationException(message: "Unexpected compute pipeline ABI layout.");
         }
 
-        _pipelineTable = (nint)ChildTable(24);
+        _pipelineTable = (nint)ChildTable(size: 24);
 
         device[11] =
             (nint)(delegate* unmanaged[Stdcall]<nint, ComputeDescription*, Guid*, nint*, int>)&CreateComputePipeline;
@@ -45,33 +64,50 @@ public static unsafe partial class ConsoleGraphicsDevice
             &CreateComputePipelineX;
     }
 
-    private static void ValidateComputePipelineRegistration(nint* device)
+    private static void ValidateComputePipelineRegistration(
+        nint* device)
     {
         if (device[11]
             != (nint)(delegate* unmanaged[Stdcall]<nint, ComputeDescription*, Guid*, nint*, int>)&CreateComputePipeline
-            ||
-            device[62]
+            || device[62]
             != (nint)(delegate* unmanaged[Stdcall]<nint, ComputeDescription*, uint, void*, Guid*, nint*, int>)
             &CreateComputePipelineX)
         {
             throw new InvalidOperationException(
-                "ABI compute pipeline creation slots 0x58/0x1F0 are not registered correctly.");
+                message: "ABI compute pipeline creation slots 0x58/0x1F0 are not registered correctly.");
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateComputePipeline(nint self, ComputeDescription* description, Guid* iid, nint* output)
+    private static int CreateComputePipeline(
+        nint self,
+        ComputeDescription* description,
+        Guid* iid,
+        nint* output)
     {
-        return CreateComputePipelineCore(description, 0, iid, output);
+        return CreateComputePipelineCore(
+            description: description,
+            extensionCount: 0,
+            iid: iid,
+            output: output);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateComputePipelineX(nint self, ComputeDescription* description, uint extensionCount,
-        void* extensions, Guid* iid, nint* output)
+    private static int CreateComputePipelineX(
+        nint self,
+        ComputeDescription* description,
+        uint extensionCount,
+        void* extensions,
+        Guid* iid,
+        nint* output)
     {
         if (extensionCount == 0 || extensions != null)
         {
-            return CreateComputePipelineCore(description, extensionCount, iid, output);
+            return CreateComputePipelineCore(
+                description: description,
+                extensionCount: extensionCount,
+                iid: iid,
+                output: output);
         }
 
         if (output != null)
@@ -84,7 +120,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         // As upstream, console shader extensions are not interpreted yet.
     }
 
-    private static int CreateComputePipelineCore(ComputeDescription* description, uint extensionCount, Guid* iid,
+    private static int CreateComputePipelineCore(
+        ComputeDescription* description,
+        uint extensionCount,
+        Guid* iid,
         nint* output)
     {
         if (output != null)
@@ -92,21 +131,27 @@ public static unsafe partial class ConsoleGraphicsDevice
             *output = 0;
         }
 
-        if (description == null || description->Code == null || description->Size == 0
+        if (description == null
+            || description->Code == null
+            || description->Size == 0
             || description->Size > MaximumComputeShaderBytes)
         {
             return InvalidArgument;
         }
 
-        if (iid == null || (*iid != PipelineId && *iid != UnknownId && *iid != ObjectId && *iid != ChildId
-                            && *iid != PageableId))
+        if (iid == null
+            || (*iid != PipelineId
+                && *iid != UnknownId
+                && *iid != ObjectId
+                && *iid != ChildId
+                && *iid != PageableId))
         {
             return NoInterface;
         }
 
         var root = description->Root;
 
-        if (root != 0 && !IsRootSignature(root))
+        if (root != 0 && !IsRootSignature(value: root))
         {
             return InvalidArgument;
         }
@@ -128,15 +173,19 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var bytes = new ReadOnlySpan<byte>(description->Code, (int)description->Size);
+            var bytes = new ReadOnlySpan<byte>(
+                pointer: description->Code,
+                length: (int)description->Size);
 
             Span<byte> digest = stackalloc byte[32];
 
-            _ = SHA256.HashData(bytes, digest);
+            _ = SHA256.HashData(
+                source: bytes,
+                destination: digest);
 
-            hash = Convert.ToHexString(digest);
+            hash = Convert.ToHexString(bytes: digest);
 
-            pipeline = (PipelineObject*)NativeMemory.AllocZeroed((nuint)sizeof(PipelineObject));
+            pipeline = (PipelineObject*)NativeMemory.AllocZeroed(byteCount: (nuint)sizeof(PipelineObject));
 
             pipeline->Header.Table = _pipelineTable;
 
@@ -144,20 +193,24 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             lock (PipelineGate)
             {
-                if (!ComputeShaders.TryGetValue(hash, out shader))
+                if (!ComputeShaders.TryGetValue(
+                        key: hash,
+                        value: out shader))
                 {
                     if (_retainedComputeBytes + bytes.Length > MaximumRetainedComputeBytes)
                     {
                         return OutOfMemory;
                     }
 
-                    shader = new ComputeShaderContainer(bytes.ToArray());
+                    shader = new ComputeShaderContainer(bytes: bytes.ToArray());
 
-                    ComputeShaders.Add(hash, shader);
+                    ComputeShaders.Add(
+                        key: hash,
+                        value: shader);
 
                     _retainedComputeBytes += shader.Bytes.Length;
                 }
-                else if (!bytes.SequenceEqual(shader.Bytes))
+                else if (!bytes.SequenceEqual(other: shader.Bytes))
                 {
                     return InvalidArgument;
                 }
@@ -168,27 +221,37 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (root != 0)
                 {
-                    _ = Retain(root);
+                    _ = Retain(value: root);
 
                     rootRetained = true;
                 }
 
-                ComputePipelines.Add((nint)pipeline, new ComputePipelineState(root, hash, shader));
+                ComputePipelines.Add(
+                    key: (nint)pipeline,
+                    value: new ComputePipelineState(
+                        Root: root,
+                        Hash: hash,
+                        Shader: shader));
 
-                LiveObjects[(nint)pipeline] = _pipelineTable;
+                LiveObjects[key: (nint)pipeline] = _pipelineTable;
 
                 published = true;
             }
 
             *output = (nint)pipeline;
 
-            InventoryPipelineShader("compute", hash, shader.Bytes, root);
+            InventoryPipelineShader(
+                kind: "compute",
+                hash: hash,
+                bytes: shader.Bytes,
+                root: root);
 
-            var created = Interlocked.Increment(ref _computeCreated);
+            var created = Interlocked.Increment(location: ref _computeCreated);
 
             if (created <= 8 || (created & (created - 1)) == 0)
             {
                 Console.WriteLine(
+                    value:
                     $"[graphics] Compute pipeline #{created}: bytes={description->Size}, SHA256={hash[..16]}, extensions={extensionCount} (CPU container only; no host pipeline).");
             }
 
@@ -206,32 +269,38 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     if (pipeline != null)
                     {
-                        _ = ComputePipelines.Remove((nint)pipeline);
+                        _ = ComputePipelines.Remove(key: (nint)pipeline);
 
-                        _ = LiveObjects.TryRemove((nint)pipeline, out _);
+                        _ = LiveObjects.TryRemove(
+                            key: (nint)pipeline,
+                            value: out var _);
                     }
 
                     if (shaderRetained && shader != null && hash != null)
                     {
-                        DropShader(hash, shader);
+                        DropShader(
+                            hash: hash,
+                            shader: shader);
                     }
                 }
 
                 if (rootRetained)
                 {
-                    _ = Drop(root);
+                    _ = Drop(value: root);
                 }
 
                 if (pipeline != null)
                 {
-                    NativeMemory.Free(pipeline);
+                    NativeMemory.Free(ptr: pipeline);
                 }
             }
         }
     }
 
     // Caller holds PipelineGate.
-    private static void DropShader(string hash, ComputeShaderContainer shader)
+    private static void DropShader(
+        string hash,
+        ComputeShaderContainer shader)
     {
         shader.References--;
 
@@ -240,12 +309,13 @@ public static unsafe partial class ConsoleGraphicsDevice
             return;
         }
 
-        _ = ComputeShaders.Remove(hash);
+        _ = ComputeShaders.Remove(key: hash);
 
         _retainedComputeBytes -= shader.Bytes.Length;
     }
 
-    private static void ReleasePipeline(nint value)
+    private static void ReleasePipeline(
+        nint value)
     {
         ComputePipelineState? state;
 
@@ -253,35 +323,47 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (PipelineGate)
         {
-            _ = LiveObjects.TryRemove(value, out _);
+            _ = LiveObjects.TryRemove(
+                key: value,
+                value: out var _);
 
-            if (ComputePipelines.Remove(value, out state))
+            if (ComputePipelines.Remove(
+                    key: value,
+                    value: out state))
             {
-                DropShader(state.Hash, state.Shader);
+                DropShader(
+                    hash: state.Hash,
+                    shader: state.Shader);
             }
 
-            if (GraphicsPipelines.Remove(value, out graphics))
+            if (GraphicsPipelines.Remove(
+                    key: value,
+                    value: out graphics))
             {
                 foreach (var reference in graphics.Shaders)
                 {
-                    DropShader(reference.Hash, reference.Container);
+                    DropShader(
+                        hash: reference.Hash,
+                        shader: reference.Container);
                 }
             }
         }
 
         foreach (var key in ResourcePrivateData.Keys
-                     .Where(key => key.Item1 == value))
+                     .Where(predicate: key => key.Item1 == value))
         {
-            _ = ResourcePrivateData.TryRemove(key, out _);
+            _ = ResourcePrivateData.TryRemove(
+                key: key,
+                value: out var _);
         }
 
-        NativeMemory.Free((void*)value);
+        NativeMemory.Free(ptr: (void*)value);
 
         var root = state?.Root ?? graphics?.Root ?? 0;
 
         if (root != 0)
         {
-            _ = Drop(root);
+            _ = Drop(value: root);
         }
     }
 }

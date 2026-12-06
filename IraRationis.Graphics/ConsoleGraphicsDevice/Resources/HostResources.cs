@@ -1,3 +1,11 @@
+// /*
+//  * @file HostResources.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Resources\HostResources.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file HostResources.cs
  * @description Creates, retains, transitions, and releases the host resources used by console graphics commands.
@@ -6,6 +14,7 @@
  * @details Enforces resource budgets and keeps allocation separate from backing ownership and synchronization.
  */
 
+using System.Globalization;
 using System.Runtime.InteropServices;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Descriptors.Models;
@@ -18,50 +27,82 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static readonly ulong HostResourceBudget = ReadHostBudgetMiB("IRX_HOST_RESOURCE_BUDGET_MIB", 512, 16384);
-    private static readonly ulong MaximumHostResourceBytes = Math.Min(HostResourceBudget,
-        ReadHostBudgetMiB("IRX_HOST_MAX_RESOURCE_MIB", 256, 4096));
-    private static long _hostBudgetRefusals;
     private const int HostCreateCommittedResourceSlot = 27;
+
     private const int HostResourceBarrierSlot = 26;
+
     private const int HostCreateCommandListSlot = 12;
+
     private const int HostCloseCommandListSlot = 9;
+
     private const int HostCopyBufferRegionSlot = 15;
+
     private const int HostExecuteCommandListsSlot = 10;
+
     private const int HostMapResourceSlot = 8;
+
     private const int HostUnmapResourceSlot = 9;
+
     private const uint PrimaryNodeMask = 1;
-    private const uint HostTextureResourceFlags = TextureGpuWriteFlags |
-                                                  (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE;
+
+    private const uint HostTextureResourceFlags
+        = TextureGpuWriteFlags | (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE;
 
     //TODO: Damon William -> Replace the fixed budget with measured DXGI headroom after alias coherence and fence-safe eviction exist.
     internal const uint CopyDestination = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST;
+
     internal const uint CopySource = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_SOURCE;
+
     internal const uint GenericRead = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ;
+
+    private static readonly ulong HostResourceBudget = ReadHostBudgetMiB(
+        setting: "IRX_HOST_RESOURCE_BUDGET_MIB",
+        fallback: 512,
+        maximum: 16384);
+
+    private static readonly ulong MaximumHostResourceBytes = Math.Min(
+        val1: HostResourceBudget,
+        val2: ReadHostBudgetMiB(
+            setting: "IRX_HOST_MAX_RESOURCE_MIB",
+            fallback: 256,
+            maximum: 4096));
+
+    private static long _hostBudgetRefusals;
+
     private static readonly Lock HostResourceGate = new();
+
     private static ulong _hostResourceBytes;
 
-    private static ulong ReadHostBudgetMiB(string setting, ulong fallback, ulong maximum)
+    private static ulong ReadHostBudgetMiB(
+        string setting,
+        ulong fallback,
+        ulong maximum)
     {
-        var text = Environment.GetEnvironmentVariable(setting);
+        var text = Environment.GetEnvironmentVariable(variable: setting);
 
-        if (string.IsNullOrWhiteSpace(text))
+        if (string.IsNullOrWhiteSpace(value: text))
         {
             return fallback << 20;
         }
 
-        if (!ulong.TryParse(text, System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture, out var value) || value == 0 || value > maximum)
+        if (!ulong.TryParse(
+                s: text,
+                style: NumberStyles.None,
+                provider: CultureInfo.InvariantCulture,
+                result: out var value)
+            || value == 0
+            || value > maximum)
         {
-            throw new InvalidOperationException($"{setting} must be an integer from 1 to {maximum} MiB.");
+            throw new InvalidOperationException(message: $"{setting} must be an integer from 1 to {maximum} MiB.");
         }
 
-        Console.Error.WriteLine($"[graphics] {setting}={value} MiB (explicit logical allocation cap).");
+        Console.Error.WriteLine(value: $"[graphics] {setting}={value} MiB (explicit logical allocation cap).");
 
         return value << 20;
     }
 
-    internal static ResourceDescription HostBufferDescription(ulong bytes)
+    internal static ResourceDescription HostBufferDescription(
+        ulong bytes)
     {
         return new ResourceDescription
         {
@@ -75,7 +116,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         };
     }
 
-    internal static int CreateHostResource(ResourceDescription description, uint heapKind, uint state, nint* output)
+    internal static int CreateHostResource(
+        ResourceDescription description,
+        uint heapKind,
+        uint state,
+        nint* output)
     {
         // PC heap properties and resource description have the same sizes, but console swizzles/flags do not.
         var properties =
@@ -88,20 +133,31 @@ public static unsafe partial class ConsoleGraphicsDevice
         *output = 0;
 
         return ((delegate* unmanaged[Stdcall]<nint, GraphicsHeapProperties*, uint, ResourceDescription*, uint, void*,
-                Guid*,
-                nint*, int>)Slot(device, HostCreateCommittedResourceSlot))
-            (device, &properties, 0, &description, state, null, &iid, output);
+            Guid*,
+            nint*, int>)Slot(
+            value: device,
+            index: HostCreateCommittedResourceSlot))(
+            device,
+            &properties,
+            0,
+            &description,
+            state,
+            null,
+            &iid,
+            output);
     }
 
     // A real DEFAULT-heap allocation. The console address and CPU backing remain authoritative.
     // No implicit upload, state transition, or alias coherence is promised by allocation alone.
-    private static int MaterializeHostResource(nint value, out nint host)
+    private static int MaterializeHostResource(
+        nint value,
+        out nint host)
     {
         host = 0;
 
         lock (HostResourceGate)
         {
-            if (_host == null || !IsResource(value))
+            if (_host == null || !IsResource(value: value))
             {
                 return InvalidArgument;
             }
@@ -117,29 +173,32 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             var description = resource->Description;
 
-            if (!ResourceFootprint(description, out var footprint) || footprint.Size == 0)
+            if (!ResourceFootprint(
+                    description: description,
+                    info: out var footprint)
+                || footprint.Size == 0)
             {
                 return NotImplemented;
             }
 
             if (description.Dimension == (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_BUFFER)
             {
-                description = HostBufferDescription(description.Width);
+                description = HostBufferDescription(bytes: description.Width);
 
                 // Buffer UAV access is the only supported host flag for this initial path.
-                description.Flags = resource->Description.Flags &
-                                    (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+                description.Flags = resource->Description.Flags
+                    & (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
             }
             else
             {
                 if (description.Dimension is < (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE1D
-                        or > (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE3D ||
-                    (description.SampleCount != 1 && !MultisampleColorPolicy.IsSource(description)))
+                        or > (uint)D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE3D
+                    || (description.SampleCount != 1 && !MultisampleColorPolicy.IsSource(description: description)))
                 {
                     return NotImplemented;
                 }
 
-                description.Format = HostTextureViewFormats.BackingFormat(description);
+                description.Format = HostTextureViewFormats.BackingFormat(guest: description);
                 description.Alignment = 0;
 
                 description.Layout = (uint)D3D12_TEXTURE_LAYOUT.D3D12_TEXTURE_LAYOUT_UNKNOWN;
@@ -148,20 +207,25 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             var hostCharge = footprint.Size;
 
-            if (description.SampleCount > 1 && !TryGetHostMultisampleCharge(description, out hostCharge))
+            if (description.SampleCount > 1
+                && !TryGetHostMultisampleCharge(
+                    description: description,
+                    bytes: out hostCharge))
             {
                 return NotImplemented;
             }
 
-            if (hostCharge > MaximumHostResourceBytes || _hostResourceBytes > HostResourceBudget ||
-                hostCharge > HostResourceBudget - _hostResourceBytes)
+            if (hostCharge > MaximumHostResourceBytes
+                || _hostResourceBytes > HostResourceBudget
+                || hostCharge > HostResourceBudget - _hostResourceBytes)
             {
-                var count = Interlocked.Increment(ref _hostBudgetRefusals);
+                var count = Interlocked.Increment(location: ref _hostBudgetRefusals);
 
                 if (count <= 4 || (count & (count - 1)) == 0)
                 {
-                    Console.Error.WriteLine($"[graphics] IRX-HOST-BUDGET #{count}: charge={hostCharge}; " +
-                                            $"used={_hostResourceBytes}; cap={HostResourceBudget}; singleCap={MaximumHostResourceBytes}.");
+                    Console.Error.WriteLine(
+                        value: $"[graphics] IRX-HOST-BUDGET #{count}: charge={hostCharge}; "
+                        + $"used={_hostResourceBytes}; cap={HostResourceBudget}; singleCap={MaximumHostResourceBytes}.");
                 }
 
                 return NotImplemented;
@@ -169,22 +233,29 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             nint created = 0;
 
-            var resultCode = CreateHostResource(description, (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
-                (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON, &created);
+            var resultCode = CreateHostResource(
+                description: description,
+                heapKind: (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
+                state: (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON,
+                output: &created);
 
             if (resultCode < 0 || created == 0)
             {
-                return resultCode < 0 ? resultCode : NotImplemented;
+                return resultCode < 0
+                    ? resultCode
+                    : NotImplemented;
             }
 
-            ReserveGpuWritableBacking(resource, footprint.Size);
+            ReserveGpuWritableBacking(
+                resource: resource,
+                bytes: footprint.Size);
 
             resource->HostResource = created;
             resource->HostCharge = hostCharge;
 
             _hostResourceBytes += hostCharge;
 
-            TraceTextureBacking(resource);
+            TraceTextureBacking(resource: resource);
 
             host = created;
 
@@ -192,7 +263,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private static void RetainBoundTarget(RecordedCommandState state, ulong handle, uint kind)
+    private static void RetainBoundTarget(
+        RecordedCommandState state,
+        ulong handle,
+        uint kind)
     {
         if (handle == 0)
         {
@@ -203,8 +277,16 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         nuint transferred = 0;
 
-        if (ReadProcessMemory(-1, (void*)(nuint)handle, &token, (nuint)sizeof(DescriptorToken), &transferred) == 0 ||
-            transferred != (nuint)sizeof(DescriptorToken) || token.Tag != DescriptorTag || token.Kind != kind)
+        if (ReadProcessMemory(
+                process: -1,
+                address: (void*)(nuint)handle,
+                buffer: &token,
+                size: (nuint)sizeof(DescriptorToken),
+                transferred: &transferred)
+            == 0
+            || transferred != (nuint)sizeof(DescriptorToken)
+            || token.Tag != DescriptorTag
+            || token.Kind != kind)
         {
             return;
         }
@@ -213,21 +295,25 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         lock (DescriptorGate)
         {
-            _ = DescriptorRecords.TryGetValue(token.Id, out record);
+            _ = DescriptorRecords.TryGetValue(
+                key: token.Id,
+                value: out record);
         }
 
-        if (record == null || !IsResource(record.Resource) ||
-            ((ResourceObject*)record.Resource)->Generation != record.ResourceGeneration)
+        if (record == null
+            || !IsResource(value: record.Resource)
+            || ((ResourceObject*)record.Resource)->Generation != record.ResourceGeneration)
         {
             return;
         }
 
-        state.RetainObject(record.Resource);
+        state.RetainObject(value: record.Resource);
 
-        TraceTextureTargetBinding((ResourceObject*)record.Resource);
+        TraceTextureTargetBinding(resource: (ResourceObject*)record.Resource);
     }
 
-    private static void ReleaseHostResource(ResourceObject* resource)
+    private static void ReleaseHostResource(
+        ResourceObject* resource)
     {
         lock (HostResourceGate)
         {
@@ -236,8 +322,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 return;
             }
 
-            _ = HostRelease(resource->HostResource);
-            RetireTextureGpuReservation(resource->Generation);
+            _ = HostRelease(value: resource->HostResource);
+            RetireTextureGpuReservation(generation: resource->Generation);
 
             _hostResourceBytes -= resource->HostCharge;
 
@@ -246,15 +332,21 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    internal static void CheckHostResult(int resultCode, string operation)
+    internal static void CheckHostResult(
+        int resultCode,
+        string operation)
     {
         if (resultCode < 0)
         {
-            throw new InvalidOperationException($"{operation}: 0x{resultCode:X8}");
+            throw new InvalidOperationException(message: $"{operation}: 0x{resultCode:X8}");
         }
     }
 
-    internal static void TransitionHostResource(nint list, nint resource, uint before, uint after,
+    internal static void TransitionHostResource(
+        nint list,
+        nint resource,
+        uint before,
+        uint after,
         uint subresource = uint.MaxValue)
     {
         var barrier = new HostTransition
@@ -265,13 +357,20 @@ public static unsafe partial class ConsoleGraphicsDevice
             After = after
         };
 
-        ((delegate* unmanaged[Stdcall]<nint, uint, HostTransition*, void>)Slot(list, HostResourceBarrierSlot))
-            (list, 1, &barrier);
+        ((delegate* unmanaged[Stdcall]<nint, uint, HostTransition*, void>)Slot(
+            value: list,
+            index: HostResourceBarrierSlot))(
+            list,
+            1,
+            &barrier);
     }
 
     // Test uses a real guest resource, DEFAULT memory, an upload heap and a readback heap.
     // It is intentionally separate from guest execution until VUM synchronization is implemented.
-    internal static void VerifyHostResourceAbi(nint device, nint queue, nint allocator)
+    internal static void VerifyHostResourceAbi(
+        nint device,
+        nint queue,
+        nint allocator)
     {
         const int roundTripBytes = 4096;
         const int patternStride = 17;
@@ -280,15 +379,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         const uint commonState = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON;
 
         var data =
-            NativeMemory.AlignedAlloc((nuint)ResourcePage, (nuint)ResourcePage);
+            NativeMemory.AlignedAlloc(
+                byteCount: (nuint)ResourcePage,
+                alignment: (nuint)ResourcePage);
 
         nint guest = 0, texture = 0, upload = 0, readback = 0, list = 0;
 
-        var description = HostBufferDescription(roundTripBytes);
+        var description = HostBufferDescription(bytes: roundTripBytes);
         var iid = ResourceId;
         var listId = HostListId;
         var hostDevice = (nint)_host;
-        var hostQueue = Host(queue);
+        var hostQueue = Host(value: queue);
 
         try
         {
@@ -299,15 +400,35 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             var create =
                 (delegate* unmanaged[Stdcall]<nint, ulong, ResourceDescription*, uint, nint, Guid*, nint*, int>)Slot(
-                    device, CreateResourceAtAddressSlot);
+                    value: device,
+                    index: CreateResourceAtAddressSlot);
 
-            CheckHostResult(create(device, (ulong)data, &description, 0, 0, &iid, &guest), "Guest buffer");
-            CheckHostResult(MaterializeHostResource(guest, out var local), "DEFAULT resource");
-            CheckHostResult(MaterializeHostResource(guest, out var again), "Repeated materialization");
+            CheckHostResult(
+                resultCode: create(
+                    device,
+                    (ulong)data,
+                    &description,
+                    0,
+                    0,
+                    &iid,
+                    &guest),
+                operation: "Guest buffer");
+
+            CheckHostResult(
+                resultCode: MaterializeHostResource(
+                    value: guest,
+                    host: out var local),
+                operation: "DEFAULT resource");
+
+            CheckHostResult(
+                resultCode: MaterializeHostResource(
+                    value: guest,
+                    host: out var again),
+                operation: "Repeated materialization");
 
             if (local == 0 || local != again || ((ResourceObject*)guest)->Address != (ulong)data)
             {
-                throw new InvalidOperationException("Host resource identity or guest address changed.");
+                throw new InvalidOperationException(message: "Host resource identity or guest address changed.");
             }
 
             var textureDescription = new ResourceDescription
@@ -322,179 +443,340 @@ public static unsafe partial class ConsoleGraphicsDevice
                 Flags = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET
             };
 
-            CheckHostResult(create(device, (ulong)data, &textureDescription, 0, 0, &iid, &texture), "Guest texture");
+            CheckHostResult(
+                resultCode: create(
+                    device,
+                    (ulong)data,
+                    &textureDescription,
+                    0,
+                    0,
+                    &iid,
+                    &texture),
+                operation: "Guest texture");
 
-            CheckHostResult(MaterializeHostResource(texture, out var hostTexture), "DEFAULT texture allocation");
+            CheckHostResult(
+                resultCode: MaterializeHostResource(
+                    value: texture,
+                    host: out var hostTexture),
+                operation: "DEFAULT texture allocation");
 
             if (hostTexture == 0)
             {
-                throw new InvalidOperationException("Host texture is null.");
+                throw new InvalidOperationException(message: "Host texture is null.");
             }
 
-            CheckHostResult(CreateHostResource(description, (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD, GenericRead,
-                &upload), "UPLOAD resource");
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: description,
+                    heapKind: (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
+                    state: GenericRead,
+                    output: &upload),
+                operation: "UPLOAD resource");
 
-            CheckHostResult(CreateHostResource(description, (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK,
-                CopyDestination, &readback), "READBACK resource");
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: description,
+                    heapKind: (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK,
+                    state: CopyDestination,
+                    output: &readback),
+                operation: "READBACK resource");
 
             var noRead = default(HostRange);
 
             void* mapped = null;
 
             CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(upload, HostMapResourceSlot))
-                (upload, 0, &noRead, &mapped), "Map upload");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(
+                    value: upload,
+                    index: HostMapResourceSlot))(
+                    upload,
+                    0,
+                    &noRead,
+                    &mapped),
+                operation: "Map upload");
 
-            new ReadOnlySpan<byte>(data, roundTripBytes).CopyTo(new Span<byte>(mapped, roundTripBytes));
+            new ReadOnlySpan<byte>(
+                pointer: data,
+                length: roundTripBytes).CopyTo(
+                destination: new Span<byte>(
+                    pointer: mapped,
+                    length: roundTripBytes));
 
             var written = new HostRange { End = roundTripBytes };
 
-            ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(upload, HostUnmapResourceSlot))
-                (upload, 0, &written);
+            ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(
+                value: upload,
+                index: HostUnmapResourceSlot))(
+                upload,
+                0,
+                &written);
 
             CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint, nint, Guid*, nint*, int>)Slot(hostDevice,
-                    HostCreateCommandListSlot))
-                (hostDevice, 0, (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT, Host(allocator), 0,
-                    &listId, &list), "Host copy list");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, uint, nint, nint, Guid*, nint*, int>)Slot(
+                    value: hostDevice,
+                    index: HostCreateCommandListSlot))(
+                    hostDevice,
+                    0,
+                    (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT,
+                    Host(value: allocator),
+                    0,
+                    &listId,
+                    &list),
+                operation: "Host copy list");
 
-            var copy = (delegate* unmanaged[Stdcall]<nint, nint, ulong, nint, ulong, ulong, void>)Slot(list,
-                HostCopyBufferRegionSlot);
+            var copy = (delegate* unmanaged[Stdcall]<nint, nint, ulong, nint, ulong, ulong, void>)Slot(
+                value: list,
+                index: HostCopyBufferRegionSlot);
 
-            TransitionHostResource(list, local, commonState, CopyDestination);
+            TransitionHostResource(
+                list: list,
+                resource: local,
+                before: commonState,
+                after: CopyDestination);
 
-            copy(list, local, 0, upload, 0, roundTripBytes);
+            copy(
+                list,
+                local,
+                0,
+                upload,
+                0,
+                roundTripBytes);
 
-            TransitionHostResource(list, local, CopyDestination, CopySource);
+            TransitionHostResource(
+                list: list,
+                resource: local,
+                before: CopyDestination,
+                after: CopySource);
 
-            copy(list, readback, 0, local, 0, roundTripBytes);
+            copy(
+                list,
+                readback,
+                0,
+                local,
+                0,
+                roundTripBytes);
 
-            TransitionHostResource(list, local, CopySource, commonState);
+            TransitionHostResource(
+                list: list,
+                resource: local,
+                before: CopySource,
+                after: commonState);
 
-            CheckHostResult(((delegate* unmanaged[Stdcall]<nint, int>)Slot(list, HostCloseCommandListSlot))(list),
-                "Close host copy list");
+            CheckHostResult(
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, int>)Slot(
+                    value: list,
+                    index: HostCloseCommandListSlot))(list),
+                operation: "Close host copy list");
 
-            ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(hostQueue, HostExecuteCommandListsSlot))
-                (hostQueue, 1, &list);
+            ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(
+                value: hostQueue,
+                index: HostExecuteCommandListsSlot))(
+                hostQueue,
+                1,
+                &list);
 
-            WaitForHostCompletion(hostQueue);
+            WaitForHostCompletion(queue: hostQueue);
 
             mapped = null;
 
             var read = new HostRange { End = roundTripBytes };
 
             CheckHostResult(
-                ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(readback, HostMapResourceSlot))
-                (readback, 0, &read, &mapped), "Map readback");
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(
+                    value: readback,
+                    index: HostMapResourceSlot))(
+                    readback,
+                    0,
+                    &read,
+                    &mapped),
+                operation: "Map readback");
 
-            var same = new ReadOnlySpan<byte>(mapped, roundTripBytes).SequenceEqual(
-                new ReadOnlySpan<byte>(data, roundTripBytes));
+            var same = new ReadOnlySpan<byte>(
+                pointer: mapped,
+                length: roundTripBytes).SequenceEqual(
+                other: new ReadOnlySpan<byte>(
+                    pointer: data,
+                    length: roundTripBytes));
 
-            ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(readback, HostUnmapResourceSlot))
-                (readback, 0, &noRead);
+            ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(
+                value: readback,
+                index: HostUnmapResourceSlot))(
+                readback,
+                0,
+                &noRead);
 
             if (!same)
             {
-                throw new InvalidOperationException("GPU resource round-trip bytes differ.");
+                throw new InvalidOperationException(message: "GPU resource round-trip bytes differ.");
             }
 
             Console.WriteLine(
+                value:
                 $"[graphics-probe] DEFAULT/UPLOAD/READBACK GPU resource round trip passed ({roundTripBytes} bytes).");
 
             VerifyVersionedUpload(
-                hostDevice,
-                hostQueue,
-                Host(allocator),
-                local,
-                upload,
-                readback,
-                new ReadOnlySpan<byte>(data, roundTripBytes));
+                device: hostDevice,
+                queue: hostQueue,
+                allocator: Host(value: allocator),
+                target: local,
+                upload: upload,
+                readback: readback,
+                initial: new ReadOnlySpan<byte>(
+                    pointer: data,
+                    length: roundTripBytes));
 
-            VerifyHostTextureTransfers(hostQueue);
-            VerifyHostTextureTransfers(hostQueue, true);
-            VerifyConsoleLinearTextureTransfer(hostQueue);
-            VerifyRetiredPrivateTextureUpload(hostQueue);
-            VerifyTextureUploadBatch(hostQueue);
-            VerifyGpuTextureCopy(hostQueue);
-            VerifyWorkbenchProbe("VerifyGpuTextureMipCopy", () => VerifyGpuTextureMipCopy(hostQueue, allocator));
-            VerifyMultisampleResolve(hostQueue, allocator);
-            VerifyWorkbenchProbe("VerifyMeshStencilDispatchGpu", () => VerifyMeshStencilDispatchGpu(hostQueue));
-            VerifySparseColorPassGpu(hostQueue, allocator);
-            VerifyWorkbenchProbe("VerifyDecorationAtlasGpu", () => VerifyDecorationAtlasGpu(hostQueue));
-            VerifyWorkbenchProbe("VerifyDecorationMaterialGpu", () => VerifyDecorationMaterialGpu(hostQueue));
-            VerifyWorkbenchProbe("VerifyCapturedBlockEncoderGpu", () => VerifyCapturedBlockEncoderGpu(hostQueue));
-            VerifyWorkbenchProbe("VerifyBlockMipCopyGpu", () => VerifyBlockMipCopyGpu(hostQueue, allocator));
-            VerifyWorkbenchProbe("VerifyRawBufferCoalescingReplay",
-                () => VerifyRawBufferCoalescingReplay(hostQueue, allocator));
-            VerifyWorkbenchProbe("VerifyHeapCompactionReplay", () => VerifyHeapCompactionReplay(hostQueue, allocator));
-            VerifyWorkbenchProbe("VerifyNativeBufferStoreReplay",
-                () => VerifyNativeBufferStoreReplay(hostQueue, allocator));
-            VerifyWorkbenchProbe("VerifySeparableFilterReplay",
-                () => VerifySeparableFilterReplay(hostQueue, allocator));
+            VerifyHostTextureTransfers(queue: hostQueue);
 
-            if (Environment.GetEnvironmentVariable("IRX_MANAGED_PUBLICATION") == "1")
+            VerifyHostTextureTransfers(
+                queue: hostQueue,
+                deferUpload: true);
+
+            VerifyConsoleLinearTextureTransfer(queue: hostQueue);
+            VerifyRetiredPrivateTextureUpload(queue: hostQueue);
+            VerifyTextureUploadBatch(queue: hostQueue);
+            VerifyGpuTextureCopy(queue: hostQueue);
+
+            VerifyWorkbenchProbe(
+                identity: "VerifyGpuTextureMipCopy",
+                verify: () => VerifyGpuTextureMipCopy(
+                    queue: hostQueue,
+                    allocator: allocator));
+
+            VerifyMultisampleResolve(
+                queue: hostQueue,
+                allocator: allocator);
+
+            VerifyWorkbenchProbe(
+                identity: "VerifyMeshStencilDispatchGpu",
+                verify: () => VerifyMeshStencilDispatchGpu(queue: hostQueue));
+
+            VerifySparseColorPassGpu(
+                queue: hostQueue,
+                allocator: allocator);
+
+            VerifyWorkbenchProbe(
+                identity: "VerifyDecorationAtlasGpu",
+                verify: () => VerifyDecorationAtlasGpu(queue: hostQueue));
+
+            VerifyWorkbenchProbe(
+                identity: "VerifyDecorationMaterialGpu",
+                verify: () => VerifyDecorationMaterialGpu(queue: hostQueue));
+
+            VerifyWorkbenchProbe(
+                identity: "VerifyCapturedBlockEncoderGpu",
+                verify: () => VerifyCapturedBlockEncoderGpu(queue: hostQueue));
+
+            VerifyWorkbenchProbe(
+                identity: "VerifyBlockMipCopyGpu",
+                verify: () => VerifyBlockMipCopyGpu(
+                    queue: hostQueue,
+                    allocator: allocator));
+
+            VerifyWorkbenchProbe(
+                identity: "VerifyRawBufferCoalescingReplay",
+                verify: () => VerifyRawBufferCoalescingReplay(
+                    queue: hostQueue,
+                    allocator: allocator));
+
+            VerifyWorkbenchProbe(
+                identity: "VerifyHeapCompactionReplay",
+                verify: () => VerifyHeapCompactionReplay(
+                    queue: hostQueue,
+                    allocator: allocator));
+
+            VerifyWorkbenchProbe(
+                identity: "VerifyNativeBufferStoreReplay",
+                verify: () => VerifyNativeBufferStoreReplay(
+                    queue: hostQueue,
+                    allocator: allocator));
+
+            VerifyWorkbenchProbe(
+                identity: "VerifySeparableFilterReplay",
+                verify: () => VerifySeparableFilterReplay(
+                    queue: hostQueue,
+                    allocator: allocator));
+
+            if (Environment.GetEnvironmentVariable(variable: "IRX_MANAGED_PUBLICATION") == "1")
             {
                 ResidentPublicationPolicy.VerifyContracts();
             }
 
-            VerifyStencilDilationGpu(hostQueue);
-            VerifyWorkbenchProbe("VerifyWaveMipReductionGpu", () => VerifyWaveMipReductionGpu(hostQueue));
-            VerifyTiledBc3Transfer(hostQueue);
-            VerifyWorkbenchProbe("VerifyRegionSampleContracts", () => VerifyRegionSampleContracts(hostQueue));
-            VerifyWorkbenchProbe("VerifyLightingLookupGpu", () => VerifyLightingLookupGpu(hostQueue, allocator));
+            VerifyStencilDilationGpu(queue: hostQueue);
 
-            if (SupportsHostTextureSampling(HostTextureViewFormats.A8Unorm))
+            VerifyWorkbenchProbe(
+                identity: "VerifyWaveMipReductionGpu",
+                verify: () => VerifyWaveMipReductionGpu(queue: hostQueue));
+
+            VerifyTiledBc3Transfer(queue: hostQueue);
+
+            VerifyWorkbenchProbe(
+                identity: "VerifyRegionSampleContracts",
+                verify: () => VerifyRegionSampleContracts(queue: hostQueue));
+
+            VerifyWorkbenchProbe(
+                identity: "VerifyLightingLookupGpu",
+                verify: () => VerifyLightingLookupGpu(
+                    queue: hostQueue,
+                    allocator: allocator));
+
+            if (SupportsHostTextureSampling(format: HostTextureViewFormats.A8Unorm))
             {
-                VerifyHostTextureTransfers(hostQueue, true, HostTextureViewFormats.A8Unorm,
-                    HostTextureViewFormats.A8Unorm);
+                VerifyHostTextureTransfers(
+                    queue: hostQueue,
+                    deferUpload: true,
+                    storageFormat: HostTextureViewFormats.A8Unorm,
+                    copyFormat: HostTextureViewFormats.A8Unorm);
             }
             else
             {
-                Console.WriteLine("[graphics-probe] R77 A8 sample support unavailable; A8 transfer not tested.");
+                Console.WriteLine(value: "[graphics-probe] R77 A8 sample support unavailable; A8 transfer not tested.");
             }
 
-            if (SupportsHostTextureSampling((uint)DXGI_FORMAT.DXGI_FORMAT_R8_UNORM))
+            if (SupportsHostTextureSampling(format: (uint)DXGI_FORMAT.DXGI_FORMAT_R8_UNORM))
             {
-                VerifyHostTextureTransfers(hostQueue, true, (uint)DXGI_FORMAT.DXGI_FORMAT_R8_TYPELESS,
-                    (uint)DXGI_FORMAT.DXGI_FORMAT_R8_UNORM);
+                VerifyHostTextureTransfers(
+                    queue: hostQueue,
+                    deferUpload: true,
+                    storageFormat: (uint)DXGI_FORMAT.DXGI_FORMAT_R8_TYPELESS,
+                    copyFormat: (uint)DXGI_FORMAT.DXGI_FORMAT_R8_UNORM);
             }
             else
             {
                 Console.WriteLine(
-                    "[graphics-probe] R77 R8 sample support unavailable; typeless R8 transfer not tested.");
+                    value: "[graphics-probe] R77 R8 sample support unavailable; typeless R8 transfer not tested.");
             }
 
-            VerifyCurveLutGpu(hostQueue);
-            VerifyColorLutInputUpload(hostQueue);
+            VerifyCurveLutGpu(queue: hostQueue);
+            VerifyColorLutInputUpload(queue: hostQueue);
         }
         finally
         {
             if (list != 0)
             {
-                _ = HostRelease(list);
+                _ = HostRelease(value: list);
             }
 
             if (upload != 0)
             {
-                _ = HostRelease(upload);
+                _ = HostRelease(value: upload);
             }
 
             if (readback != 0)
             {
-                _ = HostRelease(readback);
+                _ = HostRelease(value: readback);
             }
 
             if (guest != 0)
             {
-                _ = Drop(guest);
+                _ = Drop(value: guest);
             }
 
             if (texture != 0)
             {
-                _ = Drop(texture);
+                _ = Drop(value: texture);
             }
 
-            NativeMemory.AlignedFree(data);
+            NativeMemory.AlignedFree(ptr: data);
         }
     }
 }

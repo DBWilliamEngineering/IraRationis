@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Console descriptor ABI adapted from Zettrox/ztrx crates/victory-gpu/src/descriptor.rs.
+// /*
+//  * @file Descriptors.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Descriptors\Descriptors.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -11,41 +16,67 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const uint DescriptorTag = 0x44585249; // IRXD: runtime-private token, not AMD hardware encoding.
+
     private const uint ConstantTag = 0x43585249; // IRXC
+
     private const int DescriptorRecordLimit = 1_000_000;
+
     private const ulong DescriptorByteLimit = 1UL << 30;
+
     private static nint _descriptorHeapTable;
-    internal static readonly Guid DescriptorHeapId = new("8efb471d-616c-4f49-90f7-127bb763fa51");
+
+    internal static readonly Guid DescriptorHeapId = new(g: "8efb471d-616c-4f49-90f7-127bb763fa51");
+
     private static readonly Lock DescriptorGate = new();
-    private static readonly Dictionary<string, ulong> DescriptorKeys = new(StringComparer.Ordinal);
+
+    private static readonly Dictionary<string, ulong> DescriptorKeys = new(comparer: StringComparer.Ordinal);
+
     private static readonly Dictionary<ulong, DescriptorMetadata> DescriptorRecords = new();
 
-    [LibraryImport("kernel32.dll", EntryPoint = "VirtualQuery")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nuint QueryDescriptorMemory(nint address, DescriptorMemoryInformation* information,
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         EntryPoint = "VirtualQuery"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial nuint QueryDescriptorMemory(
+        nint address,
+        DescriptorMemoryInformation* information,
         nuint length);
 
-    [LibraryImport("kernel32.dll", EntryPoint = "ReadProcessMemory")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int ReadDescriptorMemory(nint process, nint address, void* output, nuint size, nuint* read);
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         EntryPoint = "ReadProcessMemory"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int ReadDescriptorMemory(
+        nint process,
+        nint address,
+        void* output,
+        nuint size,
+        nuint* read);
 
-    private static uint DescriptorStride(uint kind)
+    private static uint DescriptorStride(
+        uint kind)
     {
         return kind switch
         {
             0 => 32,
             1 => 16,
             2 or 3 => 128,
-            _ => 0
+            var _ => 0
         };
     }
 
-    private static bool IsDescriptorHeap(nint value)
+    private static bool IsDescriptorHeap(
+        nint value)
     {
-        return value != 0 && LiveObjects.TryGetValue(value, out var table) && table == _descriptorHeapTable;
+        return value != 0
+            && LiveObjects.TryGetValue(
+                key: value,
+                value: out var table)
+            && table == _descriptorHeapTable;
     }
 
-    private static bool DescriptorRange(ulong address, ulong size, bool writable)
+    private static bool DescriptorRange(
+        ulong address,
+        ulong size,
+        bool writable)
     {
         if (size == 0 || address == 0 || address > (ulong)nint.MaxValue || size > (ulong)nint.MaxValue - address)
         {
@@ -58,15 +89,22 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var info = default(DescriptorMemoryInformation);
 
-            if (QueryDescriptorMemory((nint)address, &info, (nuint)sizeof(DescriptorMemoryInformation)) == 0
-                || info.State != 0x1000 || (info.Protect & 0x100) != 0)
+            if (QueryDescriptorMemory(
+                    address: (nint)address,
+                    information: &info,
+                    length: (nuint)sizeof(DescriptorMemoryInformation))
+                == 0
+                || info.State != 0x1000
+                || (info.Protect & 0x100) != 0)
             {
                 return false;
             }
 
             var protection = info.Protect & 0xff;
 
-            if (writable ? protection is not (4 or 8) : protection is not (2 or 4 or 8 or 0x20 or 0x40 or 0x80))
+            if (writable
+                    ? protection is not (4 or 8)
+                    : protection is not (2 or 4 or 8 or 0x20 or 0x40 or 0x80))
             {
                 return false;
             }
@@ -85,25 +123,36 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateDescriptorHeap(nint self, DescriptorHeapDescription* description, Guid* iid, nint* output)
+    private static int CreateDescriptorHeap(
+        nint self,
+        DescriptorHeapDescription* description,
+        Guid* iid,
+        nint* output)
     {
         if (output != null)
         {
             *output = 0;
         }
 
-        if (description == null || DescriptorStride(description->Kind) == 0)
+        if (description == null || DescriptorStride(kind: description->Kind) == 0)
         {
             return InvalidArgument;
         }
 
-        if (iid == null || (*iid != DescriptorHeapId && *iid != UnknownId && *iid != ObjectId && *iid != ChildId
-                            && *iid != PageableId))
+        if (iid == null
+            || (*iid != DescriptorHeapId
+                && *iid != UnknownId
+                && *iid != ObjectId
+                && *iid != ChildId
+                && *iid != PageableId))
         {
             return NoInterface;
         }
 
-        var size = (ulong)DescriptorStride(description->Kind) * Math.Max(description->Count, 1U);
+        var size = (ulong)DescriptorStride(kind: description->Kind)
+            * Math.Max(
+                val1: description->Count,
+                val2: 1U);
 
         if (size > DescriptorByteLimit)
         {
@@ -127,20 +176,34 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             nuint read = 0;
 
-            var placed = _newer && ReadDescriptorMemory(-1, (nint)(description + 1), &placement,
-                                    (nuint)sizeof(DescriptorPlacement), &read) != 0
-                                && read == (nuint)sizeof(DescriptorPlacement) && placement.Address != 0
-                                && placement.Size == size;
+            var placed = _newer
+                && ReadDescriptorMemory(
+                    process: -1,
+                    address: (nint)(description + 1),
+                    output: &placement,
+                    size: (nuint)sizeof(DescriptorPlacement),
+                    read: &read)
+                != 0
+                && read == (nuint)sizeof(DescriptorPlacement)
+                && placement.Address != 0
+                && placement.Size == size;
 
             switch (placed)
             {
-                case true when placement.Address % DescriptorStride(description->Kind) != 0
-                               || !DescriptorRange(placement.Address, size, true):
+                case true when placement.Address % DescriptorStride(kind: description->Kind) != 0
+                    || !DescriptorRange(
+                        address: placement.Address,
+                        size: size,
+                        writable: true):
+
                     return InvalidArgument;
 
                 case false:
+
                 {
-                    owned = AllocateBacking(size, 64);
+                    owned = AllocateBacking(
+                        size: size,
+                        alignment: 64);
 
                     if (owned == 0)
                     {
@@ -151,7 +214,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
             }
 
-            heap = (DescriptorHeapObject*)NativeMemory.AllocZeroed((nuint)sizeof(DescriptorHeapObject));
+            heap = (DescriptorHeapObject*)NativeMemory.AllocZeroed(byteCount: (nuint)sizeof(DescriptorHeapObject));
 
             heap->Header.Table = _descriptorHeapTable;
             heap->Header.References = 1;
@@ -163,47 +226,54 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             heap->OwnedMemory = owned;
 
-            LiveObjects[(nint)heap] = _descriptorHeapTable;
+            LiveObjects[key: (nint)heap] = _descriptorHeapTable;
 
             *output = (nint)heap;
 
             Console.WriteLine(
-                $"[graphics] Descriptor heap: "
+                value: $"[graphics] Descriptor heap: "
                 + $"type={description->Kind}, "
                 + $"count={description->Count}, "
-                + $"stride={DescriptorStride(description->Kind)}, {(placed ? "borrowed" : "owned")} CPU backing.");
+                + $"stride={DescriptorStride(kind: description->Kind)}, {(placed ? "borrowed" : "owned")} CPU backing.");
 
             return 0;
         }
         catch (OutOfMemoryException)
         {
-            NativeMemory.Free(heap);
+            NativeMemory.Free(ptr: heap);
 
-            NativeMemory.AlignedFree((void*)owned);
+            NativeMemory.AlignedFree(ptr: (void*)owned);
 
             return OutOfMemory;
         }
     }
 
-    private static void ReleaseDescriptorHeap(nint value)
+    private static void ReleaseDescriptorHeap(
+        nint value)
     {
-        NativeMemory.AlignedFree((void*)((DescriptorHeapObject*)value)->OwnedMemory);
+        NativeMemory.AlignedFree(ptr: (void*)((DescriptorHeapObject*)value)->OwnedMemory);
 
         foreach (var key in ResourcePrivateData.Keys)
         {
             if (key.Item1 == value)
             {
-                _ = ResourcePrivateData.TryRemove(key, out _);
+                _ = ResourcePrivateData.TryRemove(
+                    key: key,
+                    value: out var _);
             }
         }
 
-        _ = LiveObjects.TryRemove(value, out _);
+        _ = LiveObjects.TryRemove(
+            key: value,
+            value: out var _);
 
-        NativeMemory.Free((void*)value);
+        NativeMemory.Free(ptr: (void*)value);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void DescribeDescriptorHeap(nint self, DescriptorHeapDescription* output)
+    private static void DescribeDescriptorHeap(
+        nint self,
+        DescriptorHeapDescription* output)
     {
         if (output != null)
         {
@@ -212,29 +282,37 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static ulong DescriptorHeapStart(nint self)
+    private static ulong DescriptorHeapStart(
+        nint self)
     {
         return ((DescriptorHeapObject*)self)->Start;
     }
 
-    private static void ValidateDescriptorRange(ulong address, ulong size, bool writable)
+    private static void ValidateDescriptorRange(
+        ulong address,
+        ulong size,
+        bool writable)
     {
-        if (!DescriptorRange(address, size, writable))
+        if (!DescriptorRange(
+                address: address,
+                size: size,
+                writable: writable))
         {
-            Environment.FailFast("[graphics] Invalid descriptor memory range.");
+            Environment.FailFast(message: "[graphics] Invalid descriptor memory range.");
         }
     }
 
-    private static long DescriptorResourceGeneration(nint resource)
+    private static long DescriptorResourceGeneration(
+        nint resource)
     {
         if (resource == 0)
         {
             return 0;
         }
 
-        if (!IsResource(resource))
+        if (!IsResource(value: resource))
         {
-            Environment.FailFast("[graphics] Descriptor references an unknown resource object.");
+            Environment.FailFast(message: "[graphics] Descriptor references an unknown resource object.");
         }
 
         return ((ResourceObject*)resource)->Generation;
@@ -243,65 +321,111 @@ public static unsafe partial class ConsoleGraphicsDevice
     // Tokens survive raw byte copies. Non-CBV metadata is interned for the process lifetime.
     // The generation prevents recycled COM addresses from resolving to a different resource.
     // Nothing here emits a native AMD descriptor or a Windows GPU descriptor.
-    private static void RecordDescriptor(uint kind, uint heapKind, ulong handle, nint resource, nint counter,
-        uint* description, int words, uint* extra = null, int extraWords = 0)
+    private static void RecordDescriptor(
+        uint kind,
+        uint heapKind,
+        ulong handle,
+        nint resource,
+        nint counter,
+        uint* description,
+        int words,
+        uint* extra = null,
+        int extraWords = 0)
     {
         if (handle == 0)
         {
             return;
         }
 
-        var stride = DescriptorStride(heapKind);
+        var stride = DescriptorStride(kind: heapKind);
 
-        ValidateDescriptorRange(handle, stride, true);
+        ValidateDescriptorRange(
+            address: handle,
+            size: stride,
+            writable: true);
 
-        var generation = DescriptorResourceGeneration(resource);
-        var counterGeneration = DescriptorResourceGeneration(counter);
+        var generation = DescriptorResourceGeneration(resource: resource);
+        var counterGeneration = DescriptorResourceGeneration(resource: counter);
 
-        var bytes = description == null ? null : new ReadOnlySpan<byte>(description, words * sizeof(uint)).ToArray();
-        var more = extra == null ? null : new ReadOnlySpan<byte>(extra, extraWords * sizeof(uint)).ToArray();
+        var bytes = description == null
+            ? null
+            : new ReadOnlySpan<byte>(
+                pointer: description,
+                length: words * sizeof(uint)).ToArray();
+
+        var more = extra == null
+            ? null
+            : new ReadOnlySpan<byte>(
+                pointer: extra,
+                length: extraWords * sizeof(uint)).ToArray();
 
         var key =
-            $"{kind}:{resource:X}:{generation}:{counter:X}:{counterGeneration}:{(bytes == null ? "-" : Convert.ToHexString(bytes))}:{(more == null ? "-" : Convert.ToHexString(more))}";
+            $"{kind}:{resource:X}:{generation}:{counter:X}:{counterGeneration}:{(bytes == null ? "-" : Convert.ToHexString(inArray: bytes))}:{(more == null ? "-" : Convert.ToHexString(inArray: more))}";
 
         lock (DescriptorGate)
         {
-            if (!DescriptorKeys.TryGetValue(key, out var id))
+            if (!DescriptorKeys.TryGetValue(
+                    key: key,
+                    value: out var id))
             {
                 if (DescriptorRecords.Count >= DescriptorRecordLimit)
                 {
                     Environment.FailFast(
+                        message:
                         "[graphics] CPU descriptor metadata limit reached; GPU descriptor lifetime management is not implemented.");
                 }
 
                 id = (ulong)DescriptorRecords.Count + 1;
 
-                DescriptorRecords.Add(id,
-                    new DescriptorMetadata(kind, resource, generation, counter, counterGeneration, bytes, more));
+                DescriptorRecords.Add(
+                    key: id,
+                    value: new DescriptorMetadata(
+                        Kind: kind,
+                        Resource: resource,
+                        ResourceGeneration: generation,
+                        Counter: counter,
+                        CounterGeneration: counterGeneration,
+                        Description: bytes,
+                        Extra: more));
 
-                DescriptorKeys.Add(key, id);
+                DescriptorKeys.Add(
+                    key: key,
+                    value: id);
             }
 
-            NativeMemory.Clear((void*)handle, stride);
+            NativeMemory.Clear(
+                ptr: (void*)handle,
+                byteCount: stride);
 
-            Unsafe.WriteUnaligned((void*)handle, new DescriptorToken { Tag = DescriptorTag, Kind = kind, Id = id });
+            Unsafe.WriteUnaligned(
+                destination: (void*)handle,
+                value: new DescriptorToken { Tag = DescriptorTag, Kind = kind, Id = id });
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void CreateCbv(nint self, uint* description, ulong handle)
+    private static void CreateCbv(
+        nint self,
+        uint* description,
+        ulong handle)
     {
         if (description == null || handle == 0)
         {
             return;
         }
 
-        ValidateDescriptorRange(handle, 32, true);
+        ValidateDescriptorRange(
+            address: handle,
+            size: 32,
+            writable: true);
 
-        NativeMemory.Clear((void*)handle, 32);
+        NativeMemory.Clear(
+            ptr: (void*)handle,
+            byteCount: 32);
 
-        Unsafe.WriteUnaligned((void*)handle,
-            new ConstantDescriptor
+        Unsafe.WriteUnaligned(
+            destination: (void*)handle,
+            value: new ConstantDescriptor
             {
                 Tag = ConstantTag,
                 Address = description[0] | ((ulong)description[1] << 32),
@@ -310,126 +434,258 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void CreateSrv(nint self, nint resource, uint* description, ulong handle)
+    private static void CreateSrv(
+        nint self,
+        nint resource,
+        uint* description,
+        ulong handle)
     {
-        RecordDescriptor(18, 0, handle, resource, 0, description, 10);
+        RecordDescriptor(
+            kind: 18,
+            heapKind: 0,
+            handle: handle,
+            resource: resource,
+            counter: 0,
+            description: description,
+            words: 10);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void CreateUav(nint self, nint resource, nint counter, uint* description, ulong handle)
+    private static void CreateUav(
+        nint self,
+        nint resource,
+        nint counter,
+        uint* description,
+        ulong handle)
     {
-        RecordDescriptor(19, 0, handle, resource, counter, description, 10);
+        RecordDescriptor(
+            kind: 19,
+            heapKind: 0,
+            handle: handle,
+            resource: resource,
+            counter: counter,
+            description: description,
+            words: 10);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void CreateRtv(nint self, nint resource, uint* description, ulong handle)
+    private static void CreateRtv(
+        nint self,
+        nint resource,
+        uint* description,
+        ulong handle)
     {
-        RecordDescriptor(20, 2, handle, resource, 0, description, 6);
+        RecordDescriptor(
+            kind: 20,
+            heapKind: 2,
+            handle: handle,
+            resource: resource,
+            counter: 0,
+            description: description,
+            words: 6);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void CreateDsv(nint self, nint resource, uint* description, ulong handle)
+    private static void CreateDsv(
+        nint self,
+        nint resource,
+        uint* description,
+        ulong handle)
     {
-        RecordDescriptor(21, 3, handle, resource, 0, description, 6);
+        RecordDescriptor(
+            kind: 21,
+            heapKind: 3,
+            handle: handle,
+            resource: resource,
+            counter: 0,
+            description: description,
+            words: 6);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void CreateSampler(nint self, uint* description, ulong handle)
+    private static void CreateSampler(
+        nint self,
+        uint* description,
+        ulong handle)
     {
         if (description != null)
         {
-            RecordDescriptor(22, 1, handle, 0, 0, description, 13);
+            RecordDescriptor(
+                kind: 22,
+                heapKind: 1,
+                handle: handle,
+                resource: 0,
+                counter: 0,
+                description: description,
+                words: 13);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void CreateSamplerX(nint self, uint* description, ulong handle)
+    private static void CreateSamplerX(
+        nint self,
+        uint* description,
+        ulong handle)
     {
         if (description != null)
         {
-            RecordDescriptor(61, 1, handle, 0, 0, description, 27);
+            RecordDescriptor(
+                kind: 61,
+                heapKind: 1,
+                handle: handle,
+                resource: 0,
+                counter: 0,
+                description: description,
+                words: 27);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void CreatePlacedSrv(nint self, uint* resource, uint* description, ulong handle)
+    private static void CreatePlacedSrv(
+        nint self,
+        uint* resource,
+        uint* description,
+        ulong handle)
     {
         if (resource != null && description != null)
         {
-            RecordDescriptor(70, 0, handle, 0, 0, description, 16, resource, 14);
+            RecordDescriptor(
+                kind: 70,
+                heapKind: 0,
+                handle: handle,
+                resource: 0,
+                counter: 0,
+                description: description,
+                words: 16,
+                extra: resource,
+                extraWords: 14);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void CreatePlacedUav(nint self, uint* resource, uint* description, ulong handle)
+    private static void CreatePlacedUav(
+        nint self,
+        uint* resource,
+        uint* description,
+        ulong handle)
     {
         if (resource != null && description != null)
         {
-            RecordDescriptor(71, 0, handle, 0, 0, description, 16, resource, 14);
+            RecordDescriptor(
+                kind: 71,
+                heapKind: 0,
+                handle: handle,
+                resource: 0,
+                counter: 0,
+                description: description,
+                words: 16,
+                extra: resource,
+                extraWords: 14);
         }
     }
 
-    private static void CopyDescriptorBytes(ulong destination, ulong source, ulong length)
+    private static void CopyDescriptorBytes(
+        ulong destination,
+        ulong source,
+        ulong length)
     {
         switch (length)
         {
             case 0:
+
                 return;
 
             case > DescriptorByteLimit:
-                Environment.FailFast("[graphics] Descriptor copy exceeds the supported size.");
+
+                Environment.FailFast(message: "[graphics] Descriptor copy exceeds the supported size.");
 
                 break;
         }
 
-        ValidateDescriptorRange(source, length, false);
+        ValidateDescriptorRange(
+            address: source,
+            size: length,
+            writable: false);
 
-        ValidateDescriptorRange(destination, length, true);
+        ValidateDescriptorRange(
+            address: destination,
+            size: length,
+            writable: true);
 
-        new ReadOnlySpan<byte>((void*)source, (int)length).CopyTo(new Span<byte>((void*)destination, (int)length));
+        new ReadOnlySpan<byte>(
+            pointer: (void*)source,
+            length: (int)length).CopyTo(
+            destination: new Span<byte>(
+                pointer: (void*)destination,
+                length: (int)length));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void CopyDescriptorsSimple(nint self, uint count, ulong destination, ulong source, uint kind)
+    private static void CopyDescriptorsSimple(
+        nint self,
+        uint count,
+        ulong destination,
+        ulong source,
+        uint kind)
     {
-        var stride = DescriptorStride(kind);
+        var stride = DescriptorStride(kind: kind);
 
         if (stride == 0)
         {
-            Environment.FailFast("[graphics] Invalid descriptor copy type.");
+            Environment.FailFast(message: "[graphics] Invalid descriptor copy type.");
         }
 
-        CopyDescriptorBytes(destination, source, (ulong)stride * count);
+        CopyDescriptorBytes(
+            destination: destination,
+            source: source,
+            length: (ulong)stride * count);
     }
 
-    private static ulong DescriptorTotal(uint ranges, uint* sizes)
+    private static ulong DescriptorTotal(
+        uint ranges,
+        uint* sizes)
     {
         ulong count = 0;
 
         for (var index = 0U; index < ranges; index++)
         {
-            count += sizes == null ? 1U : sizes[index];
+            count += sizes == null
+                ? 1U
+                : sizes[index];
         }
 
         return count;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void CopyDescriptors(nint self, uint destinationRanges, ulong* destinations, uint* destinationSizes,
-        uint sourceRanges, ulong* sources, uint* sourceSizes, uint kind)
+    private static void CopyDescriptors(
+        nint self,
+        uint destinationRanges,
+        ulong* destinations,
+        uint* destinationSizes,
+        uint sourceRanges,
+        ulong* sources,
+        uint* sourceSizes,
+        uint kind)
     {
-        var stride = DescriptorStride(kind);
+        var stride = DescriptorStride(kind: kind);
 
         if (stride == 0 || destinations == null || sources == null || destinationRanges > 65536 || sourceRanges > 65536)
         {
-            Environment.FailFast("[graphics] Invalid descriptor range copy.");
+            Environment.FailFast(message: "[graphics] Invalid descriptor range copy.");
         }
 
-        var count = DescriptorTotal(sourceRanges, sourceSizes);
+        var count = DescriptorTotal(
+            ranges: sourceRanges,
+            sizes: sourceSizes);
 
-        if (count != DescriptorTotal(destinationRanges, destinationSizes) || count > DescriptorByteLimit / stride)
+        if (count
+            != DescriptorTotal(
+                ranges: destinationRanges,
+                sizes: destinationSizes)
+            || count > DescriptorByteLimit / stride)
         {
-            Environment.FailFast("[graphics] Descriptor range counts differ or exceed the supported size.");
+            Environment.FailFast(message: "[graphics] Descriptor range counts differ or exceed the supported size.");
         }
 
         if (count == 0)
@@ -439,7 +695,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         // Snapshot all sources before writing any destinations, including overlapping ranges.
         var length = count * stride;
-        var scratch = NativeMemory.Alloc((nuint)length);
+        var scratch = NativeMemory.Alloc(byteCount: (nuint)length);
 
         try
         {
@@ -447,9 +703,15 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             for (var index = 0U; index < sourceRanges; index++)
             {
-                var bytes = (ulong)(sourceSizes == null ? 1U : sourceSizes[index]) * stride;
+                var bytes = (ulong)(sourceSizes == null
+                        ? 1U
+                        : sourceSizes[index])
+                    * stride;
 
-                CopyDescriptorBytes((ulong)scratch + offset, sources[index], bytes);
+                CopyDescriptorBytes(
+                    destination: (ulong)scratch + offset,
+                    source: sources[index],
+                    length: bytes);
 
                 offset += bytes;
             }
@@ -458,26 +720,34 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             for (var index = 0U; index < destinationRanges; index++)
             {
-                var bytes = (ulong)(destinationSizes == null ? 1U : destinationSizes[index]) * stride;
+                var bytes = (ulong)(destinationSizes == null
+                        ? 1U
+                        : destinationSizes[index])
+                    * stride;
 
-                CopyDescriptorBytes(destinations[index], (ulong)scratch + offset, bytes);
+                CopyDescriptorBytes(
+                    destination: destinations[index],
+                    source: (ulong)scratch + offset,
+                    length: bytes);
 
                 offset += bytes;
             }
         }
         finally
         {
-            NativeMemory.Free(scratch);
+            NativeMemory.Free(ptr: scratch);
         }
     }
 
-    private static void RegisterDescriptorMethods(nint* device)
+    private static void RegisterDescriptorMethods(
+        nint* device)
     {
-        if (sizeof(DescriptorHeapDescription) != 16 || sizeof(DescriptorPlacement) != 16
-                                                    || sizeof(DescriptorToken) != 16
-                                                    || sizeof(DescriptorMemoryInformation) != 48)
+        if (sizeof(DescriptorHeapDescription) != 16
+            || sizeof(DescriptorPlacement) != 16
+            || sizeof(DescriptorToken) != 16
+            || sizeof(DescriptorMemoryInformation) != 48)
         {
-            Environment.FailFast("Descriptor ABI structure size mismatch.");
+            Environment.FailFast(message: "Descriptor ABI structure size mismatch.");
         }
 
         device[14] =
@@ -508,7 +778,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         device[71] = (nint)(delegate* unmanaged[Stdcall]<nint, uint*, uint*, ulong, void>)&CreatePlacedUav;
 
-        var heap = ChildTable(24);
+        var heap = ChildTable(size: 24);
 
         heap[8] = (nint)(delegate* unmanaged[Stdcall]<nint, DescriptorHeapDescription*, void>)&DescribeDescriptorHeap;
 

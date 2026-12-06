@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file DescriptorBindingCatalog.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Descriptors\DescriptorBindingCatalog.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using IraRationis.Graphics.Descriptors.Models;
 
@@ -12,85 +18,120 @@ namespace IraRationis.Graphics.Descriptors;
 internal sealed class DescriptorBindingCatalog
 {
     private readonly int _capacity;
+
     private readonly int _owner = Environment.CurrentManagedThreadId;
+
     private readonly Dictionary<ulong, DescriptorBindingCatalogResourceEntry> _resources = [];
+
     private ulong _generation;
 
-    internal DescriptorBindingCatalog(int capacity = 1024)
+    internal DescriptorBindingCatalog(
+        int capacity = 1024)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(capacity, 65536);
+        ArgumentOutOfRangeException.ThrowIfLessThan(
+            value: capacity,
+            other: 1);
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            value: capacity,
+            other: 65536);
 
         _capacity = capacity;
     }
 
-    internal DescriptorResourceIdentity Register(ulong id, ulong length, bool writable)
+    internal DescriptorResourceIdentity Register(
+        ulong id,
+        ulong length,
+        bool writable)
     {
         CheckOwner();
 
-        if (id == 0 || length == 0 || _resources.ContainsKey(id))
+        if (id == 0 || length == 0 || _resources.ContainsKey(key: id))
         {
-            throw new ArgumentException("Expected a unique nonzero buffer identity and length.");
+            throw new ArgumentException(message: "Expected a unique nonzero buffer identity and length.");
         }
 
         if (_resources.Count == _capacity || _generation == ulong.MaxValue)
         {
-            throw new InvalidOperationException("Descriptor resource catalog capacity or generation exhausted.");
+            throw new InvalidOperationException(
+                message: "Descriptor resource catalog capacity or generation exhausted.");
         }
 
-        var identity = new DescriptorResourceIdentity(id, ++_generation);
+        var identity = new DescriptorResourceIdentity(
+            Id: id,
+            Generation: ++_generation);
 
-        _resources.Add(id, new DescriptorBindingCatalogResourceEntry(identity, length, writable));
+        _resources.Add(
+            key: id,
+            value: new DescriptorBindingCatalogResourceEntry(
+                identity: identity,
+                length: length,
+                writable: writable));
 
         return identity;
     }
 
-    internal void Remove(DescriptorResourceIdentity identity)
+    internal void Remove(
+        DescriptorResourceIdentity identity)
     {
         CheckOwner();
 
-        var entry = Resolve(identity);
+        var entry = Resolve(identity: identity);
 
         if (entry.Pins != 0)
         {
-            throw new InvalidOperationException("Cannot remove a resource referenced by an active or in-flight table.");
+            throw new InvalidOperationException(
+                message: "Cannot remove a resource referenced by an active or in-flight table.");
         }
 
-        _resources.Remove(identity.Id);
+        _resources.Remove(key: identity.Id);
     }
 
-    internal void Validate(ComputeBufferTable table)
+    internal void Validate(
+        ComputeBufferTable table)
     {
         CheckOwner();
 
-        ValidateView(table.Constant, BufferViewKind.Constant);
-        ValidateView(table.Input, BufferViewKind.ShaderResource);
-        ValidateView(table.Output, BufferViewKind.UnorderedAccess);
+        ValidateView(
+            view: table.Constant,
+            expectedKind: BufferViewKind.Constant);
+
+        ValidateView(
+            view: table.Input,
+            expectedKind: BufferViewKind.ShaderResource);
+
+        ValidateView(
+            view: table.Output,
+            expectedKind: BufferViewKind.UnorderedAccess);
 
         // This first contract excludes simultaneous read and write views of the same
         // resource, even for nonoverlapping ranges. It does not model alias heaps.
         if (table.Output.Resource == table.Constant.Resource || table.Output.Resource == table.Input.Resource)
         {
-            throw new InvalidOperationException("A writable buffer cannot also be bound for reading in this table.");
+            throw new InvalidOperationException(
+                message: "A writable buffer cannot also be bound for reading in this table.");
         }
     }
 
-    internal void Pin(ComputeBufferTable table)
+    internal void Pin(
+        ComputeBufferTable table)
     {
-        Validate(table);
+        Validate(table: table);
 
-        var constant = Resolve(table.Constant.Resource);
-        var input = Resolve(table.Input.Resource);
-        var output = Resolve(table.Output.Resource);
+        var constant = Resolve(identity: table.Constant.Resource);
+        var input = Resolve(identity: table.Input.Resource);
+        var output = Resolve(identity: table.Output.Resource);
 
         if (constant.Pins == int.MaxValue || input.Pins == int.MaxValue || output.Pins == int.MaxValue)
         {
-            throw new InvalidOperationException("Descriptor resource pin count exhausted.");
+            throw new InvalidOperationException(message: "Descriptor resource pin count exhausted.");
         }
 
         constant.Pins++;
 
-        if (!ReferenceEquals(constant, input))
+        if (!ReferenceEquals(
+                objA: constant,
+                objB: input))
         {
             input.Pins++;
         }
@@ -98,22 +139,25 @@ internal sealed class DescriptorBindingCatalog
         output.Pins++;
     }
 
-    internal void Unpin(ComputeBufferTable table)
+    internal void Unpin(
+        ComputeBufferTable table)
     {
         CheckOwner();
 
-        var constant = Resolve(table.Constant.Resource);
-        var input = Resolve(table.Input.Resource);
-        var output = Resolve(table.Output.Resource);
+        var constant = Resolve(identity: table.Constant.Resource);
+        var input = Resolve(identity: table.Input.Resource);
+        var output = Resolve(identity: table.Output.Resource);
 
         if (constant.Pins <= 0 || input.Pins <= 0 || output.Pins <= 0)
         {
-            throw new InvalidOperationException("Descriptor resource pin count underflow.");
+            throw new InvalidOperationException(message: "Descriptor resource pin count underflow.");
         }
 
         constant.Pins--;
 
-        if (!ReferenceEquals(constant, input))
+        if (!ReferenceEquals(
+                objA: constant,
+                objB: input))
         {
             input.Pins--;
         }
@@ -121,21 +165,25 @@ internal sealed class DescriptorBindingCatalog
         output.Pins--;
     }
 
-    private void ValidateView(BufferDescriptor view, BufferViewKind expectedKind)
+    private void ValidateView(
+        BufferDescriptor view,
+        BufferViewKind expectedKind)
     {
-        var resource = Resolve(view.Resource);
+        var resource = Resolve(identity: view.Resource);
 
-        if (view.Kind != expectedKind || view.Length == 0 || view.Offset > resource.Length ||
-            view.Length > resource.Length - view.Offset)
+        if (view.Kind != expectedKind
+            || view.Length == 0
+            || view.Offset > resource.Length
+            || view.Length > resource.Length - view.Offset)
         {
-            throw new ArgumentException("Descriptor kind or buffer range is invalid.");
+            throw new ArgumentException(message: "Descriptor kind or buffer range is invalid.");
         }
 
         if (view.Kind == BufferViewKind.Constant)
         {
             if ((view.Offset & 255UL) != 0 || (view.Length & 255UL) != 0 || view.Length > 65536)
             {
-                throw new ArgumentException("CBV requires a 256-byte aligned range of at most 64 KiB.");
+                throw new ArgumentException(message: "CBV requires a 256-byte aligned range of at most 64 KiB.");
             }
 
             return;
@@ -144,20 +192,25 @@ internal sealed class DescriptorBindingCatalog
         // This path is specifically for R32_UINT typed views, not raw or structured buffers.
         if ((view.Offset & 3UL) != 0 || (view.Length & 3UL) != 0 || view.Length / 4 > uint.MaxValue)
         {
-            throw new ArgumentException("R32_UINT descriptors require aligned, representable element ranges.");
+            throw new ArgumentException(message: "R32_UINT descriptors require aligned, representable element ranges.");
         }
 
         if (view.Kind == BufferViewKind.UnorderedAccess && !resource.Writable)
         {
-            throw new InvalidOperationException("UAV requires a resource registered for unordered access.");
+            throw new InvalidOperationException(message: "UAV requires a resource registered for unordered access.");
         }
     }
 
-    private DescriptorBindingCatalogResourceEntry Resolve(DescriptorResourceIdentity identity)
+    private DescriptorBindingCatalogResourceEntry Resolve(
+        DescriptorResourceIdentity identity)
     {
-        if (!_resources.TryGetValue(identity.Id, out var entry) || entry.Identity != identity)
+        if (!_resources.TryGetValue(
+                key: identity.Id,
+                value: out var entry)
+            || entry.Identity != identity)
         {
-            throw new InvalidOperationException("Descriptor references an unknown or stale resource generation.");
+            throw new InvalidOperationException(
+                message: "Descriptor references an unknown or stale resource generation.");
         }
 
         return entry;
@@ -167,7 +220,7 @@ internal sealed class DescriptorBindingCatalog
     {
         if (Environment.CurrentManagedThreadId != _owner)
         {
-            throw new InvalidOperationException("Descriptor catalog is owned by its creating thread.");
+            throw new InvalidOperationException(message: "Descriptor catalog is owned by its creating thread.");
         }
     }
 }

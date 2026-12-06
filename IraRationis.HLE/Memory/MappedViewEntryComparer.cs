@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file MappedViewEntryComparer.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Memory\MappedViewEntryComparer.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using IraRationis.HLE.Memory.Models;
 
@@ -9,8 +15,10 @@ internal sealed class MappedViewEntryComparer<T> : IComparer<MappedViewEntry<T>>
 {
     public static readonly MappedViewEntryComparer<T> Instance = new();
 
-    public int Compare(MappedViewEntry<T> left, MappedViewEntry<T> right)
+    public int Compare(
+        MappedViewEntry<T> left,
+        MappedViewEntry<T> right)
     {
-        return left.Address.CompareTo(right.Address);
+        return left.Address.CompareTo(value: right.Address);
     }
 }

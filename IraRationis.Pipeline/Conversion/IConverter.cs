@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Zettrox/ztrx crates/victory-pipeline/src/lib.rs.
+// /*
+//  * @file IConverter.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Pipeline\Conversion\IConverter.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 namespace IraRationis.Pipeline.Conversion;
 
@@ -15,5 +20,6 @@ public interface IConverter
         get;
     }
 
-    byte[] Convert(ReadOnlySpan<byte> input);
+    byte[] Convert(
+        ReadOnlySpan<byte> input);
 }

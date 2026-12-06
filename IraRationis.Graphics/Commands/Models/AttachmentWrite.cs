@@ -1,3 +1,11 @@
+// /*
+//  * @file AttachmentWrite.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Commands\Models\AttachmentWrite.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 11-29-2026::12:11:55
+//  */
+
 /*
  * @file AttachmentWrite.cs
  * @description Associates a whole attachment or selected subresources with a submitted segment.

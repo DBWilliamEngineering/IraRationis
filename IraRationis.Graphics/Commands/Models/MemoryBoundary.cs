@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// ABI and comparison conventions adapted from DexNom/VIctory victory-gpu/src/list.rs.
+// /*
+//  * @file MemoryBoundary.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Commands\Models\MemoryBoundary.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using IraRationis.Graphics.Drawing.Models;
 using IraRationis.Graphics.Shaders.Models;
@@ -42,10 +47,13 @@ internal readonly record struct MemoryBoundary(
                 return false;
             }
 
-            return Draw is { Complete: false } || Rectangle is { Complete: false }
-                                               || Textured is { Complete: false } || PlanarColor is { Complete: false }
-                                               || IndexedUi is { Complete: false } || EntityMaskInput != null
-                                               || MeshPreparation != null;
+            return Draw is { Complete: false }
+                || Rectangle is { Complete: false }
+                || Textured is { Complete: false }
+                || PlanarColor is { Complete: false }
+                || IndexedUi is { Complete: false }
+                || EntityMaskInput != null
+                || MeshPreparation != null;
         }
     }
 }

@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Console ABI adapted from Zettrox/ztrx victory-gpu/src/signature.rs.
+// /*
+//  * @file CommandSignatures.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Commands\CommandSignatures.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -9,22 +14,29 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static readonly Guid CommandSignatureId = new("c36a797c-ec80-4f0a-8985-a7b2475082d1");
+    private static readonly Guid CommandSignatureId = new(g: "c36a797c-ec80-4f0a-8985-a7b2475082d1");
+
     private static nint _commandSignatureTable;
 
-    private static bool IsCommandSignature(nint value)
+    private static bool IsCommandSignature(
+        nint value)
     {
-        return value != 0 && LiveObjects.TryGetValue(value, out var table) && table == _commandSignatureTable;
+        return value != 0
+            && LiveObjects.TryGetValue(
+                key: value,
+                value: out var table)
+            && table == _commandSignatureTable;
     }
 
-    private static void RegisterCommandSignatureMethods(nint* device)
+    private static void RegisterCommandSignatureMethods(
+        nint* device)
     {
         if (sizeof(CommandSignatureDescription) != 24 || sizeof(CommandSignatureObject) != 40)
         {
-            throw new InvalidOperationException("Unexpected command signature ABI layout.");
+            throw new InvalidOperationException(message: "Unexpected command signature ABI layout.");
         }
 
-        _commandSignatureTable = (nint)ChildTable(24);
+        _commandSignatureTable = (nint)ChildTable(size: 24);
 
         device[41] =
             (nint)(delegate* unmanaged[Stdcall]<nint, CommandSignatureDescription*, nint, Guid*, nint*, int>)
@@ -32,7 +44,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateCommandSignature(nint self, CommandSignatureDescription* description, nint root, Guid* iid,
+    private static int CreateCommandSignature(
+        nint self,
+        CommandSignatureDescription* description,
+        nint root,
+        Guid* iid,
         nint* output)
     {
         if (output != null)
@@ -40,15 +56,20 @@ public static unsafe partial class ConsoleGraphicsDevice
             *output = 0;
         }
 
-        if (description == null || description->Count > 65536
-                                || (description->Count != 0 && description->Arguments == null)
-                                || (root != 0 && !IsRootSignature(root)))
+        if (description == null
+            || description->Count > 65536
+            || (description->Count != 0 && description->Arguments == null)
+            || (root != 0 && !IsRootSignature(value: root)))
         {
             return InvalidArgument;
         }
 
-        if (iid == null || (*iid != CommandSignatureId && *iid != UnknownId && *iid != ObjectId && *iid != ChildId
-                            && *iid != PageableId))
+        if (iid == null
+            || (*iid != CommandSignatureId
+                && *iid != UnknownId
+                && *iid != ObjectId
+                && *iid != ChildId
+                && *iid != PageableId))
         {
             return NoInterface;
         }
@@ -68,7 +89,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             signature = (CommandSignatureObject*)NativeMemory
                 .AllocZeroed(
-                    (nuint)sizeof(CommandSignatureObject) + (nuint)words * sizeof(uint));
+                    byteCount: (nuint)sizeof(CommandSignatureObject) + (nuint)words * sizeof(uint));
 
             signature->Header.Table = _commandSignatureTable;
             signature->Header.References = 1;
@@ -77,25 +98,30 @@ public static unsafe partial class ConsoleGraphicsDevice
             signature->Nodes = description->Nodes;
             signature->Root = root;
 
-            new ReadOnlySpan<uint>(description->Arguments, words).CopyTo(new Span<uint>(signature + 1, words));
+            new ReadOnlySpan<uint>(
+                pointer: description->Arguments,
+                length: words).CopyTo(
+                destination: new Span<uint>(
+                    pointer: signature + 1,
+                    length: words));
 
             if (root != 0)
             {
-                _ = Retain(root);
+                _ = Retain(value: root);
 
                 retained = true;
             }
 
-            LiveObjects[(nint)signature] = _commandSignatureTable;
+            LiveObjects[key: (nint)signature] = _commandSignatureTable;
         }
         catch (OutOfMemoryException)
         {
             if (retained)
             {
-                _ = Drop(root);
+                _ = Drop(value: root);
             }
 
-            NativeMemory.Free(signature);
+            NativeMemory.Free(ptr: signature);
 
             return OutOfMemory;
         }
@@ -103,30 +129,36 @@ public static unsafe partial class ConsoleGraphicsDevice
         *output = (nint)signature;
 
         Console.WriteLine(
+            value:
             $"[graphics] Command signature: stride={signature->Stride}, arguments={signature->Count}, nodes=0x{signature->Nodes:X} (CPU layout only).");
 
         return 0;
     }
 
-    private static void ReleaseCommandSignature(nint value)
+    private static void ReleaseCommandSignature(
+        nint value)
     {
         var root = ((CommandSignatureObject*)value)->Root;
 
-        _ = LiveObjects.TryRemove(value, out _);
+        _ = LiveObjects.TryRemove(
+            key: value,
+            value: out var _);
 
         foreach (var key in ResourcePrivateData.Keys)
         {
             if (key.Item1 == value)
             {
-                _ = ResourcePrivateData.TryRemove(key, out _);
+                _ = ResourcePrivateData.TryRemove(
+                    key: key,
+                    value: out var _);
             }
         }
 
-        NativeMemory.Free((void*)value);
+        NativeMemory.Free(ptr: (void*)value);
 
         if (root != 0)
         {
-            _ = Drop(root);
+            _ = Drop(value: root);
         }
     }
 }

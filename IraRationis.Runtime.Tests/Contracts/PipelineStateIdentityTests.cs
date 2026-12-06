@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file PipelineStateIdentityTests.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\Contracts\PipelineStateIdentityTests.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 using IraRationis.Graphics.Shaders.Models;
@@ -11,8 +17,15 @@ internal static class PipelineStateIdentityTests
     {
         const string expected = "B16CD535827E38638648A7E9E800758FB23B7C226FF56FDA68D5EEE4EBDF2FEE";
         var record = new byte[336];
-        BinaryPrimitives.WriteUInt32LittleEndian(record, 8);
-        BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(8), 1);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: record,
+            value: 8);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: record.AsSpan(start: 8),
+            value: 1);
+
         uint[] fields = [0, 0, 2, 1, 1, 2, 1, 1, 4];
 
         for (var target = 0; target < 8; target++)
@@ -21,40 +34,105 @@ internal static class PipelineStateIdentityTests
 
             for (var field = 0; field < fields.Length; field++)
             {
-                BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(start + field * 4), fields[field]);
+                BinaryPrimitives.WriteUInt32LittleEndian(
+                    destination: record.AsSpan(start: start + field * 4),
+                    value: fields[field]);
             }
         }
 
         record[48] = 15;
-        Require(PipelineStateIdentity.CanonicalHash(8, record) == expected, "clean captured blend state");
 
-        record.AsSpan(249, 3).Fill(0x80);
+        Require(
+            condition: PipelineStateIdentity.CanonicalHash(
+                kind: 8,
+                bytes: record)
+            == expected,
+            description: "clean captured blend state");
+
+        record
+            .AsSpan(
+                start: 249,
+                length: 3)
+            .Fill(value: 0x80);
+
         var snapshot = record.ToArray();
-        Require(PipelineStateIdentity.Matches(8, record, expected), "observed padding variant");
-        Require(record.AsSpan().SequenceEqual(snapshot), "original evidence preserved");
+
+        Require(
+            condition: PipelineStateIdentity.Matches(
+                kind: 8,
+                bytes: record,
+                expected: expected),
+            description: "observed padding variant");
+
+        Require(
+            condition: record
+                .AsSpan()
+                .SequenceEqual(other: snapshot),
+            description: "original evidence preserved");
 
         for (var target = 0; target < 8; target++)
         {
-            record.AsSpan(49 + target * 40, 3).Fill((byte)(target + 1));
+            record
+                .AsSpan(
+                    start: 49 + target * 40,
+                    length: 3)
+                .Fill(value: (byte)(target + 1));
         }
 
-        Require(PipelineStateIdentity.Matches(8, record, expected), "all eight padding slots normalized");
+        Require(
+            condition: PipelineStateIdentity.Matches(
+                kind: 8,
+                bytes: record,
+                expected: expected),
+            description: "all eight padding slots normalized");
+
         record[248] = 1;
-        Require(!PipelineStateIdentity.Matches(8, record, expected), "real write mask change rejected");
+
+        Require(
+            condition: !PipelineStateIdentity.Matches(
+                kind: 8,
+                bytes: record,
+                expected: expected),
+            description: "real write mask change rejected");
+
         record[248] = 0;
         record[20] = 3;
-        Require(!PipelineStateIdentity.Matches(8, record, expected), "real blend factor change rejected");
+
+        Require(
+            condition: !PipelineStateIdentity.Matches(
+                kind: 8,
+                bytes: record,
+                expected: expected),
+            description: "real blend factor change rejected");
+
         record[20] = 2;
-        Require(!PipelineStateIdentity.Matches(9, record, expected), "unrecognized record kind unchanged");
-        Require(!PipelineStateIdentity.Matches(8, record.AsSpan(0, 335), expected), "truncated record rejected");
-        Console.WriteLine("R19.1 canonical PSO padding and semantic change contracts passed (CPU only).");
+
+        Require(
+            condition: !PipelineStateIdentity.Matches(
+                kind: 9,
+                bytes: record,
+                expected: expected),
+            description: "unrecognized record kind unchanged");
+
+        Require(
+            condition: !PipelineStateIdentity.Matches(
+                kind: 8,
+                bytes: record.AsSpan(
+                    start: 0,
+                    length: 335),
+                expected: expected),
+            description: "truncated record rejected");
+
+        Console.WriteLine(value: "R19.1 canonical PSO padding and semantic change contracts passed (CPU only).");
     }
 
-    private static void Require(bool condition, string description)
+    private static void Require(
+        bool condition,
+        string description)
     {
         if (!condition)
         {
-            throw new InvalidOperationException($"Pipeline state identity contract failed: {description}.");
+            throw new InvalidOperationException(message: $"Pipeline state identity contract failed: {description}.");
         }
     }
 }

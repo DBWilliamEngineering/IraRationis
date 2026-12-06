@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file LifecycleCalls.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Runtime\Services\Users\LocalUserService\LifecycleCalls.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,7 +16,10 @@ namespace IraRationis.HLE.Runtime.Services.Users.LocalUserService;
 internal sealed unsafe partial class LocalUserService
 {
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int AddAsync(nint self, uint options, XAsyncBlock* block)
+    private static int AddAsync(
+        nint self,
+        uint options,
+        XAsyncBlock* block)
     {
         if (block == null || (options & ~7U) != 0 || (options & 5) == 5 || (options & 3) == 3)
         {
@@ -19,14 +28,20 @@ internal sealed unsafe partial class LocalUserService
 
         try
         {
-            var instance = FromObject(self);
+            var instance = FromObject(self: self);
 
-            instance._trace.Write("UserAddBegin",
-                $"options=0x{options:X}; block=0x{(nint)block:X}; queue=0x{block->Queue:X}; offline=True");
+            instance._trace.Write(
+                operation: "UserAddBegin",
+                details: $"options=0x{options:X}; block=0x{(nint)block:X}; queue=0x{block->Queue:X}; offline=True");
 
-            var operation = new LocalUserAddOperation(instance._async, instance._users, instance._trace);
+            var operation = new LocalUserAddOperation(
+                asyncService: instance._async,
+                users: instance._users,
+                trace: instance._trace);
 
-            return operation.Start(block, instance._baseObject.Address);
+            return operation.Start(
+                block: block,
+                identity: instance._baseObject.Address);
         }
         catch
         {
@@ -35,7 +50,10 @@ internal sealed unsafe partial class LocalUserService
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int AddResult(nint self, XAsyncBlock* block, nint* output)
+    private static int AddResult(
+        nint self,
+        XAsyncBlock* block,
+        nint* output)
     {
         if (output == null || block == null)
         {
@@ -46,12 +64,18 @@ internal sealed unsafe partial class LocalUserService
 
         try
         {
-            var instance = FromObject(self);
-            var result = instance._async.GetResult(block, instance._baseObject.Address, (nuint)sizeof(nint),
-                (nint)output, null);
+            var instance = FromObject(self: self);
 
-            instance._trace.Write("UserAddResult",
-                $"block=0x{(nint)block:X}; hresult=0x{unchecked((uint)result):X8}; handle=0x{*output:X}");
+            var result = instance._async.GetResult(
+                asyncBlock: block,
+                identity: instance._baseObject.Address,
+                bufferSize: (nuint)sizeof(nint),
+                buffer: (nint)output,
+                bufferUsed: null);
+
+            instance._trace.Write(
+                operation: "UserAddResult",
+                details: $"block=0x{(nint)block:X}; hresult=0x{unchecked((uint)result):X8}; handle=0x{*output:X}");
 
             return result;
         }
@@ -62,7 +86,12 @@ internal sealed unsafe partial class LocalUserService
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RegisterChange(nint self, nint queue, nint context, nint callback, ulong* token)
+    private static int RegisterChange(
+        nint self,
+        nint queue,
+        nint context,
+        nint callback,
+        ulong* token)
     {
         if (token == null || callback == 0)
         {
@@ -73,7 +102,7 @@ internal sealed unsafe partial class LocalUserService
 
         try
         {
-            var instance = FromObject(self);
+            var instance = FromObject(self: self);
 
             lock (instance._registrationGate)
             {
@@ -82,17 +111,25 @@ internal sealed unsafe partial class LocalUserService
                     return RuntimeServiceResult.OutOfMemory;
                 }
 
-                var registration = new LocalUserChangeRegistration(queue, context, callback);
+                var registration = new LocalUserChangeRegistration(
+                    Queue: queue,
+                    Context: context,
+                    Callback: callback);
+
                 var nextToken = ++instance._nextRegistration;
 
-                instance._registrations.Add(nextToken, registration);
+                instance._registrations.Add(
+                    key: nextToken,
+                    value: registration);
 
                 *token = nextToken;
             }
 
             // Initial Add completion is not a SignedInAgain event. This local profile is immutable.
             //TODO: Damon William William -> Add queued notifications and unregister draining before introducing profile changes or sign-out.
-            instance._trace.Write("UserChangeRegistered", $"token={*token}; queue=0x{queue:X}; mutableProfile=False");
+            instance._trace.Write(
+                operation: "UserChangeRegistered",
+                details: $"token={*token}; queue=0x{queue:X}; mutableProfile=False");
 
             return RuntimeServiceResult.Success;
         }
@@ -103,13 +140,18 @@ internal sealed unsafe partial class LocalUserService
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static byte UnregisterChange(nint self, ulong token, byte wait)
+    private static byte UnregisterChange(
+        nint self,
+        ulong token,
+        byte wait)
     {
-        var instance = FromObject(self);
+        var instance = FromObject(self: self);
 
         lock (instance._registrationGate)
         {
-            return instance._registrations.Remove(token) ? (byte)1 : (byte)0;
+            return instance._registrations.Remove(key: token)
+                ? (byte)1
+                : (byte)0;
         }
     }
 }

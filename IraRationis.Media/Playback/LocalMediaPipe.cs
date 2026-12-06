@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file LocalMediaPipe.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Media\Playback\LocalMediaPipe.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Diagnostics;
 
@@ -7,18 +13,22 @@ namespace IraRationis.Media.Playback;
 /// <summary>Owns an explicitly selected local decoder process and its binary output pipe.</summary>
 internal static class LocalMediaPipe
 {
-    internal static async Task ReadAsync(string ffmpeg, string input, string[] arguments,
-        Func<Stream, CancellationToken, Task> consume, CancellationToken cancellationToken)
+    internal static async Task ReadAsync(
+        string ffmpeg,
+        string input,
+        string[] arguments,
+        Func<Stream, CancellationToken, Task> consume,
+        CancellationToken cancellationToken)
     {
-        var executable = Path.GetFullPath(ffmpeg);
-        var path = Path.GetFullPath(input);
+        var executable = Path.GetFullPath(path: ffmpeg);
+        var path = Path.GetFullPath(path: input);
 
-        if (!File.Exists(executable) || !File.Exists(path))
+        if (!File.Exists(path: executable) || !File.Exists(path: path))
         {
-            throw new FileNotFoundException("FFmpeg executable or local media file not found.");
+            throw new FileNotFoundException(message: "FFmpeg executable or local media file not found.");
         }
 
-        var start = new ProcessStartInfo(executable)
+        var start = new ProcessStartInfo(fileName: executable)
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -32,31 +42,37 @@ internal static class LocalMediaPipe
                      "-protocol_whitelist", "file,pipe", "-i", path
                  })
         {
-            start.ArgumentList.Add(argument);
+            start.ArgumentList.Add(item: argument);
         }
 
         foreach (var argument in arguments)
         {
-            start.ArgumentList.Add(argument);
+            start.ArgumentList.Add(item: argument);
         }
 
-        start.ArgumentList.Add("pipe:1");
+        start.ArgumentList.Add(item: "pipe:1");
 
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Decoder did not start.");
+        using var process = Process.Start(startInfo: start)
+            ?? throw new InvalidOperationException(message: "Decoder did not start.");
 
         var errors = process.StandardError.ReadToEndAsync();
 
         try
         {
-            await consume(process.StandardOutput.BaseStream, cancellationToken).ConfigureAwait(false);
+            await consume(
+                    arg1: process.StandardOutput.BaseStream,
+                    arg2: cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            await process
+                .WaitForExitAsync(cancellationToken: cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
-            var message = await errors.ConfigureAwait(false);
+            var message = await errors.ConfigureAwait(continueOnCapturedContext: false);
 
             if (process.ExitCode != 0)
             {
-                throw new InvalidDataException($"FFmpeg exit {process.ExitCode}: {message}");
+                throw new InvalidDataException(message: $"FFmpeg exit {process.ExitCode}: {message}");
             }
         }
         finally
@@ -65,7 +81,7 @@ internal static class LocalMediaPipe
             {
                 try
                 {
-                    process.Kill(true);
+                    process.Kill(entireProcessTree: true);
                 }
                 catch (InvalidOperationException) when (process.HasExited)
                 {
@@ -73,20 +89,28 @@ internal static class LocalMediaPipe
                 }
             }
 
-            await process.WaitForExitAsync().ConfigureAwait(false);
+            await process
+                .WaitForExitAsync()
+                .ConfigureAwait(continueOnCapturedContext: false);
 
-            _ = await errors.ConfigureAwait(false);
+            _ = await errors.ConfigureAwait(continueOnCapturedContext: false);
         }
     }
 
-    internal static async Task<int> FillAsync(Stream stream, Memory<byte> destination,
+    internal static async Task<int> FillAsync(
+        Stream stream,
+        Memory<byte> destination,
         CancellationToken cancellationToken)
     {
         var count = 0;
 
         while (count < destination.Length)
         {
-            var read = await stream.ReadAsync(destination[count..], cancellationToken).ConfigureAwait(false);
+            var read = await stream
+                .ReadAsync(
+                    buffer: destination[count..],
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
             if (read == 0)
             {

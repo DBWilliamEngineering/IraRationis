@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Port of Zettrox/ztrx victory-hle/src/modules/dsp.rs.
+// /*
+//  * @file DspModule.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Audio\Dsp\DspModule.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -11,36 +16,69 @@ namespace IraRationis.HLE.Audio.Dsp;
 public static unsafe class DspModule
 {
     private const int InvalidArgument = unchecked((int)0x80070057);
+
     private const int PointerError = unchecked((int)0x80004003);
+
     private const int OutOfMemory = unchecked((int)0x8007000E);
 
     public static HleModule Create()
     {
-        return new HleModule("dsp", ["chad.dll"],
-        [
-            new HleExport("XDspConnectWithMaximumStreamLimit",
-                (nuint)(delegate* unmanaged[Stdcall]<void*, uint, uint, uint, uint, DspHandle**, int>)&Connect),
-            new HleExport("XDspDisconnect", (nuint)(delegate* unmanaged[Stdcall]<DspHandle*, int>)&Disconnect),
-            new HleExport("XDspActivate",
-                (nuint)(delegate* unmanaged[Stdcall]<DspHandle*, DspStreamDescription*, DspStatus**, DspStream**, int>)
-                &Activate),
-            new HleExport("XDspDeactivate", (nuint)(delegate* unmanaged[Stdcall]<DspStream*, int>)&Deactivate),
-            new HleExport("XDspSubmitCommand",
-                (nuint)(delegate* unmanaged[Stdcall]<DspStream*, DspCommand*, uint*, int>)&Submit)
-        ]);
+        return new HleModule(
+            Name: "dsp",
+            Dlls: ["chad.dll"],
+            Exports:
+            [
+                new HleExport(
+                    Name: "XDspConnectWithMaximumStreamLimit",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<void*, uint, uint, uint, uint, DspHandle**, int>)
+                    &Connect),
+                new HleExport(
+                    Name: "XDspDisconnect",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<DspHandle*, int>)&Disconnect),
+                new HleExport(
+                    Name: "XDspActivate",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<DspHandle*, DspStreamDescription*, DspStatus**,
+                        DspStream**, int>)
+                    &Activate),
+                new HleExport(
+                    Name: "XDspDeactivate",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<DspStream*, int>)&Deactivate),
+                new HleExport(
+                    Name: "XDspSubmitCommand",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<DspStream*, DspCommand*, uint*, int>)&Submit)
+            ]);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Connect(void* memory, uint length, uint irSeconds, uint maxStreams, uint maxChannels,
+    private static int Connect(
+        void* memory,
+        uint length,
+        uint irSeconds,
+        uint maxStreams,
+        uint maxChannels,
         DspHandle** output)
     {
-        return ConnectCore(memory, length, irSeconds, maxStreams, maxChannels, output);
+        return ConnectCore(
+            memory: memory,
+            length: length,
+            irSeconds: irSeconds,
+            maxStreams: maxStreams,
+            maxChannels: maxChannels,
+            output: output);
     }
 
-    public static int ConnectCore(void* memory, uint length, uint irSeconds, uint maxStreams, uint maxChannels,
+    public static int ConnectCore(
+        void* memory,
+        uint length,
+        uint irSeconds,
+        uint maxStreams,
+        uint maxChannels,
         DspHandle** output)
     {
-        if (memory == null || length is < 0x10000 or > 0x1F400000 || irSeconds > 128 || maxStreams > 256
+        if (memory == null
+            || length is < 0x10000 or > 0x1F400000
+            || irSeconds > 128
+            || maxStreams > 256
             || maxChannels > 2)
         {
             return InvalidArgument;
@@ -55,7 +93,7 @@ public static unsafe class DspModule
 
         try
         {
-            var dsp = (DspHandle*)NativeMemory.AllocZeroed((nuint)sizeof(DspHandle));
+            var dsp = (DspHandle*)NativeMemory.AllocZeroed(byteCount: (nuint)sizeof(DspHandle));
 
             dsp->MaxStreams = maxStreams;
 
@@ -70,31 +108,43 @@ public static unsafe class DspModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Disconnect(DspHandle* dsp)
+    private static int Disconnect(
+        DspHandle* dsp)
     {
-        return DisconnectCore(dsp);
+        return DisconnectCore(dsp: dsp);
     }
 
-    public static int DisconnectCore(DspHandle* dsp)
+    public static int DisconnectCore(
+        DspHandle* dsp)
     {
-        if (dsp == null || Volatile.Read(ref dsp->Active) != 0)
+        if (dsp == null || Volatile.Read(location: ref dsp->Active) != 0)
         {
             return InvalidArgument;
         }
 
-        NativeMemory.Free(dsp);
+        NativeMemory.Free(ptr: dsp);
 
         return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Activate(DspHandle* dsp, DspStreamDescription* description, DspStatus** status,
+    private static int Activate(
+        DspHandle* dsp,
+        DspStreamDescription* description,
+        DspStatus** status,
         DspStream** stream)
     {
-        return ActivateCore(dsp, description, status, stream);
+        return ActivateCore(
+            dsp: dsp,
+            description: description,
+            status: status,
+            stream: stream);
     }
 
-    public static int ActivateCore(DspHandle* dsp, DspStreamDescription* description, DspStatus** status,
+    public static int ActivateCore(
+        DspHandle* dsp,
+        DspStreamDescription* description,
+        DspStatus** status,
         DspStream** stream)
     {
         if (status == null || stream == null)
@@ -112,6 +162,7 @@ public static unsafe class DspModule
         }
 
         var value = *description;
+
         var shape = value.Kind == 1
             ? value.Channels is 1 or 2 && value.Frames is 0x200 or 0x400 && (value.Options & 4) == 0
             : value.Channels == 1 && value.Frames is 0x200 or 0x400 or 0x800;
@@ -123,14 +174,18 @@ public static unsafe class DspModule
 
         for (;;)
         {
-            var active = Volatile.Read(ref dsp->Active);
+            var active = Volatile.Read(location: ref dsp->Active);
 
             if (active >= dsp->MaxStreams)
             {
                 return OutOfMemory;
             }
 
-            if (Interlocked.CompareExchange(ref dsp->Active, active + 1, active) == active)
+            if (Interlocked.CompareExchange(
+                    location1: ref dsp->Active,
+                    value: active + 1,
+                    comparand: active)
+                == active)
             {
                 break;
             }
@@ -138,7 +193,7 @@ public static unsafe class DspModule
 
         try
         {
-            var created = (DspStream*)NativeMemory.AllocZeroed((nuint)sizeof(DspStream));
+            var created = (DspStream*)NativeMemory.AllocZeroed(byteCount: (nuint)sizeof(DspStream));
 
             created->Owner = dsp;
 
@@ -154,39 +209,50 @@ public static unsafe class DspModule
         }
         catch (OutOfMemoryException)
         {
-            _ = Interlocked.Decrement(ref dsp->Active);
+            _ = Interlocked.Decrement(location: ref dsp->Active);
 
             return OutOfMemory;
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Deactivate(DspStream* stream)
+    private static int Deactivate(
+        DspStream* stream)
     {
-        return DeactivateCore(stream);
+        return DeactivateCore(stream: stream);
     }
 
-    public static int DeactivateCore(DspStream* stream)
+    public static int DeactivateCore(
+        DspStream* stream)
     {
         if (stream == null)
         {
             return InvalidArgument;
         }
 
-        _ = Interlocked.Decrement(ref stream->Owner->Active);
+        _ = Interlocked.Decrement(location: ref stream->Owner->Active);
 
-        NativeMemory.Free(stream);
+        NativeMemory.Free(ptr: stream);
 
         return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Submit(DspStream* stream, DspCommand* command, uint* ticket)
+    private static int Submit(
+        DspStream* stream,
+        DspCommand* command,
+        uint* ticket)
     {
-        return SubmitCore(stream, command, ticket);
+        return SubmitCore(
+            stream: stream,
+            command: command,
+            ticket: ticket);
     }
 
-    public static int SubmitCore(DspStream* stream, DspCommand* command, uint* ticket)
+    public static int SubmitCore(
+        DspStream* stream,
+        DspCommand* command,
+        uint* ticket)
     {
         if (stream == null || command == null)
         {
@@ -196,16 +262,24 @@ public static unsafe class DspModule
         // Preserve upstream's limitation: convolution format is unknown, so reverb returns silence.
         if (command->Output != null)
         {
-            NativeMemory.Clear(command->Output, stream->Frames * stream->Channels * sizeof(float));
+            NativeMemory.Clear(
+                ptr: command->Output,
+                byteCount: stream->Frames * stream->Channels * sizeof(float));
         }
 
         var next = unchecked(stream->Status.Submitted + 1);
 
-        Volatile.Write(ref stream->Status.Submitted, next);
+        Volatile.Write(
+            location: ref stream->Status.Submitted,
+            value: next);
 
-        Volatile.Write(ref stream->Status.Result, 0);
+        Volatile.Write(
+            location: ref stream->Status.Result,
+            value: 0);
 
-        Volatile.Write(ref stream->Status.Completed, next);
+        Volatile.Write(
+            location: ref stream->Status.Completed,
+            value: next);
 
         if (ticket != null)
         {

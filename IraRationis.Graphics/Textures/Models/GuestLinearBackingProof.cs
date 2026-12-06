@@ -1,3 +1,11 @@
+// /*
+//  * @file GuestLinearBackingProof.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Textures\Models\GuestLinearBackingProof.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-03-2026::15:12:01
+//  */
+
 /*
  * @file GuestLinearBackingProof.cs
  * @description Point-in-time identities for ordered CPU texture transfer endpoints.

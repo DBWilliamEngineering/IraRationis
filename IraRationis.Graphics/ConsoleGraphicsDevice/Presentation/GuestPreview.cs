@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file GuestPreview.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Presentation\GuestPreview.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Buffers.Binary;
 using System.Diagnostics;
@@ -15,35 +21,52 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int InputColorObservations = 3;
 
     private const int LastColorObservation = 64;
-    private static readonly Lock GuestPreviewGate = new();
-    private static long _lastPreviewTimestamp;
-    private static long _previewFrameCount;
-    private static int _previewWarningReported;
-    private static readonly bool EnableTextureIntermediatePreview =
-        Environment.GetEnvironmentVariable("IRX_PREVIEW_COMPLETED_DRAW") == "1";
-    private static readonly bool EnableGuestPreviewWindow =
-        Environment.GetEnvironmentVariable("IRX_PREVIEW_WINDOW") == "1";
-    internal static readonly bool EnableStatusOnlyWindow = !EnableGuestPreviewWindow &&
-                                                           Environment.GetEnvironmentVariable(
-                                                               "IRX_STARTUP_STATUS_WINDOW") == "1";
-    internal static readonly bool EnableStartupStatus = (EnableGuestPreviewWindow || EnableStatusOnlyWindow) &&
-                                                        Environment.GetEnvironmentVariable("IRX_PREVIEW_STATUS") != "0";
-    private static readonly Lock StatusGate = new();
-    private static int _compileStarted;
-    private static int _compileActive;
-    private static int _compileSucceeded;
-    private static int _compileFailed;
-    private static string _lastProfile = string.Empty;
-    private static readonly bool EnableColorFlow =
-        Environment.GetEnvironmentVariable("IRX_TRACE_COLOR_FLOW") != "0";
-    private static readonly bool EnableInputColorTrace =
-        Environment.GetEnvironmentVariable("IRX_R31_INPUT_COLOR_TRACE") == "1";
-    private static int _inputColorRequested;
-    private static readonly Dictionary<string, int> InputColorSamples = new(StringComparer.Ordinal);
-    // Protected by the existing preview gate. No additional capture files are written.
-    private static readonly Dictionary<string, int> ColorSamples = new(StringComparer.Ordinal);
 
-    private static void BeginShaderCompilation(string profile)
+    private static readonly Lock GuestPreviewGate = new();
+
+    private static long _lastPreviewTimestamp;
+
+    private static long _previewFrameCount;
+
+    private static int _previewWarningReported;
+
+    private static readonly bool EnableTextureIntermediatePreview =
+        Environment.GetEnvironmentVariable(variable: "IRX_PREVIEW_COMPLETED_DRAW") == "1";
+    private static readonly bool EnableGuestPreviewWindow =
+        Environment.GetEnvironmentVariable(variable: "IRX_PREVIEW_WINDOW") == "1";
+    internal static readonly bool EnableStatusOnlyWindow = !EnableGuestPreviewWindow
+        && Environment.GetEnvironmentVariable(
+            variable: "IRX_STARTUP_STATUS_WINDOW")
+        == "1";
+    internal static readonly bool EnableStartupStatus = (EnableGuestPreviewWindow || EnableStatusOnlyWindow)
+        && Environment.GetEnvironmentVariable(variable: "IRX_PREVIEW_STATUS") != "0";
+
+    private static readonly Lock StatusGate = new();
+
+    private static int _compileStarted;
+
+    private static int _compileActive;
+
+    private static int _compileSucceeded;
+
+    private static int _compileFailed;
+
+    private static string _lastProfile = string.Empty;
+
+    private static readonly bool EnableColorFlow =
+        Environment.GetEnvironmentVariable(variable: "IRX_TRACE_COLOR_FLOW") != "0";
+    private static readonly bool EnableInputColorTrace =
+        Environment.GetEnvironmentVariable(variable: "IRX_R31_INPUT_COLOR_TRACE") == "1";
+
+    private static int _inputColorRequested;
+
+    private static readonly Dictionary<string, int> InputColorSamples = new(comparer: StringComparer.Ordinal);
+
+    // Protected by the existing preview gate. No additional capture files are written.
+    private static readonly Dictionary<string, int> ColorSamples = new(comparer: StringComparer.Ordinal);
+
+    private static void BeginShaderCompilation(
+        string profile)
     {
         if (!EnableStartupStatus)
         {
@@ -63,7 +86,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         GuestPreviewWindow.EnsureStarted();
     }
 
-    private static void EndShaderCompilation(bool succeeded)
+    private static void EndShaderCompilation(
+        bool succeeded)
     {
         if (!EnableStartupStatus)
         {
@@ -98,13 +122,17 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         if (EnableInputColorTrace)
         {
-            _ = Interlocked.CompareExchange(ref _inputColorRequested, 1, 0);
+            _ = Interlocked.CompareExchange(
+                location1: ref _inputColorRequested,
+                value: 1,
+                comparand: 0);
         }
     }
 
-    private static bool ReserveColorSample(string stage)
+    private static bool ReserveColorSample(
+        string stage)
     {
-        var count = ColorSamples.GetValueOrDefault(stage);
+        var count = ColorSamples.GetValueOrDefault(key: stage);
 
         if (count >= LastColorObservation)
         {
@@ -113,30 +141,34 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         count++;
 
-        ColorSamples[stage] = count;
+        ColorSamples[key: stage] = count;
 
         // Sample startup and later frame boundaries without an unbounded readback cost.
-        return IsColorObservation(count);
+        return IsColorObservation(count: count);
     }
 
-    private static bool IsColorObservation(int count)
+    private static bool IsColorObservation(
+        int count)
     {
-        return count is > 0 and <= LastColorObservation &&
-               (count <= 3 || (count & (count - 1)) == 0);
+        return count is > 0 and <= LastColorObservation && (count <= 3 || (count & (count - 1)) == 0);
     }
 
-    private static void TraceColor(nint queue, nint target, string stage, bool cpuUploadCompleted = false)
+    private static void TraceColor(
+        nint queue,
+        nint target,
+        string stage,
+        bool cpuUploadCompleted = false)
     {
-        if ((!EnableColorFlow && !EnableInputColorTrace) || queue == 0 || !IsResource(target))
+        if ((!EnableColorFlow && !EnableInputColorTrace) || queue == 0 || !IsResource(value: target))
         {
             return;
         }
 
         lock (GuestPreviewGate)
         {
-            if (EnableInputColorTrace && Volatile.Read(ref _inputColorRequested) != 0)
+            if (EnableInputColorTrace && Volatile.Read(location: ref _inputColorRequested) != 0)
             {
-                var count = InputColorSamples.GetValueOrDefault(stage);
+                var count = InputColorSamples.GetValueOrDefault(key: stage);
 
                 if (count >= InputColorObservations)
                 {
@@ -145,23 +177,24 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 count++;
 
-                InputColorSamples[stage] = count;
+                InputColorSamples[key: stage] = count;
 
                 stage = "R31-after-Y/" + stage;
 
-                ColorSamples[stage] = count;
+                ColorSamples[key: stage] = count;
             }
-            else if (!EnableColorFlow || !ReserveColorSample(stage))
+            else if (!EnableColorFlow || !ReserveColorSample(stage: stage))
             {
                 return;
             }
 
-            var writer = GetResourceWriterQueue(target);
+            var writer = GetResourceWriterQueue(resource: target);
 
             if (writer != queue && !(cpuUploadCompleted && writer == 0))
             {
                 Console.Error.WriteLine(
-                    $"[graphics] IRX-GFX-COLOR-R17.2: stage={stage}, observation={ColorSamples.GetValueOrDefault(stage)}, SKIPPED (source authority or queue mismatch).");
+                    value:
+                    $"[graphics] IRX-GFX-COLOR-R17.2: stage={stage}, observation={ColorSamples.GetValueOrDefault(key: stage)}, SKIPPED (source authority or queue mismatch).");
 
                 return;
             }
@@ -171,17 +204,26 @@ public static unsafe partial class ConsoleGraphicsDevice
                 // The caller has fenced the producing segment or completed its upload.
                 // The supported draw paths restore the color resource to COMMON.
                 // A diagnostic readback does not create or update a window.
-                _ = ReadTexturePreviewFrame(queue, target, false, stage);
+                _ = ReadTexturePreviewFrame(
+                    queue: queue,
+                    target: target,
+                    present: false,
+                    traceStage: stage);
             }
             catch (Exception exception)
             {
                 Console.Error.WriteLine(
-                    $"[graphics] IRX-GFX-COLOR-R17.2: stage={stage}, observation={ColorSamples.GetValueOrDefault(stage)}, readback failed: {exception.Message}");
+                    value:
+                    $"[graphics] IRX-GFX-COLOR-R17.2: stage={stage}, observation={ColorSamples.GetValueOrDefault(key: stage)}, readback failed: {exception.Message}");
             }
         }
     }
 
-    private static ColorStats MeasureColor(ReadOnlySpan<byte> data, int width, int height, int pitch)
+    private static ColorStats MeasureColor(
+        ReadOnlySpan<byte> data,
+        int width,
+        int height,
+        int pitch)
     {
         var nonBlack = 0;
         var nonZeroAlpha = 0;
@@ -195,16 +237,25 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         for (var coordinateY = 0; coordinateY < height; coordinateY++)
         {
-            var row = data.Slice(coordinateY * pitch, width * 4);
+            var row = data.Slice(
+                start: coordinateY * pitch,
+                length: width * 4);
 
             for (var coordinateX = 0; coordinateX < width; coordinateX++)
             {
                 var offset = coordinateX * 4;
-                var maximum = Math.Max(row[offset], Math.Max(row[offset + 1], row[offset + 2]));
 
-                maxRgb = Math.Max(maxRgb, maximum);
+                var maximum = Math.Max(
+                    val1: row[index: offset],
+                    val2: Math.Max(
+                        val1: row[index: offset + 1],
+                        val2: row[index: offset + 2]));
 
-                if (row[offset + 3] != 0)
+                maxRgb = Math.Max(
+                    val1: maxRgb,
+                    val2: maximum);
+
+                if (row[index: offset + 3] != 0)
                 {
                     nonZeroAlpha++;
                 }
@@ -216,51 +267,90 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 nonBlack++;
 
-                left = Math.Min(left, coordinateX);
+                left = Math.Min(
+                    val1: left,
+                    val2: coordinateX);
 
-                top = Math.Min(top, coordinateY);
+                top = Math.Min(
+                    val1: top,
+                    val2: coordinateY);
 
-                right = Math.Max(right, coordinateX);
+                right = Math.Max(
+                    val1: right,
+                    val2: coordinateX);
 
-                bottom = Math.Max(bottom, coordinateY);
+                bottom = Math.Max(
+                    val1: bottom,
+                    val2: coordinateY);
             }
         }
 
         var center = BinaryPrimitives.ReadUInt32LittleEndian(
-            data.Slice(height / 2 * pitch + width / 2 * 4, 4));
+            source: data.Slice(
+                start: height / 2 * pitch + width / 2 * 4,
+                length: 4));
 
-        return new ColorStats(nonBlack, nonZeroAlpha, maxRgb, left, top, right, bottom, center);
+        return new ColorStats(
+            NonBlack: nonBlack,
+            NonZeroAlpha: nonZeroAlpha,
+            MaxRgb: maxRgb,
+            Left: left,
+            Top: top,
+            Right: right,
+            Bottom: bottom,
+            Center: center);
     }
 
-    private static void WriteColorStats(string stage, ResourceObject* resource, void* mapped, ulong bytes,
+    private static void WriteColorStats(
+        string stage,
+        ResourceObject* resource,
+        void* mapped,
+        ulong bytes,
         uint pitch)
     {
         var desc = resource->Description;
         var width = checked((int)desc.Width);
         var height = checked((int)desc.Height);
-        var data = new ReadOnlySpan<byte>(mapped, checked((int)bytes));
+
+        var data = new ReadOnlySpan<byte>(
+            pointer: mapped,
+            length: checked((int)bytes));
+
         var rowPitch = checked((int)pitch);
-        var stats = MeasureColor(data, width, height, rowPitch);
-        var bounds = stats.NonBlack == 0 ? "none" : $"{stats.Left},{stats.Top}..{stats.Right},{stats.Bottom}";
+
+        var stats = MeasureColor(
+            data: data,
+            width: width,
+            height: height,
+            pitch: rowPitch);
+
+        var bounds = stats.NonBlack == 0
+            ? "none"
+            : $"{stats.Left},{stats.Top}..{stats.Right},{stats.Bottom}";
 
         Console.Error.WriteLine(
-            $"[graphics] IRX-GFX-COLOR-R17.2: stage={stage}, observation={ColorSamples.GetValueOrDefault(stage)}, generation={resource->Generation}, guest=0x{resource->Address:X}, size={width}x{height}, format={desc.Format}, nonBlack={stats.NonBlack}/{width * height}, nonZeroAlpha={stats.NonZeroAlpha}, maxRgb={stats.MaxRgb}, bounds={bounds}, centerRaw=0x{stats.Center:X8}.");
+            value:
+            $"[graphics] IRX-GFX-COLOR-R17.2: stage={stage}, observation={ColorSamples.GetValueOrDefault(key: stage)}, generation={resource->Generation}, guest=0x{resource->Address:X}, size={width}x{height}, format={desc.Format}, nonBlack={stats.NonBlack}/{width * height}, nonZeroAlpha={stats.NonZeroAlpha}, maxRgb={stats.MaxRgb}, bounds={bounds}, centerRaw=0x{stats.Center:X8}.");
 
         if (EnableInputColorTrace)
         {
             // Exclude row padding: compare only the actual pixel bytes.
             using var hash = IncrementalHash.CreateHash(
-                HashAlgorithmName.SHA256);
+                hashAlgorithm: HashAlgorithmName.SHA256);
 
             for (var coordinateY = 0; coordinateY < height; coordinateY++)
             {
-                hash.AppendData(data.Slice(coordinateY * rowPitch, width * 4));
+                hash.AppendData(
+                    data: data.Slice(
+                        start: coordinateY * rowPitch,
+                        length: width * 4));
             }
 
-            var digest = Convert.ToHexString(hash.GetHashAndReset());
+            var digest = Convert.ToHexString(inArray: hash.GetHashAndReset());
 
             Console.Error.WriteLine(
-                $"[graphics] IRX-R31-COLOR: stage={stage}; observation={ColorSamples.GetValueOrDefault(stage)}; generation={resource->Generation}; size={width}x{height}; format={desc.Format}; sha256={digest}; qpc={Stopwatch.GetTimestamp()}");
+                value:
+                $"[graphics] IRX-R31-COLOR: stage={stage}; observation={ColorSamples.GetValueOrDefault(key: stage)}; generation={resource->Generation}; size={width}x{height}; format={desc.Format}; sha256={digest}; qpc={Stopwatch.GetTimestamp()}");
         }
     }
 
@@ -271,49 +361,80 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         data.Clear();
 
-        data[8] = 255;
+        data[index: 8] = 255;
 
-        data[20] = 255;
+        data[index: 20] = 255;
 
-        data[3] = 255;
+        data[index: 3] = 255;
 
-        data[16] = 17;
+        data[index: 16] = 17;
 
-        data[19] = 255;
+        data[index: 19] = 255;
 
-        var stats = MeasureColor(data, 2, 2, 12);
+        var stats = MeasureColor(
+            data: data,
+            width: 2,
+            height: 2,
+            pitch: 12);
 
-        if (stats != new ColorStats(1, 2, 17, 1, 1, 1, 1, 0xFF000011))
+        if (stats
+            != new ColorStats(
+                NonBlack: 1,
+                NonZeroAlpha: 2,
+                MaxRgb: 17,
+                Left: 1,
+                Top: 1,
+                Right: 1,
+                Bottom: 1,
+                Center: 0xFF000011))
         {
-            throw new InvalidOperationException("R17.1 color statistics regression failed.");
+            throw new InvalidOperationException(message: "R17.1 color statistics regression failed.");
         }
 
         int[] expectedObservations = [1, 2, 3, 4, 8, 16, 32, 64];
 
-        if (!Enumerable.Range(1, 65).Where(IsColorObservation).SequenceEqual(expectedObservations) ||
-            IsColorObservation(0) || IsColorObservation(-1))
+        if (!Enumerable
+                .Range(
+                    start: 1,
+                    count: 65)
+                .Where(predicate: IsColorObservation)
+                .SequenceEqual(second: expectedObservations)
+            || IsColorObservation(count: 0)
+            || IsColorObservation(count: -1))
         {
-            throw new InvalidOperationException("R17.2 color sampling regression failed.");
+            throw new InvalidOperationException(message: "R17.2 color sampling regression failed.");
         }
 
         Console.Error.WriteLine(
-            "[graphics-probe] R17.2 full-resolution color statistics and sampling passed (CPU only).");
+            value: "[graphics-probe] R17.2 full-resolution color statistics and sampling passed (CPU only).");
 
         Console.Error.WriteLine(
+            value:
             $"[graphics] IRX-GFX-COLOR-R17.2: enabled={EnableColorFlow}; observations=1,2,3,4,8,16,32,64; set IRX_TRACE_COLOR_FLOW=0 to disable.");
     }
 
-    private static void PreviewCompletedTextureDraw(nint queue, nint target)
+    private static void PreviewCompletedTextureDraw(
+        nint queue,
+        nint target)
     {
         if (EnableTextureIntermediatePreview && EnableGuestPreviewWindow)
         {
-            _ = TryPreviewTextureResource(queue, target, false);
+            _ = TryPreviewTextureResource(
+                queue: queue,
+                target: target,
+                present: false);
         }
     }
 
-    private static bool TryPreviewTextureResource(nint queue, nint target, bool present)
+    private static bool TryPreviewTextureResource(
+        nint queue,
+        nint target,
+        bool present)
     {
-        if (!EnableGuestPreviewWindow || !IsResource(target) || queue == 0 || GetResourceWriterQueue(target) != queue)
+        if (!EnableGuestPreviewWindow
+            || !IsResource(value: target)
+            || queue == 0
+            || GetResourceWriterQueue(resource: target) != queue)
         {
             return false;
         }
@@ -324,22 +445,30 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             // Limit intermediate previews only. PresentX always reads its actual source.
             // This is a readback window, not a production swap chain or A/V clock.
-            if (!present && _lastPreviewTimestamp != 0
-                         && Stopwatch.GetElapsedTime(_lastPreviewTimestamp, now).TotalMilliseconds < 67)
+            if (!present
+                && _lastPreviewTimestamp != 0
+                && Stopwatch.GetElapsedTime(
+                        startingTimestamp: _lastPreviewTimestamp,
+                        endingTimestamp: now)
+                    .TotalMilliseconds
+                < 67)
             {
                 return false;
             }
 
             try
             {
-                var frame = ReadTexturePreviewFrame(queue, target, present);
+                var frame = ReadTexturePreviewFrame(
+                    queue: queue,
+                    target: target,
+                    present: present);
 
                 if (frame == null)
                 {
                     return false;
                 }
 
-                if (!GuestPreviewWindow.Publish(frame))
+                if (!GuestPreviewWindow.Publish(frame: frame))
                 {
                     return false;
                 }
@@ -349,6 +478,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 if (frame.Id <= 4 || (frame.Id & (frame.Id - 1)) == 0)
                 {
                     Console.Error.WriteLine(
+                        value:
                         $"[graphics] IRX-GFX-PREVIEW-R16: QUEUED {frame.Width}x{frame.Height} readback #{frame.Id}; source={(present ? "PresentX" : "intermediate draw")}, sampledNonBlack={frame.NonBlack}.");
                 }
 
@@ -356,9 +486,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
             catch (Exception exception)
             {
-                if (Interlocked.Exchange(ref _previewWarningReported, 1) == 0)
+                if (Interlocked.Exchange(
+                        location1: ref _previewWarningReported,
+                        value: 1)
+                    == 0)
                 {
-                    Console.Error.WriteLine($"[graphics] R16 preview failed: {exception.Message}");
+                    Console.Error.WriteLine(value: $"[graphics] R16 preview failed: {exception.Message}");
                 }
 
                 return false;
@@ -366,20 +499,29 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private static GuestPreviewFrame? ReadTexturePreviewFrame(nint queue, nint target, bool present,
+    private static GuestPreviewFrame? ReadTexturePreviewFrame(
+        nint queue,
+        nint target,
+        bool present,
         string? traceStage = null)
     {
         var resource = (ResourceObject*)target;
         var desc = resource->Description;
 
-        if (resource->HostResource == 0 || desc.Dimension != 3 || desc.Width is 0 or > 8192 ||
-            desc.Height is 0 or > 8192 || desc.DepthOrArraySize != 1 || desc.MipLevels != 1 || desc.SampleCount != 1 ||
-            desc.Format is not (28 or 29 or 87 or 91))
+        if (resource->HostResource == 0
+            || desc.Dimension != 3
+            || desc.Width is 0 or > 8192
+            || desc.Height is 0 or > 8192
+            || desc.DepthOrArraySize != 1
+            || desc.MipLevels != 1
+            || desc.SampleCount != 1
+            || desc.Format is not (28 or 29 or 87 or 91))
         {
             if (traceStage != null)
             {
                 Console.Error.WriteLine(
-                    $"[graphics] IRX-GFX-COLOR-R17.2: stage={traceStage}, observation={ColorSamples.GetValueOrDefault(traceStage)}, SKIPPED (unsupported resource shape or format {desc.Format}).");
+                    value:
+                    $"[graphics] IRX-GFX-COLOR-R17.2: stage={traceStage}, observation={ColorSamples.GetValueOrDefault(key: traceStage)}, SKIPPED (unsupported resource shape or format {desc.Format}).");
             }
 
             return null;
@@ -399,27 +541,63 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            CheckHostResult(CreateHostResource(HostBufferDescription(bytes), 3, CopyDestination, &readback),
-                "R16 preview readback allocation");
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: HostBufferDescription(bytes: bytes),
+                    heapKind: 3,
+                    state: CopyDestination,
+                    output: &readback),
+                operation: "R16 preview readback allocation");
 
-            CreateUtilityCommandList(out allocator, out list);
+            CreateUtilityCommandList(
+                allocator: out allocator,
+                list: out list);
 
-            var footprint = new HostTextureTransferFootprint(0, desc.Format, width, height, pitch, 0);
+            var footprint = new HostTextureTransferFootprint(
+                Subresource: 0,
+                Format: desc.Format,
+                Width: width,
+                Height: height,
+                RowPitch: pitch,
+                Offset: 0);
 
-            TransitionHostResource(list, resource->HostResource, 0, CopySource);
+            TransitionHostResource(
+                list: list,
+                resource: resource->HostResource,
+                before: 0,
+                after: CopySource);
 
-            RecordHostTextureTransfer(list, resource->HostResource, readback, bytes, footprint, false);
+            RecordHostTextureTransfer(
+                list: list,
+                texture: resource->HostResource,
+                buffer: readback,
+                bufferBytes: bytes,
+                footprint: footprint,
+                upload: false);
 
-            TransitionHostResource(list, resource->HostResource, CopySource, 0);
+            TransitionHostResource(
+                list: list,
+                resource: resource->HostResource,
+                before: CopySource,
+                after: 0);
 
-            SubmitUtilityCommandList(queue, list);
+            SubmitUtilityCommandList(
+                queue: queue,
+                list: list);
 
             var range = new HostRange { End = (nuint)bytes };
 
             void* mapped = null;
 
-            CheckHostResult(((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(readback, 8))
-                (readback, 0, &range, &mapped), "R16 map preview readback");
+            CheckHostResult(
+                resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(
+                    value: readback,
+                    index: 8))(
+                    readback,
+                    0,
+                    &range,
+                    &mapped),
+                operation: "R16 map preview readback");
 
             if (mapped == null)
             {
@@ -430,19 +608,40 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 if (traceStage != null)
                 {
-                    WriteColorStats(traceStage, resource, mapped, bytes, pitch);
+                    WriteColorStats(
+                        stage: traceStage,
+                        resource: resource,
+                        mapped: mapped,
+                        bytes: bytes,
+                        pitch: pitch);
 
                     return null;
                 }
 
-                if (EnableColorFlow && present && ReserveColorSample("PresentX"))
+                if (EnableColorFlow && present && ReserveColorSample(stage: "PresentX"))
                 {
-                    WriteColorStats("PresentX", resource, mapped, bytes, pitch);
+                    WriteColorStats(
+                        stage: "PresentX",
+                        resource: resource,
+                        mapped: mapped,
+                        bytes: bytes,
+                        pitch: pitch);
                 }
 
-                var scale = Math.Min(1.0, Math.Min(1280.0 / width, 720.0 / height));
-                var previewWidth = Math.Max(1, (int)(width * scale));
-                var previewHeight = Math.Max(1, (int)(height * scale));
+                var scale = Math.Min(
+                    val1: 1.0,
+                    val2: Math.Min(
+                        val1: 1280.0 / width,
+                        val2: 720.0 / height));
+
+                var previewWidth = Math.Max(
+                    val1: 1,
+                    val2: (int)(width * scale));
+
+                var previewHeight = Math.Max(
+                    val1: 1,
+                    val2: (int)(height * scale));
+
                 var pixels = new byte[checked(previewWidth * previewHeight * 4)];
                 var nonBlack = 0;
 
@@ -458,11 +657,15 @@ public static unsafe partial class ConsoleGraphicsDevice
                         var index = (coordinateY * previewWidth + coordinateX) * 4;
                         var rgba = desc.Format is 28 or 29;
 
-                        pixels[index] = pixel[rgba ? 2 : 0];
+                        pixels[index] = pixel[rgba
+                            ? 2
+                            : 0];
 
                         pixels[index + 1] = pixel[1];
 
-                        pixels[index + 2] = pixel[rgba ? 0 : 2];
+                        pixels[index + 2] = pixel[rgba
+                            ? 0
+                            : 2];
 
                         pixels[index + 3] = 255;
 
@@ -473,20 +676,32 @@ public static unsafe partial class ConsoleGraphicsDevice
                     }
                 }
 
-                return new GuestPreviewFrame(Interlocked.Increment(ref _previewFrameCount), previewWidth, previewHeight,
-                    pixels,
-                    nonBlack, present);
+                return new GuestPreviewFrame(
+                    Id: Interlocked.Increment(location: ref _previewFrameCount),
+                    Width: previewWidth,
+                    Height: previewHeight,
+                    Pixels: pixels,
+                    NonBlack: nonBlack,
+                    Present: present);
             }
             finally
             {
                 var written = default(HostRange);
 
-                ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(readback, 9))(readback, 0, &written);
+                ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(
+                    value: readback,
+                    index: 9))(
+                    readback,
+                    0,
+                    &written);
             }
         }
         finally
         {
-            ReleaseUtilityCommands(list, allocator, readback);
+            ReleaseUtilityCommands(
+                list: list,
+                allocator: allocator,
+                resource: readback);
         }
     }
 }

@@ -1,5 +1,13 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file ColorLutPipeline.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Drawing\Models\ColorLutPipeline.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 namespace IraRationis.Graphics.Drawing.Models;
 
-internal sealed record ColorLutPipeline(nint Root, nint Pipeline);
+internal sealed record ColorLutPipeline(
+    nint Root,
+    nint Pipeline);

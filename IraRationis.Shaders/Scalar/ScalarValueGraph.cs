@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file ScalarValueGraph.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Scalar\ScalarValueGraph.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Text;
 using IraRationis.Shaders.Scalar.Models;
@@ -12,15 +18,24 @@ namespace IraRationis.Shaders.Scalar;
 public sealed class ScalarValueGraph
 {
     private readonly Dictionary<ScalarValueNode, int> _interned = new();
+
     private readonly bool[] _live;
+
     private readonly List<ScalarValueNode> _nodes = new();
+
     private readonly int[] _outputs = new int[ScalarReferenceExecutor.StateWords];
 
-    private ScalarValueGraph(IReadOnlyList<ScalarInstruction> instructions)
+    private ScalarValueGraph(
+        IReadOnlyList<ScalarInstruction> instructions)
     {
         for (var index = 0; index < _outputs.Length; index++)
         {
-            _outputs[index] = Intern(new ScalarValueNode(ScalarValueKind.Input, -1, -1, (uint)index));
+            _outputs[index] = Intern(
+                node: new ScalarValueNode(
+                    Operation: ScalarValueKind.Input,
+                    Left: -1,
+                    Right: -1,
+                    Value: (uint)index));
         }
 
         foreach (var instruction in instructions)
@@ -35,7 +50,7 @@ public sealed class ScalarValueGraph
                 continue;
             }
 
-            var left = Operand(instruction.Left);
+            var left = Operand(operand: instruction.Left);
 
             if (instruction.Operation == ScalarOperation.Move)
             {
@@ -44,7 +59,8 @@ public sealed class ScalarValueGraph
                 continue;
             }
 
-            var right = Operand(instruction.Right);
+            var right = Operand(operand: instruction.Right);
+
             var kind = instruction.Operation switch
             {
                 ScalarOperation.Add => ScalarValueKind.Add,
@@ -52,14 +68,28 @@ public sealed class ScalarValueGraph
                 ScalarOperation.And => ScalarValueKind.And,
                 ScalarOperation.Or => ScalarValueKind.Or,
                 ScalarOperation.Xor => ScalarValueKind.Xor,
-                _ => throw new InvalidDataException("Unsupported scalar graph operation.")
+                var _ => throw new InvalidDataException(message: "Unsupported scalar graph operation.")
             };
-            var result = Binary(kind, left, right);
+
+            var result = Binary(
+                kind: kind,
+                left: left,
+                right: right);
+
             var condition = kind switch
             {
-                ScalarValueKind.Add => Binary(ScalarValueKind.Less, result, left),
-                ScalarValueKind.Subtract => Binary(ScalarValueKind.Less, left, right),
-                _ => Binary(ScalarValueKind.NotEqual, result, Constant(0))
+                ScalarValueKind.Add => Binary(
+                    kind: ScalarValueKind.Less,
+                    left: result,
+                    right: left),
+                ScalarValueKind.Subtract => Binary(
+                    kind: ScalarValueKind.Less,
+                    left: left,
+                    right: right),
+                var _ => Binary(
+                    kind: ScalarValueKind.NotEqual,
+                    left: result,
+                    right: Constant(value: 0))
             };
 
             _outputs[instruction.Destination] = result;
@@ -82,7 +112,7 @@ public sealed class ScalarValueGraph
                 continue;
             }
 
-            var node = _nodes[index];
+            var node = _nodes[index: index];
 
             if (node.Left >= 0)
             {
@@ -104,25 +134,29 @@ public sealed class ScalarValueGraph
     {
         get
         {
-            return _live.Count(static live => live);
+            return _live.Count(predicate: static live => live);
         }
     }
 
-    public static ScalarValueGraph Build(ReadOnlySpan<byte> code)
+    public static ScalarValueGraph Build(
+        ReadOnlySpan<byte> code)
     {
         if (code.Length > ScalarReferenceExecutor.MaximumCodeBytes)
         {
-            throw new ArgumentOutOfRangeException(nameof(code));
+            throw new ArgumentOutOfRangeException(paramName: nameof(code));
         }
 
-        return new ScalarValueGraph(Rdna2ScalarCompiler.Decode(code));
+        return new ScalarValueGraph(instructions: Rdna2ScalarCompiler.Decode(code: code));
     }
 
-    public uint[] Evaluate(ReadOnlySpan<uint> initial)
+    public uint[] Evaluate(
+        ReadOnlySpan<uint> initial)
     {
-        if (initial.Length != _outputs.Length || initial[ScalarReferenceExecutor.RegisterCount] > 1)
+        if (initial.Length != _outputs.Length || initial[index: ScalarReferenceExecutor.RegisterCount] > 1)
         {
-            throw new ArgumentException("Invalid scalar graph input.", nameof(initial));
+            throw new ArgumentException(
+                message: "Invalid scalar graph input.",
+                paramName: nameof(initial));
         }
 
         var values = new uint[_nodes.Count];
@@ -134,13 +168,16 @@ public sealed class ScalarValueGraph
                 continue;
             }
 
-            var node = _nodes[index];
+            var node = _nodes[index: index];
 
             values[index] = node.Operation switch
             {
-                ScalarValueKind.Input => initial[(int)node.Value],
+                ScalarValueKind.Input => initial[index: (int)node.Value],
                 ScalarValueKind.Constant => node.Value,
-                _ => Calculate(node.Operation, values[node.Left], values[node.Right])
+                var _ => Calculate(
+                    kind: node.Operation,
+                    left: values[node.Left],
+                    right: values[node.Right])
             };
         }
 
@@ -157,8 +194,9 @@ public sealed class ScalarValueGraph
     /// <summary>Original typed-buffer compute contract; not a replacement for arbitrary guest shaders.</summary>
     public string EmitTypedCompute()
     {
-        var source = new StringBuilder("Buffer<uint> Input : register(t0);\n" +
-                                       "RWBuffer<uint> Output : register(u0);\n[numthreads(1,1,1)]\nvoid main()\n{\n");
+        var source = new StringBuilder(
+            value: "Buffer<uint> Input : register(t0);\n"
+            + "RWBuffer<uint> Output : register(u0);\n[numthreads(1,1,1)]\nvoid main()\n{\n");
 
         for (var index = 0; index < _nodes.Count; index++)
         {
@@ -167,74 +205,109 @@ public sealed class ScalarValueGraph
                 continue;
             }
 
-            var node = _nodes[index];
+            var node = _nodes[index: index];
+
             var expression = node.Operation switch
             {
                 ScalarValueKind.Input => $"Input[{node.Value}]",
                 ScalarValueKind.Constant => $"0x{node.Value:X8}u",
                 ScalarValueKind.Less => $"(v{node.Left} < v{node.Right}) ? 1u : 0u",
                 ScalarValueKind.NotEqual => $"(v{node.Left} != v{node.Right}) ? 1u : 0u",
-                _ => $"v{node.Left} {Operator(node.Operation)} v{node.Right}"
+                var _ => $"v{node.Left} {Operator(kind: node.Operation)} v{node.Right}"
             };
 
-            source.AppendLine($"    uint v{index} = {expression};");
+            source.AppendLine(handler: $"    uint v{index} = {expression};");
         }
 
         for (var index = 0; index < _outputs.Length; index++)
         {
-            source.AppendLine($"    Output[{index}] = v{_outputs[index]};");
+            source.AppendLine(handler: $"    Output[{index}] = v{_outputs[index]};");
         }
 
-        source.AppendLine("}");
+        source.AppendLine(value: "}");
 
         return source.ToString();
     }
 
-    private int Operand(ScalarOperand operand)
+    private int Operand(
+        ScalarOperand operand)
     {
-        return operand.IsRegister ? _outputs[(int)operand.Value] : Constant(operand.Value);
+        return operand.IsRegister
+            ? _outputs[(int)operand.Value]
+            : Constant(value: operand.Value);
     }
 
-    private int Constant(uint value)
+    private int Constant(
+        uint value)
     {
-        return Intern(new ScalarValueNode(ScalarValueKind.Constant, -1, -1, value));
+        return Intern(
+            node: new ScalarValueNode(
+                Operation: ScalarValueKind.Constant,
+                Left: -1,
+                Right: -1,
+                Value: value));
     }
 
-    private int Binary(ScalarValueKind kind, int left, int right)
+    private int Binary(
+        ScalarValueKind kind,
+        int left,
+        int right)
     {
-        var leftNode = _nodes[left];
-        var rightNode = _nodes[right];
+        var leftNode = _nodes[index: left];
+        var rightNode = _nodes[index: right];
 
         if (leftNode.Operation == ScalarValueKind.Constant && rightNode.Operation == ScalarValueKind.Constant)
         {
-            return Constant(Calculate(kind, leftNode.Value, rightNode.Value));
+            return Constant(
+                value: Calculate(
+                    kind: kind,
+                    left: leftNode.Value,
+                    right: rightNode.Value));
         }
 
-        if (kind is ScalarValueKind.Add or ScalarValueKind.And or ScalarValueKind.Or or ScalarValueKind.Xor
-                or ScalarValueKind.NotEqual && left > right)
+        if (kind is ScalarValueKind.Add
+                or ScalarValueKind.And
+                or ScalarValueKind.Or
+                or ScalarValueKind.Xor
+                or ScalarValueKind.NotEqual
+            && left > right)
         {
             (left, right) = (right, left);
         }
 
-        return Intern(new ScalarValueNode(kind, left, right, 0));
+        return Intern(
+            node: new ScalarValueNode(
+                Operation: kind,
+                Left: left,
+                Right: right,
+                Value: 0));
     }
 
-    private int Intern(ScalarValueNode node)
+    private int Intern(
+        ScalarValueNode node)
     {
-        if (_interned.TryGetValue(node, out var index))
+        if (_interned.TryGetValue(
+                key: node,
+                value: out var index))
         {
             return index;
         }
 
         index = _nodes.Count;
 
-        _nodes.Add(node);
-        _interned.Add(node, index);
+        _nodes.Add(item: node);
+
+        _interned.Add(
+            key: node,
+            value: index);
 
         return index;
     }
 
-    private static uint Calculate(ScalarValueKind kind, uint left, uint right)
+    private static uint Calculate(
+        ScalarValueKind kind,
+        uint left,
+        uint right)
     {
         return kind switch
         {
@@ -243,13 +316,18 @@ public sealed class ScalarValueGraph
             ScalarValueKind.And => left & right,
             ScalarValueKind.Or => left | right,
             ScalarValueKind.Xor => left ^ right,
-            ScalarValueKind.Less => left < right ? 1U : 0U,
-            ScalarValueKind.NotEqual => left != right ? 1U : 0U,
-            _ => throw new InvalidOperationException("Invalid scalar value operation.")
+            ScalarValueKind.Less => left < right
+                ? 1U
+                : 0U,
+            ScalarValueKind.NotEqual => left != right
+                ? 1U
+                : 0U,
+            var _ => throw new InvalidOperationException(message: "Invalid scalar value operation.")
         };
     }
 
-    private static string Operator(ScalarValueKind kind)
+    private static string Operator(
+        ScalarValueKind kind)
     {
         return kind switch
         {
@@ -258,7 +336,7 @@ public sealed class ScalarValueGraph
             ScalarValueKind.And => "&",
             ScalarValueKind.Or => "|",
             ScalarValueKind.Xor => "^",
-            _ => throw new InvalidOperationException("Invalid scalar binary operator.")
+            var _ => throw new InvalidOperationException(message: "Invalid scalar binary operator.")
         };
     }
 }

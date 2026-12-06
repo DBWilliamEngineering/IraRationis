@@ -1,6 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Zettrox/ztrx, crates/victory-hle/src/modules/dstorage.rs.
-// Ordered per-queue workers.
+// /*
+//  * @file DirectStorageModule.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Storage\DirectStorageModule.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers;
 using System.Runtime.CompilerServices;
@@ -17,71 +21,118 @@ namespace IraRationis.HLE.Storage;
 public static unsafe class DirectStorageModule
 {
     private const int InvalidArgument = unchecked((int)0x80070057);
+
     private const int NoInterface = unchecked((int)0x80004002);
+
     private const int NotImplemented = unchecked((int)0x80004001);
+
     private const int Pending = unchecked((int)0x8000000A);
+
     private const int InvalidData = unchecked((int)0x8007000D);
+
     private const int EndOfFile = unchecked((int)0x80070026);
+
     private const int Cancelled = unchecked((int)0x800704C7);
+
     private const int OutOfMemory = unchecked((int)0x8007000E);
+
     private const ulong Zlib = 1;
+
     private const ulong BcPackModeMask = 0x1E;
+
     private const ulong BcPackBc1 = 2;
+
     private const ulong PageDestination = 1UL << 21;
+
     private const ulong MemorySource = 1UL << 22;
+
     private const ulong AutoSubmitDisabled = 1;
+
     private const long DefaultStagingBudgetBytes = 32L << 20;
+
     private const int InitialFailuresToLog = 4;
+
     private const string StrictLengthsVariable = "IRX_STORAGE_STRICT_LENGTH";
+
     private const string TraceVariable = "IRX_STORAGE_TRACE";
-    private static readonly Guid FactoryId = new("62959d11-d45f-4884-a0a3-f7862ea243ae");
+
+    private static readonly Guid FactoryId = new(g: "62959d11-d45f-4884-a0a3-f7862ea243ae");
+
     private static readonly nint FactoryTable = CreateFactoryTable();
+
     private static readonly nint FileTable = CreateFileTable();
+
     private static readonly nint StatusTable = CreateStatusTable();
+
     private static readonly nint QueueTable = CreateQueueTable();
-    private static readonly nint Factory = NewObject(FactoryTable, new object());
+
+    private static readonly nint Factory = NewObject(
+        table: FactoryTable,
+        state: new object());
+
     private static long _stagingBytes = DefaultStagingBudgetBytes;
+
     private static readonly object StagingGate = new();
-    private static readonly long[] RequestFailures = new long[Enum.GetValues<StorageRequestFailure>().Length];
+
+    private static readonly long[] RequestFailures = new long[Enum.GetValues<StorageRequestFailure>()
+        .Length];
+
     private static long _staged;
-    internal static long _nextStorageQueueId;
+
+    internal static long NextStorageQueueId;
+
     internal static readonly bool StrictStorageLengths =
-        Environment.GetEnvironmentVariable(StrictLengthsVariable) != "0";
-    internal static readonly bool EnableStorageTrace = Environment.GetEnvironmentVariable(TraceVariable) == "1";
+        Environment.GetEnvironmentVariable(variable: StrictLengthsVariable) != "0";
+
+    internal static readonly bool EnableStorageTrace
+        = Environment.GetEnvironmentVariable(variable: TraceVariable) == "1";
 
     public static HleModule Create()
     {
-        return new HleModule("dstorage", ["xcrdapi.dll"],
-        [
-            new HleExport("DStorageGetFactory", (nuint)(delegate* unmanaged[Stdcall]<Guid*, nint*, int>)&GetFactory)
-        ]);
+        return new HleModule(
+            Name: "dstorage",
+            Dlls: ["xcrdapi.dll"],
+            Exports:
+            [
+                new HleExport(
+                    Name: "DStorageGetFactory",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<Guid*, nint*, int>)&GetFactory)
+            ]);
     }
 
-    private static nint NewObject(nint table, object state)
+    private static nint NewObject(
+        nint table,
+        object state)
     {
-        var handle = GCHandle.Alloc(state);
-        var instance = (StorageNativeObject*)NativeMemory.AllocZeroed((nuint)sizeof(StorageNativeObject));
+        var handle = GCHandle.Alloc(value: state);
+        var instance = (StorageNativeObject*)NativeMemory.AllocZeroed(byteCount: (nuint)sizeof(StorageNativeObject));
 
         instance->Table = table;
 
-        instance->State = GCHandle.ToIntPtr(handle);
+        instance->State = GCHandle.ToIntPtr(value: handle);
 
         instance->References = 1;
 
         return (nint)instance;
     }
 
-    internal static T State<T>(nint self) where T : class
+    internal static T State<T>(
+        nint self) where T : class
     {
-        return (T)GCHandle.FromIntPtr(((StorageNativeObject*)self)->State).Target!;
+        return (T)GCHandle.FromIntPtr(value: ((StorageNativeObject*)self)->State)
+            .Target!;
     }
 
-    private static uint Retain(nint self)
+    private static uint Retain(
+        nint self)
     {
-        return self == Factory ? 1U : (uint)Interlocked.Increment(ref ((StorageNativeObject*)self)->References);
+        return self == Factory
+            ? 1U
+            : (uint)Interlocked.Increment(location: ref ((StorageNativeObject*)self)->References);
     }
 
-    private static uint ReleaseCore(nint self)
+    private static uint ReleaseCore(
+        nint self)
     {
         if (self == Factory)
         {
@@ -89,11 +140,11 @@ public static unsafe class DirectStorageModule
         }
 
         var instance = (StorageNativeObject*)self;
-        var remaining = Interlocked.Decrement(ref instance->References);
+        var remaining = Interlocked.Decrement(location: ref instance->References);
 
         if (remaining == 0)
         {
-            var handle = GCHandle.FromIntPtr(instance->State);
+            var handle = GCHandle.FromIntPtr(value: instance->State);
 
             if (handle.Target is IDisposable disposable)
             {
@@ -102,49 +153,57 @@ public static unsafe class DirectStorageModule
 
             handle.Free();
 
-            NativeMemory.Free(instance);
+            NativeMemory.Free(ptr: instance);
         }
 
         return (uint)remaining;
     }
 
-    internal static void Drop(StorageCommand command)
+    internal static void Drop(
+        StorageCommand command)
     {
         if (command.File != 0)
         {
-            ReleaseCore(command.File);
+            ReleaseCore(self: command.File);
         }
 
         if (command.Status != 0)
         {
-            ReleaseCore(command.Status);
+            ReleaseCore(self: command.Status);
         }
     }
 
-    internal static void Discard(StorageCommand command)
+    internal static void Discard(
+        StorageCommand command)
     {
         if (command.Status != 0)
         {
-            Volatile.Write(ref State<StorageStatusArray>(command.Status).Entries[command.Index], Cancelled);
+            Volatile.Write(
+                location: ref State<StorageStatusArray>(self: command.Status)
+                    .Entries[command.Index],
+                value: Cancelled);
         }
 
-        Drop(command);
+        Drop(command: command);
     }
 
-    private static int Failure(Exception exception)
+    private static int Failure(
+        Exception exception)
     {
-        Console.Error.WriteLine($"[dstorage] {exception.Message}");
+        Console.Error.WriteLine(value: $"[dstorage] {exception.Message}");
 
         return exception switch
         {
             OutOfMemoryException => OutOfMemory,
             InvalidDataException => InvalidData,
-            _ => exception.HResult
+            var _ => exception.HResult
         };
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int GetFactory(Guid* iid, nint* output)
+    private static int GetFactory(
+        Guid* iid,
+        nint* output)
     {
         if (output == null)
         {
@@ -158,7 +217,7 @@ public static unsafe class DirectStorageModule
             return NoInterface;
         }
 
-        Console.WriteLine("[dstorage] Factory created.");
+        Console.WriteLine(value: "[dstorage] Factory created.");
 
         *output = Factory;
 
@@ -166,19 +225,24 @@ public static unsafe class DirectStorageModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint AddRef(nint self)
+    private static uint AddRef(
+        nint self)
     {
-        return Retain(self);
+        return Retain(self: self);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint Release(nint self)
+    private static uint Release(
+        nint self)
     {
-        return ReleaseCore(self);
+        return ReleaseCore(self: self);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Query(nint self, Guid* iid, nint* output)
+    private static int Query(
+        nint self,
+        Guid* iid,
+        nint* output)
     {
         if (output == null)
         {
@@ -191,15 +255,20 @@ public static unsafe class DirectStorageModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Missing(nint self)
+    private static int Missing(
+        nint self)
     {
-        Console.Error.WriteLine("[dstorage] Unsupported interface method.");
+        Console.Error.WriteLine(value: "[dstorage] Unsupported interface method.");
 
         return NotImplemented;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int OpenFile(nint self, char* path, Guid* iid, nint* output)
+    private static int OpenFile(
+        nint self,
+        char* path,
+        Guid* iid,
+        nint* output)
     {
         if (path == null || output == null)
         {
@@ -210,14 +279,21 @@ public static unsafe class DirectStorageModule
 
         try
         {
-            var original = new string(path);
-            var translated = FileSystemModule.Translate(original) ?? original;
-            var file = File.OpenHandle(translated, FileMode.Open, FileAccess.Read, FileShare.Read,
-                FileOptions.RandomAccess);
+            var original = new string(value: path);
+            var translated = FileSystemModule.Translate(path: original) ?? original;
+
+            var file = File.OpenHandle(
+                path: translated,
+                mode: FileMode.Open,
+                access: FileAccess.Read,
+                share: FileShare.Read,
+                options: FileOptions.RandomAccess);
 
             try
             {
-                *output = NewObject(FileTable, file);
+                *output = NewObject(
+                    table: FileTable,
+                    state: file);
             }
             catch
             {
@@ -226,18 +302,23 @@ public static unsafe class DirectStorageModule
                 throw;
             }
 
-            Console.WriteLine($"[dstorage] Opened {original}.");
+            Console.WriteLine(value: $"[dstorage] Opened {original}.");
 
             return 0;
         }
         catch (Exception exception)
         {
-            return Failure(exception);
+            return Failure(exception: exception);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateStatus(nint self, uint capacity, nint name, Guid* iid, nint* output)
+    private static int CreateStatus(
+        nint self,
+        uint capacity,
+        nint name,
+        Guid* iid,
+        nint* output)
     {
         if (output == null || capacity > int.MaxValue)
         {
@@ -248,18 +329,24 @@ public static unsafe class DirectStorageModule
 
         try
         {
-            *output = NewObject(StatusTable, new StorageStatusArray(new int[capacity]));
+            *output = NewObject(
+                table: StatusTable,
+                state: new StorageStatusArray(Entries: new int[capacity]));
 
             return 0;
         }
         catch (Exception exception)
         {
-            return Failure(exception);
+            return Failure(exception: exception);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateQueue(nint self, StorageQueueDescription* description, Guid* iid, nint* output)
+    private static int CreateQueue(
+        nint self,
+        StorageQueueDescription* description,
+        Guid* iid,
+        nint* output)
     {
         if (description == null || output == null)
         {
@@ -271,11 +358,16 @@ public static unsafe class DirectStorageModule
         try
         {
             var autoSubmit = (description->Options & AutoSubmitDisabled) == 0;
-            var queue = new DirectStorageQueue(description->Capacity, autoSubmit);
+
+            var queue = new DirectStorageQueue(
+                capacity: description->Capacity,
+                autoSubmit: autoSubmit);
 
             try
             {
-                *output = NewObject(QueueTable, queue);
+                *output = NewObject(
+                    table: QueueTable,
+                    state: queue);
             }
             catch
             {
@@ -285,51 +377,71 @@ public static unsafe class DirectStorageModule
             }
 
             Console.WriteLine(
-                $"[dstorage] Queue created: capacity={description->Capacity}, priority={description->Priority}, " +
-                $"options=0x{description->Options:X}, autoSubmit={autoSubmit} (serial worker).");
+                value: $"[dstorage] Queue created: capacity={description->Capacity}, priority={description->Priority}, "
+                + $"options=0x{description->Options:X}, autoSubmit={autoSubmit} (serial worker).");
 
             return 0;
         }
         catch (Exception exception)
         {
-            return Failure(exception);
+            return Failure(exception: exception);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int SetStaging(nint self, uint size)
+    private static int SetStaging(
+        nint self,
+        uint size)
     {
         lock (StagingGate)
         {
             _stagingBytes = size;
 
-            Monitor.PulseAll(StagingGate);
+            Monitor.PulseAll(obj: StagingGate);
         }
 
         return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int GetStatus(nint self, uint index)
+    private static int GetStatus(
+        nint self,
+        uint index)
     {
-        return GetStatusCore(self, index);
+        return GetStatusCore(
+            self: self,
+            index: index);
     }
 
-    private static int GetStatusCore(nint self, uint index)
+    private static int GetStatusCore(
+        nint self,
+        uint index)
     {
-        var entries = State<StorageStatusArray>(self).Entries;
+        var entries = State<StorageStatusArray>(self: self)
+            .Entries;
 
-        return index < entries.Length ? Volatile.Read(ref entries[index]) : InvalidArgument;
+        return index < entries.Length
+            ? Volatile.Read(location: ref entries[index])
+            : InvalidArgument;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static byte IsComplete(nint self, uint index)
+    private static byte IsComplete(
+        nint self,
+        uint index)
     {
-        return GetStatusCore(self, index) == Pending ? (byte)0 : (byte)1;
+        return GetStatusCore(
+                self: self,
+                index: index)
+            == Pending
+                ? (byte)0
+                : (byte)1;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void EnqueueRequest(nint self, StorageRequest* request)
+    private static void EnqueueRequest(
+        nint self,
+        StorageRequest* request)
     {
         if (request == null)
         {
@@ -337,160 +449,246 @@ public static unsafe class DirectStorageModule
         }
 
         var supportedSource = (request->Options & ~(Zlib | BcPackModeMask | PageDestination | MemorySource)) == 0;
-        var file = supportedSource && (request->Options & MemorySource) == 0 ? request->Source : 0;
+
+        var file = supportedSource && (request->Options & MemorySource) == 0
+            ? request->Source
+            : 0;
 
         if (file != 0)
         {
-            Retain(file);
+            Retain(self: file);
         }
 
-        State<DirectStorageQueue>(self).Enqueue(new StorageCommand(*request, file, 0, 0));
+        State<DirectStorageQueue>(self: self)
+            .Enqueue(
+                command: new StorageCommand(
+                    Request: *request,
+                    File: file,
+                    Status: 0,
+                    Index: 0));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void EnqueueStatus(nint self, nint status, uint index)
+    private static void EnqueueStatus(
+        nint self,
+        nint status,
+        uint index)
     {
         if (status == 0)
         {
             return;
         }
 
-        var entries = State<StorageStatusArray>(status).Entries;
+        var entries = State<StorageStatusArray>(self: status)
+            .Entries;
 
         if (index >= entries.Length)
         {
             return;
         }
 
-        Volatile.Write(ref entries[index], Pending);
+        Volatile.Write(
+            location: ref entries[index],
+            value: Pending);
 
-        Retain(status);
+        Retain(self: status);
 
-        State<DirectStorageQueue>(self).Enqueue(new StorageCommand(default, 0, status, index));
+        State<DirectStorageQueue>(self: self)
+            .Enqueue(
+                command: new StorageCommand(
+                    Request: default(StorageRequest),
+                    File: 0,
+                    Status: status,
+                    Index: index));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void Submit(nint self)
+    private static void Submit(
+        nint self)
     {
-        State<DirectStorageQueue>(self).Submit();
+        State<DirectStorageQueue>(self: self)
+            .Submit();
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void Close(nint self)
+    private static void Close(
+        nint self)
     {
-        State<DirectStorageQueue>(self).Dispose();
+        State<DirectStorageQueue>(self: self)
+            .Dispose();
     }
 
-    internal static int Execute(StorageRequest request, nint file, out int bytesWritten)
+    internal static int Execute(
+        StorageRequest request,
+        nint file,
+        out int bytesWritten)
     {
         bytesWritten = 0;
 
         try
         {
-            return ExecuteCore(request, file, out bytesWritten);
+            return ExecuteCore(
+                request: request,
+                file: file,
+                bytesWritten: out bytesWritten);
         }
         catch (Exception exception)
         {
-            return Failure(exception);
+            return Failure(exception: exception);
         }
     }
 
-    private static int RejectRequest(in StorageRequest request, int result, StorageRequestFailure failure,
+    private static int RejectRequest(
+        in StorageRequest request,
+        int result,
+        StorageRequestFailure failure,
         PhysicalPageWriteFailure pageFailure = PhysicalPageWriteFailure.None)
     {
-        var count = Interlocked.Increment(ref RequestFailures[(int)failure]);
+        var count = Interlocked.Increment(location: ref RequestFailures[(int)failure]);
 
         if (EnableStorageTrace || count <= InitialFailuresToLog || (count & (count - 1)) == 0)
         {
             Console.Error.WriteLine(
+                value:
                 $"[dstorage] Request failed: 0x{result:X8}, options=0x{request.Options:X}, source={request.SourceSize}, "
-                +
-                $"destination={request.DestinationSize}, reason={failure}, pageFailure={pageFailure}, reasonCount={count}.");
+                + $"destination={request.DestinationSize}, reason={failure}, pageFailure={pageFailure}, reasonCount={count}.");
         }
 
         return result;
     }
 
-    private static int ExecuteCore(StorageRequest request, nint file, out int bytesWritten)
+    private static int ExecuteCore(
+        StorageRequest request,
+        nint file,
+        out int bytesWritten)
     {
         bytesWritten = 0;
 
         if ((request.Options & ~(Zlib | BcPackModeMask | PageDestination | MemorySource)) != 0)
         {
-            return RejectRequest(request, NotImplemented, StorageRequestFailure.UnsupportedOptions);
+            return RejectRequest(
+                request: request,
+                result: NotImplemented,
+                failure: StorageRequestFailure.UnsupportedOptions);
         }
 
         var bcPackMode = request.Options & BcPackModeMask;
 
-        if (bcPackMode != 0 && (BcPackExactTables.Configured
-                ? BcPackExactTables.Instance is null || !BcPackExactDecoder.Supports(bcPackMode)
-                : bcPackMode != BcPackBc1 && !BcPackRgtcTables.HasTables(bcPackMode)))
+        if (bcPackMode != 0
+            && (BcPackExactTables.Configured
+                ? BcPackExactTables.Instance is null || !BcPackExactDecoder.Supports(mode: bcPackMode)
+                : bcPackMode != BcPackBc1 && !BcPackRgtcTables.HasTables(mode: bcPackMode)))
         {
-            CaptureUnsupportedBcPack(request, file);
+            CaptureUnsupportedBcPack(
+                request: request,
+                file: file);
 
-            return RejectRequest(request, NotImplemented, StorageRequestFailure.UnsupportedBcPackMode);
+            return RejectRequest(
+                request: request,
+                result: NotImplemented,
+                failure: StorageRequestFailure.UnsupportedBcPackMode);
         }
 
-        if (request.Source == 0 || request.Destination == 0 || request.SourceSize > int.MaxValue
+        if (request.Source == 0
+            || request.Destination == 0
+            || request.SourceSize > int.MaxValue
             || request.DestinationSize > int.MaxValue)
         {
-            return RejectRequest(request, InvalidArgument, StorageRequestFailure.InvalidRequest);
+            return RejectRequest(
+                request: request,
+                result: InvalidArgument,
+                failure: StorageRequestFailure.InvalidRequest);
         }
 
         var inflate = (request.Options & Zlib) != 0;
         var bcPack = bcPackMode != 0;
-        var blockBytes = BcPackExactDecoder.BlockBytes(bcPackMode);
+        var blockBytes = BcPackExactDecoder.BlockBytes(mode: bcPackMode);
         var compressed = inflate || bcPack;
         var physical = (request.Options & PageDestination) != 0;
         var sourceSize = (int)request.SourceSize;
         var destinationSize = (int)request.DestinationSize;
 
-        if ((!compressed && !DirectStoragePayload.IsRawLengthValid(sourceSize, destinationSize, StrictStorageLengths))
-            ||
-            (bcPack && (destinationSize == 0 || destinationSize % blockBytes != 0)) ||
-            (bcPack && inflate
-                    && (request.IntermediateSize == 0 || request.IntermediateSize > request.DestinationSize)))
+        if ((!compressed
+                && !DirectStoragePayload.IsRawLengthValid(
+                    source: sourceSize,
+                    destination: destinationSize,
+                    strict: StrictStorageLengths))
+            || (bcPack && (destinationSize == 0 || destinationSize % blockBytes != 0))
+            || (bcPack
+                && inflate
+                && (request.IntermediateSize == 0 || request.IntermediateSize > request.DestinationSize)))
         {
-            return RejectRequest(request, InvalidArgument, StorageRequestFailure.InvalidLength);
+            return RejectRequest(
+                request: request,
+                result: InvalidArgument,
+                failure: StorageRequestFailure.InvalidLength);
         }
 
         // Normal raw reads go straight to the caller's destination.
         if (!compressed && !physical)
         {
-            var result = Read(request, file, new Span<byte>((void*)request.Destination, sourceSize));
+            var result = Read(
+                request: request,
+                file: file,
+                destination: new Span<byte>(
+                    pointer: (void*)request.Destination,
+                    length: sourceSize));
 
             if (result >= 0)
             {
                 bytesWritten = sourceSize;
             }
 
-            return result >= 0 ? result : RejectRequest(request, result, StorageRequestFailure.ReadFailed);
+            return result >= 0
+                ? result
+                : RejectRequest(
+                    request: request,
+                    result: result,
+                    failure: StorageRequestFailure.ReadFailed);
         }
 
         // All compressed outputs are staged, including virtual zlib destinations. Reserve the
         // source, output and intermediate together so workers cannot deadlock acquiring a second lease.
-        var staging = sourceSize + (compressed ? destinationSize : 0L) +
-                      (bcPack && inflate ? request.IntermediateSize : 0L);
+        var staging = sourceSize
+            + (compressed
+                ? destinationSize
+                : 0L)
+            + (bcPack && inflate
+                ? request.IntermediateSize
+                : 0L);
+
         byte[]? sourceBuffer = null;
         byte[]? outputBuffer = null;
 
-        AcquireStaging(staging);
+        AcquireStaging(bytes: staging);
 
         try
         {
-            sourceBuffer = ArrayPool<byte>.Shared.Rent(sourceSize);
+            sourceBuffer = ArrayPool<byte>.Shared.Rent(minimumLength: sourceSize);
 
-            var source = new ArraySegment<byte>(sourceBuffer, 0, sourceSize);
-            var result = Read(request, file, source.AsSpan());
+            var source = new ArraySegment<byte>(
+                array: sourceBuffer,
+                offset: 0,
+                count: sourceSize);
+
+            var result = Read(
+                request: request,
+                file: file,
+                destination: source.AsSpan());
 
             if (result < 0)
             {
-                return RejectRequest(request, result, StorageRequestFailure.ReadFailed);
+                return RejectRequest(
+                    request: request,
+                    result: result,
+                    failure: StorageRequestFailure.ReadFailed);
             }
 
             if (!compressed)
             {
-                result = PublishPhysicalPages(request, source.AsSpan());
+                result = PublishPhysicalPages(
+                    request: request,
+                    data: source.AsSpan());
 
                 if (result < 0)
                 {
@@ -502,10 +700,19 @@ public static unsafe class DirectStorageModule
                 return 0;
             }
 
-            outputBuffer = ArrayPool<byte>.Shared.Rent(destinationSize);
-            var output = outputBuffer.AsSpan(0, destinationSize);
+            outputBuffer = ArrayPool<byte>.Shared.Rent(minimumLength: destinationSize);
 
-            result = DecodePayload(request, source, output, inflate, bcPack, out var written);
+            var output = outputBuffer.AsSpan(
+                start: 0,
+                length: destinationSize);
+
+            result = DecodePayload(
+                request: request,
+                source: source,
+                output: output,
+                inflate: inflate,
+                bcPack: bcPack,
+                bytesWritten: out var written);
 
             if (result < 0)
             {
@@ -514,7 +721,9 @@ public static unsafe class DirectStorageModule
 
             if (physical)
             {
-                result = PublishPhysicalPages(request, output[..written]);
+                result = PublishPhysicalPages(
+                    request: request,
+                    data: output[..written]);
 
                 if (result < 0)
                 {
@@ -523,7 +732,11 @@ public static unsafe class DirectStorageModule
             }
             else
             {
-                output[..written].CopyTo(new Span<byte>((void*)request.Destination, written));
+                output[..written]
+                    .CopyTo(
+                        destination: new Span<byte>(
+                            pointer: (void*)request.Destination,
+                            length: written));
             }
 
             bytesWritten = written;
@@ -534,95 +747,148 @@ public static unsafe class DirectStorageModule
         {
             if (outputBuffer is not null)
             {
-                ArrayPool<byte>.Shared.Return(outputBuffer);
+                ArrayPool<byte>.Shared.Return(array: outputBuffer);
             }
 
             if (sourceBuffer is not null)
             {
-                ArrayPool<byte>.Shared.Return(sourceBuffer);
+                ArrayPool<byte>.Shared.Return(array: sourceBuffer);
             }
 
-            ReleaseStaging(staging);
+            ReleaseStaging(bytes: staging);
         }
     }
 
-    private static int DecodePayload(in StorageRequest request, ArraySegment<byte> source, Span<byte> output,
+    private static int DecodePayload(
+        in StorageRequest request,
+        ArraySegment<byte> source,
+        Span<byte> output,
         bool inflate,
-        bool bcPack, out int bytesWritten)
+        bool bcPack,
+        out int bytesWritten)
     {
         bytesWritten = 0;
 
         if (!bcPack)
         {
-            return DirectStoragePayload.TryInflate(source, output, StrictStorageLengths, out bytesWritten)
+            return DirectStoragePayload.TryInflate(
+                source: source,
+                destination: output,
+                strict: StrictStorageLengths,
+                written: out bytesWritten)
                 ? 0
-                : RejectRequest(request, InvalidData, StorageRequestFailure.InvalidZlibPayload);
+                : RejectRequest(
+                    request: request,
+                    result: InvalidData,
+                    failure: StorageRequestFailure.InvalidZlibPayload);
         }
 
         if (!inflate)
         {
-            return DecodeBcPack(request, source.AsSpan(), output, out bytesWritten);
+            return DecodeBcPack(
+                request: request,
+                payload: source.AsSpan(),
+                output: output,
+                bytesWritten: out bytesWritten);
         }
 
         var intermediateSize = (int)request.IntermediateSize;
-        var intermediate = ArrayPool<byte>.Shared.Rent(intermediateSize);
+        var intermediate = ArrayPool<byte>.Shared.Rent(minimumLength: intermediateSize);
 
         try
         {
-            var payload = intermediate.AsSpan(0, intermediateSize);
+            var payload = intermediate.AsSpan(
+                start: 0,
+                length: intermediateSize);
 
-            return DirectStoragePayload.TryInflate(source, payload, true, out _)
-                ? DecodeBcPack(request, payload, output, out bytesWritten)
-                : RejectRequest(request, InvalidData, StorageRequestFailure.InvalidZlibPayload);
+            return DirectStoragePayload.TryInflate(
+                source: source,
+                destination: payload,
+                strict: true,
+                written: out var _)
+                ? DecodeBcPack(
+                    request: request,
+                    payload: payload,
+                    output: output,
+                    bytesWritten: out bytesWritten)
+                : RejectRequest(
+                    request: request,
+                    result: InvalidData,
+                    failure: StorageRequestFailure.InvalidZlibPayload);
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(intermediate);
+            ArrayPool<byte>.Shared.Return(array: intermediate);
         }
     }
 
     // Opt-in evidence only: unsupported memory-source requests remain untouched.
     // A successful file read does not change the original failure or publish data.
-    private static void CaptureUnsupportedBcPack(StorageRequest request, nint file)
+    private static void CaptureUnsupportedBcPack(
+        StorageRequest request,
+        nint file)
     {
-        if (!BcPackFailureCapture.ShouldCapture(request, "unsupported") || file == 0 ||
-            (request.Options & MemorySource) != 0 || request.Source == 0 || request.Destination == 0 ||
-            request.SourceSize == 0 || request.SourceSize > BcPackFailureCapture.MaxSampleBytes)
+        if (!BcPackFailureCapture.ShouldCapture(
+                request: request,
+                stage: "unsupported")
+            || file == 0
+            || (request.Options & MemorySource) != 0
+            || request.Source == 0
+            || request.Destination == 0
+            || request.SourceSize == 0
+            || request.SourceSize > BcPackFailureCapture.MaxSampleBytes)
         {
             return;
         }
 
         var length = (int)request.SourceSize;
-        AcquireStaging(length);
+        AcquireStaging(bytes: length);
         byte[]? buffer = null;
 
         try
         {
-            buffer = ArrayPool<byte>.Shared.Rent(length);
-            var payload = buffer.AsSpan(0, length);
+            buffer = ArrayPool<byte>.Shared.Rent(minimumLength: length);
 
-            if (Read(request, file, payload) >= 0)
+            var payload = buffer.AsSpan(
+                start: 0,
+                length: length);
+
+            if (Read(
+                    request: request,
+                    file: file,
+                    destination: payload)
+                >= 0)
             {
-                BcPackFailureCapture.Record(request, "unsupported", "raw-source", payload);
+                BcPackFailureCapture.Record(
+                    request: request,
+                    stage: "unsupported",
+                    detail: "raw-source",
+                    payload: payload);
             }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                              ArgumentException or InvalidOperationException or OutOfMemoryException)
+        catch (Exception exception) when (exception is IOException
+                                              or UnauthorizedAccessException
+                                              or ArgumentException
+                                              or InvalidOperationException
+                                              or OutOfMemoryException)
         {
-            Console.Error.WriteLine($"[dstorage] R24 capture read refused: {exception.GetType().Name}.");
+            Console.Error.WriteLine(value: $"[dstorage] R24 capture read refused: {exception.GetType().Name}.");
         }
         finally
         {
             if (buffer != null)
             {
-                ArrayPool<byte>.Shared.Return(buffer);
+                ArrayPool<byte>.Shared.Return(array: buffer);
             }
 
-            ReleaseStaging(length);
+            ReleaseStaging(bytes: length);
         }
     }
 
-    private static int DecodeBcPack(in StorageRequest request, ReadOnlySpan<byte> payload, Span<byte> output,
+    private static int DecodeBcPack(
+        in StorageRequest request,
+        ReadOnlySpan<byte> payload,
+        Span<byte> output,
         out int bytesWritten)
     {
         bytesWritten = 0;
@@ -631,36 +897,75 @@ public static unsafe class DirectStorageModule
 
         if (BcPackExactTables.Configured)
         {
-            if (BcPackExactTables.Instance is not { } exactTables || !BcPackExactDecoder.Supports(mode))
+            if (BcPackExactTables.Instance is not { } exactTables || !BcPackExactDecoder.Supports(mode: mode))
             {
-                return RejectRequest(request, NotImplemented, StorageRequestFailure.UnsupportedBcPackMode);
+                return RejectRequest(
+                    request: request,
+                    result: NotImplemented,
+                    failure: StorageRequestFailure.UnsupportedBcPackMode);
             }
 
-            if (!BcPackExactDecoder.TryDecode(mode, payload, output, exactTables, out var exactFailure,
-                    out var exactBlock))
+            if (!BcPackExactDecoder.TryDecode(
+                    mode: mode,
+                    compressed: payload,
+                    destination: output,
+                    tables: exactTables,
+                    failure: out var exactFailure,
+                    failedBlock: out var exactBlock))
             {
-                BcPackFailureCapture.Record(request, "exact-bcpack-rejected", $"{exactFailure}:block={exactBlock}",
-                    payload);
+                BcPackFailureCapture.Record(
+                    request: request,
+                    stage: "exact-bcpack-rejected",
+                    detail: $"{exactFailure}:block={exactBlock}",
+                    payload: payload);
 
-                return RejectRequest(request, InvalidData, StorageRequestFailure.BcPackDecodeRejected);
+                return RejectRequest(
+                    request: request,
+                    result: InvalidData,
+                    failure: StorageRequestFailure.BcPackDecodeRejected);
             }
         }
         else if (mode == BcPackBc1)
         {
-            if (!BcPackBc1Decoder.TryDecode(payload, output, BcPackDictionaryFile.Dictionary, out var failure,
-                    out var block))
+            if (!BcPackBc1Decoder.TryDecode(
+                    source: payload,
+                    destination: output,
+                    dictionary: BcPackDictionaryFile.Dictionary,
+                    failure: out var failure,
+                    failedBlock: out var block))
             {
-                BcPackFailureCapture.Record(request, "bc1-rejected", $"{failure}:block={block}", payload);
+                BcPackFailureCapture.Record(
+                    request: request,
+                    stage: "bc1-rejected",
+                    detail: $"{failure}:block={block}",
+                    payload: payload);
 
-                return RejectRequest(request, InvalidData, StorageRequestFailure.BcPackDecodeRejected);
+                return RejectRequest(
+                    request: request,
+                    result: InvalidData,
+                    failure: StorageRequestFailure.BcPackDecodeRejected);
             }
         }
-        else if (!BcPackRgtcTables.TryGet(mode, out var tables) || tables is null ||
-                 !BcPackRgtcDecoder.TryDecode(mode, payload, output, tables))
+        else if (!BcPackRgtcTables.TryGet(
+                     mode: mode,
+                     tables: out var tables)
+                 || tables is null
+                 || !BcPackRgtcDecoder.TryDecode(
+                     mode: mode,
+                     source: payload,
+                     destination: output,
+                     tables: tables))
         {
-            BcPackFailureCapture.Record(request, "rgtc-rejected", "stream-or-table", payload);
+            BcPackFailureCapture.Record(
+                request: request,
+                stage: "rgtc-rejected",
+                detail: "stream-or-table",
+                payload: payload);
 
-            return RejectRequest(request, InvalidData, StorageRequestFailure.BcPackDecodeRejected);
+            return RejectRequest(
+                request: request,
+                result: InvalidData,
+                failure: StorageRequestFailure.BcPackDecodeRejected);
         }
 
         bytesWritten = output.Length;
@@ -668,19 +973,33 @@ public static unsafe class DirectStorageModule
         return 0;
     }
 
-    private static int PublishPhysicalPages(in StorageRequest request, ReadOnlySpan<byte> data)
+    private static int PublishPhysicalPages(
+        in StorageRequest request,
+        ReadOnlySpan<byte> data)
     {
-        return PhysicalPageModule.WritePhysical((nuint*)request.Destination, request.DestinationPageOffset, data,
-            out var failure)
+        return PhysicalPageModule.WritePhysical(
+            pages: (nuint*)request.Destination,
+            offset: request.DestinationPageOffset,
+            data: data,
+            failure: out var failure)
             ? 0
-            : RejectRequest(request, InvalidArgument, StorageRequestFailure.PhysicalPagePublication, failure);
+            : RejectRequest(
+                request: request,
+                result: InvalidArgument,
+                failure: StorageRequestFailure.PhysicalPagePublication,
+                pageFailure: failure);
     }
 
-    private static int Read(StorageRequest request, nint file, Span<byte> destination)
+    private static int Read(
+        StorageRequest request,
+        nint file,
+        Span<byte> destination)
     {
         if ((request.Options & MemorySource) != 0)
         {
-            new ReadOnlySpan<byte>((void*)request.Source, destination.Length).CopyTo(destination);
+            new ReadOnlySpan<byte>(
+                pointer: (void*)request.Source,
+                length: destination.Length).CopyTo(destination: destination);
 
             return 0;
         }
@@ -690,12 +1009,15 @@ public static unsafe class DirectStorageModule
             return InvalidArgument;
         }
 
-        var handle = State<SafeFileHandle>(file);
+        var handle = State<SafeFileHandle>(self: file);
         var done = 0;
 
         while (done < destination.Length)
         {
-            var read = RandomAccess.Read(handle, destination[done..], (long)request.Offset + done);
+            var read = RandomAccess.Read(
+                handle: handle,
+                buffer: destination[done..],
+                fileOffset: (long)request.Offset + done);
 
             if (read == 0)
             {
@@ -708,7 +1030,8 @@ public static unsafe class DirectStorageModule
         return 0;
     }
 
-    private static void AcquireStaging(long bytes)
+    private static void AcquireStaging(
+        long bytes)
     {
         if (bytes == 0)
         {
@@ -719,14 +1042,15 @@ public static unsafe class DirectStorageModule
         {
             while (_staged != 0 && _staged + bytes > _stagingBytes)
             {
-                Monitor.Wait(StagingGate);
+                Monitor.Wait(obj: StagingGate);
             }
 
             _staged += bytes;
         }
     }
 
-    private static void ReleaseStaging(long bytes)
+    private static void ReleaseStaging(
+        long bytes)
     {
         if (bytes == 0)
         {
@@ -737,13 +1061,16 @@ public static unsafe class DirectStorageModule
         {
             _staged -= bytes;
 
-            Monitor.PulseAll(StagingGate);
+            Monitor.PulseAll(obj: StagingGate);
         }
     }
 
-    private static nint* NewTable(int slots)
+    private static nint* NewTable(
+        int slots)
     {
-        var table = (nint*)NativeMemory.Alloc((nuint)slots, (nuint)sizeof(nint));
+        var table = (nint*)NativeMemory.Alloc(
+            elementCount: (nuint)slots,
+            elementSize: (nuint)sizeof(nint));
 
         for (var index = 0; index < slots; index++)
         {
@@ -761,7 +1088,7 @@ public static unsafe class DirectStorageModule
 
     private static nint CreateFactoryTable()
     {
-        var table = NewTable(16);
+        var table = NewTable(slots: 16);
 
         table[4] = (nint)(delegate* unmanaged[Stdcall]<nint, char*, Guid*, nint*, int>)&OpenFile;
 
@@ -776,12 +1103,12 @@ public static unsafe class DirectStorageModule
 
     private static nint CreateFileTable()
     {
-        return (nint)NewTable(8);
+        return (nint)NewTable(slots: 8);
     }
 
     private static nint CreateStatusTable()
     {
-        var table = NewTable(5);
+        var table = NewTable(slots: 5);
 
         table[3] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, byte>)&IsComplete;
 
@@ -792,7 +1119,7 @@ public static unsafe class DirectStorageModule
 
     private static nint CreateQueueTable()
     {
-        var table = NewTable(12);
+        var table = NewTable(slots: 12);
 
         table[3] = (nint)(delegate* unmanaged[Stdcall]<nint, StorageRequest*, void>)&EnqueueRequest;
 

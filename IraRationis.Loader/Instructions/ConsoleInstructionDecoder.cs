@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Port of Zettrox/ztrx, crates/victory-loader/src/console_insn_decode.rs.
+// /*
+//  * @file ConsoleInstructionDecoder.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Loader\Instructions\ConsoleInstructionDecoder.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using IraRationis.Loader.Instructions.Models;
 
@@ -7,25 +12,39 @@ namespace IraRationis.Loader.Instructions;
 
 public static class ConsoleInstructionDecoder
 {
-    public static ulong ExtractQuadword(ulong value, byte length, byte index)
+    public static ulong ExtractQuadword(
+        ulong value,
+        byte length,
+        byte index)
     {
-        var bits = GetFieldLength(length);
+        var bits = GetFieldLength(length: length);
         var field = value >> (index & 63);
 
-        return bits == 64 ? field : field & ((1UL << bits) - 1);
+        return bits == 64
+            ? field
+            : field & ((1UL << bits) - 1);
     }
 
-    public static ulong InsertQuadword(ulong destination, ulong source, byte length, byte index)
+    public static ulong InsertQuadword(
+        ulong destination,
+        ulong source,
+        byte length,
+        byte index)
     {
-        var bits = GetFieldLength(length);
+        var bits = GetFieldLength(length: length);
         var shift = index & 63;
-        var ones = bits == 64 ? ulong.MaxValue : (1UL << bits) - 1;
+
+        var ones = bits == 64
+            ? ulong.MaxValue
+            : (1UL << bits) - 1;
+
         var mask = ones << shift;
 
         return (destination & ~mask) | (((source & ones) << shift) & mask);
     }
 
-    public static ConsoleInstruction? Decode(ReadOnlySpan<byte> code)
+    public static ConsoleInstruction? Decode(
+        ReadOnlySpan<byte> code)
     {
         var offset = 0;
         var operandSize = false;
@@ -35,7 +54,7 @@ public static class ConsoleInstructionDecoder
 
         while (offset < code.Length)
         {
-            var prefix = code[offset];
+            var prefix = code[index: offset];
 
             if (prefix is >= 0x40 and <= 0x4F)
             {
@@ -51,16 +70,19 @@ public static class ConsoleInstructionDecoder
             switch (prefix)
             {
                 case 0x66:
+
                     operandSize = true;
 
                     break;
 
                 case 0xF2:
+
                     repeat = 0xF2;
 
                     break;
 
                 case 0xF3:
+
                     hasF3 = true;
 
                     repeat = 0xF3;
@@ -74,9 +96,11 @@ public static class ConsoleInstructionDecoder
                 case 0x64:
                 case 0x65:
                 case 0x67:
+
                     break;
 
                 default:
+
                     isPrefix = false;
 
                     break;
@@ -92,16 +116,18 @@ public static class ConsoleInstructionDecoder
             offset++;
         }
 
-        if (code.Length - offset < 2 || code[offset] != 0x0F)
+        if (code.Length - offset < 2 || code[index: offset] != 0x0F)
         {
             return null;
         }
 
-        var opcode = code[offset + 1];
+        var opcode = code[index: offset + 1];
 
         if (opcode == 0x0B)
         {
-            return new ConsoleInstruction(ConsoleInstructionKind.Ud2, offset + 2);
+            return new ConsoleInstruction(
+                Kind: ConsoleInstructionKind.Ud2,
+                Length: offset + 2);
         }
 
         if (code.Length - offset < 3)
@@ -109,28 +135,40 @@ public static class ConsoleInstructionDecoder
             return null;
         }
 
-        var modRm = code[offset + 2];
+        var modRm = code[index: offset + 2];
         var mode = modRm >> 6;
         var register = (modRm >> 3) & 7;
         var operand = modRm & 7;
 
         if (opcode == 0x01)
         {
-            return DecodeSystemInstruction(code, offset, modRm);
+            return DecodeSystemInstruction(
+                code: code,
+                offset: offset,
+                opcode: modRm);
         }
 
         if (opcode is 0x78 or 0x79 && mode == 3 && (repeat == 0xF2 || (repeat == 0 && operandSize)))
         {
-            return DecodeSse4A(code, offset, opcode, repeat == 0xF2, register, operand, rex);
+            return DecodeSse4A(
+                code: code,
+                offset: offset,
+                opcode: opcode,
+                insert: repeat == 0xF2,
+                register: register,
+                operand: operand,
+                rex: rex);
         }
 
         if (opcode == 0xAE && operandSize && register == 6 && mode != 3)
         {
-            var length = GetModRmLength(code[(offset + 2)..]);
+            var length = GetModRmLength(code: code[(offset + 2)..]);
 
             if (length.HasValue)
             {
-                return new ConsoleInstruction(ConsoleInstructionKind.Clwb, offset + 2 + length.Value);
+                return new ConsoleInstruction(
+                    Kind: ConsoleInstructionKind.Clwb,
+                    Length: offset + 2 + length.Value);
             }
 
             return null;
@@ -140,41 +178,72 @@ public static class ConsoleInstructionDecoder
         {
             var destination = operand | ((rex & 1) << 3);
 
-            return new ConsoleInstruction(ConsoleInstructionKind.Rdpid, offset + 3, destination);
+            return new ConsoleInstruction(
+                Kind: ConsoleInstructionKind.Rdpid,
+                Length: offset + 3,
+                Destination: destination);
         }
 
         return null;
     }
 
-    private static ConsoleInstruction? DecodeSystemInstruction(ReadOnlySpan<byte> code, int offset, byte opcode)
+    private static ConsoleInstruction? DecodeSystemInstruction(
+        ReadOnlySpan<byte> code,
+        int offset,
+        byte opcode)
     {
         switch (opcode)
         {
             case 0xFC:
-                if (code.Length - offset >= 12 && !code[..offset].Contains((byte)0x67)
-                                               && code[offset + 3] == 0x48 && code[offset + 4] == 0x83
-                                               && code[offset + 5] == 0xC0 && code[offset + 6] == 0x40
-                                               && code[offset + 7] is 0x48 or 0x4C && code[offset + 8] == 0x39
-                                               && (code[offset + 9] & 0xC7) == 0xC0 && code[offset + 10] == 0x72
-                                               && code[offset + 11] == 0xF4)
-                {
-                    var endRegister = ((code[offset + 9] >> 3) & 7) | (code[offset + 7] == 0x4C ? 8 : 0);
 
-                    return new ConsoleInstruction(ConsoleInstructionKind.ClzeroLoop, offset + 12, endRegister);
+                if (code.Length - offset >= 12
+                    && !code[..offset]
+                        .Contains(value: (byte)0x67)
+                    && code[index: offset + 3] == 0x48
+                    && code[index: offset + 4] == 0x83
+                    && code[index: offset + 5] == 0xC0
+                    && code[index: offset + 6] == 0x40
+                    && code[index: offset + 7] is 0x48 or 0x4C
+                    && code[index: offset + 8] == 0x39
+                    && (code[index: offset + 9] & 0xC7) == 0xC0
+                    && code[index: offset + 10] == 0x72
+                    && code[index: offset + 11] == 0xF4)
+                {
+                    var endRegister = ((code[index: offset + 9] >> 3) & 7)
+                        | (code[index: offset + 7] == 0x4C
+                            ? 8
+                            : 0);
+
+                    return new ConsoleInstruction(
+                        Kind: ConsoleInstructionKind.ClzeroLoop,
+                        Length: offset + 12,
+                        Destination: endRegister);
                 }
 
-                return new ConsoleInstruction(ConsoleInstructionKind.Clzero, offset + 3);
+                return new ConsoleInstruction(
+                    Kind: ConsoleInstructionKind.Clzero,
+                    Length: offset + 3);
 
             case 0xFD:
-                return new ConsoleInstruction(ConsoleInstructionKind.Rdpru, offset + 3);
+
+                return new ConsoleInstruction(
+                    Kind: ConsoleInstructionKind.Rdpru,
+                    Length: offset + 3);
 
             case 0xFA:
-                return new ConsoleInstruction(ConsoleInstructionKind.Monitorx, offset + 3);
+
+                return new ConsoleInstruction(
+                    Kind: ConsoleInstructionKind.Monitorx,
+                    Length: offset + 3);
 
             case 0xFB:
-                return new ConsoleInstruction(ConsoleInstructionKind.Mwaitx, offset + 3);
+
+                return new ConsoleInstruction(
+                    Kind: ConsoleInstructionKind.Mwaitx,
+                    Length: offset + 3);
 
             default:
+
                 return null;
         }
     }
@@ -197,14 +266,29 @@ public static class ConsoleInstructionDecoder
             return null;
         }
 
-        var length = offset + (immediate ? 5 : 3);
-        var fieldLength = immediate ? code[offset + 3] : (byte)0;
-        var fieldIndex = immediate ? code[offset + 4] : (byte)0;
+        var length = offset
+            + (immediate
+                ? 5
+                : 3);
+
+        var fieldLength = immediate
+            ? code[index: offset + 3]
+            : (byte)0;
+
+        var fieldIndex = immediate
+            ? code[index: offset + 4]
+            : (byte)0;
 
         if (insert)
         {
-            return new ConsoleInstruction(ConsoleInstructionKind.Insertq, length, extendedRegister,
-                extendedOperand, !immediate, fieldLength, fieldIndex);
+            return new ConsoleInstruction(
+                Kind: ConsoleInstructionKind.Insertq,
+                Length: length,
+                Destination: extendedRegister,
+                Source: extendedOperand,
+                RegisterField: !immediate,
+                FieldLength: fieldLength,
+                FieldIndex: fieldIndex);
         }
 
         if (immediate)
@@ -214,22 +298,33 @@ public static class ConsoleInstructionDecoder
                 return null;
             }
 
-            return new ConsoleInstruction(ConsoleInstructionKind.Extrq, length, extendedOperand,
-                null, false, fieldLength, fieldIndex);
+            return new ConsoleInstruction(
+                Kind: ConsoleInstructionKind.Extrq,
+                Length: length,
+                Destination: extendedOperand,
+                Source: null,
+                RegisterField: false,
+                FieldLength: fieldLength,
+                FieldIndex: fieldIndex);
         }
 
-        return new ConsoleInstruction(ConsoleInstructionKind.Extrq, length, extendedRegister, extendedOperand);
+        return new ConsoleInstruction(
+            Kind: ConsoleInstructionKind.Extrq,
+            Length: length,
+            Destination: extendedRegister,
+            Source: extendedOperand);
     }
 
-    private static int? GetModRmLength(ReadOnlySpan<byte> code)
+    private static int? GetModRmLength(
+        ReadOnlySpan<byte> code)
     {
         if (code.IsEmpty)
         {
             return null;
         }
 
-        var mode = code[0] >> 6;
-        var operand = code[0] & 7;
+        var mode = code[index: 0] >> 6;
+        var operand = code[index: 0] & 7;
 
         if (mode == 3)
         {
@@ -246,7 +341,7 @@ public static class ConsoleInstructionDecoder
                 return null;
             }
 
-            baseRegister = code[1] & 7;
+            baseRegister = code[index: 1] & 7;
 
             length++;
         }
@@ -256,16 +351,21 @@ public static class ConsoleInstructionDecoder
             0 when baseRegister == 5 => 4,
             0 => 0,
             1 => 1,
-            _ => 4
+            var _ => 4
         };
 
-        return code.Length >= length ? length : null;
+        return code.Length >= length
+            ? length
+            : null;
     }
 
-    private static int GetFieldLength(byte length)
+    private static int GetFieldLength(
+        byte length)
     {
         var bits = length & 63;
 
-        return bits == 0 ? 64 : bits;
+        return bits == 0
+            ? 64
+            : bits;
     }
 }

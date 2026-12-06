@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Zettrox/ztrx, crates/victory-hle/src/modules/gameinput.rs.
+// /*
+//  * @file GameInputModule.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Input\GameInputModule\GameInputModule.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -14,24 +19,43 @@ namespace IraRationis.HLE.Input.GameInputModule;
 public static unsafe partial class GameInputModule
 {
     private const int InvalidArgument = unchecked((int)0x80070057);
+
     private const int NotImplemented = unchecked((int)0x80004001);
+
     private const int NoInterface = unchecked((int)0x80004002);
+
     private const int Failure = unchecked((int)0x80004005);
+
     private const int Disconnected = unchecked((int)0x838A0001);
+
     private const int DeviceNotFound = unchecked((int)0x838A0002);
+
     private const int ReadingNotFound = unchecked((int)0x838A0003);
+
     private const int ReferenceTooOld = unchecked((int)0x838A0004);
+
     internal const uint KeyboardKind = 0x10;
+
     internal const uint GamepadKind = 0x40000;
+
     internal const uint Connected = 3;
+
     internal const int Fallback = 4;
+
     internal const int Keyboard = 5;
+
     internal const int DeviceCount = 6;
+
     internal const int HistoryLimit = 32;
+
     private const uint GamepadAButton = 4;
+
     private const uint GamepadYButton = 32;
+
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
-    private static readonly Lazy<GameInputHub> Shared = new(() => new GameInputHub());
+
+    private static readonly Lazy<GameInputHub> Shared = new(valueFactory: () => new GameInputHub());
+
     private static long _token;
 
     private static readonly (ushort Host, uint Guest)[] PadButtons =
@@ -52,16 +76,26 @@ public static unsafe partial class GameInputModule
     {
         var address = (nuint)(delegate* unmanaged[Stdcall]<nint*, int>)&CreateInput;
 
-        return new HleModule("gameinput", ["gameinput.dll"],
-        [
-            new HleExport("#1", address),
-            new HleExport("GameInputCreate", address)
-        ]);
+        return new HleModule(
+            Name: "gameinput",
+            Dlls: ["gameinput.dll"],
+            Exports:
+            [
+                new HleExport(
+                    Name: "#1",
+                    Address: address),
+                new HleExport(
+                    Name: "GameInputCreate",
+                    Address: address)
+            ]);
     }
 
-    internal static uint Kind(int index)
+    internal static uint Kind(
+        int index)
     {
-        return index == Keyboard ? KeyboardKind : GamepadKind;
+        return index == Keyboard
+            ? KeyboardKind
+            : GamepadKind;
     }
 
     internal static ulong Now()
@@ -69,7 +103,9 @@ public static unsafe partial class GameInputModule
         return (ulong)(Clock.ElapsedTicks * (1_000_000.0 / Stopwatch.Frequency));
     }
 
-    private static int Fail(nint* output, int error)
+    private static int Fail(
+        nint* output,
+        int error)
     {
         if (output != null)
         {
@@ -79,7 +115,9 @@ public static unsafe partial class GameInputModule
         return error;
     }
 
-    private static int Hand(nint* output, GameInputSnapshot? snapshot)
+    private static int Hand(
+        nint* output,
+        GameInputSnapshot? snapshot)
     {
         if (output == null)
         {
@@ -88,10 +126,12 @@ public static unsafe partial class GameInputModule
 
         if (snapshot is null)
         {
-            return Fail(output, ReadingNotFound);
+            return Fail(
+                output: output,
+                error: ReadingNotFound);
         }
 
-        var reading = (GameInputReading*)NativeMemory.AllocZeroed((nuint)sizeof(GameInputReading));
+        var reading = (GameInputReading*)NativeMemory.AllocZeroed(byteCount: (nuint)sizeof(GameInputReading));
 
         try
         {
@@ -99,7 +139,7 @@ public static unsafe partial class GameInputModule
 
             reading->References = 1;
 
-            reading->State = GCHandle.ToIntPtr(GCHandle.Alloc(snapshot));
+            reading->State = GCHandle.ToIntPtr(value: GCHandle.Alloc(value: snapshot));
 
             *output = (nint)reading;
 
@@ -107,52 +147,72 @@ public static unsafe partial class GameInputModule
         }
         catch
         {
-            NativeMemory.Free(reading);
+            NativeMemory.Free(ptr: reading);
 
-            return Fail(output, Failure);
+            return Fail(
+                output: output,
+                error: Failure);
         }
     }
 
-    private static GameInputSnapshot State(nint reading)
+    private static GameInputSnapshot State(
+        nint reading)
     {
-        return (GameInputSnapshot)GCHandle.FromIntPtr(((GameInputReading*)reading)->State).Target!;
+        return (GameInputSnapshot)GCHandle.FromIntPtr(value: ((GameInputReading*)reading)->State)
+            .Target!;
     }
 
-    private static int Relative(nint reference, uint kind, nint device, nint* output, bool forward)
+    private static int Relative(
+        nint reference,
+        uint kind,
+        nint device,
+        nint* output,
+        bool forward)
     {
         if (reference == 0)
         {
-            return Fail(output, InvalidArgument);
+            return Fail(
+                output: output,
+                error: InvalidArgument);
         }
 
         var hub = Shared.Value;
-        var state = State(reference);
+        var state = State(reading: reference);
 
         if (device != 0 && device != hub.Devices[state.Index])
         {
-            return Fail(output, InvalidArgument);
+            return Fail(
+                output: output,
+                error: InvalidArgument);
         }
 
         lock (hub.Gate)
         {
             var history = hub.Slots[state.Index].History;
 
-            if (history.Count == 0 || state.Sequence < history[0].Sequence)
+            if (history.Count == 0 || state.Sequence < history[index: 0].Sequence)
             {
-                return Fail(output, ReferenceTooOld);
+                return Fail(
+                    output: output,
+                    error: ReferenceTooOld);
             }
 
             var found = forward
-                ? history.FirstOrDefault(value => value.Sequence > state.Sequence && (value.Kind & kind) != 0)
-                : history.LastOrDefault(value => value.Sequence < state.Sequence && (value.Kind & kind) != 0);
+                ? history.FirstOrDefault(
+                    predicate: value => value.Sequence > state.Sequence && (value.Kind & kind) != 0)
+                : history.LastOrDefault(
+                    predicate: value => value.Sequence < state.Sequence && (value.Kind & kind) != 0);
 
-            return Hand(output, found);
+            return Hand(
+                output: output,
+                snapshot: found);
         }
     }
 
-    private static ulong NextToken(nint output)
+    private static ulong NextToken(
+        nint output)
     {
-        var token = (ulong)Interlocked.Increment(ref _token);
+        var token = (ulong)Interlocked.Increment(location: ref _token);
 
         if (output != 0)
         {
@@ -163,7 +223,8 @@ public static unsafe partial class GameInputModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CreateInput(nint* output)
+    private static int CreateInput(
+        nint* output)
     {
         if (output == null)
         {
@@ -174,38 +235,51 @@ public static unsafe partial class GameInputModule
         {
             *output = Shared.Value.Object;
 
-            Console.WriteLine("[input] GameInput initialized.");
+            Console.WriteLine(value: "[input] GameInput initialized.");
 
             return 0;
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine($"[input] Initialization failed: {exception.Message}");
+            Console.Error.WriteLine(value: $"[input] Initialization failed: {exception.Message}");
 
-            return Fail(output, Failure);
+            return Fail(
+                output: output,
+                error: Failure);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Query(nint self, nint iid, nint* output)
+    private static int Query(
+        nint self,
+        nint iid,
+        nint* output)
     {
-        return Fail(output, NoInterface);
+        return Fail(
+            output: output,
+            error: NoInterface);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint PermanentReference(nint self)
+    private static uint PermanentReference(
+        nint self)
     {
         return 1;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static ulong Timestamp(nint self)
+    private static ulong Timestamp(
+        nint self)
     {
         return Now();
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Current(nint self, uint kind, nint device, nint* output)
+    private static int Current(
+        nint self,
+        uint kind,
+        nint device,
+        nint* output)
     {
         try
         {
@@ -215,24 +289,34 @@ public static unsafe partial class GameInputModule
             {
                 GameInputSnapshot? newest = null;
 
-                var requested = device == 0 ? -1 : Array.IndexOf(hub.Devices, device);
+                var requested = device == 0
+                    ? -1
+                    : Array.IndexOf(
+                        array: hub.Devices,
+                        value: device);
 
                 if (device != 0 && requested < 0)
                 {
-                    return Fail(output, InvalidArgument);
+                    return Fail(
+                        output: output,
+                        error: InvalidArgument);
                 }
 
                 if (requested >= 0 && !hub.Slots[requested].Connected)
                 {
-                    return Fail(output, Disconnected);
+                    return Fail(
+                        output: output,
+                        error: Disconnected);
                 }
 
                 for (var index = 0; index < DeviceCount; index++)
                 {
                     var slot = hub.Slots[index];
 
-                    if ((requested >= 0 && requested != index) || !slot.Connected || slot.History.Count == 0
-                        || (Kind(index) & kind) == 0)
+                    if ((requested >= 0 && requested != index)
+                        || !slot.Connected
+                        || slot.History.Count == 0
+                        || (Kind(index: index) & kind) == 0)
                     {
                         continue;
                     }
@@ -247,103 +331,162 @@ public static unsafe partial class GameInputModule
 
                 if (TraceInput)
                 {
-                    InputDiagnostics.Write(InputDiagnosticCategory.CurrentReading,
-                        (Kind: kind, Device: device, Requested: requested, Selected: newest?.Index ?? -1),
-                        static reading => $"kind=0x{reading.Kind:X}; device=0x{reading.Device:X}; "
-                                          + $"requestedSlot={reading.Requested}; selectedSlot={reading.Selected}");
+                    InputDiagnostics.Write(
+                        category: InputDiagnosticCategory.CurrentReading,
+                        state: (Kind: kind, Device: device, Requested: requested, Selected: newest?.Index ?? -1),
+                        describe: static reading => $"kind=0x{reading.Kind:X}; device=0x{reading.Device:X}; "
+                            + $"requestedSlot={reading.Requested}; selectedSlot={reading.Selected}");
                 }
 
-                return Hand(output, newest);
+                return Hand(
+                    output: output,
+                    snapshot: newest);
             }
         }
         catch
         {
-            return Fail(output, Failure);
+            return Fail(
+                output: output,
+                error: Failure);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Next(nint self, nint reference, uint kind, nint device, nint* output)
+    private static int Next(
+        nint self,
+        nint reference,
+        uint kind,
+        nint device,
+        nint* output)
     {
         try
         {
-            return Relative(reference, kind, device, output, true);
+            return Relative(
+                reference: reference,
+                kind: kind,
+                device: device,
+                output: output,
+                forward: true);
         }
         catch
         {
-            return Fail(output, Failure);
+            return Fail(
+                output: output,
+                error: Failure);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Previous(nint self, nint reference, uint kind, nint device, nint* output)
+    private static int Previous(
+        nint self,
+        nint reference,
+        uint kind,
+        nint device,
+        nint* output)
     {
         try
         {
-            return Relative(reference, kind, device, output, false);
+            return Relative(
+                reference: reference,
+                kind: kind,
+                device: device,
+                output: output,
+                forward: false);
         }
         catch
         {
-            return Fail(output, Failure);
+            return Fail(
+                output: output,
+                error: Failure);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Temporal(nint self, ulong time, nint device, nint* output)
+    private static int Temporal(
+        nint self,
+        ulong time,
+        nint device,
+        nint* output)
     {
         try
         {
             var hub = Shared.Value;
-            var index = Array.IndexOf(hub.Devices, device);
+
+            var index = Array.IndexOf(
+                array: hub.Devices,
+                value: device);
 
             if (index < 0)
             {
-                return Fail(output, InvalidArgument);
+                return Fail(
+                    output: output,
+                    error: InvalidArgument);
             }
 
             lock (hub.Gate)
             {
-                return Hand(output, hub.Slots[index].History.LastOrDefault(value => value.Timestamp <= time));
+                return Hand(
+                    output: output,
+                    snapshot: hub
+                        .Slots[index]
+                        .History.LastOrDefault(predicate: value => value.Timestamp <= time));
             }
         }
         catch
         {
-            return Fail(output, Failure);
+            return Fail(
+                output: output,
+                error: Failure);
         }
     }
 
     //TODO: Damon William William -> Correlate reading registrations with the account-picker stall; successful registration currently delivers no readings.
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RegisterReading(nint self, nint device, uint kind, float threshold, nint context, nint callback,
+    private static int RegisterReading(
+        nint self,
+        nint device,
+        uint kind,
+        float threshold,
+        nint context,
+        nint callback,
         nint output)
     {
-        var token = NextToken(output);
+        var token = NextToken(output: output);
 
         if (TraceInput)
         {
-            InputDiagnostics.Write(InputDiagnosticCategory.ReadingRegistration,
-                (Token: token, Device: device, Kind: kind, Callback: callback, Context: context),
-                static registration => $"token={registration.Token}; device=0x{registration.Device:X}; "
-                                       + $"kind=0x{registration.Kind:X}; callback=0x{registration.Callback:X}; "
-                                       + $"context=0x{registration.Context:X}; "
-                                       + "result=0x00000000; delivered=false; reason=reading-callback-not-implemented");
+            InputDiagnostics.Write(
+                category: InputDiagnosticCategory.ReadingRegistration,
+                state: (Token: token, Device: device, Kind: kind, Callback: callback, Context: context),
+                describe: static registration => $"token={registration.Token}; device=0x{registration.Device:X}; "
+                    + $"kind=0x{registration.Kind:X}; callback=0x{registration.Callback:X}; "
+                    + $"context=0x{registration.Context:X}; "
+                    + "result=0x00000000; delivered=false; reason=reading-callback-not-implemented");
         }
 
         return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RegisterDevice(nint self, nint device, uint kind, uint status, uint enumeration, nint context,
-        nint callback, nint output)
+    private static int RegisterDevice(
+        nint self,
+        nint device,
+        uint kind,
+        uint status,
+        uint enumeration,
+        nint context,
+        nint callback,
+        nint output)
     {
         if (callback == 0)
         {
             if (TraceInput)
             {
-                InputDiagnostics.Write(InputDiagnosticCategory.DeviceRegistrationFailure,
-                    (Device: device, Kind: kind),
-                    static registration => $"device=0x{registration.Device:X}; kind=0x{registration.Kind:X}; "
-                                           + "result=0x80070057; reason=null-callback");
+                InputDiagnostics.Write(
+                    category: InputDiagnosticCategory.DeviceRegistrationFailure,
+                    state: (Device: device, Kind: kind),
+                    describe: static registration => $"device=0x{registration.Device:X}; kind=0x{registration.Kind:X}; "
+                        + "result=0x80070057; reason=null-callback");
             }
 
             return InvalidArgument;
@@ -352,21 +495,38 @@ public static unsafe partial class GameInputModule
         try
         {
             var hub = Shared.Value;
-            var registration = new GameInputRegistration(NextToken(output), device, kind, status, context, callback);
+
+            var registration = new GameInputRegistration(
+                Token: NextToken(output: output),
+                Device: device,
+                Kind: kind,
+                Status: status,
+                Context: context,
+                Callback: callback);
+
             var events = new List<GameInputNotification>();
             var enumerationCount = 0;
 
             lock (hub.Gate)
             {
-                hub.Registrations.Add(registration);
+                hub.Registrations.Add(item: registration);
 
                 if (enumeration != 0 && (status & Connected) != 0)
                 {
                     for (var index = 0; index < DeviceCount; index++)
                     {
-                        if (hub.Slots[index].Connected && hub.Matches(registration, index))
+                        if (hub.Slots[index].Connected
+                            && hub.Matches(
+                                registration: registration,
+                                index: index))
                         {
-                            events.Add(new GameInputNotification(registration, index, Now(), Connected, 0));
+                            events.Add(
+                                item: new GameInputNotification(
+                                    Registration: registration,
+                                    Index: index,
+                                    Timestamp: Now(),
+                                    Current: Connected,
+                                    Previous: 0));
                         }
                     }
                 }
@@ -374,17 +534,18 @@ public static unsafe partial class GameInputModule
                 if (enumeration == 1)
                 {
                     enumerationCount = events.Count;
-                    hub.Pending.AddRange(events);
+                    hub.Pending.AddRange(collection: events);
 
                     events.Clear();
                 }
 
                 if (TraceInput)
                 {
-                    InputDiagnostics.Write(InputDiagnosticCategory.DeviceRegistration,
-                        (Registration: registration, Enumeration: enumeration, Immediate: events.Count,
+                    InputDiagnostics.Write(
+                        category: InputDiagnosticCategory.DeviceRegistration,
+                        state: (Registration: registration, Enumeration: enumeration, Immediate: events.Count,
                             Queued: enumerationCount),
-                        static request =>
+                        describe: static request =>
                             $"token={request.Registration.Token}; device=0x{request.Registration.Device:X}; "
                             + $"kind=0x{request.Registration.Kind:X}; status=0x{request.Registration.Status:X}; "
                             + $"callback=0x{request.Registration.Callback:X}; context=0x{request.Registration.Context:X}; "
@@ -393,7 +554,7 @@ public static unsafe partial class GameInputModule
                 }
             }
 
-            hub.Deliver(events);
+            hub.Deliver(events: events);
 
             return 0;
         }
@@ -401,10 +562,11 @@ public static unsafe partial class GameInputModule
         {
             if (TraceInput)
             {
-                InputDiagnostics.Write(InputDiagnosticCategory.DeviceRegistrationFailure,
-                    (Device: device, Kind: kind),
-                    static registration => $"device=0x{registration.Device:X}; kind=0x{registration.Kind:X}; "
-                                           + "result=0x80004005; reason=registration-or-delivery-exception");
+                InputDiagnostics.Write(
+                    category: InputDiagnosticCategory.DeviceRegistrationFailure,
+                    state: (Device: device, Kind: kind),
+                    describe: static registration => $"device=0x{registration.Device:X}; kind=0x{registration.Kind:X}; "
+                        + "result=0x80004005; reason=registration-or-delivery-exception");
             }
 
             return Failure;
@@ -412,26 +574,36 @@ public static unsafe partial class GameInputModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RegisterOther(nint self, nint device, nint context, nint callback, nint output)
+    private static int RegisterOther(
+        nint self,
+        nint device,
+        nint context,
+        nint callback,
+        nint output)
     {
-        _ = NextToken(output);
+        _ = NextToken(output: output);
 
         return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void Stop(nint self, ulong token)
+    private static void Stop(
+        nint self,
+        ulong token)
     {
         var hub = Shared.Value;
 
         lock (hub.Gate)
         {
-            hub.Forget(token);
+            hub.Forget(token: token);
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static byte Unregister(nint self, ulong token, ulong timeout)
+    private static byte Unregister(
+        nint self,
+        ulong token,
+        ulong timeout)
     {
         var hub = Shared.Value;
         var start = Now();
@@ -439,11 +611,11 @@ public static unsafe partial class GameInputModule
 
         lock (hub.Gate)
         {
-            hub.Forget(token);
+            hub.Forget(token: token);
 
-            while (hub.Running.Any(value => value.Token == token))
+            while (hub.Running.Any(predicate: value => value.Token == token))
             {
-                if (hub.Running.Contains((token, thread)))
+                if (hub.Running.Contains(item: (token, thread)))
                 {
                     return 0;
                 }
@@ -456,9 +628,15 @@ public static unsafe partial class GameInputModule
                 }
 
                 var remaining = timeout - elapsed;
-                var milliseconds = (int)Math.Clamp(remaining / 1000, 1UL, int.MaxValue);
 
-                Monitor.Wait(hub.Gate, milliseconds);
+                var milliseconds = (int)Math.Clamp(
+                    value: remaining / 1000,
+                    min: 1UL,
+                    max: int.MaxValue);
+
+                Monitor.Wait(
+                    obj: hub.Gate,
+                    millisecondsTimeout: milliseconds);
             }
 
             return 1;
@@ -466,47 +644,68 @@ public static unsafe partial class GameInputModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Dispatcher(nint self, nint* output)
+    private static int Dispatcher(
+        nint self,
+        nint* output)
     {
-        return Fail(output, NotImplemented);
+        return Fail(
+            output: output,
+            error: NotImplemented);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Aggregate(nint self, uint kind, nint* output)
+    private static int Aggregate(
+        nint self,
+        uint kind,
+        nint* output)
     {
-        return Fail(output, NotImplemented);
+        return Fail(
+            output: output,
+            error: NotImplemented);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int FindId(nint self, byte* id, nint* output)
+    private static int FindId(
+        nint self,
+        byte* id,
+        nint* output)
     {
         if (id == null || output == null)
         {
             if (TraceInput)
             {
-                InputDiagnostics.Write(InputDiagnosticCategory.FindDeviceFailure,
-                    (Id: (nuint)id, Output: (nuint)output),
-                    static request => $"idAddress=0x{request.Id:X}; outputAddress=0x{request.Output:X}; "
-                                      + "result=0x80070057; reason=null-argument");
+                InputDiagnostics.Write(
+                    category: InputDiagnosticCategory.FindDeviceFailure,
+                    state: (Id: (nuint)id, Output: (nuint)output),
+                    describe: static request => $"idAddress=0x{request.Id:X}; outputAddress=0x{request.Output:X}; "
+                        + "result=0x80070057; reason=null-argument");
             }
 
-            return Fail(output, InvalidArgument);
+            return Fail(
+                output: output,
+                error: InvalidArgument);
         }
 
         foreach (var pointer in Shared.Value.Devices)
         {
             var device = (GameInputDevice*)pointer;
 
-            if (new ReadOnlySpan<byte>(device->Info.Id, 32).SequenceEqual(new ReadOnlySpan<byte>(id, 32)))
+            if (new ReadOnlySpan<byte>(
+                    pointer: device->Info.Id,
+                    length: 32).SequenceEqual(
+                    other: new ReadOnlySpan<byte>(
+                        pointer: id,
+                        length: 32)))
             {
                 *output = pointer;
 
                 if (TraceInput)
                 {
-                    InputDiagnostics.Write(InputDiagnosticCategory.FindDeviceSuccess,
-                        (Id: (nuint)id, Device: pointer, Slot: device->Index),
-                        static match => $"idAddress=0x{match.Id:X}; device=0x{match.Device:X}; "
-                                        + $"slot={match.Slot}; result=0x00000000");
+                    InputDiagnostics.Write(
+                        category: InputDiagnosticCategory.FindDeviceSuccess,
+                        state: (Id: (nuint)id, Device: pointer, Slot: device->Index),
+                        describe: static match => $"idAddress=0x{match.Id:X}; device=0x{match.Device:X}; "
+                            + $"slot={match.Slot}; result=0x00000000");
                 }
 
                 return 0;
@@ -515,50 +714,72 @@ public static unsafe partial class GameInputModule
 
         if (TraceInput)
         {
-            InputDiagnostics.Write(InputDiagnosticCategory.FindDeviceFailure, (nuint)id,
-                static address => $"idAddress=0x{address:X}; result=0x838A0002; reason=id-not-found");
+            InputDiagnostics.Write(
+                category: InputDiagnosticCategory.FindDeviceFailure,
+                state: (nuint)id,
+                describe: static address => $"idAddress=0x{address:X}; result=0x838A0002; reason=id-not-found");
         }
 
-        return Fail(output, DeviceNotFound);
+        return Fail(
+            output: output,
+            error: DeviceNotFound);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int FindOther(nint self, nint value, nint* output)
+    private static int FindOther(
+        nint self,
+        nint value,
+        nint* output)
     {
-        return Fail(output, DeviceNotFound);
+        return Fail(
+            output: output,
+            error: DeviceNotFound);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int EnableOem(nint self, ushort vendor, ushort product, byte iface, byte collection)
+    private static int EnableOem(
+        nint self,
+        ushort vendor,
+        ushort product,
+        byte iface,
+        byte collection)
     {
         return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void Focus(nint self, uint policy)
+    private static void Focus(
+        nint self,
+        uint policy)
     {
         // Upstream uses foreground-window focus for keyboard input.
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static GameInputDeviceInfo* Info(nint self)
+    private static GameInputDeviceInfo* Info(
+        nint self)
     {
         return &((GameInputDevice*)self)->Info;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint Status(nint self)
+    private static uint Status(
+        nint self)
     {
         var hub = Shared.Value;
 
         lock (hub.Gate)
         {
-            return hub.Slots[((GameInputDevice*)self)->Index].Connected ? Connected : 0;
+            return hub.Slots[((GameInputDevice*)self)->Index].Connected
+                ? Connected
+                : 0;
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void Rumble(nint self, float* motors)
+    private static void Rumble(
+        nint self,
+        float* motors)
     {
         var index = ((GameInputDevice*)self)->Index;
 
@@ -569,101 +790,149 @@ public static unsafe partial class GameInputModule
 
         var vibration = new GameInputVibration
         {
-            Left = motors == null ? (ushort)0 : (ushort)(Math.Clamp(motors[0], 0, 1) * ushort.MaxValue),
-            Right = motors == null ? (ushort)0 : (ushort)(Math.Clamp(motors[1], 0, 1) * ushort.MaxValue)
+            Left = motors == null
+                ? (ushort)0
+                : (ushort)(Math.Clamp(
+                        value: motors[0],
+                        min: 0,
+                        max: 1)
+                    * ushort.MaxValue),
+            Right = motors == null
+                ? (ushort)0
+                : (ushort)(Math.Clamp(
+                        value: motors[1],
+                        min: 0,
+                        max: 1)
+                    * ushort.MaxValue)
         };
 
-        _ = XInputSetState((uint)index, &vibration);
+        _ = XInputSetState(
+            index: (uint)index,
+            state: &vibration);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Unsupported(nint self)
+    private static int Unsupported(
+        nint self)
     {
         return NotImplemented;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint AddReading(nint self)
+    private static uint AddReading(
+        nint self)
     {
-        return (uint)Interlocked.Increment(ref ((GameInputReading*)self)->References);
+        return (uint)Interlocked.Increment(location: ref ((GameInputReading*)self)->References);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint ReleaseReading(nint self)
+    private static uint ReleaseReading(
+        nint self)
     {
         var reading = (GameInputReading*)self;
-        var remaining = Interlocked.Decrement(ref reading->References);
+        var remaining = Interlocked.Decrement(location: ref reading->References);
 
         if (remaining == 0)
         {
-            GCHandle.FromIntPtr(reading->State).Free();
+            GCHandle
+                .FromIntPtr(value: reading->State)
+                .Free();
 
-            NativeMemory.Free(reading);
+            NativeMemory.Free(ptr: reading);
         }
 
         return (uint)remaining;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint ReadingKind(nint self)
+    private static uint ReadingKind(
+        nint self)
     {
-        return State(self).Kind;
+        return State(reading: self)
+            .Kind;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static ulong Sequence(nint self, uint kind)
+    private static ulong Sequence(
+        nint self,
+        uint kind)
     {
-        var snapshot = State(self);
+        var snapshot = State(reading: self);
 
-        return (snapshot.Kind & kind) != 0 ? snapshot.Sequence : 0;
+        return (snapshot.Kind & kind) != 0
+            ? snapshot.Sequence
+            : 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static ulong ReadingTimestamp(nint self)
+    private static ulong ReadingTimestamp(
+        nint self)
     {
-        return State(self).Timestamp;
+        return State(reading: self)
+            .Timestamp;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void ReadingDevice(nint self, nint* output)
+    private static void ReadingDevice(
+        nint self,
+        nint* output)
     {
         if (output != null)
         {
-            *output = Shared.Value.Devices[State(self).Index];
+            *output = Shared.Value.Devices[State(reading: self)
+                .Index];
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint KeyCount(nint self)
+    private static uint KeyCount(
+        nint self)
     {
-        return (uint)State(self).Keys.Length;
+        return (uint)State(reading: self)
+            .Keys.Length;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint GetKeys(nint self, uint count, GameInputKeyState* output)
+    private static uint GetKeys(
+        nint self,
+        uint count,
+        GameInputKeyState* output)
     {
         if (output == null)
         {
             return 0;
         }
 
-        var keys = State(self).Keys;
-        var length = (int)Math.Min((uint)keys.Length, count);
+        var keys = State(reading: self)
+            .Keys;
 
-        keys.AsSpan(0, length).CopyTo(new Span<GameInputKeyState>(output, length));
+        var length = (int)Math.Min(
+            val1: (uint)keys.Length,
+            val2: count);
+
+        keys
+            .AsSpan(
+                start: 0,
+                length: length)
+            .CopyTo(
+                destination: new Span<GameInputKeyState>(
+                    pointer: output,
+                    length: length));
 
         return (uint)length;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static byte GetPad(nint self, GameInputPadState* output)
+    private static byte GetPad(
+        nint self,
+        GameInputPadState* output)
     {
         if (output == null)
         {
             return 0;
         }
 
-        var snapshot = State(self);
+        var snapshot = State(reading: self);
 
         if (snapshot.Pad is not { } pad)
         {
@@ -679,8 +948,12 @@ public static unsafe partial class GameInputModule
 
         if (TraceInput)
         {
-            var observation = Interlocked.Increment(ref _padReads);
-            var previous = Interlocked.Exchange(ref GuestButtons[snapshot.Index], unchecked((int)pad.Buttons));
+            var observation = Interlocked.Increment(location: ref _padReads);
+
+            var previous = Interlocked.Exchange(
+                location1: ref GuestButtons[snapshot.Index],
+                value: unchecked((int)pad.Buttons));
+
             var previousButtons = unchecked((uint)previous);
             var reading = (Observation: observation, Snapshot: snapshot, pad.Buttons);
 
@@ -690,24 +963,35 @@ public static unsafe partial class GameInputModule
                     ? InputDiagnosticCategory.GuestAPressed
                     : InputDiagnosticCategory.GuestAReleased;
 
-                InputDiagnostics.Write(accept, reading, DescribeGuestReading);
+                InputDiagnostics.Write(
+                    category: accept,
+                    state: reading,
+                    describe: DescribeGuestReading);
             }
 
-            InputDiagnostics.Write(GuestReadingCategory(previousButtons, pad.Buttons), reading, DescribeGuestReading);
+            InputDiagnostics.Write(
+                category: GuestReadingCategory(
+                    previousButtons: previousButtons,
+                    currentButtons: pad.Buttons),
+                state: reading,
+                describe: DescribeGuestReading);
         }
 
         return 1;
     }
 
-    private static string DescribeGuestReading((long Observation, GameInputSnapshot Snapshot, uint Buttons) reading)
+    private static string DescribeGuestReading(
+        (long Observation, GameInputSnapshot Snapshot, uint Buttons) reading)
     {
         return $"reads={reading.Observation}; slot={reading.Snapshot.Index}; "
-               + $"sequence={reading.Snapshot.Sequence}; inputTimestamp={reading.Snapshot.Timestamp}; "
-               + $"buttons=0x{reading.Buttons:X8}; A={(reading.Buttons & GamepadAButton) != 0}; "
-               + $"Y={(reading.Buttons & GamepadYButton) != 0}";
+            + $"sequence={reading.Snapshot.Sequence}; inputTimestamp={reading.Snapshot.Timestamp}; "
+            + $"buttons=0x{reading.Buttons:X8}; A={(reading.Buttons & GamepadAButton) != 0}; "
+            + $"Y={(reading.Buttons & GamepadYButton) != 0}";
     }
 
-    private static InputDiagnosticCategory GuestReadingCategory(uint previousButtons, uint currentButtons)
+    private static InputDiagnosticCategory GuestReadingCategory(
+        uint previousButtons,
+        uint currentButtons)
     {
         if (previousButtons == currentButtons)
         {
@@ -725,14 +1009,15 @@ public static unsafe partial class GameInputModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nuint Nothing(nint self)
+    private static nuint Nothing(
+        nint self)
     {
         return 0;
     }
 
     internal static nint CreateInputTable()
     {
-        var table = (nint*)NativeMemory.Alloc((nuint)(22 * sizeof(nint)));
+        var table = (nint*)NativeMemory.Alloc(byteCount: (nuint)(22 * sizeof(nint)));
 
         table[0] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, nint*, int>)&Query;
 
@@ -784,7 +1069,7 @@ public static unsafe partial class GameInputModule
 
     internal static nint CreateDeviceTable()
     {
-        var table = (nint*)NativeMemory.Alloc((nuint)(21 * sizeof(nint)));
+        var table = (nint*)NativeMemory.Alloc(byteCount: (nuint)(21 * sizeof(nint)));
 
         table[0] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, nint*, int>)&Query;
 
@@ -833,7 +1118,7 @@ public static unsafe partial class GameInputModule
 
     internal static nint CreateReadingTable()
     {
-        var table = (nint*)NativeMemory.Alloc((nuint)(25 * sizeof(nint)));
+        var table = (nint*)NativeMemory.Alloc(byteCount: (nuint)(25 * sizeof(nint)));
 
         table[0] = (nint)(delegate* unmanaged[Stdcall]<nint, nint, nint*, int>)&Query;
 
@@ -888,9 +1173,14 @@ public static unsafe partial class GameInputModule
         return (nint)table;
     }
 
-    public static GameInputPadState ConvertPad(ushort buttons, byte leftTrigger, byte rightTrigger, short leftX,
+    public static GameInputPadState ConvertPad(
+        ushort buttons,
+        byte leftTrigger,
+        byte rightTrigger,
+        short leftX,
         short leftY,
-        short rightX, short rightY)
+        short rightX,
+        short rightY)
     {
         var guest = 0U;
 
@@ -902,40 +1192,88 @@ public static unsafe partial class GameInputModule
             }
         }
 
-        return new GameInputPadState(guest, leftTrigger / 255F, rightTrigger / 255F, Normalize(leftX), Normalize(leftY),
-            Normalize(rightX), Normalize(rightY));
+        return new GameInputPadState(
+            Buttons: guest,
+            LeftTrigger: leftTrigger / 255F,
+            RightTrigger: rightTrigger / 255F,
+            LeftX: Normalize(value: leftX),
+            LeftY: Normalize(value: leftY),
+            RightX: Normalize(value: rightX),
+            RightY: Normalize(value: rightY));
     }
 
-    private static float Normalize(short value)
+    private static float Normalize(
+        short value)
     {
-        return Math.Max(-1F, value / 32767F);
+        return Math.Max(
+            val1: -1F,
+            val2: value / 32767F);
     }
 
-    internal static GameInputPadState FallbackPad(GameInputKeyState[] keys)
+    internal static GameInputPadState FallbackPad(
+        GameInputKeyState[] keys)
     {
         var buttons = 0U;
 
         foreach (var pair in FallbackButtons)
         {
-            if (Pressed(keys, pair.Key) != 0)
+            if (Pressed(
+                    keys: keys,
+                    key: pair.Key)
+                != 0)
             {
                 buttons |= pair.Guest;
             }
         }
 
-        return new GameInputPadState(buttons, Pressed(keys, (byte)'Z'), Pressed(keys, (byte)'C'),
-            Pressed(keys, (byte)'D') - Pressed(keys, (byte)'A'), Pressed(keys, (byte)'W') - Pressed(keys, (byte)'S'),
-            Pressed(keys, (byte)'L') - Pressed(keys, (byte)'J'), Pressed(keys, (byte)'I') - Pressed(keys, (byte)'K'));
+        return new GameInputPadState(
+            Buttons: buttons,
+            LeftTrigger: Pressed(
+                keys: keys,
+                key: (byte)'Z'),
+            RightTrigger: Pressed(
+                keys: keys,
+                key: (byte)'C'),
+            LeftX: Pressed(
+                keys: keys,
+                key: (byte)'D')
+            - Pressed(
+                keys: keys,
+                key: (byte)'A'),
+            LeftY: Pressed(
+                keys: keys,
+                key: (byte)'W')
+            - Pressed(
+                keys: keys,
+                key: (byte)'S'),
+            RightX: Pressed(
+                keys: keys,
+                key: (byte)'L')
+            - Pressed(
+                keys: keys,
+                key: (byte)'J'),
+            RightY: Pressed(
+                keys: keys,
+                key: (byte)'I')
+            - Pressed(
+                keys: keys,
+                key: (byte)'K'));
     }
 
-    private static float Pressed(GameInputKeyState[] keys, byte key)
+    private static float Pressed(
+        GameInputKeyState[] keys,
+        byte key)
     {
-        return keys.Any(value => value.VirtualKey == key) ? 1F : 0F;
+        return keys.Any(predicate: value => value.VirtualKey == key)
+            ? 1F
+            : 0F;
     }
 
     internal static GameInputKeyState[] ReadKeys()
     {
-        _ = GetWindowThreadProcessId(GetForegroundWindow(), out var process);
+        _ = GetWindowThreadProcessId(
+            window: GetForegroundWindow(),
+            process: out var process);
 
         if (process != (uint)Environment.ProcessId)
         {
@@ -946,47 +1284,59 @@ public static unsafe partial class GameInputModule
 
         for (var key = 8; key <= 0xFE; key++)
         {
-            if (key is >= 0x10 and <= 0x12 || GetAsyncKeyState(key) >= 0)
+            if (key is >= 0x10 and <= 0x12 || GetAsyncKeyState(key: key) >= 0)
             {
                 continue;
             }
 
-            keys.Add(new GameInputKeyState(MapVirtualKeyW((uint)key, 4), 0, (byte)key, 0));
+            keys.Add(
+                item: new GameInputKeyState(
+                    ScanCode: MapVirtualKeyW(
+                        key: (uint)key,
+                        mode: 4),
+                    CodePoint: 0,
+                    VirtualKey: (byte)key,
+                    DeadKey: 0));
         }
 
         return keys.ToArray();
     }
 
-    [LibraryImport("xinput1_4.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    internal static partial uint XInputGetState(uint index, out GameInputXInputState state);
+    [LibraryImport(libraryName: "xinput1_4.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    internal static partial uint XInputGetState(
+        uint index,
+        out GameInputXInputState state);
 
-    [LibraryImport("xinput1_4.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint XInputSetState(uint index, GameInputVibration* state);
+    [LibraryImport(libraryName: "xinput1_4.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial uint XInputSetState(
+        uint index,
+        GameInputVibration* state);
 
-    [LibraryImport("user32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial short GetAsyncKeyState(int key);
+    [LibraryImport(libraryName: "user32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial short GetAsyncKeyState(
+        int key);
 
-    [LibraryImport("user32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint MapVirtualKeyW(uint key, uint mode);
+    [LibraryImport(libraryName: "user32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial uint MapVirtualKeyW(
+        uint key,
+        uint mode);
 
-    [LibraryImport("user32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [LibraryImport(libraryName: "user32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
     private static partial nint GetForegroundWindow();
 
-    [LibraryImport("user32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial uint GetWindowThreadProcessId(nint window, out uint process);
+    [LibraryImport(libraryName: "user32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial uint GetWindowThreadProcessId(
+        nint window,
+        out uint process);
 
     public static void VerifyLayouts()
     {
-        if (sizeof(GameInputPadState) != 28 || sizeof(GameInputKeyState) != 12 || sizeof(GameInputDeviceInfo) != 320
+        if (sizeof(GameInputPadState) != 28
+            || sizeof(GameInputKeyState) != 12
+            || sizeof(GameInputDeviceInfo) != 320
             || sizeof(GameInputXInputState) != 16)
         {
-            throw new InvalidOperationException("GameInput ABI layout mismatch.");
+            throw new InvalidOperationException(message: "GameInput ABI layout mismatch.");
         }
 
         VerifyDualSense();

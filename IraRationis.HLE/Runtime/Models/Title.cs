@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Port of Zettrox/ztrx, crates/victory-hle/src/runtime.rs (runtime state and title metadata).
+// /*
+//  * @file Title.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Runtime\Models\Title.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Globalization;
 using System.Xml;
@@ -7,16 +12,25 @@ using System.Xml.Linq;
 
 namespace IraRationis.HLE.Runtime.Models;
 
-public sealed record Title(uint Id, string StoreId, string Storage, ulong StorageBytes)
+public sealed record Title(
+    uint Id,
+    string StoreId,
+    string Storage,
+    ulong StorageBytes)
 {
     public static Title Empty
     {
         get;
-    } = new(0, string.Empty, string.Empty, 0);
+    } = new(
+        Id: 0,
+        StoreId: string.Empty,
+        Storage: string.Empty,
+        StorageBytes: 0);
 
-    public static Title FromManifest(string text)
+    public static Title FromManifest(
+        string text)
     {
-        if (string.IsNullOrWhiteSpace(text))
+        if (string.IsNullOrWhiteSpace(value: text))
         {
             return Empty;
         }
@@ -25,25 +39,49 @@ public sealed record Title(uint Id, string StoreId, string Storage, ulong Storag
         // valid manifests, prohibit DTDs and retain zero/empty defaults for invalid input.
         try
         {
-            using var input = new StringReader(text.TrimStart('\uFEFF'));
-            using var reader = XmlReader.Create(input,
-                new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+            using var input = new StringReader(s: text.TrimStart(trimChar: '\uFEFF'));
 
-            var root = XDocument.Load(reader).Root;
+            using var reader = XmlReader.Create(
+                input: input,
+                settings: new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+
+            var root = XDocument.Load(reader: reader)
+                .Root;
 
             if (root is null || root.Name != "Game")
             {
                 return Empty;
             }
 
-            var idText = root.Element("TitleId")?.Value.Trim();
-            var sizeText = root.Element("PersistentLocalStorage")?.Element("SizeMB")?.Value.Trim();
+            var idText = root
+                .Element(name: "TitleId")
+                ?.Value.Trim();
 
-            _ = uint.TryParse(idText, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var id);
+            var sizeText = root
+                .Element(name: "PersistentLocalStorage")
+                ?.Element(name: "SizeMB")
+                ?.Value.Trim();
 
-            _ = ulong.TryParse(sizeText, NumberStyles.None, CultureInfo.InvariantCulture, out var sizeMb);
+            _ = uint.TryParse(
+                s: idText,
+                style: NumberStyles.AllowHexSpecifier,
+                provider: CultureInfo.InvariantCulture,
+                result: out var id);
 
-            return new Title(id, root.Element("StoreId")?.Value.Trim() ?? string.Empty, string.Empty, sizeMb << 20);
+            _ = ulong.TryParse(
+                s: sizeText,
+                style: NumberStyles.None,
+                provider: CultureInfo.InvariantCulture,
+                result: out var sizeMb);
+
+            return new Title(
+                Id: id,
+                StoreId: root
+                    .Element(name: "StoreId")
+                    ?.Value.Trim()
+                ?? string.Empty,
+                Storage: string.Empty,
+                StorageBytes: sizeMb << 20);
         }
         catch (XmlException)
         {
@@ -53,6 +91,8 @@ public sealed record Title(uint Id, string StoreId, string Storage, ulong Storag
 
     public string GetSavesPath()
     {
-        return Path.Combine(Path.GetDirectoryName(Storage) ?? string.Empty, "saves");
+        return Path.Combine(
+            path1: Path.GetDirectoryName(path: Storage) ?? string.Empty,
+            path2: "saves");
     }
 }

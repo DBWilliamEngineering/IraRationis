@@ -1,3 +1,11 @@
+// /*
+//  * @file MovieAudioEndpointEvent.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Audio\Movie\MovieAudioEndpointEvent.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file MovieAudioEndpointEvent.cs
  * @description Tracks signal timing for one observed endpoint event binding.
@@ -7,9 +15,13 @@
 
 namespace IraRationis.HLE.Audio.Movie;
 
-internal sealed class MovieAudioEndpointEvent(nint handle, nint mixerState, long generation)
+internal sealed class MovieAudioEndpointEvent(
+    nint handle,
+    nint mixerState,
+    long generation)
 {
     private long _lastSignal;
+
     private long _signals;
 
     internal nint Handle
@@ -31,7 +43,7 @@ internal sealed class MovieAudioEndpointEvent(nint handle, nint mixerState, long
     {
         get
         {
-            return Interlocked.Read(ref _lastSignal);
+            return Interlocked.Read(location: ref _lastSignal);
         }
     }
 
@@ -39,19 +51,24 @@ internal sealed class MovieAudioEndpointEvent(nint handle, nint mixerState, long
     {
         get
         {
-            return Interlocked.Read(ref _signals);
+            return Interlocked.Read(location: ref _signals);
         }
     }
 
-    internal long RecordSignal(long timestamp)
+    internal long RecordSignal(
+        long timestamp)
     {
-        Interlocked.Increment(ref _signals);
+        Interlocked.Increment(location: ref _signals);
 
-        for (var previous = Volatile.Read(ref _lastSignal);
+        for (var previous = Volatile.Read(location: ref _lastSignal);
              timestamp > previous;
-             previous = Volatile.Read(ref _lastSignal))
+             previous = Volatile.Read(location: ref _lastSignal))
         {
-            if (Interlocked.CompareExchange(ref _lastSignal, timestamp, previous) == previous)
+            if (Interlocked.CompareExchange(
+                    location1: ref _lastSignal,
+                    value: timestamp,
+                    comparand: previous)
+                == previous)
             {
                 return previous;
             }

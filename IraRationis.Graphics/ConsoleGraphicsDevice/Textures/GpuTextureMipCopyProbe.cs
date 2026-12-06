@@ -1,3 +1,11 @@
+// /*
+//  * @file GpuTextureMipCopyProbe.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Textures\GpuTextureMipCopyProbe.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file GpuTextureMipCopyProbe.cs
  * @description Checks the guest's whole-mip copy and exact per-mip writer publication.
@@ -15,36 +23,84 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static void VerifyGpuTextureMipCopy(nint queue, nint allocator)
+    private static void VerifyGpuTextureMipCopy(
+        nint queue,
+        nint allocator)
     {
         VerifyTextureTransferBackingContracts();
-        VerifyGpuTextureMipCopyCase(queue, allocator, HostTextureViewFormats.Rgba8Unorm);
-        VerifyGpuTextureMipCopyCase(queue, allocator, HostTextureViewFormats.Rgba8Srgb);
-        VerifyGpuTextureMipCopyCase(queue, allocator, HostTextureViewFormats.Rgb11Float);
-        VerifyGpuTextureMipCopyCase(queue, allocator, HostTextureViewFormats.Rgba8Unorm, true);
+
+        VerifyGpuTextureMipCopyCase(
+            queue: queue,
+            allocator: allocator,
+            storageFormat: HostTextureViewFormats.Rgba8Unorm);
+
+        VerifyGpuTextureMipCopyCase(
+            queue: queue,
+            allocator: allocator,
+            storageFormat: HostTextureViewFormats.Rgba8Srgb);
+
+        VerifyGpuTextureMipCopyCase(
+            queue: queue,
+            allocator: allocator,
+            storageFormat: HostTextureViewFormats.Rgb11Float);
+
+        VerifyGpuTextureMipCopyCase(
+            queue: queue,
+            allocator: allocator,
+            storageFormat: HostTextureViewFormats.Rgba8Unorm,
+            array: true);
+
         VerifyTextureCopyAuthorityContracts();
-        VerifyCpuOriginTextureCopy(queue, allocator);
-        VerifyDepthStencilCopy(queue, allocator);
-        VerifyGpuColorRegionCopy(queue, allocator);
+
+        VerifyCpuOriginTextureCopy(
+            queue: queue,
+            allocator: allocator);
+
+        VerifyDepthStencilCopy(
+            queue: queue,
+            allocator: allocator);
+
+        VerifyGpuColorRegionCopy(
+            queue: queue,
+            allocator: allocator);
     }
 
-    private static void VerifyGpuTextureMipCopyCase(nint queue, nint allocator, uint storageFormat, bool array = false)
+    private static void VerifyGpuTextureMipCopyCase(
+        nint queue,
+        nint allocator,
+        uint storageFormat,
+        bool array = false)
     {
-        var sourceMip = array ? 5U : 2U;
-        var destinationMip = array ? 3U : 1U;
+        var sourceMip = array
+            ? 5U
+            : 2U;
+
+        var destinationMip = array
+            ? 3U
+            : 1U;
+
         const uint colorTarget = (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
         const uint renderTargetHeapKind = (uint)D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
         const uint renderTargetDescriptorKind = 20;
         const int renderTargetDescriptorWords = 6;
         const uint readbackHeap = (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK;
         const int rowPitch = D3D12.D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
-        var sourceDescription = RasterTexture(4, 4, colorTarget);
-        var destinationDescription = RasterTexture(2, 2, colorTarget);
+
+        var sourceDescription = RasterTexture(
+            width: 4,
+            height: 4,
+            flags: colorTarget);
+
+        var destinationDescription = RasterTexture(
+            width: 2,
+            height: 2,
+            flags: colorTarget);
 
         sourceDescription.MipLevels = 3;
         sourceDescription.Format = storageFormat;
         destinationDescription.MipLevels = 2;
         destinationDescription.Format = storageFormat;
+
         if (array)
         {
             sourceDescription.DepthOrArraySize = 2;
@@ -58,11 +114,23 @@ public static unsafe partial class ConsoleGraphicsDevice
             destinationDescription.Flags |= unorderedAccess;
         }
 
-        if (!CanCopyColorMips(sourceDescription, sourceMip, destinationDescription, destinationMip) ||
-            CanCopyColorMips(sourceDescription, sourceMip - 1, destinationDescription, destinationMip) ||
-            CanCopyColorMips(sourceDescription, sourceMip + 1, destinationDescription, destinationMip))
+        if (!CanCopyColorMips(
+                source: sourceDescription,
+                sourceMip: sourceMip,
+                destination: destinationDescription,
+                destinationMip: destinationMip)
+            || CanCopyColorMips(
+                source: sourceDescription,
+                sourceMip: sourceMip - 1,
+                destination: destinationDescription,
+                destinationMip: destinationMip)
+            || CanCopyColorMips(
+                source: sourceDescription,
+                sourceMip: sourceMip + 1,
+                destination: destinationDescription,
+                destinationMip: destinationMip))
         {
-            throw new InvalidOperationException("GPU mip copy dimensions or subresource bounds differ.");
+            throw new InvalidOperationException(message: "GPU mip copy dimensions or subresource bounds differ.");
         }
 
         nint source = 0;
@@ -72,87 +140,206 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            source = CreateTransferProbeResource(sourceDescription);
-            destination = CreateTransferProbeResource(destinationDescription);
+            source = CreateTransferProbeResource(description: sourceDescription);
+            destination = CreateTransferProbeResource(description: destinationDescription);
 
             var listId = HostListId;
             var direct = (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT;
 
-            CheckHostResult(NewList(0, direct, allocator, 0, &listId, &guestList), "GPU mip copy guest list");
-            RequireHostObject(guestList, "GPU mip copy guest list");
+            CheckHostResult(
+                resultCode: NewList(
+                    nodes: 0,
+                    kind: direct,
+                    allocator: allocator,
+                    pipeline: 0,
+                    iid: &listId,
+                    output: &guestList),
+                operation: "GPU mip copy guest list");
 
-            var token = stackalloc byte[(int)DescriptorStride(renderTargetHeapKind)];
+            RequireHostObject(
+                value: guestList,
+                name: "GPU mip copy guest list");
+
+            var token = stackalloc byte[(int)DescriptorStride(kind: renderTargetHeapKind)];
             var handle = (ulong)(nuint)token;
+
             var view = array
-                ? new RenderTargetClearView(D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2DARRAY, 2, 1, 1)
+                ? new RenderTargetClearView(
+                    Dimension: D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2DARRAY,
+                    Mip: 2,
+                    FirstSlice: 1,
+                    SliceCount: 1)
                 : RenderTargetClearView.SingleTexture with { Mip = sourceMip };
+
             var copyFormat = storageFormat == HostTextureViewFormats.Rgba8Srgb
                 ? HostTextureViewFormats.Rgba8Unorm
                 : storageFormat;
-            var descriptor = view.CreateHostView(copyFormat);
+
+            var descriptor = view.CreateHostView(format: copyFormat);
             var color = stackalloc float[] { 1, 0, 0, 1 };
 
             var clear = (delegate* unmanaged[Stdcall]<nint, ulong, float*, uint, RECT*, void>)
-                Slot(guestList, GuestClearRenderTargetSlot);
+                Slot(
+                    value: guestList,
+                    index: GuestClearRenderTargetSlot);
+
             var copy = (delegate* unmanaged[Stdcall]<nint, nint, uint, uint, uint, nint, nint, void>)
-                Slot(guestList, GuestCopyTextureRegionSlot);
+                Slot(
+                    value: guestList,
+                    index: GuestCopyTextureRegionSlot);
+
             var from = new LinearCopyLocation { Resource = source, SubresourceIndex = sourceMip };
             var to = new LinearCopyLocation { Resource = destination, SubresourceIndex = destinationMip };
 
-            RecordDescriptor(renderTargetDescriptorKind, renderTargetHeapKind, handle, source, 0, (uint*)&descriptor,
-                renderTargetDescriptorWords);
+            RecordDescriptor(
+                kind: renderTargetDescriptorKind,
+                heapKind: renderTargetHeapKind,
+                handle: handle,
+                resource: source,
+                counter: 0,
+                description: (uint*)&descriptor,
+                words: renderTargetDescriptorWords);
 
-            clear(guestList, handle, color, 0, null);
-            copy(guestList, (nint)(&to), 0, 0, 0, (nint)(&from), 0);
+            clear(
+                guestList,
+                handle,
+                color,
+                0,
+                null);
 
-            if (GetColorSubresourceWriter(source, sourceMip) != 0 ||
-                GetColorSubresourceWriter(destination, destinationMip) != 0)
+            copy(
+                guestList,
+                (nint)(&to),
+                0,
+                0,
+                0,
+                (nint)(&from),
+                0);
+
+            if (GetColorSubresourceWriter(
+                    value: source,
+                    subresource: sourceMip)
+                != 0
+                || GetColorSubresourceWriter(
+                    value: destination,
+                    subresource: destinationMip)
+                != 0)
             {
-                throw new InvalidOperationException("GPU mip copy writer was published during recording.");
+                throw new InvalidOperationException(message: "GPU mip copy writer was published during recording.");
             }
 
             delegate* unmanaged[Stdcall]<nint, int> close = &CloseList;
 
-            CheckHostResult(close(guestList), "close GPU mip copy guest list");
-            SubmitWithCommandMemory(queue, guestList, Host(guestList));
+            CheckHostResult(
+                resultCode: close(guestList),
+                operation: "close GPU mip copy guest list");
+
+            SubmitWithCommandMemory(
+                queue: queue,
+                list: guestList,
+                hostList: Host(value: guestList));
 
             var output = ((ResourceObject*)destination)->HostResource;
-            var footprint = new HostTextureTransferFootprint(destinationMip, copyFormat, 1, 1, rowPitch, 0);
 
-            RequireHostObject(output, "GPU mip copy destination");
-            CheckHostResult(CreateHostResource(HostBufferDescription(rowPitch), readbackHeap, CopyDestination,
-                &readback), "GPU mip copy readback");
-            RequireHostObject(readback, "GPU mip copy readback");
+            var footprint = new HostTextureTransferFootprint(
+                Subresource: destinationMip,
+                Format: copyFormat,
+                Width: 1,
+                Height: 1,
+                RowPitch: rowPitch,
+                Offset: 0);
 
-            using var consumer = AcquireUtilityContext(0, 0);
+            RequireHostObject(
+                value: output,
+                name: "GPU mip copy destination");
 
-            TransitionHostResource(consumer.List, output, 0, CopySource, destinationMip);
-            RecordHostTextureTransfer(consumer.List, output, readback, rowPitch, footprint, false);
-            TransitionHostResource(consumer.List, output, CopySource, 0, destinationMip);
-            consumer.SubmitAndWait(queue);
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: HostBufferDescription(bytes: rowPitch),
+                    heapKind: readbackHeap,
+                    state: CopyDestination,
+                    output: &readback),
+                operation: "GPU mip copy readback");
+
+            RequireHostObject(
+                value: readback,
+                name: "GPU mip copy readback");
+
+            using var consumer = AcquireUtilityContext(
+                uploadBytes: 0,
+                descriptorCount: 0);
+
+            TransitionHostResource(
+                list: consumer.List,
+                resource: output,
+                before: 0,
+                after: CopySource,
+                subresource: destinationMip);
+
+            RecordHostTextureTransfer(
+                list: consumer.List,
+                texture: output,
+                buffer: readback,
+                bufferBytes: rowPitch,
+                footprint: footprint,
+                upload: false);
+
+            TransitionHostResource(
+                list: consumer.List,
+                resource: output,
+                before: CopySource,
+                after: 0,
+                subresource: destinationMip);
+
+            consumer.SubmitAndWait(queue: queue);
 
             ReadOnlySpan<byte> expected = storageFormat == HostTextureViewFormats.Rgb11Float
                 ? [0xC0, 0x03, 0, 0]
                 : [255, 0, 0, 255];
 
-            if (!ReadRasterPixels(readback, 1, 1, rowPitch).AsSpan().SequenceEqual(expected) ||
-                GetColorSubresourceWriter(source, sourceMip) != queue ||
-                GetColorSubresourceWriter(destination, destinationMip) != queue ||
-                GetColorSubresourceWriter(destination, 0) != 0 || GetResourceWriterQueue(destination) != 0 ||
-                (array && (GetColorSubresourceWriter(source, 2) != 0 || GetColorSubresourceWriter(destination, 1) != 0)))
+            if (!ReadRasterPixels(
+                        readback: readback,
+                        width: 1,
+                        height: 1,
+                        pitch: rowPitch)
+                    .AsSpan()
+                    .SequenceEqual(other: expected)
+                || GetColorSubresourceWriter(
+                    value: source,
+                    subresource: sourceMip)
+                != queue
+                || GetColorSubresourceWriter(
+                    value: destination,
+                    subresource: destinationMip)
+                != queue
+                || GetColorSubresourceWriter(
+                    value: destination,
+                    subresource: 0)
+                != 0
+                || GetResourceWriterQueue(resource: destination) != 0
+                || (array
+                    && (GetColorSubresourceWriter(
+                            value: source,
+                            subresource: 2)
+                        != 0
+                        || GetColorSubresourceWriter(
+                            value: destination,
+                            subresource: 1)
+                        != 0)))
             {
-                throw new InvalidOperationException("GPU mip copy readback or subresource writer differs.");
+                throw new InvalidOperationException(message: "GPU mip copy readback or subresource writer differs.");
             }
 
-            Console.WriteLine($"[graphics-probe] Guest GPU mip copy {(DXGI_FORMAT)storageFormat}: " +
-                              $"readback and per-mip writer publication passed; array={array}.");
+            Console.WriteLine(
+                value: $"[graphics-probe] Guest GPU mip copy {(DXGI_FORMAT)storageFormat}: "
+                + $"readback and per-mip writer publication passed; array={array}.");
         }
         finally
         {
-            ReleaseHostObject(readback);
-            ReleaseProbe(ref guestList);
-            ReleaseProbe(ref destination);
-            ReleaseProbe(ref source);
+            ReleaseHostObject(value: readback);
+            ReleaseProbe(value: ref guestList);
+            ReleaseProbe(value: ref destination);
+            ReleaseProbe(value: ref source);
         }
     }
 }

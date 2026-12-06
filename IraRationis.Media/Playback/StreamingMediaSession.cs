@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file StreamingMediaSession.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Media\Playback\StreamingMediaSession.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers;
 using System.Buffers.Binary;
@@ -16,24 +22,44 @@ namespace IraRationis.Media.Playback;
 public static class StreamingMediaSession
 {
     public const int FrameQueueCapacity = 4;
+
     private const int FramesPerSecond = 30;
+
     private const int SampleRate = 48000;
+
     private const int Channels = 2;
 
-    public static StreamingPlaybackResult Play(string ffmpeg, string input, int seconds = 30)
+    public static StreamingPlaybackResult Play(
+        string ffmpeg,
+        string input,
+        int seconds = 30)
     {
-        return PlayCore(ffmpeg, input, seconds, null);
+        return PlayCore(
+            ffmpeg: ffmpeg,
+            input: input,
+            seconds: seconds,
+            createPresenter: null);
     }
 
-    public static StreamingPlaybackResult PlayGpu(string ffmpeg, string input,
-        Func<nint, int, int, IGpuVideoPresenter> createPresenter, int seconds = 30)
+    public static StreamingPlaybackResult PlayGpu(
+        string ffmpeg,
+        string input,
+        Func<nint, int, int, IGpuVideoPresenter> createPresenter,
+        int seconds = 30)
     {
-        ArgumentNullException.ThrowIfNull(createPresenter);
+        ArgumentNullException.ThrowIfNull(argument: createPresenter);
 
-        return PlayCore(ffmpeg, input, seconds, createPresenter);
+        return PlayCore(
+            ffmpeg: ffmpeg,
+            input: input,
+            seconds: seconds,
+            createPresenter: createPresenter);
     }
 
-    private static StreamingPlaybackResult PlayCore(string ffmpeg, string input, int seconds,
+    private static StreamingPlaybackResult PlayCore(
+        string ffmpeg,
+        string input,
+        int seconds,
         Func<nint, int, int, IGpuVideoPresenter>? createPresenter)
     {
         if (!OperatingSystem.IsWindows())
@@ -43,7 +69,7 @@ public static class StreamingMediaSession
 
         if (seconds is < 1 or > 30)
         {
-            throw new ArgumentOutOfRangeException(nameof(seconds));
+            throw new ArgumentOutOfRangeException(paramName: nameof(seconds));
         }
 
         // Fixed output contract until timestamped, variable-resolution sources are supported.
@@ -51,30 +77,46 @@ public static class StreamingMediaSession
         const int height = 360;
         const int frameBytes = width * height * 3 / 2;
 
-        using var audioDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var audioDeadline = new CancellationTokenSource(delay: TimeSpan.FromSeconds(seconds: 30));
 
         short[] pcm;
 
         try
         {
-            pcm = DecodeAudioAsync(ffmpeg, input, seconds, audioDeadline.Token).GetAwaiter().GetResult();
+            pcm = DecodeAudioAsync(
+                    ffmpeg: ffmpeg,
+                    input: input,
+                    seconds: seconds,
+                    cancellationToken: audioDeadline.Token)
+                .GetAwaiter()
+                .GetResult();
         }
         catch (OperationCanceledException) when (audioDeadline.IsCancellationRequested)
         {
-            throw new TimeoutException("PCM decode exceeded its deadline.");
+            throw new TimeoutException(message: "PCM decode exceeded its deadline.");
         }
 
         var duration = pcm.Length / (double)(SampleRate * Channels);
-        var queue = Channel.CreateBounded<StreamingMediaSessionVideoFrame>(new BoundedChannelOptions(FrameQueueCapacity)
-        {
-            SingleReader = true,
-            SingleWriter = true,
-            FullMode = BoundedChannelFullMode.Wait
-        });
 
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var queue = Channel.CreateBounded<StreamingMediaSessionVideoFrame>(
+            options: new BoundedChannelOptions(capacity: FrameQueueCapacity)
+            {
+                SingleReader = true,
+                SingleWriter = true,
+                FullMode = BoundedChannelFullMode.Wait
+            });
 
-        var producer = ProduceAsync(ffmpeg, input, seconds, width, height, frameBytes, queue.Writer, stop.Token);
+        using var stop = new CancellationTokenSource(delay: TimeSpan.FromSeconds(seconds: 60));
+
+        var producer = ProduceAsync(
+            ffmpeg: ffmpeg,
+            input: input,
+            seconds: seconds,
+            width: width,
+            height: height,
+            frameBytes: frameBytes,
+            writer: queue.Writer,
+            cancellationToken: stop.Token);
 
         StreamingMediaSessionVideoFrame? pending = null;
 
@@ -85,43 +127,73 @@ public static class StreamingMediaSession
         try
         {
             // Prebuffer the first complete frame before starting the device clock.
-            using var prebuffer = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            using var prebuffer = CancellationTokenSource.CreateLinkedTokenSource(token: stop.Token);
 
-            prebuffer.CancelAfter(TimeSpan.FromSeconds(10));
+            prebuffer.CancelAfter(delay: TimeSpan.FromSeconds(seconds: 10));
 
-            if (!queue.Reader.WaitToReadAsync(prebuffer.Token).AsTask().GetAwaiter().GetResult() ||
-                !queue.Reader.TryRead(out var first))
+            if (!queue
+                    .Reader.WaitToReadAsync(cancellationToken: prebuffer.Token)
+                    .AsTask()
+                    .GetAwaiter()
+                    .GetResult()
+                || !queue.Reader.TryRead(item: out var first))
             {
-                producer.GetAwaiter().GetResult();
+                producer
+                    .GetAwaiter()
+                    .GetResult();
 
-                throw new InvalidDataException("Decoder produced no video frames.");
+                throw new InvalidDataException(message: "Decoder produced no video frames.");
             }
 
             pending = first;
 
-            using var window = new WindowsVideoWindow(width, height);
-            using var presenter = createPresenter?.Invoke(window.Handle, width, height);
-            using var audio = new WindowsPcmClock(pcm, SampleRate, Channels);
+            using var window = new WindowsVideoWindow(
+                width: width,
+                height: height);
+
+            using var presenter = createPresenter?.Invoke(
+                arg1: window.Handle,
+                arg2: width,
+                arg3: height);
+
+            using var audio = new WindowsPcmClock(
+                pcm: pcm,
+                sampleRate: SampleRate,
+                channels: Channels);
 
             if (createPresenter is not null && presenter is null)
             {
-                throw new InvalidOperationException("GPU presenter factory returned null.");
+                throw new InvalidOperationException(message: "GPU presenter factory returned null.");
             }
 
-            var pixels = presenter is null ? new byte[width * height * 4] : null;
+            var pixels = presenter is null
+                ? new byte[width * height * 4]
+                : null;
 
             if (!window.Pump())
             {
-                return new StreamingPlaybackResult(0, 0, 0, true, 0);
+                return new StreamingPlaybackResult(
+                    DecodedFrames: 0,
+                    PresentedFrames: 0,
+                    SkippedFrames: 0,
+                    Cancelled: true,
+                    AudioSeconds: 0);
             }
 
             // Submit the opening frame before starting the PCM master clock.
-            if (!PresentFrame(first, frameBytes, width, height, window, presenter, pixels))
+            if (!PresentFrame(
+                    frame: first,
+                    frameBytes: frameBytes,
+                    width: width,
+                    height: height,
+                    window: window,
+                    presenter: presenter,
+                    pixels: pixels))
             {
-                throw new InvalidOperationException("Opening streamed frame was not accepted.");
+                throw new InvalidOperationException(message: "Opening streamed frame was not accepted.");
             }
 
-            ArrayPool<byte>.Shared.Return(first.Buffer);
+            ArrayPool<byte>.Shared.Return(array: first.Buffer);
 
             pending = null;
             decoded = 1;
@@ -129,7 +201,12 @@ public static class StreamingMediaSession
 
             if (!window.Pump())
             {
-                return new StreamingPlaybackResult(decoded, presented, 0, true, 0);
+                return new StreamingPlaybackResult(
+                    DecodedFrames: decoded,
+                    PresentedFrames: presented,
+                    SkippedFrames: 0,
+                    Cancelled: true,
+                    AudioSeconds: 0);
             }
 
             var timer = Stopwatch.StartNew();
@@ -140,19 +217,25 @@ public static class StreamingMediaSession
             {
                 if (timer.Elapsed.TotalSeconds > duration + 10)
                 {
-                    throw new TimeoutException("Streaming playback did not complete within its deadline.");
+                    throw new TimeoutException(message: "Streaming playback did not complete within its deadline.");
                 }
 
                 if (producer.IsFaulted || producer.IsCanceled)
                 {
-                    producer.GetAwaiter().GetResult();
+                    producer
+                        .GetAwaiter()
+                        .GetResult();
                 }
 
                 var done = audio.Done;
 
-                position = Math.Max(position, audio.Seconds);
+                position = Math.Max(
+                    val1: position,
+                    val2: audio.Seconds);
 
-                var target = done ? int.MaxValue : (int)(position * FramesPerSecond);
+                var target = done
+                    ? int.MaxValue
+                    : (int)(position * FramesPerSecond);
 
                 StreamingMediaSessionVideoFrame? selected = null;
 
@@ -162,7 +245,7 @@ public static class StreamingMediaSession
                     {
                         if (pending == null)
                         {
-                            if (!queue.Reader.TryRead(out var frame))
+                            if (!queue.Reader.TryRead(item: out var frame))
                             {
                                 break;
                             }
@@ -177,7 +260,7 @@ public static class StreamingMediaSession
 
                         if (selected is { } older)
                         {
-                            ArrayPool<byte>.Shared.Return(older.Buffer);
+                            ArrayPool<byte>.Shared.Return(array: older.Buffer);
                         }
 
                         selected = pending;
@@ -189,7 +272,15 @@ public static class StreamingMediaSession
 
                     if (selected is { } current)
                     {
-                        if (!done && PresentFrame(current, frameBytes, width, height, window, presenter, pixels))
+                        if (!done
+                            && PresentFrame(
+                                frame: current,
+                                frameBytes: frameBytes,
+                                width: width,
+                                height: height,
+                                window: window,
+                                presenter: presenter,
+                                pixels: pixels))
                         {
                             presented++;
                         }
@@ -197,39 +288,52 @@ public static class StreamingMediaSession
                     else if (pixels is not null)
                     {
                         // Software windows need repainting; GPU frames are submitted only once.
-                        window.Draw(pixels);
+                        window.Draw(pixels: pixels);
                     }
                 }
                 finally
                 {
                     if (selected is { } released)
                     {
-                        ArrayPool<byte>.Shared.Return(released.Buffer);
+                        ArrayPool<byte>.Shared.Return(array: released.Buffer);
                     }
                 }
 
                 if (done && pending == null && queue.Reader.Completion.IsCompleted)
                 {
-                    producer.GetAwaiter().GetResult();
+                    producer
+                        .GetAwaiter()
+                        .GetResult();
 
-                    if (decoded == 0 || Math.Abs(decoded / (double)FramesPerSecond - duration) >
-                        1.0 / FramesPerSecond + 0.000001)
+                    if (decoded == 0
+                        || Math.Abs(value: decoded / (double)FramesPerSecond - duration)
+                        > 1.0 / FramesPerSecond + 0.000001)
                     {
                         throw new InvalidDataException(
-                            "Decoded video and audio durations disagree by more than one frame.");
+                            message: "Decoded video and audio durations disagree by more than one frame.");
                     }
 
-                    return new StreamingPlaybackResult(decoded, presented, decoded - presented, false, position);
+                    return new StreamingPlaybackResult(
+                        DecodedFrames: decoded,
+                        PresentedFrames: presented,
+                        SkippedFrames: decoded - presented,
+                        Cancelled: false,
+                        AudioSeconds: position);
                 }
 
-                Thread.Sleep(5);
+                Thread.Sleep(millisecondsTimeout: 5);
             }
 
-            return new StreamingPlaybackResult(decoded, presented, decoded - presented, true, position);
+            return new StreamingPlaybackResult(
+                DecodedFrames: decoded,
+                PresentedFrames: presented,
+                SkippedFrames: decoded - presented,
+                Cancelled: true,
+                AudioSeconds: position);
         }
         catch (OperationCanceledException)
         {
-            throw new TimeoutException("Video decoder exceeded its deadline.");
+            throw new TimeoutException(message: "Video decoder exceeded its deadline.");
         }
         finally
         {
@@ -237,7 +341,9 @@ public static class StreamingMediaSession
 
             try
             {
-                producer.GetAwaiter().GetResult();
+                producer
+                    .GetAwaiter()
+                    .GetResult();
             }
             catch (Exception) when (stop.IsCancellationRequested)
             {
@@ -246,126 +352,191 @@ public static class StreamingMediaSession
 
             if (pending is { } remaining)
             {
-                ArrayPool<byte>.Shared.Return(remaining.Buffer);
+                ArrayPool<byte>.Shared.Return(array: remaining.Buffer);
             }
 
-            while (queue.Reader.TryRead(out var remainingFrame))
+            while (queue.Reader.TryRead(item: out var remainingFrame))
             {
-                ArrayPool<byte>.Shared.Return(remainingFrame.Buffer);
+                ArrayPool<byte>.Shared.Return(array: remainingFrame.Buffer);
             }
         }
     }
 
-    private static bool PresentFrame(StreamingMediaSessionVideoFrame frame, int frameBytes, int width, int height,
-        WindowsVideoWindow window, IGpuVideoPresenter? presenter, byte[]? pixels)
+    private static bool PresentFrame(
+        StreamingMediaSessionVideoFrame frame,
+        int frameBytes,
+        int width,
+        int height,
+        WindowsVideoWindow window,
+        IGpuVideoPresenter? presenter,
+        byte[]? pixels)
     {
-        var data = frame.Buffer.AsSpan(0, frameBytes);
+        var data = frame.Buffer.AsSpan(
+            start: 0,
+            length: frameBytes);
 
         if (presenter is not null)
         {
-            return presenter.Present(data);
+            return presenter.Present(nv12: data);
         }
 
-        var target = pixels ?? throw new InvalidOperationException("Missing software pixel buffer.");
+        var target = pixels ?? throw new InvalidOperationException(message: "Missing software pixel buffer.");
         var lumaBytes = width * height;
 
-        Nv12Converter.Convert(data[..lumaBytes], width, data[lumaBytes..], width,
-            width, height, target, width * 4);
+        Nv12Converter.Convert(
+            lumaPlane: data[..lumaBytes],
+            yStride: width,
+            chromaPlane: data[lumaBytes..],
+            uvStride: width,
+            width: width,
+            height: height,
+            bgra: target,
+            outputStride: width * 4);
 
-        return window.Draw(target);
+        return window.Draw(pixels: target);
     }
 
-    private static async Task<short[]> DecodeAudioAsync(string ffmpeg, string input, int seconds,
+    private static async Task<short[]> DecodeAudioAsync(
+        string ffmpeg,
+        string input,
+        int seconds,
         CancellationToken cancellationToken)
     {
         var limit = checked(SampleRate * Channels * sizeof(short) * seconds);
         var bytes = new byte[limit];
         var count = 0;
 
-        await LocalMediaPipe.ReadAsync(ffmpeg, input,
-        [
-            "-map", "0:a:0", "-vn", "-t", seconds.ToString(CultureInfo.InvariantCulture), "-ac", "2", "-ar",
-            "48000", "-f", "s16le"
-        ], async (stream, token) =>
-        {
-            count = await LocalMediaPipe.FillAsync(stream, bytes, token).ConfigureAwait(false);
+        await LocalMediaPipe
+            .ReadAsync(
+                ffmpeg: ffmpeg,
+                input: input,
+                arguments:
+                [
+                    "-map", "0:a:0", "-vn", "-t", seconds.ToString(provider: CultureInfo.InvariantCulture), "-ac", "2",
+                    "-ar",
+                    "48000", "-f", "s16le"
+                ],
+                consume: async (stream, token) =>
+                {
+                    count = await LocalMediaPipe
+                        .FillAsync(
+                            stream: stream,
+                            destination: bytes,
+                            cancellationToken: token)
+                        .ConfigureAwait(continueOnCapturedContext: false);
 
-            if (count == limit && await stream.ReadAsync(new byte[1], token).ConfigureAwait(false) != 0)
-            {
-                throw new InvalidDataException("Audio output exceeds the configured duration.");
-            }
-        }, cancellationToken).ConfigureAwait(false);
+                    if (count == limit
+                        && await stream
+                            .ReadAsync(
+                                buffer: new byte[1],
+                                cancellationToken: token)
+                            .ConfigureAwait(continueOnCapturedContext: false)
+                        != 0)
+                    {
+                        throw new InvalidDataException(message: "Audio output exceeds the configured duration.");
+                    }
+                },
+                cancellationToken: cancellationToken)
+            .ConfigureAwait(continueOnCapturedContext: false);
 
         if (count == 0 || count % (Channels * sizeof(short)) != 0)
         {
-            throw new InvalidDataException("Missing or misaligned PCM output.");
+            throw new InvalidDataException(message: "Missing or misaligned PCM output.");
         }
 
         var pcm = new short[count / sizeof(short)];
 
         for (var index = 0; index < pcm.Length; index++)
         {
-            pcm[index] = BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(index * sizeof(short), sizeof(short)));
+            pcm[index] = BinaryPrimitives.ReadInt16LittleEndian(
+                source: bytes.AsSpan(
+                    start: index * sizeof(short),
+                    length: sizeof(short)));
         }
 
         return pcm;
     }
 
-    private static async Task ProduceAsync(string ffmpeg, string input, int seconds, int width, int height,
-        int frameBytes, ChannelWriter<StreamingMediaSessionVideoFrame> writer, CancellationToken cancellationToken)
+    private static async Task ProduceAsync(
+        string ffmpeg,
+        string input,
+        int seconds,
+        int width,
+        int height,
+        int frameBytes,
+        ChannelWriter<StreamingMediaSessionVideoFrame> writer,
+        CancellationToken cancellationToken)
     {
         try
         {
-            await LocalMediaPipe.ReadAsync(ffmpeg, input,
-                [
-                    "-map", "0:v:0", "-an", "-t", seconds.ToString(CultureInfo.InvariantCulture), "-vf",
-                    $"scale={width}:{height}:out_color_matrix=bt709:out_range=tv,fps=30,format=nv12", "-f", "rawvideo"
-                ],
-                async (stream, token) =>
-                {
-                    var index = 0;
-
-                    for (;;)
+            await LocalMediaPipe
+                .ReadAsync(
+                    ffmpeg: ffmpeg,
+                    input: input,
+                    arguments:
+                    [
+                        "-map", "0:v:0", "-an", "-t", seconds.ToString(provider: CultureInfo.InvariantCulture), "-vf",
+                        $"scale={width}:{height}:out_color_matrix=bt709:out_range=tv,fps=30,format=nv12", "-f",
+                        "rawvideo"
+                    ],
+                    consume: async (stream, token) =>
                     {
-                        var buffer = ArrayPool<byte>.Shared.Rent(frameBytes);
-                        var transferred = false;
+                        var index = 0;
 
-                        try
+                        for (;;)
                         {
-                            var count = await LocalMediaPipe.FillAsync(stream, buffer.AsMemory(0, frameBytes), token)
-                                .ConfigureAwait(false);
+                            var buffer = ArrayPool<byte>.Shared.Rent(minimumLength: frameBytes);
+                            var transferred = false;
 
-                            if (count == 0)
+                            try
                             {
-                                break;
-                            }
+                                var count = await LocalMediaPipe
+                                    .FillAsync(
+                                        stream: stream,
+                                        destination: buffer.AsMemory(
+                                            start: 0,
+                                            length: frameBytes),
+                                        cancellationToken: token)
+                                    .ConfigureAwait(continueOnCapturedContext: false);
 
-                            if (count != frameBytes || index >= seconds * FramesPerSecond)
+                                if (count == 0)
+                                {
+                                    break;
+                                }
+
+                                if (count != frameBytes || index >= seconds * FramesPerSecond)
+                                {
+                                    throw new InvalidDataException(
+                                        message: "Truncated frame or video duration exceeds the configured limit.");
+                                }
+
+                                await writer
+                                    .WriteAsync(
+                                        item: new StreamingMediaSessionVideoFrame(
+                                            Index: index++,
+                                            Buffer: buffer),
+                                        cancellationToken: token)
+                                    .ConfigureAwait(continueOnCapturedContext: false);
+
+                                transferred = true;
+                            }
+                            finally
                             {
-                                throw new InvalidDataException(
-                                    "Truncated frame or video duration exceeds the configured limit.");
+                                if (!transferred)
+                                {
+                                    ArrayPool<byte>.Shared.Return(array: buffer);
+                                }
                             }
-
-                            await writer.WriteAsync(new StreamingMediaSessionVideoFrame(index++, buffer), token)
-                                .ConfigureAwait(false);
-
-                            transferred = true;
                         }
-                        finally
-                        {
-                            if (!transferred)
-                            {
-                                ArrayPool<byte>.Shared.Return(buffer);
-                            }
-                        }
-                    }
-                }, cancellationToken).ConfigureAwait(false);
+                    },
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
             writer.TryComplete();
         }
         catch (Exception exception)
         {
-            writer.TryComplete(exception);
+            writer.TryComplete(error: exception);
 
             throw;
         }

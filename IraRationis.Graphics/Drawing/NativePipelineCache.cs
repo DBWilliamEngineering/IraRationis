@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file NativePipelineCache.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Drawing\NativePipelineCache.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Drawing.Models;
@@ -9,26 +15,37 @@ namespace IraRationis.Graphics.Drawing;
 // Cache references are independent of recorded command-list references.
 // Eviction cannot retire an object still owned by a recording.
 // Only immutable native pipeline objects are cached; bindings remain per list.
-internal sealed unsafe class NativePipelineCache<TKey, TValue> where TKey : class
+internal sealed unsafe class NativePipelineCache<TKey, TValue>
+    where TKey : class
     where TValue : class
 {
     private const int Capacity = 64;
+
     private readonly Dictionary<(nint Device, TKey Metadata), LinkedListNode<NativePipelineCacheEntry<TKey, TValue>>>
         _entries = new();
+
     private readonly Lock _gate = new();
+
     private readonly Func<TValue, (nint Root, nint Pipeline)> _handles;
+
     private readonly string _name;
+
     private readonly LinkedList<NativePipelineCacheEntry<TKey, TValue>> _recency = new();
+
     private long _hits, _misses, _evictions;
 
-    public NativePipelineCache(string name, Func<TValue, (nint Root, nint Pipeline)> handles)
+    public NativePipelineCache(
+        string name,
+        Func<TValue, (nint Root, nint Pipeline)> handles)
     {
         _name = name;
 
         _handles = handles;
     }
 
-    public TValue? Acquire(TKey metadata, RecordedCommandState state)
+    public TValue? Acquire(
+        TKey metadata,
+        RecordedCommandState state)
     {
         TValue? value = null;
         long hits, misses, evictions;
@@ -36,22 +53,24 @@ internal sealed unsafe class NativePipelineCache<TKey, TValue> where TKey : clas
 
         lock (_gate)
         {
-            if (_entries.TryGetValue(((nint)GraphicsDevice._host, metadata), out var entry))
+            if (_entries.TryGetValue(
+                    key: ((nint)GraphicsDevice._host, metadata),
+                    value: out var entry))
             {
                 // Reserve recording storage before acquiring its two references.
-                _ = state.HostViews.EnsureCapacity(checked(state.HostViews.Count + 2));
+                _ = state.HostViews.EnsureCapacity(capacity: checked(state.HostViews.Count + 2));
 
-                var handles = _handles(entry.Value.Value);
+                var handles = _handles(arg: entry.Value.Value);
 
-                GraphicsDevice.RetainHostObject(handles.Root);
+                GraphicsDevice.RetainHostObject(value: handles.Root);
 
-                GraphicsDevice.RetainHostObject(handles.Pipeline);
+                GraphicsDevice.RetainHostObject(value: handles.Pipeline);
 
-                state.HostViews.Add(handles.Root);
+                state.HostViews.Add(item: handles.Root);
 
-                state.HostViews.Add(handles.Pipeline);
+                state.HostViews.Add(item: handles.Pipeline);
 
-                Touch(entry);
+                Touch(node: entry);
 
                 value = entry.Value.Value;
 
@@ -69,52 +88,64 @@ internal sealed unsafe class NativePipelineCache<TKey, TValue> where TKey : clas
         }
 
         // Never hold the native cache lock while writing diagnostics.
-        var observations = value is null ? misses : hits;
+        var observations = value is null
+            ? misses
+            : hits;
 
         if (GraphicsDevice.EnableVerboseGraphics || observations <= 2 || (observations & (observations - 1)) == 0)
         {
             Console.Error.WriteLine(
+                value:
                 $"[graphics] IRX-R69-PSO: name={_name}; hits={hits}; misses={misses}; evictions={evictions}; entries={count}.");
         }
 
         return value;
     }
 
-    public void Publish(TKey metadata, TValue value)
+    public void Publish(
+        TKey metadata,
+        TValue value)
     {
         lock (_gate)
         {
             var key = ((nint)GraphicsDevice._host, metadata);
 
-            if (_entries.TryGetValue(key, out var existing))
+            if (_entries.TryGetValue(
+                    key: key,
+                    value: out var existing))
             {
-                Touch(existing);
+                Touch(node: existing);
 
                 return;
             }
 
             var node = new LinkedListNode<NativePipelineCacheEntry<TKey, TValue>>(
-                new NativePipelineCacheEntry<TKey, TValue>(key, value));
-            var handles = _handles(value);
+                value: new NativePipelineCacheEntry<TKey, TValue>(
+                    key: key,
+                    value: value));
 
-            GraphicsDevice.RetainHostObject(handles.Root);
+            var handles = _handles(arg: value);
 
-            GraphicsDevice.RetainHostObject(handles.Pipeline);
+            GraphicsDevice.RetainHostObject(value: handles.Root);
+
+            GraphicsDevice.RetainHostObject(value: handles.Pipeline);
 
             try
             {
-                _entries.Add(key, node);
+                _entries.Add(
+                    key: key,
+                    value: node);
             }
             catch
             {
-                _ = GraphicsDevice.HostRelease(handles.Pipeline);
+                _ = GraphicsDevice.HostRelease(value: handles.Pipeline);
 
-                _ = GraphicsDevice.HostRelease(handles.Root);
+                _ = GraphicsDevice.HostRelease(value: handles.Root);
 
                 throw;
             }
 
-            _recency.AddFirst(node);
+            _recency.AddFirst(node: node);
 
             if (_entries.Count <= Capacity)
             {
@@ -122,9 +153,9 @@ internal sealed unsafe class NativePipelineCache<TKey, TValue> where TKey : clas
             }
 
             var victim = _recency.Last!;
-            var retired = _handles(victim.Value.Value);
+            var retired = _handles(arg: victim.Value.Value);
 
-            _ = _entries.Remove(victim.Value.Key);
+            _ = _entries.Remove(key: victim.Value.Key);
 
             _recency.RemoveLast();
 
@@ -132,21 +163,24 @@ internal sealed unsafe class NativePipelineCache<TKey, TValue> where TKey : clas
 
             // Release the cache's references only. Recording ownership
             // and existing completion boundaries remain unchanged.
-            _ = GraphicsDevice.HostRelease(retired.Pipeline);
+            _ = GraphicsDevice.HostRelease(value: retired.Pipeline);
 
-            _ = GraphicsDevice.HostRelease(retired.Root);
+            _ = GraphicsDevice.HostRelease(value: retired.Root);
         }
     }
 
-    private void Touch(LinkedListNode<NativePipelineCacheEntry<TKey, TValue>> node)
+    private void Touch(
+        LinkedListNode<NativePipelineCacheEntry<TKey, TValue>> node)
     {
-        if (ReferenceEquals(_recency.First, node))
+        if (ReferenceEquals(
+                objA: _recency.First,
+                objB: node))
         {
             return;
         }
 
-        _recency.Remove(node);
+        _recency.Remove(node: node);
 
-        _recency.AddFirst(node);
+        _recency.AddFirst(node: node);
     }
 }

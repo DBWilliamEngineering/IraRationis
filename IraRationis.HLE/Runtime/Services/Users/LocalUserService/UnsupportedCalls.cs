@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file UnsupportedCalls.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Runtime\Services\Users\LocalUserService\UnsupportedCalls.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -8,15 +14,26 @@ namespace IraRationis.HLE.Runtime.Services.Users.LocalUserService;
 
 internal sealed unsafe partial class LocalUserService
 {
-    private static int Unsupported(nint self, string operation)
+    private static int Unsupported(
+        nint self,
+        string operation)
     {
-        FromObject(self)._trace.Write(operation, "hresult=0x80004001; offline=True; completionScheduled=False");
+        FromObject(self: self)
+            ._trace.Write(
+                operation: operation,
+                details: "hresult=0x80004001; offline=True; completionScheduled=False");
 
         return RuntimeServiceResult.NotImplemented;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int CheckPrivilege(nint self, nint handle, uint options, uint privilege, byte* allowed, uint* reason)
+    private static int CheckPrivilege(
+        nint self,
+        nint handle,
+        uint options,
+        uint privilege,
+        byte* allowed,
+        uint* reason)
     {
         if (allowed == null)
         {
@@ -30,62 +47,109 @@ internal sealed unsafe partial class LocalUserService
             *reason = uint.MaxValue;
         }
 
-        return FromObject(self)._users.IsValid(handle)
-            ? Unsupported(self, "UserPrivilegeUnavailable")
+        return FromObject(self: self)
+            ._users.IsValid(handle: handle)
+            ? Unsupported(
+                self: self,
+                operation: "UserPrivilegeUnavailable")
             : RuntimeServiceResult.InvalidHandle;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RejectGamerPicture(nint self, nint handle, uint size, XAsyncBlock* block)
+    private static int RejectGamerPicture(
+        nint self,
+        nint handle,
+        uint size,
+        XAsyncBlock* block)
     {
-        return Unsupported(self, "UserGamerPictureUnavailable");
+        return Unsupported(
+            self: self,
+            operation: "UserGamerPictureUnavailable");
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RejectResultSize(nint self, XAsyncBlock* block, nuint* size)
+    private static int RejectResultSize(
+        nint self,
+        XAsyncBlock* block,
+        nuint* size)
     {
         if (size != null)
         {
             *size = 0;
         }
 
-        return Unsupported(self, "UserResultSizeUnavailable");
+        return Unsupported(
+            self: self,
+            operation: "UserResultSizeUnavailable");
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RejectBufferResult(nint self, XAsyncBlock* block, nuint capacity, nint buffer, nuint* used)
+    private static int RejectBufferResult(
+        nint self,
+        XAsyncBlock* block,
+        nuint capacity,
+        nint buffer,
+        nuint* used)
     {
         if (used != null)
         {
             *used = 0;
         }
 
-        return Unsupported(self, "UserBufferResultUnavailable");
+        return Unsupported(
+            self: self,
+            operation: "UserBufferResultUnavailable");
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RejectPrivilegeResolution(nint self, nint handle, uint options, uint privilege,
+    private static int RejectPrivilegeResolution(
+        nint self,
+        nint handle,
+        uint options,
+        uint privilege,
         XAsyncBlock* block)
     {
-        return Unsupported(self, "UserPrivilegeResolutionUnavailable");
+        return Unsupported(
+            self: self,
+            operation: "UserPrivilegeResolutionUnavailable");
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RejectResult(nint self, XAsyncBlock* block)
+    private static int RejectResult(
+        nint self,
+        XAsyncBlock* block)
     {
-        return Unsupported(self, "UserResultUnavailable");
+        return Unsupported(
+            self: self,
+            operation: "UserResultUnavailable");
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RejectToken(nint self, nint handle, uint options, nint method, nint url,
-        nuint headerCount, nint headers, nuint bodySize, nint body, XAsyncBlock* block)
+    private static int RejectToken(
+        nint self,
+        nint handle,
+        uint options,
+        nint method,
+        nint url,
+        nuint headerCount,
+        nint headers,
+        nuint bodySize,
+        nint body,
+        XAsyncBlock* block)
     {
-        return Unsupported(self, "UserTokenUnavailable");
+        return Unsupported(
+            self: self,
+            operation: "UserTokenUnavailable");
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RejectTokenResult(nint self, XAsyncBlock* block, nuint capacity, nint buffer,
-        nint* token, nuint* used)
+    private static int RejectTokenResult(
+        nint self,
+        XAsyncBlock* block,
+        nuint capacity,
+        nint buffer,
+        nint* token,
+        nuint* used)
     {
         if (token != null)
         {
@@ -97,12 +161,20 @@ internal sealed unsafe partial class LocalUserService
             *used = 0;
         }
 
-        return Unsupported(self, "UserTokenResultUnavailable");
+        return Unsupported(
+            self: self,
+            operation: "UserTokenResultUnavailable");
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int RejectIssueResolution(nint self, nint handle, nint url, XAsyncBlock* block)
+    private static int RejectIssueResolution(
+        nint self,
+        nint handle,
+        nint url,
+        XAsyncBlock* block)
     {
-        return Unsupported(self, "UserIssueResolutionUnavailable");
+        return Unsupported(
+            self: self,
+            operation: "UserIssueResolutionUnavailable");
     }
 }

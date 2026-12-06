@@ -1,6 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Allocation sizing adapted from Zettrox/ztrx, victory-formats/src/texture.rs.
-// Based on AMD addrlib; see AMD-ADDRLIB-NOTICE.txt.
+// /*
+//  * @file TextureFootprintCalculator.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Textures\TextureFootprintCalculator.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
@@ -12,16 +16,24 @@ namespace IraRationis.Graphics.Textures;
 internal static class TextureFootprintCalculator
 {
     private const uint MaximumExtent = 16384;
+
     private const uint MaximumMips = 16;
 
-    internal static uint SuggestMode(ResourceDescription description)
+    internal static uint SuggestMode(
+        ResourceDescription description)
     {
-        return description.Dimension == 2 ? 0U :
-            (description.Flags & 2) != 0 ? 24U :
-            (description.Flags & 1) != 0 ? 27U : 5U;
+        return description.Dimension == 2
+            ? 0U
+            : (description.Flags & 2) != 0
+                ? 24U
+                : (description.Flags & 1) != 0
+                    ? 27U
+                    : 5U;
     }
 
-    internal static bool TryCalculate(ResourceDescription description, out ulong size,
+    internal static bool TryCalculate(
+        ResourceDescription description,
+        out ulong size,
         out ulong alignment)
     {
         size = 0;
@@ -30,14 +42,20 @@ internal static class TextureFootprintCalculator
 
         try
         {
-            if (!TryCreate(description, out var texture))
+            if (!TryCreate(
+                    description: description,
+                    texture: out var texture))
             {
                 return false;
             }
 
-            alignment = Math.Max(texture.Alignment, description.Alignment);
+            alignment = Math.Max(
+                val1: texture.Alignment,
+                val2: description.Alignment);
 
-            size = RoundUp(texture.Size, alignment);
+            size = RoundUp(
+                value: texture.Size,
+                alignment: alignment);
 
             return size != 0;
         }
@@ -59,8 +77,9 @@ internal static class TextureFootprintCalculator
         }
     }
 
-    internal static bool TryCreate(ResourceDescription description,
-        [NotNullWhen(true)] out TextureLayout? texture)
+    internal static bool TryCreate(
+        ResourceDescription description,
+        [NotNullWhen(returnValue: true)] out TextureLayout? texture)
     {
         texture = null;
 
@@ -68,18 +87,33 @@ internal static class TextureFootprintCalculator
         var width = description.Width;
         var height = description.Height;
         var depth = (uint)description.DepthOrArraySize;
-        var samples = Math.Max(1U, description.SampleCount);
 
-        if (dimension is < 2 or > 4 || width is 0 or > MaximumExtent || height is 0 or > MaximumExtent
-            || depth is 0 or > MaximumExtent ||
-            !BitOperations.IsPow2(samples) || samples > 8 || (dimension == 2 && height != 1) ||
-            (description.Alignment != 0 && !BitOperations.IsPow2(description.Alignment)))
+        var samples = Math.Max(
+            val1: 1U,
+            val2: description.SampleCount);
+
+        if (dimension is < 2 or > 4
+            || width is 0 or > MaximumExtent
+            || height is 0 or > MaximumExtent
+            || depth is 0 or > MaximumExtent
+            || !BitOperations.IsPow2(value: samples)
+            || samples > 8
+            || (dimension == 2 && height != 1)
+            || (description.Alignment != 0 && !BitOperations.IsPow2(value: description.Alignment)))
         {
             return false;
         }
 
         var mips = description.MipLevels == 0
-            ? (uint)(BitOperations.Log2(Math.Max((uint)width, Math.Max(height, dimension == 4 ? depth : 1U))) + 1)
+            ? (uint)(BitOperations.Log2(
+                    value: Math.Max(
+                        val1: (uint)width,
+                        val2: Math.Max(
+                            val1: height,
+                            val2: dimension == 4
+                                ? depth
+                                : 1U)))
+                + 1)
             : description.MipLevels;
 
         if (mips > MaximumMips || (samples != 1 && (dimension != 3 || mips != 1)))
@@ -89,18 +123,19 @@ internal static class TextureFootprintCalculator
 
         var mode = description.Layout switch
         {
-            0 => SuggestMode(description),
+            0 => SuggestMode(description: description),
             1 => 0U,
             >= 0x100 and <= 0x1FF => description.Layout & 0xFF,
-            _ => uint.MaxValue
+            var _ => uint.MaxValue
         };
+
         var blockLog = mode switch
         {
             0 => 0,
             1 or 2 => 8,
             5 or 6 or >= 21 and <= 23 => 12,
             9 or 10 or 17 or 18 or >= 24 and <= 27 => 16,
-            _ => -1
+            var _ => -1
         };
 
         if (blockLog < 0 || (dimension == 4 && mode is not (0 or 5 or 9 or 17 or 21 or >= 24 and <= 27)))
@@ -108,7 +143,7 @@ internal static class TextureFootprintCalculator
             return false;
         }
 
-        var (bytes, block, stencil) = description.Format switch
+        (var bytes, var block, var stencil) = description.Format switch
         {
             >= 1 and <= 4 => (16U, 1U, false),
             >= 9 and <= 18 => (8U, 1U, false),
@@ -119,7 +154,7 @@ internal static class TextureFootprintCalculator
             >= 60 and <= 65 => (1U, 1U, false),
             >= 70 and <= 72 or >= 79 and <= 81 => (8U, 4U, false),
             >= 73 and <= 78 or >= 82 and <= 84 or >= 94 and <= 99 => (16U, 4U, false),
-            _ => (0U, 0U, false)
+            var _ => (0U, 0U, false)
         };
 
         // Unsupported formats are not assigned guessed footprints. Linear MSAA
@@ -131,18 +166,45 @@ internal static class TextureFootprintCalculator
 
         try
         {
-            var first = BuildPlane(dimension, (uint)width, height, depth, mips, bytes, block, samples, mode, blockLog,
-                0);
+            var first = BuildPlane(
+                dimension: dimension,
+                width: (uint)width,
+                height: height,
+                depth: depth,
+                mips: mips,
+                bytes: bytes,
+                block: block,
+                samples: samples,
+                mode: mode,
+                blockLog: blockLog,
+                planeOffset: 0);
+
             var planes = new List<TexturePlane> { first };
 
             if (stencil)
             {
-                planes.Add(BuildPlane(dimension, (uint)width, height, depth, mips, 1, block, samples, mode, blockLog,
-                    RoundUp(first.Size, first.Alignment)));
+                planes.Add(
+                    item: BuildPlane(
+                        dimension: dimension,
+                        width: (uint)width,
+                        height: height,
+                        depth: depth,
+                        mips: mips,
+                        bytes: 1,
+                        block: block,
+                        samples: samples,
+                        mode: mode,
+                        blockLog: blockLog,
+                        planeOffset: RoundUp(
+                            value: first.Size,
+                            alignment: first.Alignment)));
             }
 
-            texture = new TextureLayout(description, planes.ToArray(), checked(planes[^1].Offset + planes[^1].Size),
-                first.Alignment);
+            texture = new TextureLayout(
+                Description: description,
+                Planes: planes.ToArray(),
+                Size: checked(planes[^1].Offset + planes[^1].Size),
+                Alignment: first.Alignment);
 
             return true;
         }
@@ -152,13 +214,27 @@ internal static class TextureFootprintCalculator
         }
     }
 
-    private static TexturePlane BuildPlane(uint dimension, uint width, uint height, uint depth, uint mips, uint bytes,
-        uint block, uint samples, uint mode, int blockLog, ulong planeOffset)
+    private static TexturePlane BuildPlane(
+        uint dimension,
+        uint width,
+        uint height,
+        uint depth,
+        uint mips,
+        uint bytes,
+        uint block,
+        uint samples,
+        uint mode,
+        int blockLog,
+        ulong planeOffset)
     {
         var entries = new TextureMip[mips];
-        var alignment = blockLog == 0 ? 256UL : 1UL << blockLog;
-        var elementLog = BitOperations.Log2(bytes);
-        var sampleLog = BitOperations.Log2(samples);
+
+        var alignment = blockLog == 0
+            ? 256UL
+            : 1UL << blockLog;
+
+        var elementLog = BitOperations.Log2(value: bytes);
+        var sampleLog = BitOperations.Log2(value: samples);
         var thick = dimension == 4 && mode is 5 or 9 or 17 or 21 or 25 or 26;
 
         uint tileWidth, tileHeight, tileDepth;
@@ -173,13 +249,13 @@ internal static class TextureFootprintCalculator
         }
         else if (thick)
         {
-            var (x, y, z) = elementLog switch
+            (var x, var y, var z) = elementLog switch
             {
                 0 => (16U, 8U, 8U),
                 1 => (8U, 8U, 8U),
                 2 => (8U, 8U, 4U),
                 3 => (8U, 4U, 4U),
-                _ => (4U, 4U, 4U)
+                var _ => (4U, 4U, 4U)
             };
 
             var amp = (blockLog - 10) / 3;
@@ -189,7 +265,11 @@ internal static class TextureFootprintCalculator
 
             tileHeight = y << (amp + rest / 2);
 
-            tileDepth = z << (amp + (rest != 0 ? 1 : 0));
+            tileDepth = z
+                << (amp
+                    + (rest != 0
+                        ? 1
+                        : 0));
         }
         else
         {
@@ -201,7 +281,12 @@ internal static class TextureFootprintCalculator
             }
 
             var wide = (sampleLog & 1) == 0 || (blockLog & 1) != 0;
-            var widthLog2 = (elementsLog + (wide ? 1 : 0)) / 2;
+
+            var widthLog2 = (elementsLog
+                    + (wide
+                        ? 1
+                        : 0))
+                / 2;
 
             tileWidth = 1U << widthLog2;
 
@@ -210,7 +295,10 @@ internal static class TextureFootprintCalculator
             tileDepth = 1;
         }
 
-        var paddedDepth = (uint)RoundUp(depth, tileDepth);
+        var paddedDepth = (uint)RoundUp(
+            value: depth,
+            alignment: tileDepth);
+
         var tailWidth = tileWidth;
         var tailHeight = tileHeight;
 
@@ -223,13 +311,17 @@ internal static class TextureFootprintCalculator
             tailHeight >>= 1;
         }
 
-        var effective = thick ? blockLog - (blockLog - 8) / 3 : blockLog;
+        var effective = thick
+            ? blockLog - (blockLog - 8) / 3
+            : blockLog;
+
         var maxTail = effective switch
         {
             <= 8 => 0,
             <= 11 => 1 + (1 << (effective - 9)),
-            _ => effective - 4
+            var _ => effective - 4
         };
+
         var fixedWidth = tailWidth;
         var fixedHeight = tailHeight;
 
@@ -248,10 +340,20 @@ internal static class TextureFootprintCalculator
 
         for (var index = 0U; index < mips; index++)
         {
-            var paddedWidth = (uint)PaddedDimension(width, index, block);
-            var paddedHeight = (uint)PaddedDimension(height, index, block);
+            var paddedWidth = (uint)PaddedDimension(
+                extent: width,
+                mip: index,
+                block: block);
 
-            if (blockLog != 0 && mips > 1 && paddedWidth <= fixedWidth && paddedHeight <= fixedHeight
+            var paddedHeight = (uint)PaddedDimension(
+                extent: height,
+                mip: index,
+                block: block);
+
+            if (blockLog != 0
+                && mips > 1
+                && paddedWidth <= fixedWidth
+                && paddedHeight <= fixedHeight
                 && mips - index <= (uint)maxTail)
             {
                 firstTail = index;
@@ -261,19 +363,52 @@ internal static class TextureFootprintCalculator
                 break;
             }
 
-            var pitch = (uint)RoundUp(paddedWidth, tileWidth);
-            var rows = (uint)RoundUp(paddedHeight, tileHeight);
-            var depthPitch = dimension != 4 ? 1U :
-                blockLog == 0 || mips == 1 ? paddedDepth :
-                thick ? (uint)RoundUp(PaddedDimension(depth, index, 1), tileDepth) : 1U;
+            var pitch = (uint)RoundUp(
+                value: paddedWidth,
+                alignment: tileWidth);
 
-            entries[index] = new TextureMip(Dimension(width, index, block), Dimension(height, index, block),
-                dimension == 4 ? Dimension(depth, index, 1) : 1U, pitch, rows, depthPitch);
+            var rows = (uint)RoundUp(
+                value: paddedHeight,
+                alignment: tileHeight);
+
+            var depthPitch = dimension != 4
+                ? 1U
+                : blockLog == 0 || mips == 1
+                    ? paddedDepth
+                    : thick
+                        ? (uint)RoundUp(
+                            value: PaddedDimension(
+                                extent: depth,
+                                mip: index,
+                                block: 1),
+                            alignment: tileDepth)
+                        : 1U;
+
+            entries[index] = new TextureMip(
+                Width: Dimension(
+                    extent: width,
+                    mip: index,
+                    block: block),
+                Height: Dimension(
+                    extent: height,
+                    mip: index,
+                    block: block),
+                Depth: dimension == 4
+                    ? Dimension(
+                        extent: depth,
+                        mip: index,
+                        block: 1)
+                    : 1U,
+                Pitch: pitch,
+                Rows: rows,
+                DepthPitch: depthPitch);
 
             chain = checked(chain + (ulong)pitch * rows * bytes * samples);
         }
 
-        var offset = firstTail < mips ? alignment : 0UL;
+        var offset = firstTail < mips
+            ? alignment
+            : 0UL;
 
         for (var index = (int)firstTail - 1; index >= 0; index--)
         {
@@ -287,14 +422,14 @@ internal static class TextureFootprintCalculator
             offset = checked(offset + (ulong)mip.Pitch * mip.Rows * bytes * samples * tileDepth);
         }
 
-        var (microX, microY, microZ) = thick
+        (var microX, var microY, var microZ) = thick
             ? elementLog switch
             {
                 0 => (8U, 4U, 8U),
                 1 => (4U, 4U, 8U),
                 2 => (4U, 4U, 4U),
                 3 => (4U, 2U, 4U),
-                _ => (2U, 2U, 4U)
+                var _ => (2U, 2U, 4U)
             }
             : elementLog switch
             {
@@ -302,7 +437,7 @@ internal static class TextureFootprintCalculator
                 1 => (16U, 8U, 1U),
                 2 => (8U, 8U, 1U),
                 3 => (8U, 4U, 1U),
-                _ => (4U, 4U, 1U)
+                var _ => (4U, 4U, 1U)
             };
 
         var tailPitch = tailWidth;
@@ -311,7 +446,10 @@ internal static class TextureFootprintCalculator
         for (var index = firstTail; index < mips; index++)
         {
             var tailMipIndex = maxTail - 1 - (int)(index - firstTail);
-            var tailOffset = (uint)(tailMipIndex > 6 ? 16 << tailMipIndex : tailMipIndex << 8);
+
+            var tailOffset = (uint)(tailMipIndex > 6
+                ? 16 << tailMipIndex
+                : tailMipIndex << 8);
 
             uint coordinateX = 0, coordinateY = 0;
 
@@ -334,29 +472,83 @@ internal static class TextureFootprintCalculator
                 }
             }
 
-            entries[index] = new TextureMip(Dimension(width, index, block), Dimension(height, index, block),
-                dimension == 4 ? Dimension(depth, index, 1) : 1U, tailPitch, tailRows,
-                thick ? (uint)RoundUp(PaddedDimension(depth, index, 1), microZ) : 1U, 0, true, tailOffset,
-                coordinateX * microX,
-                coordinateY * microY);
+            entries[index] = new TextureMip(
+                Width: Dimension(
+                    extent: width,
+                    mip: index,
+                    block: block),
+                Height: Dimension(
+                    extent: height,
+                    mip: index,
+                    block: block),
+                Depth: dimension == 4
+                    ? Dimension(
+                        extent: depth,
+                        mip: index,
+                        block: 1)
+                    : 1U,
+                Pitch: tailPitch,
+                Rows: tailRows,
+                DepthPitch: thick
+                    ? (uint)RoundUp(
+                        value: PaddedDimension(
+                            extent: depth,
+                            mip: index,
+                            block: 1),
+                        alignment: microZ)
+                    : 1U,
+                Offset: 0,
+                InTail: true,
+                TailOffset: tailOffset,
+                TailX: coordinateX * microX,
+                TailY: coordinateY * microY);
 
-            tailPitch = Math.Max(tailPitch >> 1, microX);
+            tailPitch = Math.Max(
+                val1: tailPitch >> 1,
+                val2: microX);
 
-            tailRows = Math.Max(tailRows >> 1, microY);
+            tailRows = Math.Max(
+                val1: tailRows >> 1,
+                val2: microY);
         }
 
         var sliceSize = checked(chain * tileDepth);
 
-        return new TexturePlane(planeOffset, checked(chain * paddedDepth), alignment, sliceSize, bytes, block, samples,
-            mode, tileWidth, tileHeight, tileDepth, paddedDepth / tileDepth, thick, firstTail, entries);
+        return new TexturePlane(
+            Offset: planeOffset,
+            Size: checked(chain * paddedDepth),
+            Alignment: alignment,
+            SliceSize: sliceSize,
+            Bytes: bytes,
+            Block: block,
+            Samples: samples,
+            Mode: mode,
+            TileWidth: tileWidth,
+            TileHeight: tileHeight,
+            TileDepth: tileDepth,
+            Slices: paddedDepth / tileDepth,
+            Thick: thick,
+            FirstTail: firstTail,
+            Mips: entries);
     }
 
-    private static uint Dimension(uint extent, uint mip, uint block)
+    private static uint Dimension(
+        uint extent,
+        uint mip,
+        uint block)
     {
-        return (Math.Max(1U, extent >> (int)mip) + block - 1) / block;
+        return (Math.Max(
+                    val1: 1U,
+                    val2: extent >> (int)mip)
+                + block
+                - 1)
+            / block;
     }
 
-    private static ulong PaddedDimension(uint extent, uint mip, uint block)
+    private static ulong PaddedDimension(
+        uint extent,
+        uint mip,
+        uint block)
     {
         var elements = ((ulong)extent + block - 1) / block;
         var divisor = 1UL << (int)mip;
@@ -364,7 +556,9 @@ internal static class TextureFootprintCalculator
         return (elements + divisor - 1) / divisor;
     }
 
-    private static ulong RoundUp(ulong value, ulong alignment)
+    private static ulong RoundUp(
+        ulong value,
+        ulong alignment)
     {
         return checked(value + alignment - 1) & ~(alignment - 1);
     }

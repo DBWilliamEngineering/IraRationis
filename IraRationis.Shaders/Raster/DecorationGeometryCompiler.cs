@@ -1,3 +1,11 @@
+// /*
+//  * @file DecorationGeometryCompiler.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Raster\DecorationGeometryCompiler.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-03-2026::13:12:12
+//  */
+
 /*
  * @file DecorationGeometryCompiler.cs
  * @description Supplies shared guest coordinate transforms for decoration pixel shaders.

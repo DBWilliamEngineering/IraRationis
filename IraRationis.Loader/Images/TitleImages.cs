@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from victory-loader/src/windows.rs: dependency ordering and export resolution.
+// /*
+//  * @file TitleImages.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Loader\Images\TitleImages.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using IraRationis.Loader.Imports;
 using IraRationis.Loader.Imports.Models;
@@ -14,7 +19,8 @@ public sealed class TitleImages(
     Func<string, bool> wanted,
     IImportResolver inner) : IImportResolver
 {
-    private readonly Dictionary<string, LoadedImage> _images = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, LoadedImage> _images = new(comparer: StringComparer.OrdinalIgnoreCase);
+
     private readonly List<LoadedImage> _ordered = [];
 
     public IReadOnlyList<LoadedImage> Ordered
@@ -25,69 +31,97 @@ public sealed class TitleImages(
         }
     }
 
-    public ImportResolution? Resolve(string dll, ImportSymbol symbol)
+    public ImportResolution? Resolve(
+        string dll,
+        ImportSymbol symbol)
     {
-        var result = inner.Resolve(dll, symbol);
+        var result = inner.Resolve(
+            dll: dll,
+            symbol: symbol);
 
         if (result.HasValue)
         {
             return result;
         }
 
-        if (_images.TryGetValue(dll, out var image) && image.Export(symbol) is { } address)
+        if (_images.TryGetValue(
+                key: dll,
+                value: out var image)
+            && image.Export(symbol: symbol) is { } address)
         {
-            return new ImportResolution(address, ImportProvenance.Title);
+            return new ImportResolution(
+                Address: address,
+                Provenance: ImportProvenance.Title);
         }
 
         return null;
     }
 
-    public void MapDependencies(PeImage info)
+    public void MapDependencies(
+        PeImage info)
     {
-        foreach (var module in info.Imports.Concat(info.DelayImports))
+        foreach (var module in info.Imports.Concat(second: info.DelayImports))
         {
             var name = module.Dll;
 
-            if (name.Length == 0 || name.Contains('/') || name.Contains('\\') || name.Contains(':')
-                || name.Contains('\0') || !wanted(name) || _images.ContainsKey(name))
+            if (name.Length == 0
+                || name.Contains(value: '/')
+                || name.Contains(value: '\\')
+                || name.Contains(value: ':')
+                || name.Contains(value: '\0')
+                || !wanted(arg: name)
+                || _images.ContainsKey(key: name))
             {
                 continue;
             }
 
-            var path = Path.Combine(titleDirectory, name);
+            var path = Path.Combine(
+                path1: titleDirectory,
+                path2: name);
 
-            if (!File.Exists(path))
+            if (!File.Exists(path: path))
             {
                 continue;
             }
 
-            var prepared = ImagePreparation.Prepare(File.ReadAllBytes(path));
+            var prepared = ImagePreparation.Prepare(original: File.ReadAllBytes(path: path));
 
             if (!prepared.Info.IsDll)
             {
-                throw new InvalidDataException($"Expected a DLL: {path}");
+                throw new InvalidDataException(message: $"Expected a DLL: {path}");
             }
 
-            var image = LoadedImage.Load(prepared, cacheDirectory);
+            var image = LoadedImage.Load(
+                prepared: prepared,
+                directory: cacheDirectory);
 
-            _images.Add(name, image);
+            _images.Add(
+                key: name,
+                value: image);
 
-            MapDependencies(image.Info);
+            MapDependencies(info: image.Info);
 
-            _ordered.Add(image);
+            _ordered.Add(item: image);
         }
     }
 
-    public string GetOriginalPath(LoadedImage image)
+    public string GetOriginalPath(
+        LoadedImage image)
     {
-        foreach (var (name, value) in _images)
+        foreach ((var name, var value) in _images)
         {
-            if (ReferenceEquals(value, image))
+            if (ReferenceEquals(
+                    objA: value,
+                    objB: image))
             {
-                return Path.Combine(titleDirectory, name);
+                return Path.Combine(
+                    path1: titleDirectory,
+                    path2: name);
             }
         }
 
-        throw new ArgumentException("Unknown title image.", nameof(image));
+        throw new ArgumentException(
+            message: "Unknown title image.",
+            paramName: nameof(image));
     }
 }

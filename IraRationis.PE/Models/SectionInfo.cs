@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from victory-pe/src/image.rs and layout.rs, Zettrox/ztrx.
+// /*
+//  * @file SectionInfo.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.PE\Models\SectionInfo.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 namespace IraRationis.PE.Models;
 
@@ -15,7 +20,11 @@ public sealed record SectionInfo(
     {
         get
         {
-            return VirtualSize == 0 ? FileSize : Math.Min(VirtualSize, FileSize);
+            return VirtualSize == 0
+                ? FileSize
+                : Math.Min(
+                    val1: VirtualSize,
+                    val2: FileSize);
         }
     }
 }

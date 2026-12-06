@@ -1,3 +1,11 @@
+// /*
+//  * @file MappedGpuReservationHistory.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Resources\MappedGpuReservationHistory.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file        MappedGpuReservationHistory.cs
  * @description Retains GPU reservation exclusions across physical aliases and remaps.
@@ -13,15 +21,18 @@ namespace IraRationis.Graphics.Resources;
 
 public sealed class MappedGpuReservationHistory
 {
-    private readonly GpuWriteRangeHistory _virtual;
     private readonly PhysicalGpuWriteHistory _physical;
+
+    private readonly GpuWriteRangeHistory _virtual;
+
     private bool _complete = true;
 
-    public MappedGpuReservationHistory(int capacity)
+    public MappedGpuReservationHistory(
+        int capacity)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
-        _virtual = new GpuWriteRangeHistory(capacity);
-        _physical = new PhysicalGpuWriteHistory(capacity);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value: capacity);
+        _virtual = new GpuWriteRangeHistory(capacity: capacity);
+        _physical = new PhysicalGpuWriteHistory(capacity: capacity);
     }
 
     public void MarkIncomplete()
@@ -29,9 +40,14 @@ public sealed class MappedGpuReservationHistory
         _complete = false;
     }
 
-    public bool ReserveVirtual(ulong address, ulong bytes)
+    public bool ReserveVirtual(
+        ulong address,
+        ulong bytes)
     {
-        if (!_complete || !_virtual.TryAdd(address, bytes))
+        if (!_complete
+            || !_virtual.TryAdd(
+                start: address,
+                bytes: bytes))
         {
             MarkIncomplete();
 
@@ -41,17 +57,31 @@ public sealed class MappedGpuReservationHistory
         return true;
     }
 
-    public bool NeedsMappingObservation(ulong address, ulong bytes)
+    public bool NeedsMappingObservation(
+        ulong address,
+        ulong bytes)
     {
-        return _complete && _virtual.Overlaps(address, bytes);
+        return _complete
+            && _virtual.Overlaps(
+                start: address,
+                bytes: bytes);
     }
 
     // Observe at reservation time for existing views, and on every new mapping.
     // Physical offset zero is valid; encode it as one for the shared range index.
-    public bool ObserveMapping(ulong address, ulong bytes, ulong section, ulong offset)
+    public bool ObserveMapping(
+        ulong address,
+        ulong bytes,
+        ulong section,
+        ulong offset)
     {
-        if (!_complete || address == 0 || bytes == 0 || bytes > ulong.MaxValue - address ||
-            section == 0 || offset == ulong.MaxValue || bytes > ulong.MaxValue - offset - 1)
+        if (!_complete
+            || address == 0
+            || bytes == 0
+            || bytes > ulong.MaxValue - address
+            || section == 0
+            || offset == ulong.MaxValue
+            || bytes > ulong.MaxValue - offset - 1)
         {
             MarkIncomplete();
 
@@ -61,11 +91,24 @@ public sealed class MappedGpuReservationHistory
         var end = address + bytes;
         var cursor = address;
 
-        while (cursor < end && _virtual.TryGetOverlap(cursor, end - cursor, out var reservation))
+        while (cursor < end
+               && _virtual.TryGetOverlap(
+                   start: cursor,
+                   bytes: end - cursor,
+                   range: out var reservation))
         {
-            var start = Math.Max(cursor, reservation.Start);
-            var stop = Math.Min(end, reservation.End);
-            if (!_physical.TryAdd(section, offset + (start - address), stop - start))
+            var start = Math.Max(
+                val1: cursor,
+                val2: reservation.Start);
+
+            var stop = Math.Min(
+                val1: end,
+                val2: reservation.End);
+
+            if (!_physical.TryAdd(
+                    section: section,
+                    offset: offset + (start - address),
+                    bytes: stop - start))
             {
                 MarkIncomplete();
 
@@ -80,9 +123,18 @@ public sealed class MappedGpuReservationHistory
 
     // This is an exclusion proof for a complete overwrite, not proof of valid source contents.
     // History survives unmap/free; no eviction or inferred ownership transfer.
-    public bool AllowsWrite(ulong address, ulong bytes, ImmutableArray<Run> runs)
+    public bool AllowsWrite(
+        ulong address,
+        ulong bytes,
+        ImmutableArray<Run> runs)
     {
-        return _complete && !_virtual.Overlaps(address, bytes) && PhysicalBackingRanges.Covers(runs, bytes) &&
-               !_physical.HasOverlap(runs);
+        return _complete
+            && !_virtual.Overlaps(
+                start: address,
+                bytes: bytes)
+            && PhysicalBackingRanges.Covers(
+                runs: runs,
+                bytes: bytes)
+            && !_physical.HasOverlap(runs: runs);
     }
 }

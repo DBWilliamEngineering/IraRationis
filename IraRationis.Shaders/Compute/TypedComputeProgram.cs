@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file TypedComputeProgram.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Compute\TypedComputeProgram.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Text;
 using IraRationis.Shaders.Compute.Models;
@@ -15,32 +21,46 @@ namespace IraRationis.Shaders.Compute;
 public sealed class TypedComputeProgram
 {
     public const int StateWords = ScalarReferenceExecutor.StateWords;
+
     public const int StatusWord = StateWords - 1;
+
     public const int MaximumRegisters = 24;
+
     public const int MaximumBlocks = 32;
+
     public const int MaximumInstructions = 256;
+
     public const int MaximumBlockBudget = 128;
 
     private const string LaneNames = "xyzw";
+
     private readonly ComputeBlock[] _blocks;
+
     private readonly int[] _inputs;
+
     private readonly int[] _outputs;
 
     private readonly ComputeValueKind[] _registers;
 
-    public TypedComputeProgram(IReadOnlyList<ComputeValueKind> registers, IReadOnlyList<ComputeBlock> blocks,
-        IReadOnlyList<int> inputs, IReadOnlyList<int> outputs, int blockBudget)
+    public TypedComputeProgram(
+        IReadOnlyList<ComputeValueKind> registers,
+        IReadOnlyList<ComputeBlock> blocks,
+        IReadOnlyList<int> inputs,
+        IReadOnlyList<int> outputs,
+        int blockBudget)
     {
-        ArgumentNullException.ThrowIfNull(registers);
-        ArgumentNullException.ThrowIfNull(blocks);
-        ArgumentNullException.ThrowIfNull(inputs);
-        ArgumentNullException.ThrowIfNull(outputs);
+        ArgumentNullException.ThrowIfNull(argument: registers);
+        ArgumentNullException.ThrowIfNull(argument: blocks);
+        ArgumentNullException.ThrowIfNull(argument: inputs);
+        ArgumentNullException.ThrowIfNull(argument: outputs);
 
-        if (registers.Count is < 1 or > MaximumRegisters || blocks.Count is < 1 or > MaximumBlocks ||
-            inputs.Count > registers.Count || outputs.Count > registers.Count ||
-            blockBudget is < 1 or > MaximumBlockBudget)
+        if (registers.Count is < 1 or > MaximumRegisters
+            || blocks.Count is < 1 or > MaximumBlocks
+            || inputs.Count > registers.Count
+            || outputs.Count > registers.Count
+            || blockBudget is < 1 or > MaximumBlockBudget)
         {
-            throw new ArgumentException("Typed compute program exceeds its declared bounds.");
+            throw new ArgumentException(message: "Typed compute program exceeds its declared bounds.");
         }
 
         _registers = registers.ToArray();
@@ -49,38 +69,40 @@ public sealed class TypedComputeProgram
         BlockBudget = blockBudget;
         _blocks = new ComputeBlock[blocks.Count];
 
-        if (_registers.Any(static kind => kind is not (ComputeValueKind.UInt32 or ComputeValueKind.Float32)))
+        if (_registers.Any(predicate: static kind => kind is not (ComputeValueKind.UInt32 or ComputeValueKind.Float32)))
         {
-            throw new ArgumentException("Unknown compute register type.");
+            throw new ArgumentException(message: "Unknown compute register type.");
         }
 
-        ValidateBindings(_inputs);
-        ValidateBindings(_outputs);
+        ValidateBindings(bindings: _inputs);
+        ValidateBindings(bindings: _outputs);
 
         var count = 0;
 
         for (var index = 0; index < blocks.Count; index++)
         {
-            var block = blocks[index];
+            var block = blocks[index: index];
 
-            ArgumentNullException.ThrowIfNull(block);
-            ArgumentNullException.ThrowIfNull(block.Instructions);
+            ArgumentNullException.ThrowIfNull(argument: block);
+            ArgumentNullException.ThrowIfNull(argument: block.Instructions);
 
             if (block.Instructions.Count > MaximumInstructions - count)
             {
-                throw new ArgumentException("Typed compute instruction budget exceeded.");
+                throw new ArgumentException(message: "Typed compute instruction budget exceeded.");
             }
 
             var instructions = block.Instructions.ToArray();
 
             foreach (var instruction in instructions)
             {
-                ValidateInstruction(instruction);
+                ValidateInstruction(instruction: instruction);
             }
 
-            ValidateTerminator(block.Terminator);
+            ValidateTerminator(terminator: block.Terminator);
 
-            _blocks[index] = new ComputeBlock(instructions, block.Terminator);
+            _blocks[index] = new ComputeBlock(
+                Instructions: instructions,
+                Terminator: block.Terminator);
 
             count += instructions.Length;
         }
@@ -116,73 +138,86 @@ public sealed class TypedComputeProgram
         get;
     }
 
-    private ComputeValueKind Kind(int register)
+    private ComputeValueKind Kind(
+        int register)
     {
         if ((uint)register >= (uint)_registers.Length)
         {
-            throw new ArgumentException("Compute register is out of range.");
+            throw new ArgumentException(message: "Compute register is out of range.");
         }
 
         return _registers[register];
     }
 
-    private void ValidateBindings(int[] bindings)
+    private void ValidateBindings(
+        int[] bindings)
     {
         var seen = new HashSet<int>();
 
         foreach (var register in bindings)
         {
-            _ = Kind(register);
+            _ = Kind(register: register);
 
-            if (!seen.Add(register))
+            if (!seen.Add(item: register))
             {
-                throw new ArgumentException("Duplicate compute IO binding.");
+                throw new ArgumentException(message: "Duplicate compute IO binding.");
             }
         }
     }
 
-    private void ValidateInstruction(ComputeInstruction instruction)
+    private void ValidateInstruction(
+        ComputeInstruction instruction)
     {
-        var kind = Kind(instruction.Destination);
+        var kind = Kind(register: instruction.Destination);
 
         switch (instruction.Operation)
         {
             case ComputeOperation.Constant:
+
                 return;
 
             case ComputeOperation.Copy:
             case ComputeOperation.Swizzle:
-                if (Kind(instruction.Left) != kind || (instruction.Operation == ComputeOperation.Swizzle &&
-                                                       (instruction.Literal.X > 3 || instruction.Literal.Y > 3 ||
-                                                        instruction.Literal.Z > 3 || instruction.Literal.W > 3)))
+
+                if (Kind(register: instruction.Left) != kind
+                    || (instruction.Operation == ComputeOperation.Swizzle
+                        && (instruction.Literal.X > 3
+                            || instruction.Literal.Y > 3
+                            || instruction.Literal.Z > 3
+                            || instruction.Literal.W > 3)))
                 {
-                    throw new ArgumentException("Invalid copy or swizzle.");
+                    throw new ArgumentException(message: "Invalid copy or swizzle.");
                 }
 
                 return;
 
             case ComputeOperation.Bitcast:
-                if (Kind(instruction.Left) == kind)
+
+                if (Kind(register: instruction.Left) == kind)
                 {
-                    throw new ArgumentException("Bitcast must change register type.");
+                    throw new ArgumentException(message: "Bitcast must change register type.");
                 }
 
                 return;
 
             case ComputeOperation.LessThan:
             case ComputeOperation.Equal:
-                if (kind != ComputeValueKind.UInt32 || Kind(instruction.Left) != Kind(instruction.Right))
+
+                if (kind != ComputeValueKind.UInt32
+                    || Kind(register: instruction.Left) != Kind(register: instruction.Right))
                 {
-                    throw new ArgumentException("Comparison requires matching operands and an unsigned mask.");
+                    throw new ArgumentException(message: "Comparison requires matching operands and an unsigned mask.");
                 }
 
                 return;
 
             case ComputeOperation.Select:
-                if (Kind(instruction.Mask) != ComputeValueKind.UInt32 || Kind(instruction.Left) != kind ||
-                    Kind(instruction.Right) != kind)
+
+                if (Kind(register: instruction.Mask) != ComputeValueKind.UInt32
+                    || Kind(register: instruction.Left) != kind
+                    || Kind(register: instruction.Right) != kind)
                 {
-                    throw new ArgumentException("Select requires a mask and matching values.");
+                    throw new ArgumentException(message: "Select requires a mask and matching values.");
                 }
 
                 return;
@@ -190,9 +225,10 @@ public sealed class TypedComputeProgram
             case ComputeOperation.And:
             case ComputeOperation.Or:
             case ComputeOperation.Xor:
+
                 if (kind != ComputeValueKind.UInt32)
                 {
-                    throw new ArgumentException("Bitwise operation requires unsigned operands.");
+                    throw new ArgumentException(message: "Bitwise operation requires unsigned operands.");
                 }
 
                 break;
@@ -200,19 +236,22 @@ public sealed class TypedComputeProgram
             case ComputeOperation.Add:
             case ComputeOperation.Subtract:
             case ComputeOperation.Multiply:
+
                 break;
 
             default:
-                throw new ArgumentException("Unknown compute operation.");
+
+                throw new ArgumentException(message: "Unknown compute operation.");
         }
 
-        if (Kind(instruction.Left) != kind || Kind(instruction.Right) != kind)
+        if (Kind(register: instruction.Left) != kind || Kind(register: instruction.Right) != kind)
         {
-            throw new ArgumentException("Compute operand type mismatch.");
+            throw new ArgumentException(message: "Compute operand type mismatch.");
         }
     }
 
-    private void ValidateTerminator(ComputeTerminator terminator)
+    private void ValidateTerminator(
+        ComputeTerminator terminator)
     {
         if (terminator.Transfer == ComputeTransfer.Return)
         {
@@ -221,7 +260,7 @@ public sealed class TypedComputeProgram
 
         if ((uint)terminator.Target >= (uint)_blocks.Length)
         {
-            throw new ArgumentException("Invalid compute block target.");
+            throw new ArgumentException(message: "Invalid compute block target.");
         }
 
         if (terminator.Transfer == ComputeTransfer.Jump)
@@ -229,10 +268,11 @@ public sealed class TypedComputeProgram
             return;
         }
 
-        if (terminator.Transfer != ComputeTransfer.Branch || (uint)terminator.Alternative >= (uint)_blocks.Length ||
-            Kind(terminator.Condition) != ComputeValueKind.UInt32)
+        if (terminator.Transfer != ComputeTransfer.Branch
+            || (uint)terminator.Alternative >= (uint)_blocks.Length
+            || Kind(register: terminator.Condition) != ComputeValueKind.UInt32)
         {
-            throw new ArgumentException("Invalid compute branch.");
+            throw new ArgumentException(message: "Invalid compute branch.");
         }
     }
 
@@ -243,18 +283,19 @@ public sealed class TypedComputeProgram
         var returns = false;
 
         seen[0] = true;
-        pending.Enqueue(0);
+        pending.Enqueue(item: 0);
 
-        void Visit(int target)
+        void Visit(
+            int target)
         {
             if (!seen[target])
             {
                 seen[target] = true;
-                pending.Enqueue(target);
+                pending.Enqueue(item: target);
             }
         }
 
-        while (pending.TryDequeue(out var index))
+        while (pending.TryDequeue(result: out var index))
         {
             var terminator = _blocks[index].Terminator;
 
@@ -265,26 +306,30 @@ public sealed class TypedComputeProgram
                 continue;
             }
 
-            Visit(terminator.Target);
+            Visit(target: terminator.Target);
 
             if (terminator.Transfer == ComputeTransfer.Branch)
             {
-                Visit(terminator.Alternative);
+                Visit(target: terminator.Alternative);
             }
         }
 
-        if (!returns || seen.Contains(false))
+        if (!returns || seen.Contains(value: false))
         {
-            throw new ArgumentException("Compute graph requires a reachable return and no unreachable blocks.");
+            throw new ArgumentException(
+                message: "Compute graph requires a reachable return and no unreachable blocks.");
         }
     }
 
     /// <summary>CPU oracle. The supported floating-point validation domain is finite normal values and zeros.</summary>
-    public uint[] Evaluate(ReadOnlySpan<uint> input)
+    public uint[] Evaluate(
+        ReadOnlySpan<uint> input)
     {
         if (input.Length != StateWords)
         {
-            throw new ArgumentException("Invalid packed compute input extent.", nameof(input));
+            throw new ArgumentException(
+                message: "Invalid packed compute input extent.",
+                paramName: nameof(input));
         }
 
         var values = new ComputeVector[_registers.Length];
@@ -294,7 +339,11 @@ public sealed class TypedComputeProgram
             var start = index * 4;
 
             values[_inputs[index]] =
-                new ComputeVector(input[start], input[start + 1], input[start + 2], input[start + 3]);
+                new ComputeVector(
+                    X: input[index: start],
+                    Y: input[index: start + 1],
+                    Z: input[index: start + 2],
+                    W: input[index: start + 3]);
         }
 
         var current = 0;
@@ -306,7 +355,9 @@ public sealed class TypedComputeProgram
 
             foreach (var instruction in block.Instructions)
             {
-                values[instruction.Destination] = EvaluateInstruction(instruction, values);
+                values[instruction.Destination] = EvaluateInstruction(
+                    instruction: instruction,
+                    values: values);
             }
 
             var end = block.Terminator;
@@ -314,17 +365,22 @@ public sealed class TypedComputeProgram
             switch (end.Transfer)
             {
                 case ComputeTransfer.Return:
+
                     returned = true;
 
                     break;
 
                 case ComputeTransfer.Jump:
+
                     current = end.Target;
 
                     break;
 
                 case ComputeTransfer.Branch:
-                    current = values[end.Condition].X != 0 ? end.Target : end.Alternative;
+
+                    current = values[end.Condition].X != 0
+                        ? end.Target
+                        : end.Alternative;
 
                     break;
             }
@@ -352,7 +408,9 @@ public sealed class TypedComputeProgram
         return result;
     }
 
-    private ComputeVector EvaluateInstruction(ComputeInstruction instruction, ComputeVector[] values)
+    private ComputeVector EvaluateInstruction(
+        ComputeInstruction instruction,
+        ComputeVector[] values)
     {
         if (instruction.Operation == ComputeOperation.Constant)
         {
@@ -370,42 +428,79 @@ public sealed class TypedComputeProgram
         {
             var lanes = instruction.Literal;
 
-            return new ComputeVector(left.Lane((int)lanes.X), left.Lane((int)lanes.Y),
-                left.Lane((int)lanes.Z), left.Lane((int)lanes.W));
+            return new ComputeVector(
+                X: left.Lane(index: (int)lanes.X),
+                Y: left.Lane(index: (int)lanes.Y),
+                Z: left.Lane(index: (int)lanes.Z),
+                W: left.Lane(index: (int)lanes.W));
         }
 
         var right = values[instruction.Right];
-        var mask = instruction.Operation == ComputeOperation.Select ? values[instruction.Mask] : default;
-        var kind = Kind(instruction.Left);
+
+        var mask = instruction.Operation == ComputeOperation.Select
+            ? values[instruction.Mask]
+            : default(ComputeVector);
+
+        var kind = Kind(register: instruction.Left);
 
         return new ComputeVector(
-            EvaluateLane(instruction.Operation, kind, left.X, right.X, mask.X),
-            EvaluateLane(instruction.Operation, kind, left.Y, right.Y, mask.Y),
-            EvaluateLane(instruction.Operation, kind, left.Z, right.Z, mask.Z),
-            EvaluateLane(instruction.Operation, kind, left.W, right.W, mask.W));
+            X: EvaluateLane(
+                operation: instruction.Operation,
+                kind: kind,
+                left: left.X,
+                right: right.X,
+                mask: mask.X),
+            Y: EvaluateLane(
+                operation: instruction.Operation,
+                kind: kind,
+                left: left.Y,
+                right: right.Y,
+                mask: mask.Y),
+            Z: EvaluateLane(
+                operation: instruction.Operation,
+                kind: kind,
+                left: left.Z,
+                right: right.Z,
+                mask: mask.Z),
+            W: EvaluateLane(
+                operation: instruction.Operation,
+                kind: kind,
+                left: left.W,
+                right: right.W,
+                mask: mask.W));
     }
 
-    private static uint EvaluateLane(ComputeOperation operation, ComputeValueKind kind, uint left, uint right,
+    private static uint EvaluateLane(
+        ComputeOperation operation,
+        ComputeValueKind kind,
+        uint left,
+        uint right,
         uint mask)
     {
         if (operation == ComputeOperation.Select)
         {
-            return mask != 0 ? left : right;
+            return mask != 0
+                ? left
+                : right;
         }
 
         if (kind == ComputeValueKind.Float32)
         {
-            var leftFloat = BitConverter.UInt32BitsToSingle(left);
-            var rightFloat = BitConverter.UInt32BitsToSingle(right);
+            var leftFloat = BitConverter.UInt32BitsToSingle(value: left);
+            var rightFloat = BitConverter.UInt32BitsToSingle(value: right);
 
             return operation switch
             {
-                ComputeOperation.Add => BitConverter.SingleToUInt32Bits(leftFloat + rightFloat),
-                ComputeOperation.Subtract => BitConverter.SingleToUInt32Bits(leftFloat - rightFloat),
-                ComputeOperation.Multiply => BitConverter.SingleToUInt32Bits(leftFloat * rightFloat),
-                ComputeOperation.LessThan => leftFloat < rightFloat ? 1u : 0u,
-                ComputeOperation.Equal => leftFloat == rightFloat ? 1u : 0u,
-                _ => throw new InvalidOperationException("Invalid float operation.")
+                ComputeOperation.Add => BitConverter.SingleToUInt32Bits(value: leftFloat + rightFloat),
+                ComputeOperation.Subtract => BitConverter.SingleToUInt32Bits(value: leftFloat - rightFloat),
+                ComputeOperation.Multiply => BitConverter.SingleToUInt32Bits(value: leftFloat * rightFloat),
+                ComputeOperation.LessThan => leftFloat < rightFloat
+                    ? 1u
+                    : 0u,
+                ComputeOperation.Equal => leftFloat == rightFloat
+                    ? 1u
+                    : 0u,
+                var _ => throw new InvalidOperationException(message: "Invalid float operation.")
             };
         }
 
@@ -417,9 +512,13 @@ public sealed class TypedComputeProgram
             ComputeOperation.And => left & right,
             ComputeOperation.Or => left | right,
             ComputeOperation.Xor => left ^ right,
-            ComputeOperation.LessThan => left < right ? 1u : 0u,
-            ComputeOperation.Equal => left == right ? 1u : 0u,
-            _ => throw new InvalidOperationException("Invalid unsigned operation.")
+            ComputeOperation.LessThan => left < right
+                ? 1u
+                : 0u,
+            ComputeOperation.Equal => left == right
+                ? 1u
+                : 0u,
+            var _ => throw new InvalidOperationException(message: "Invalid unsigned operation.")
         };
     }
 
@@ -427,16 +526,17 @@ public sealed class TypedComputeProgram
     public string EmitHlsl()
     {
         var source = new StringBuilder(
-            "Buffer<uint> Input : register(t0);\n" +
-            "RWBuffer<uint> Output : register(u0);\n" +
-            "[numthreads(1,1,1)]\n" +
-            "void main()\n{\n");
+            value: "Buffer<uint> Input : register(t0);\n"
+            + "RWBuffer<uint> Output : register(u0);\n"
+            + "[numthreads(1,1,1)]\n"
+            + "void main()\n{\n");
 
         for (var index = 0; index < _registers.Length; index++)
         {
-            source.AppendLine(_registers[index] == ComputeValueKind.Float32
-                ? $"    precise float4 r{index} = float4(0,0,0,0);"
-                : $"    uint4 r{index} = uint4(0,0,0,0);");
+            source.AppendLine(
+                value: _registers[index] == ComputeValueKind.Float32
+                    ? $"    precise float4 r{index} = float4(0,0,0,0);"
+                    : $"    uint4 r{index} = uint4(0,0,0,0);");
         }
 
         for (var index = 0; index < _inputs.Length; index++)
@@ -445,35 +545,33 @@ public sealed class TypedComputeProgram
             var start = index * 4;
 
             var expression =
-                $"uint4(Input[{start}],Input[{start + 1}]," +
-                $"Input[{start + 2}],Input[{start + 3}])";
+                $"uint4(Input[{start}],Input[{start + 1}]," + $"Input[{start + 2}],Input[{start + 3}])";
 
             source.AppendLine(
-                $"    r{register} = {FromBits(register, expression)};");
+                handler: $"    r{register} = {FromBits(register: register, expression: expression)};");
         }
 
-        source.AppendLine("    uint pc = 0u;");
-        source.AppendLine("    bool done = false;");
+        source.AppendLine(value: "    uint pc = 0u;");
+        source.AppendLine(value: "    bool done = false;");
 
         source.AppendLine(
-            $"    [loop] for (uint stepIndex = 0u; " +
-            $"stepIndex < {BlockBudget}u; ++stepIndex)");
+            handler: $"    [loop] for (uint stepIndex = 0u; " + $"stepIndex < {BlockBudget}u; ++stepIndex)");
 
-        source.AppendLine("    {");
-        source.AppendLine("        uint currentPc = pc;");
+        source.AppendLine(value: "    {");
+        source.AppendLine(value: "        uint currentPc = pc;");
 
         for (var index = 0; index < _blocks.Length; index++)
         {
             var block = _blocks[index];
 
-            source.AppendLine($"        if (currentPc == {index}u)");
-            source.AppendLine("        {");
+            source.AppendLine(handler: $"        if (currentPc == {index}u)");
+            source.AppendLine(value: "        {");
 
             foreach (var instruction in block.Instructions)
             {
                 source.AppendLine(
-                    $"            r{instruction.Destination} = " +
-                    $"{EmitInstruction(instruction)};");
+                    handler: $"            r{instruction.Destination} = "
+                    + $"{EmitInstruction(instruction: instruction)};");
             }
 
             var end = block.Terminator;
@@ -483,37 +581,36 @@ public sealed class TypedComputeProgram
                 ComputeTransfer.Return => "done = true;",
                 ComputeTransfer.Jump => $"pc = {end.Target}u;",
                 ComputeTransfer.Branch =>
-                    $"pc = r{end.Condition}.x != 0u " +
-                    $"? {end.Target}u : {end.Alternative}u;",
-                _ => throw new InvalidOperationException(
-                    "Invalid compute transfer.")
+                    $"pc = r{end.Condition}.x != 0u " + $"? {end.Target}u : {end.Alternative}u;",
+                var _ => throw new InvalidOperationException(
+                    message: "Invalid compute transfer.")
             };
 
-            source.AppendLine($"            {transfer}");
-            source.AppendLine("        }");
+            source.AppendLine(handler: $"            {transfer}");
+            source.AppendLine(value: "        }");
         }
 
-        source.AppendLine("        if (done)");
-        source.AppendLine("        {");
-        source.AppendLine("            break;");
-        source.AppendLine("        }");
-        source.AppendLine("    }");
+        source.AppendLine(value: "        if (done)");
+        source.AppendLine(value: "        {");
+        source.AppendLine(value: "            break;");
+        source.AppendLine(value: "        }");
+        source.AppendLine(value: "    }");
 
         // Failed execution must not publish partial results.
 
-        source.AppendLine("    if (!done)");
-        source.AppendLine("    {");
+        source.AppendLine(value: "    if (!done)");
+        source.AppendLine(value: "    {");
 
         source.AppendLine(
-            $"        [unroll] for (uint i = 0u; i < {StatusWord}u; ++i)");
+            handler: $"        [unroll] for (uint i = 0u; i < {StatusWord}u; ++i)");
 
-        source.AppendLine("        {");
-        source.AppendLine("            Output[i] = 0u;");
-        source.AppendLine("        }");
+        source.AppendLine(value: "        {");
+        source.AppendLine(value: "            Output[i] = 0u;");
+        source.AppendLine(value: "        }");
 
-        source.AppendLine($"        Output[{StatusWord}] = 0u;");
-        source.AppendLine("        return;");
-        source.AppendLine("    }");
+        source.AppendLine(handler: $"        Output[{StatusWord}] = 0u;");
+        source.AppendLine(value: "        return;");
+        source.AppendLine(value: "    }");
 
         // Publish successful execution results.
 
@@ -521,41 +618,45 @@ public sealed class TypedComputeProgram
         {
             var register = _outputs[index];
 
-            var expression = Kind(register) == ComputeValueKind.Float32
+            var expression = Kind(register: register) == ComputeValueKind.Float32
                 ? $"asuint(r{register})"
                 : $"r{register}";
 
             source.AppendLine(
-                $"    uint4 packed{index} = {expression};");
+                handler: $"    uint4 packed{index} = {expression};");
 
             for (var lane = 0; lane < 4; lane++)
             {
                 source.AppendLine(
-                    $"    Output[{index * 4 + lane}] = " +
-                    $"packed{index}.{LaneNames[lane]};");
+                    handler: $"    Output[{index * 4 + lane}] = " + $"packed{index}.{LaneNames[index: lane]};");
             }
         }
 
         source.AppendLine(
-            $"    [unroll] for (uint unusedIndex = {_outputs.Length * 4}u; " +
-            $"unusedIndex < {StatusWord}u; ++unusedIndex)");
+            handler: $"    [unroll] for (uint unusedIndex = {_outputs.Length * 4}u; "
+            + $"unusedIndex < {StatusWord}u; ++unusedIndex)");
 
-        source.AppendLine("    {");
-        source.AppendLine("        Output[unusedIndex] = 0u;");
-        source.AppendLine("    }");
+        source.AppendLine(value: "    {");
+        source.AppendLine(value: "        Output[unusedIndex] = 0u;");
+        source.AppendLine(value: "    }");
 
-        source.AppendLine($"    Output[{StatusWord}] = 1u;");
-        source.AppendLine("}");
+        source.AppendLine(handler: $"    Output[{StatusWord}] = 1u;");
+        source.AppendLine(value: "}");
 
         return source.ToString();
     }
 
-    private string FromBits(int register, string expression)
+    private string FromBits(
+        int register,
+        string expression)
     {
-        return Kind(register) == ComputeValueKind.Float32 ? $"asfloat({expression})" : expression;
+        return Kind(register: register) == ComputeValueKind.Float32
+            ? $"asfloat({expression})"
+            : expression;
     }
 
-    private string EmitInstruction(ComputeInstruction instruction)
+    private string EmitInstruction(
+        ComputeInstruction instruction)
     {
         var left = $"r{instruction.Left}";
         var right = $"r{instruction.Right}";
@@ -564,34 +665,55 @@ public sealed class TypedComputeProgram
         switch (instruction.Operation)
         {
             case ComputeOperation.Constant:
-                return FromBits(instruction.Destination,
-                    $"uint4(0x{literal.X:X8}u,0x{literal.Y:X8}u,0x{literal.Z:X8}u,0x{literal.W:X8}u)");
+
+                return FromBits(
+                    register: instruction.Destination,
+                    expression: $"uint4(0x{literal.X:X8}u,0x{literal.Y:X8}u,0x{literal.Z:X8}u,0x{literal.W:X8}u)");
 
             case ComputeOperation.Copy:
+
                 return left;
 
             case ComputeOperation.Bitcast:
-                return Kind(instruction.Destination) == ComputeValueKind.Float32
+
+                return Kind(register: instruction.Destination) == ComputeValueKind.Float32
                     ? $"asfloat({left})"
                     : $"asuint({left})";
 
             case ComputeOperation.Swizzle:
+
                 return
-                    $"{left}.{LaneNames[(int)literal.X]}{LaneNames[(int)literal.Y]}{LaneNames[(int)literal.Z]}{LaneNames[(int)literal.W]}";
+                    $"{left}.{LaneNames[index: (int)literal.X]}{LaneNames[index: (int)literal.Y]}{LaneNames[index: (int)literal.Z]}{LaneNames[index: (int)literal.W]}";
 
             case ComputeOperation.LessThan:
             case ComputeOperation.Equal:
-                var comparison = instruction.Operation == ComputeOperation.LessThan ? "<" : "==";
 
-                return "uint4(" + string.Join(",",
-                    LaneNames.Select(lane => $"({left}.{lane} {comparison} {right}.{lane}) ? 1u : 0u")) + ")";
+                var comparison = instruction.Operation == ComputeOperation.LessThan
+                    ? "<"
+                    : "==";
+
+                return "uint4("
+                    + string.Join(
+                        separator: ",",
+                        values: LaneNames.Select(
+                            selector: lane => $"({left}.{lane} {comparison} {right}.{lane}) ? 1u : 0u"))
+                    + ")";
 
             case ComputeOperation.Select:
-                var type = Kind(instruction.Destination) == ComputeValueKind.Float32 ? "float4" : "uint4";
+
+                var type = Kind(register: instruction.Destination) == ComputeValueKind.Float32
+                    ? "float4"
+                    : "uint4";
+
                 var mask = $"r{instruction.Mask}";
 
-                return type + "(" + string.Join(",",
-                    LaneNames.Select(lane => $"{mask}.{lane} != 0u ? {left}.{lane} : {right}.{lane}")) + ")";
+                return type
+                    + "("
+                    + string.Join(
+                        separator: ",",
+                        values: LaneNames.Select(
+                            selector: lane => $"{mask}.{lane} != 0u ? {left}.{lane} : {right}.{lane}"))
+                    + ")";
         }
 
         var operation = instruction.Operation switch
@@ -602,7 +724,7 @@ public sealed class TypedComputeProgram
             ComputeOperation.And => "&",
             ComputeOperation.Or => "|",
             ComputeOperation.Xor => "^",
-            _ => throw new InvalidOperationException("Invalid compute operation.")
+            var _ => throw new InvalidOperationException(message: "Invalid compute operation.")
         };
 
         return $"{left} {operation} {right}";

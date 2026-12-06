@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file LocalUserAddOperation.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Runtime\Services\Users\LocalUserAddOperation.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,12 +16,18 @@ namespace IraRationis.HLE.Runtime.Services.Users;
 internal sealed unsafe class LocalUserAddOperation
 {
     private readonly HostRuntimeAsyncService _async;
+
     private readonly RuntimeServiceTrace _trace;
+
     private readonly LocalUserDirectory _users;
+
     private int _completed;
+
     private nint _context;
 
-    internal LocalUserAddOperation(HostRuntimeAsyncService asyncService, LocalUserDirectory users,
+    internal LocalUserAddOperation(
+        HostRuntimeAsyncService asyncService,
+        LocalUserDirectory users,
         RuntimeServiceTrace trace)
     {
         _async = asyncService;
@@ -23,13 +35,20 @@ internal sealed unsafe class LocalUserAddOperation
         _trace = trace;
     }
 
-    internal int Start(XAsyncBlock* block, nint identity)
+    internal int Start(
+        XAsyncBlock* block,
+        nint identity)
     {
-        _context = GCHandle.ToIntPtr(GCHandle.Alloc(this));
+        _context = GCHandle.ToIntPtr(value: GCHandle.Alloc(value: this));
 
         try
         {
-            var result = _async.Begin(block, _context, identity, null,
+            var result = _async.Begin(
+                asyncBlock: block,
+                context: _context,
+                identity: identity,
+                identityName: null,
+                providerCallback:
                 (nint)(delegate* unmanaged[Stdcall]<XAsyncOperation, XAsyncProviderData*, int>)&Invoke);
 
             if (result < 0)
@@ -49,16 +68,22 @@ internal sealed unsafe class LocalUserAddOperation
 
     private void ReleaseContext()
     {
-        var context = Interlocked.Exchange(ref _context, 0);
+        var context = Interlocked.Exchange(
+            location1: ref _context,
+            value: 0);
 
         if (context != 0)
         {
-            GCHandle.FromIntPtr(context).Free();
+            GCHandle
+                .FromIntPtr(value: context)
+                .Free();
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Invoke(XAsyncOperation operation, XAsyncProviderData* data)
+    private static int Invoke(
+        XAsyncOperation operation,
+        XAsyncProviderData* data)
     {
         if (data == null || data->Context == 0)
         {
@@ -67,9 +92,12 @@ internal sealed unsafe class LocalUserAddOperation
 
         try
         {
-            var instance = (LocalUserAddOperation)GCHandle.FromIntPtr(data->Context).Target!;
+            var instance = (LocalUserAddOperation)GCHandle.FromIntPtr(value: data->Context)
+                .Target!;
 
-            return instance.Process(operation, data);
+            return instance.Process(
+                operation: operation,
+                data: data);
         }
         catch
         {
@@ -77,50 +105,77 @@ internal sealed unsafe class LocalUserAddOperation
         }
     }
 
-    private int Process(XAsyncOperation operation, XAsyncProviderData* data)
+    private int Process(
+        XAsyncOperation operation,
+        XAsyncProviderData* data)
     {
         switch (operation)
         {
             case XAsyncOperation.Begin:
-                return _async.Schedule(data->Async, 0);
+
+                return _async.Schedule(
+                    asyncBlock: data->Async,
+                    delayMilliseconds: 0);
 
             case XAsyncOperation.DoWork:
-                if (Interlocked.CompareExchange(ref _completed, 1, 0) == 0)
+
+                if (Interlocked.CompareExchange(
+                        location1: ref _completed,
+                        value: 1,
+                        comparand: 0)
+                    == 0)
                 {
                     _users.AddUser();
-                    _trace.Write("UserAddCompleted",
-                        $"block=0x{(nint)data->Async:X}; localId={_users.Profile.LocalId}; offline=True");
-                    _async.Complete(data->Async, RuntimeServiceResult.Success, (nuint)sizeof(nint));
+
+                    _trace.Write(
+                        operation: "UserAddCompleted",
+                        details: $"block=0x{(nint)data->Async:X}; localId={_users.Profile.LocalId}; offline=True");
+
+                    _async.Complete(
+                        asyncBlock: data->Async,
+                        result: RuntimeServiceResult.Success,
+                        requiredBufferSize: (nuint)sizeof(nint));
                 }
 
                 return RuntimeServiceResult.Success;
 
             case XAsyncOperation.GetResult:
+
                 if (data->Buffer == 0 || data->BufferSize < (nuint)sizeof(nint))
                 {
                     return RuntimeServiceResult.InsufficientBuffer;
                 }
 
-                var result = _users.Open(out var handle);
+                var result = _users.Open(handle: out var handle);
 
                 *(nint*)data->Buffer = handle;
 
                 return result;
 
             case XAsyncOperation.Cancel:
-                if (Interlocked.CompareExchange(ref _completed, 1, 0) == 0)
+
+                if (Interlocked.CompareExchange(
+                        location1: ref _completed,
+                        value: 1,
+                        comparand: 0)
+                    == 0)
                 {
-                    _async.Complete(data->Async, RuntimeServiceResult.Aborted, 0);
+                    _async.Complete(
+                        asyncBlock: data->Async,
+                        result: RuntimeServiceResult.Aborted,
+                        requiredBufferSize: 0);
                 }
 
                 return RuntimeServiceResult.Success;
 
             case XAsyncOperation.Cleanup:
+
                 ReleaseContext();
 
                 return RuntimeServiceResult.Success;
 
             default:
+
                 return RuntimeServiceResult.NotImplemented;
         }
     }

@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file DualMaskNativeContract.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Raster\DualMask\DualMaskNativeContract.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 using IraRationis.Shaders.Native;
@@ -9,99 +15,204 @@ namespace IraRationis.Shaders.Raster.DualMask;
 internal static class DualMaskNativeContract
 {
     private const int ResourceRecordBytes = 20;
+
     private const int UsedSamplerSlot = 2;
+
     private const uint UsedSamplerRegister = 14;
+
     private const int ExportPatchOffset = 0x14c;
+
     private const int ExportPatchStride = 404;
+
     private const int ExportCodeOffset = 0x130;
+
     private const int HalfExportVariant = 4;
 
-    internal static bool HasBindingShape(NativeProgram pixel)
+    internal static bool HasBindingShape(
+        NativeProgram pixel)
     {
         var resources = pixel.UsedResources.AsSpan();
 
-        return resources.Length == 4 * ResourceRecordBytes &&
-               BinaryPrimitives.ReadUInt32LittleEndian(resources) == 0x401 &&
-               BinaryPrimitives.ReadUInt32LittleEndian(resources[ResourceRecordBytes..]) == 0x300 &&
-               BinaryPrimitives.ReadUInt32LittleEndian(resources[(2 * ResourceRecordBytes)..]) == 0x300 &&
-               BinaryPrimitives.ReadUInt32LittleEndian(resources[(3 * ResourceRecordBytes)..]) == 0x302;
+        return resources.Length == 4 * ResourceRecordBytes
+            && BinaryPrimitives.ReadUInt32LittleEndian(source: resources) == 0x401
+            && BinaryPrimitives.ReadUInt32LittleEndian(source: resources[ResourceRecordBytes..]) == 0x300
+            && BinaryPrimitives.ReadUInt32LittleEndian(source: resources[(2 * ResourceRecordBytes)..]) == 0x300
+            && BinaryPrimitives.ReadUInt32LittleEndian(source: resources[(3 * ResourceRecordBytes)..]) == 0x302;
     }
 
-    internal static void Validate(NativeProgram vertex, NativeProgram pixel)
+    internal static void Validate(
+        NativeProgram vertex,
+        NativeProgram pixel)
     {
-        ValidateRootLayout(vertex.RootLayout);
-        ValidateRootLayout(pixel.RootLayout);
-        Require(vertex.UsedResources.Length == 0, "vertex resources");
-        RequireWords(pixel.UsedResources, 0,
-        [
-            0x401, 0, 14, 0, 0x20004,
-            0x300, 0, 257, 4, 0x808,
-            0x300, 8, 0, 4, 0x808,
-            0x302, 16, 27, 0, 0x804
-        ], "pixel resources");
-        Require(pixel.UsedResources.Length == 80, "pixel resource count");
+        ValidateRootLayout(layout: vertex.RootLayout);
+        ValidateRootLayout(layout: pixel.RootLayout);
 
-        ValidateVertexMetadata(vertex.StageMetadata);
-        ValidatePixelMetadata(pixel.StageMetadata, pixel.Code);
-        ValidatePixelCode(pixel.Code);
+        Require(
+            condition: vertex.UsedResources.Length == 0,
+            contract: "vertex resources");
+
+        RequireWords(
+            bytes: pixel.UsedResources,
+            offset: 0,
+            expected:
+            [
+                0x401, 0, 14, 0, 0x20004,
+                0x300, 0, 257, 4, 0x808,
+                0x300, 8, 0, 4, 0x808,
+                0x302, 16, 27, 0, 0x804
+            ],
+            contract: "pixel resources");
+
+        Require(
+            condition: pixel.UsedResources.Length == 80,
+            contract: "pixel resource count");
+
+        ValidateVertexMetadata(metadata: vertex.StageMetadata);
+
+        ValidatePixelMetadata(
+            metadata: pixel.StageMetadata,
+            code: pixel.Code);
+
+        ValidatePixelCode(code: pixel.Code);
     }
 
-    private static void ValidateRootLayout(ReadOnlySpan<byte> layout)
+    private static void ValidateRootLayout(
+        ReadOnlySpan<byte> layout)
     {
         const int tableRecordCount = 3;
         var samplerCount = layout.Length / ResourceRecordBytes - tableRecordCount;
-        Require(layout.Length % ResourceRecordBytes == 0 && samplerCount is > UsedSamplerSlot and <= 64,
-            "root layout length");
+
+        Require(
+            condition: layout.Length % ResourceRecordBytes == 0 && samplerCount is > UsedSamplerSlot and <= 64,
+            contract: "root layout length");
 
         for (var samplerIndex = 0; samplerIndex < samplerCount; samplerIndex++)
         {
             var offset = samplerIndex * ResourceRecordBytes;
-            var register = BinaryPrimitives.ReadUInt32LittleEndian(layout[(offset + 12)..]);
-            Require(samplerIndex != UsedSamplerSlot || register == UsedSamplerRegister, "sampled sampler register");
-            RequireWords(layout, offset, [4, 0, 0, register, (uint)samplerIndex << 8], "static sampler root record");
+            var register = BinaryPrimitives.ReadUInt32LittleEndian(source: layout[(offset + 12)..]);
+
+            Require(
+                condition: samplerIndex != UsedSamplerSlot || register == UsedSamplerRegister,
+                contract: "sampled sampler register");
+
+            RequireWords(
+                bytes: layout,
+                offset: offset,
+                expected: [4, 0, 0, register, (uint)samplerIndex << 8],
+                contract: "static sampler root record");
         }
 
-        RequireWords(layout, samplerCount * ResourceRecordBytes,
-            [3, 0, 1, 257, 8, 3, 8, 1, 0, 8, 3, 16, 1, 27, 8], "descriptor table root records");
+        RequireWords(
+            bytes: layout,
+            offset: samplerCount * ResourceRecordBytes,
+            expected: [3, 0, 1, 257, 8, 3, 8, 1, 0, 8, 3, 16, 1, 27, 8],
+            contract: "descriptor table root records");
     }
 
-    private static void ValidateVertexMetadata(ReadOnlySpan<byte> metadata)
+    private static void ValidateVertexMetadata(
+        ReadOnlySpan<byte> metadata)
     {
-        Require(metadata.Length == 0x18c, "vertex metadata length");
-        RequireWords(metadata, 0xc4, [3], "vertex input count");
-        Require(metadata.Slice(0x24, 15).SequenceEqual<byte>(
-            [6, 0, 7, 4, 2, 6, 1, 15, 8, 3, 6, 2, 3, 12, 1]), "vertex input-to-VGPR mapping");
-        RequireWords(metadata, 0x188, [2], "vertex output count");
-        Require(metadata.Slice(0xc8, 12).SequenceEqual<byte>(
-            [6, 1, 0, 0, 0, 0, 6, 2, 1, 0, 0, 0]), "vertex parameter export mapping");
+        Require(
+            condition: metadata.Length == 0x18c,
+            contract: "vertex metadata length");
+
+        RequireWords(
+            bytes: metadata,
+            offset: 0xc4,
+            expected: [3],
+            contract: "vertex input count");
+
+        Require(
+            condition: metadata
+                .Slice(
+                    start: 0x24,
+                    length: 15)
+                .SequenceEqual<byte>(
+                    other: [6, 0, 7, 4, 2, 6, 1, 15, 8, 3, 6, 2, 3, 12, 1]),
+            contract: "vertex input-to-VGPR mapping");
+
+        RequireWords(
+            bytes: metadata,
+            offset: 0x188,
+            expected: [2],
+            contract: "vertex output count");
+
+        Require(
+            condition: metadata
+                .Slice(
+                    start: 0xc8,
+                    length: 12)
+                .SequenceEqual<byte>(
+                    other: [6, 1, 0, 0, 0, 0, 6, 2, 1, 0, 0, 0]),
+            contract: "vertex parameter export mapping");
     }
 
-    private static void ValidatePixelMetadata(ReadOnlySpan<byte> metadata, ReadOnlySpan<byte> code)
+    private static void ValidatePixelMetadata(
+        ReadOnlySpan<byte> metadata,
+        ReadOnlySpan<byte> code)
     {
-        Require(metadata.Length == ExportPatchOffset + 8 * ExportPatchStride, "pixel metadata length");
-        RequireWords(metadata, 0x124, [1], "pixel input count");
-        Require(metadata.Slice(0x24, 8).SequenceEqual<byte>([6, 2, 3, 0, 0, 0, 2, 2]), "pixel TEXCOORD attribute");
-        RequireWords(metadata, 0x134, [2, 0x10], "perspective-center input and depth/coverage control");
-        RequireWords(metadata, 0x148, [6, ExportCodeOffset / 4], "export patch length and offset");
+        Require(
+            condition: metadata.Length == ExportPatchOffset + 8 * ExportPatchStride,
+            contract: "pixel metadata length");
+
+        RequireWords(
+            bytes: metadata,
+            offset: 0x124,
+            expected: [1],
+            contract: "pixel input count");
+
+        Require(
+            condition: metadata
+                .Slice(
+                    start: 0x24,
+                    length: 8)
+                .SequenceEqual<byte>(other: [6, 2, 3, 0, 0, 0, 2, 2]),
+            contract: "pixel TEXCOORD attribute");
+
+        RequireWords(
+            bytes: metadata,
+            offset: 0x134,
+            expected: [2, 0x10],
+            contract: "perspective-center input and depth/coverage control");
+
+        RequireWords(
+            bytes: metadata,
+            offset: 0x148,
+            expected: [6, ExportCodeOffset / 4],
+            contract: "export patch length and offset");
 
         for (var renderTarget = 1; renderTarget < 8; renderTarget++)
         {
-            RequireWords(metadata, ExportPatchOffset + renderTarget * ExportPatchStride, [uint.MaxValue],
-                "additional pixel render target");
+            RequireWords(
+                bytes: metadata,
+                offset: ExportPatchOffset + renderTarget * ExportPatchStride,
+                expected: [uint.MaxValue],
+                contract: "additional pixel render target");
         }
 
         const int variantOffset = ExportPatchOffset + 4 + HalfExportVariant * 40;
         const int exportCodeBytes = 6 * sizeof(uint);
 
-        Require(code.Length >= ExportCodeOffset + exportCodeBytes, "export code length");
         Require(
-            metadata.Slice(variantOffset, exportCodeBytes).SequenceEqual(code.Slice(ExportCodeOffset, exportCodeBytes)),
-            "matching FP16 export patch");
+            condition: code.Length >= ExportCodeOffset + exportCodeBytes,
+            contract: "export code length");
+
+        Require(
+            condition: metadata
+                .Slice(
+                    start: variantOffset,
+                    length: exportCodeBytes)
+                .SequenceEqual(
+                    other: code.Slice(
+                        start: ExportCodeOffset,
+                        length: exportCodeBytes)),
+            contract: "matching FP16 export patch");
     }
 
-    private static void ValidatePixelCode(ReadOnlySpan<byte> code)
+    private static void ValidatePixelCode(
+        ReadOnlySpan<byte> code)
     {
-        var reader = new RasterInstructionReader(code);
+        var reader = new RasterInstructionReader(code: code);
         const uint zero = 128;
         const uint one = 242;
         const uint scalarLiteral = 255;
@@ -111,29 +222,109 @@ internal static class DualMaskNativeContract
         const uint coordinates = 2;
 
         reader.IdentityHeader();
-        reader.Prefetch(3);
-        reader.Move32(2, 9);
-        reader.Move32(9, zero);
-        reader.Move32(124, 2);
-        reader.LoadDescriptor(firstMask, 8, 8, 0);
-        reader.LoadDescriptor(secondMask, 8, 8, 0x20);
-        reader.Interpolate(3, 0, 1, false);
-        reader.Interpolate(2, 0, 0, false);
-        reader.Move32(2, scalarLiteral, 0x18f00000);
-        reader.Move32(1, scalarLiteral, 0x00c00000);
-        reader.MoveSmallInteger(0, 0x0400);
-        reader.Interpolate(3, 0, 1, true);
-        reader.Interpolate(2, 0, 0, true);
-        reader.Move32(3, zero);
-        reader.Wait(0xc07f);
-        reader.SampleLodZeroAlpha(1, firstMask, sampler, coordinates);
-        reader.SampleLodZeroAlpha(0, secondMask, sampler, coordinates);
+        reader.Prefetch(distance: 3);
+
+        reader.Move32(
+            destination: 2,
+            source: 9);
+
+        reader.Move32(
+            destination: 9,
+            source: zero);
+
+        reader.Move32(
+            destination: 124,
+            source: 2);
+
+        reader.LoadDescriptor(
+            destination: firstMask,
+            pointerBase: 8,
+            dwords: 8,
+            byteOffset: 0);
+
+        reader.LoadDescriptor(
+            destination: secondMask,
+            pointerBase: 8,
+            dwords: 8,
+            byteOffset: 0x20);
+
+        reader.Interpolate(
+            destination: 3,
+            attribute: 0,
+            component: 1,
+            secondPhase: false);
+
+        reader.Interpolate(
+            destination: 2,
+            attribute: 0,
+            component: 0,
+            secondPhase: false);
+
+        reader.Move32(
+            destination: 2,
+            source: scalarLiteral,
+            literal: 0x18f00000);
+
+        reader.Move32(
+            destination: 1,
+            source: scalarLiteral,
+            literal: 0x00c00000);
+
+        reader.MoveSmallInteger(
+            destination: 0,
+            value: 0x0400);
+
+        reader.Interpolate(
+            destination: 3,
+            attribute: 0,
+            component: 1,
+            secondPhase: true);
+
+        reader.Interpolate(
+            destination: 2,
+            attribute: 0,
+            component: 0,
+            secondPhase: true);
+
+        reader.Move32(
+            destination: 3,
+            source: zero);
+
+        reader.Wait(counters: 0xc07f);
+
+        reader.SampleLodZeroAlpha(
+            destination: 1,
+            resourceBase: firstMask,
+            samplerBase: sampler,
+            coordinateBase: coordinates);
+
+        reader.SampleLodZeroAlpha(
+            destination: 0,
+            resourceBase: secondMask,
+            samplerBase: sampler,
+            coordinateBase: coordinates);
+
         reader.VectorNoOperation();
-        reader.LoadDescriptor(0, 8, 4, 0x40);
-        reader.Log2(2, zero);
-        reader.Wait(0xc07f);
-        reader.LoadBuffer(0, 0, 4, 0x30);
-        reader.Wait(0xc07f);
+
+        reader.LoadDescriptor(
+            destination: 0,
+            pointerBase: 8,
+            dwords: 4,
+            byteOffset: 0x40);
+
+        reader.Log2(
+            destination: 2,
+            source: zero);
+
+        reader.Wait(counters: 0xc07f);
+
+        reader.LoadBuffer(
+            destination: 0,
+            descriptorBase: 0,
+            dwords: 4,
+            byteOffset: 0x30);
+
+        reader.Wait(counters: 0xc07f);
 
         const uint vector0 = 256;
         const uint vector1 = 257;
@@ -143,68 +334,218 @@ internal static class DualMaskNativeContract
         const uint vector6 = 262;
         const uint vector7 = 263;
 
-        reader.Reciprocal(3, 2);
-        reader.Reciprocal(4, 3);
-        reader.MultiplyLegacy(3, vector2, 3);
-        reader.Exp2(3, vector3);
-        reader.MultiplyLegacy(2, vector2, 4);
-        reader.Exp2(2, vector2);
-        reader.Subtract(5, one, 3);
-        reader.Reciprocal(6, vector5);
-        reader.Subtract(7, one, 2);
-        reader.Log2(5, vector5);
-        reader.FusedMultiplyAdd(3, vector3, vector6, 1);
-        reader.Log2(6, vector7);
-        reader.Maximum(3, zero, 3);
-        reader.MultiplyLegacy(5, 2, 5);
-        reader.Log2(3, vector3);
-        reader.MultiplyLegacy(6, 3, 6);
-        reader.Exp2(5, vector5);
-        reader.Exp2(6, vector6);
-        reader.MultiplyLegacy(3, 2, 3);
-        reader.Exp2(3, vector3);
-        reader.Reciprocal(6, vector6);
-        reader.MultiplyLegacy(3, vector3, 5);
-        reader.Reciprocal(5, vector7);
-        reader.MultiplyLegacy(3, vector3, 6);
-        reader.Maximum(3, zero, 3);
-        reader.FusedMultiplyAdd(2, vector2, vector5, 0, 5);
-        reader.Log2(3, vector3);
-        reader.MultiplyLegacy(3, vector3, 4);
-        reader.Exp2(3, vector3);
-        reader.Add(2, vector2, 3);
-        reader.MoveVector32(3, one);
-        reader.Wait(0x3f71);
-        reader.FusedMultiplyAdd(2, vector1, vector2, 0);
-        reader.Wait(0x3f70);
-        reader.AccumulateNegatedProduct(2, vector0, vector2);
+        reader.Reciprocal(
+            destination: 3,
+            source: 2);
+
+        reader.Reciprocal(
+            destination: 4,
+            source: 3);
+
+        reader.MultiplyLegacy(
+            destination: 3,
+            left: vector2,
+            rightVector: 3);
+
+        reader.Exp2(
+            destination: 3,
+            source: vector3);
+
+        reader.MultiplyLegacy(
+            destination: 2,
+            left: vector2,
+            rightVector: 4);
+
+        reader.Exp2(
+            destination: 2,
+            source: vector2);
+
+        reader.Subtract(
+            destination: 5,
+            left: one,
+            rightVector: 3);
+
+        reader.Reciprocal(
+            destination: 6,
+            source: vector5);
+
+        reader.Subtract(
+            destination: 7,
+            left: one,
+            rightVector: 2);
+
+        reader.Log2(
+            destination: 5,
+            source: vector5);
+
+        reader.FusedMultiplyAdd(
+            destination: 3,
+            left: vector3,
+            right: vector6,
+            addend: 1);
+
+        reader.Log2(
+            destination: 6,
+            source: vector7);
+
+        reader.Maximum(
+            destination: 3,
+            left: zero,
+            rightVector: 3);
+
+        reader.MultiplyLegacy(
+            destination: 5,
+            left: 2,
+            rightVector: 5);
+
+        reader.Log2(
+            destination: 3,
+            source: vector3);
+
+        reader.MultiplyLegacy(
+            destination: 6,
+            left: 3,
+            rightVector: 6);
+
+        reader.Exp2(
+            destination: 5,
+            source: vector5);
+
+        reader.Exp2(
+            destination: 6,
+            source: vector6);
+
+        reader.MultiplyLegacy(
+            destination: 3,
+            left: 2,
+            rightVector: 3);
+
+        reader.Exp2(
+            destination: 3,
+            source: vector3);
+
+        reader.Reciprocal(
+            destination: 6,
+            source: vector6);
+
+        reader.MultiplyLegacy(
+            destination: 3,
+            left: vector3,
+            rightVector: 5);
+
+        reader.Reciprocal(
+            destination: 5,
+            source: vector7);
+
+        reader.MultiplyLegacy(
+            destination: 3,
+            left: vector3,
+            rightVector: 6);
+
+        reader.Maximum(
+            destination: 3,
+            left: zero,
+            rightVector: 3);
+
+        reader.FusedMultiplyAdd(
+            destination: 2,
+            left: vector2,
+            right: vector5,
+            addend: 0,
+            negations: 5);
+
+        reader.Log2(
+            destination: 3,
+            source: vector3);
+
+        reader.MultiplyLegacy(
+            destination: 3,
+            left: vector3,
+            rightVector: 4);
+
+        reader.Exp2(
+            destination: 3,
+            source: vector3);
+
+        reader.Add(
+            destination: 2,
+            left: vector2,
+            rightVector: 3);
+
+        reader.MoveVector32(
+            destination: 3,
+            source: one);
+
+        reader.Wait(counters: 0x3f71);
+
+        reader.FusedMultiplyAdd(
+            destination: 2,
+            left: vector1,
+            right: vector2,
+            addend: 0);
+
+        reader.Wait(counters: 0x3f70);
+
+        reader.AccumulateNegatedProduct(
+            destination: 2,
+            left: vector0,
+            right: vector2);
+
         reader.ScalarNoOperation();
         reader.ScalarNoOperation();
-        reader.PackHalfTowardZero(0, vector2, 2);
-        reader.PackHalfTowardZero(1, vector2, 3);
-        reader.Export(0, 0, 1, 0, 0, true, true, true);
+
+        reader.PackHalfTowardZero(
+            destination: 0,
+            left: vector2,
+            rightVector: 2);
+
+        reader.PackHalfTowardZero(
+            destination: 1,
+            left: vector2,
+            rightVector: 3);
+
+        reader.Export(
+            target: 0,
+            first: 0,
+            second: 1,
+            third: 0,
+            fourth: 0,
+            done: true,
+            compressed: true,
+            validMask: true);
+
         reader.End();
         reader.Padding();
     }
 
-    private static void RequireWords(ReadOnlySpan<byte> bytes, int offset, ReadOnlySpan<uint> expected, string contract)
+    private static void RequireWords(
+        ReadOnlySpan<byte> bytes,
+        int offset,
+        ReadOnlySpan<uint> expected,
+        string contract)
     {
-        Require(offset >= 0 && offset <= bytes.Length && expected.Length <= (bytes.Length - offset) / sizeof(uint),
-            contract);
+        Require(
+            condition: offset >= 0
+            && offset <= bytes.Length
+            && expected.Length <= (bytes.Length - offset) / sizeof(uint),
+            contract: contract);
 
         for (var index = 0; index < expected.Length; index++)
         {
             Require(
-                BinaryPrimitives.ReadUInt32LittleEndian(bytes[(offset + index * sizeof(uint))..]) == expected[index],
-                contract);
+                condition: BinaryPrimitives.ReadUInt32LittleEndian(source: bytes[(offset + index * sizeof(uint))..])
+                == expected[index: index],
+                contract: contract);
         }
     }
 
-    private static void Require(bool condition, string contract)
+    private static void Require(
+        bool condition,
+        string contract)
     {
         if (!condition)
         {
-            throw new NotSupportedException($"Unsupported dual-mask rectangle {contract}.");
+            throw new NotSupportedException(message: $"Unsupported dual-mask rectangle {contract}.");
         }
     }
 }

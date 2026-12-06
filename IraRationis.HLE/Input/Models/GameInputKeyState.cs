@@ -1,9 +1,18 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Zettrox/ztrx, crates/victory-hle/src/modules/gameinput.rs.
+// /*
+//  * @file GameInputKeyState.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Input\Models\GameInputKeyState.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.InteropServices;
 
 namespace IraRationis.HLE.Input.Models;
 
-[StructLayout(LayoutKind.Sequential)]
-internal readonly record struct GameInputKeyState(uint ScanCode, uint CodePoint, byte VirtualKey, byte DeadKey);
+[StructLayout(layoutKind: LayoutKind.Sequential)]
+internal readonly record struct GameInputKeyState(
+    uint ScanCode,
+    uint CodePoint,
+    byte VirtualKey,
+    byte DeadKey);

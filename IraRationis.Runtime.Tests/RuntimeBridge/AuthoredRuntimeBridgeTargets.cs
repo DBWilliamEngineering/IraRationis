@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file AuthoredRuntimeBridgeTargets.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\RuntimeBridge\AuthoredRuntimeBridgeTargets.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -8,89 +14,107 @@ namespace IraRationis.Runtime.Tests.RuntimeBridge;
 internal static unsafe class AuthoredRuntimeBridgeTargets
 {
     internal const int IncomingSystemError = 271;
+
     internal const int IncomingInvocationError = 389;
+
     internal const int OutgoingSystemError = 457;
+
     internal const int OutgoingInvocationError = 613;
 
     private static int _result;
+
     private static nint _pointerResult;
+
     private static bool _writeOutput;
 
     internal static int Calls
     {
         get;
+
         private set;
     }
 
     internal static int ObservedSystemError
     {
         get;
+
         private set;
     }
 
     internal static int ObservedInvocationError
     {
         get;
+
         private set;
     }
 
     internal static ulong FirstVersion
     {
         get;
+
         private set;
     }
 
     internal static ulong SecondVersion
     {
         get;
+
         private set;
     }
 
     internal static ulong Flags
     {
         get;
+
         private set;
     }
 
     internal static nint Options
     {
         get;
+
         private set;
     }
 
     internal static nint Name
     {
         get;
+
         private set;
     }
 
     internal static nint File
     {
         get;
+
         private set;
     }
 
     internal static nint Module
     {
         get;
+
         private set;
     }
 
     internal static nint Provider
     {
         get;
+
         private set;
     }
 
     internal static nint RequestedInterface
     {
         get;
+
         private set;
     }
 
     internal static nint Output
     {
         get;
+
         private set;
     }
 
@@ -150,7 +174,10 @@ internal static unsafe class AuthoredRuntimeBridgeTargets
         }
     }
 
-    internal static void Configure(int result = 0, nint pointerResult = 0, bool writeOutput = false)
+    internal static void Configure(
+        int result = 0,
+        nint pointerResult = 0,
+        bool writeOutput = false)
     {
         _result = result;
         _pointerResult = pointerResult;
@@ -160,8 +187,8 @@ internal static unsafe class AuthoredRuntimeBridgeTargets
 
     internal static void SetIncomingErrors()
     {
-        Marshal.SetLastPInvokeError(IncomingInvocationError);
-        Marshal.SetLastSystemError(IncomingSystemError);
+        Marshal.SetLastPInvokeError(error: IncomingInvocationError);
+        Marshal.SetLastSystemError(error: IncomingSystemError);
     }
 
     private static void RecordIncomingErrors()
@@ -173,12 +200,14 @@ internal static unsafe class AuthoredRuntimeBridgeTargets
 
     private static void SetOutgoingErrors()
     {
-        Marshal.SetLastPInvokeError(OutgoingInvocationError);
-        Marshal.SetLastSystemError(OutgoingSystemError);
+        Marshal.SetLastPInvokeError(error: OutgoingInvocationError);
+        Marshal.SetLastSystemError(error: OutgoingSystemError);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Initialize(ulong firstVersion, ulong secondVersion)
+    private static int Initialize(
+        ulong firstVersion,
+        ulong secondVersion)
     {
         RecordIncomingErrors();
         FirstVersion = firstVersion;
@@ -189,7 +218,10 @@ internal static unsafe class AuthoredRuntimeBridgeTargets
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int InitializeExtended(ulong firstVersion, ulong secondVersion, ulong flags)
+    private static int InitializeExtended(
+        ulong firstVersion,
+        ulong secondVersion,
+        ulong flags)
     {
         RecordIncomingErrors();
         FirstVersion = firstVersion;
@@ -201,7 +233,11 @@ internal static unsafe class AuthoredRuntimeBridgeTargets
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int InitializeWithOptions(ulong firstVersion, ulong secondVersion, ulong flags, nint options)
+    private static int InitializeWithOptions(
+        ulong firstVersion,
+        ulong secondVersion,
+        ulong flags,
+        nint options)
     {
         RecordIncomingErrors();
         FirstVersion = firstVersion;
@@ -214,7 +250,10 @@ internal static unsafe class AuthoredRuntimeBridgeTargets
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int Query(nint provider, nint requestedInterface, nint output)
+    private static int Query(
+        nint provider,
+        nint requestedInterface,
+        nint output)
     {
         RecordIncomingErrors();
         Provider = provider;
@@ -232,7 +271,10 @@ internal static unsafe class AuthoredRuntimeBridgeTargets
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nint LoadLibrary(char* name, nint file, uint flags)
+    private static nint LoadLibrary(
+        char* name,
+        nint file,
+        uint flags)
     {
         RecordIncomingErrors();
         Name = (nint)name;
@@ -244,7 +286,10 @@ internal static unsafe class AuthoredRuntimeBridgeTargets
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nint AlternateLoadLibrary(char* name, nint file, uint flags)
+    private static nint AlternateLoadLibrary(
+        char* name,
+        nint file,
+        uint flags)
     {
         RecordIncomingErrors();
         Name = (nint)name;
@@ -256,7 +301,9 @@ internal static unsafe class AuthoredRuntimeBridgeTargets
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nint Lookup(nint module, byte* name)
+    private static nint Lookup(
+        nint module,
+        byte* name)
     {
         RecordIncomingErrors();
         Module = module;

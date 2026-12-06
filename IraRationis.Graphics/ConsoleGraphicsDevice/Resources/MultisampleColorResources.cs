@@ -1,3 +1,11 @@
+// /*
+//  * @file MultisampleColorResources.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Resources\MultisampleColorResources.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file MultisampleColorResources.cs
  * @description Queries adapter support and allocation size for color multisample resources.
@@ -13,12 +21,15 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static bool SupportsHostMultisampleColor(in ResourceDescription description)
+    private static bool SupportsHostMultisampleColor(
+        in ResourceDescription description)
     {
-        if (_host == null || !MultisampleColorPolicy.IsSource(description) ||
-            !SupportsHostTextureAccess(description.Format,
-                D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_RENDER_TARGET |
-                D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_MULTISAMPLE_RENDERTARGET))
+        if (_host == null
+            || !MultisampleColorPolicy.IsSource(description: description)
+            || !SupportsHostTextureAccess(
+                format: description.Format,
+                requiredSupport: D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_RENDER_TARGET
+                | D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_MULTISAMPLE_RENDERTARGET))
         {
             return false;
         }
@@ -30,17 +41,21 @@ public static unsafe partial class ConsoleGraphicsDevice
             Flags = D3D12_MULTISAMPLE_QUALITY_LEVEL_FLAGS.D3D12_MULTISAMPLE_QUALITY_LEVELS_FLAG_NONE
         };
 
-        var result = (int)_host->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS,
-            &quality, (uint)sizeof(D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS));
+        var result = (int)_host->CheckFeatureSupport(
+            Feature: D3D12_FEATURE.D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS,
+            pFeatureSupportData: &quality,
+            FeatureSupportDataSize: (uint)sizeof(D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS));
 
         return result >= 0 && description.SampleQuality < quality.NumQualityLevels;
     }
 
-    private static bool TryGetHostMultisampleCharge(in ResourceDescription description, out ulong bytes)
+    private static bool TryGetHostMultisampleCharge(
+        in ResourceDescription description,
+        out ulong bytes)
     {
         bytes = 0;
 
-        if (!SupportsHostMultisampleColor(description))
+        if (!SupportsHostMultisampleColor(description: description))
         {
             return false;
         }
@@ -60,8 +75,15 @@ public static unsafe partial class ConsoleGraphicsDevice
         };
 
         const uint singleAdapterVisibility = 0;
-        var visibleNodes = _host->GetNodeCount() == 1 ? singleAdapterVisibility : PrimaryNodeMask;
-        var allocation = _host->GetResourceAllocationInfo(visibleNodes, 1, &hostDescription);
+
+        var visibleNodes = _host->GetNodeCount() == 1
+            ? singleAdapterVisibility
+            : PrimaryNodeMask;
+
+        var allocation = _host->GetResourceAllocationInfo(
+            visibleMask: visibleNodes,
+            numResourceDescs: 1,
+            pResourceDescs: &hostDescription);
 
         bytes = allocation.SizeInBytes;
 

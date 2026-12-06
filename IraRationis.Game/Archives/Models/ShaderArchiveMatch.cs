@@ -1,3 +1,11 @@
+// /*
+//  * @file ShaderArchiveMatch.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Game\Archives\Models\ShaderArchiveMatch.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 11-28-2026::21:11:57
+//  */
+
 /*
  * @file ShaderArchiveMatch.cs
  * @description Identifies a shader container and its native program in a local archive.

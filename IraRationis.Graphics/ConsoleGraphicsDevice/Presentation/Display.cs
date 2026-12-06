@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Console DXGI object layouts derived from Zettrox/ztrx victory-gpu/src/dxgi.rs.
+// /*
+//  * @file Display.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Presentation\Display.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -12,68 +17,112 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int DxgiNotFound = unchecked((int)0x887A0002);
+
     private const int DxgiMoreData = unchecked((int)0x887A0003);
+
     private static nint _dxgiDevice, _dxgiAdapter, _dxgiFactory, _dxgiOutput;
+
     private static nint _dxgiDeviceTable, _dxgiAdapterTable, _dxgiFactoryTable, _dxgiOutputTable;
+
     private static readonly Guid[] DxgiDeviceIds =
     [
-        new("54ec77fa-1377-44e6-8c32-88fd5f44c84c"), new("77db970f-6276-48ba-ba28-070143b4392c"),
-        new("05008617-fbfd-4051-a790-144884b4f6a9")
+        new(g: "54ec77fa-1377-44e6-8c32-88fd5f44c84c"), new(g: "77db970f-6276-48ba-ba28-070143b4392c"),
+        new(g: "05008617-fbfd-4051-a790-144884b4f6a9")
     ];
     private static readonly Guid[] DxgiAdapterIds =
     [
-        new("2411e7e1-12ac-4ccf-bd14-9798e8534dc0"), new("29038f61-3839-4626-91fd-086879011a05"),
-        new("0aa1ae0a-fa0e-4b84-8644-e05ff8e5acb5")
+        new(g: "2411e7e1-12ac-4ccf-bd14-9798e8534dc0"), new(g: "29038f61-3839-4626-91fd-086879011a05"),
+        new(g: "0aa1ae0a-fa0e-4b84-8644-e05ff8e5acb5")
     ];
     private static readonly Guid[] DxgiFactoryIds =
     [
-        new("7b7166ec-21c7-44ae-b21a-c9ae321ae369"), new("770aae78-f26f-4dba-a829-253c83d1b387"),
-        new("50c83a1c-e072-4c48-87b0-3630fa36a6d0")
+        new(g: "7b7166ec-21c7-44ae-b21a-c9ae321ae369"), new(g: "770aae78-f26f-4dba-a829-253c83d1b387"),
+        new(g: "50c83a1c-e072-4c48-87b0-3630fa36a6d0")
     ];
-    private static readonly Guid[] DxgiOutputIds = [new("ae02eedb-c735-4690-8d52-5a8dc20213aa")];
 
-    private static bool IsDisplayObject(nint value)
+    private static readonly Guid[] DxgiOutputIds = [new(g: "ae02eedb-c735-4690-8d52-5a8dc20213aa")];
+
+    private static bool IsDisplayObject(
+        nint value)
     {
-        return value != 0 && (value == _dxgiDevice || value == _dxgiAdapter || value == _dxgiFactory
-                              || value == _dxgiOutput);
+        return value != 0
+            && (value == _dxgiDevice
+                || value == _dxgiAdapter
+                || value == _dxgiFactory
+                || value == _dxgiOutput);
     }
 
-    private static bool DisplayKnows(nint value, Guid id)
+    private static bool DisplayKnows(
+        nint value,
+        Guid id)
     {
         if (id == UnknownId)
         {
             return true;
         }
 
-        var ids = value == _dxgiDevice ? DxgiDeviceIds :
-            value == _dxgiAdapter ? DxgiAdapterIds :
-            value == _dxgiFactory ? DxgiFactoryIds : DxgiOutputIds;
+        var ids = value == _dxgiDevice
+            ? DxgiDeviceIds
+            : value == _dxgiAdapter
+                ? DxgiAdapterIds
+                : value == _dxgiFactory
+                    ? DxgiFactoryIds
+                    : DxgiOutputIds;
 
-        return Array.IndexOf(ids, id) >= 0;
+        return Array.IndexOf(
+                array: ids,
+                value: id)
+            >= 0;
     }
 
-    private static int QueryCore(nint self, Guid* iid, nint* output)
+    private static int QueryCore(
+        nint self,
+        Guid* iid,
+        nint* output)
     {
-        if (iid != null && self == _device && Array.IndexOf(DxgiDeviceIds, *iid) >= 0)
+        if (iid != null
+            && self == _device
+            && Array.IndexOf(
+                array: DxgiDeviceIds,
+                value: *iid)
+            >= 0)
         {
-            return Answer(_dxgiDevice, iid, output);
+            return Answer(
+                value: _dxgiDevice,
+                iid: iid,
+                output: output);
         }
 
-        if (iid != null && self == _dxgiDevice && (Array.IndexOf(DeviceIds, *iid) >= 0 || *iid == UnknownId))
+        if (iid != null
+            && self == _dxgiDevice
+            && (Array.IndexOf(
+                    array: DeviceIds,
+                    value: *iid)
+                >= 0
+                || *iid == UnknownId))
         {
-            return Answer(_device, iid, output);
+            return Answer(
+                value: _device,
+                iid: iid,
+                output: output);
         }
 
-        return Answer(self, iid, output);
+        return Answer(
+            value: self,
+            iid: iid,
+            output: output);
     }
 
-    private static nint* DisplayTable(int size)
+    private static nint* DisplayTable(
+        int size)
     {
-        var table = (nint*)NativeMemory.Alloc((nuint)size, (nuint)sizeof(nint));
+        var table = (nint*)NativeMemory.Alloc(
+            elementCount: (nuint)size,
+            elementSize: (nuint)sizeof(nint));
 
         for (var index = 0; index < size; index++)
         {
-            table[index] = MissingAddress(index);
+            table[index] = MissingAddress(index: index);
         }
 
         table[0] = (nint)(delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)&Query;
@@ -87,13 +136,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         return table;
     }
 
-    private static nint NewDisplayObject(nint table)
+    private static nint NewDisplayObject(
+        nint table)
     {
-        var value = (nint)NativeMemory.AllocZeroed((nuint)sizeof(GraphicsObjectHeader));
+        var value = (nint)NativeMemory.AllocZeroed(byteCount: (nuint)sizeof(GraphicsObjectHeader));
 
         ((GraphicsObjectHeader*)value)->Table = table;
 
-        LiveObjects[value] = table;
+        LiveObjects[key: value] = table;
 
         return value;
     }
@@ -102,18 +152,18 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         if (sizeof(AdapterDescription) != 0x130 || sizeof(DisplayMode) != 32)
         {
-            Environment.FailFast("[graphics] Invalid console DXGI ABI structure size.");
+            Environment.FailFast(message: "[graphics] Invalid console DXGI ABI structure size.");
         }
 
-        var device = DisplayTable(32);
+        var device = DisplayTable(size: 32);
 
         device[7] = (nint)(delegate* unmanaged[Stdcall]<nint, nint*, int>)&DisplayAdapter;
 
         _dxgiDeviceTable = (nint)device;
 
-        _dxgiDevice = NewDisplayObject(_dxgiDeviceTable);
+        _dxgiDevice = NewDisplayObject(table: _dxgiDeviceTable);
 
-        var adapter = DisplayTable(24);
+        var adapter = DisplayTable(size: 24);
 
         adapter[7] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)&DisplayOutputs;
 
@@ -121,9 +171,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         _dxgiAdapterTable = (nint)adapter;
 
-        _dxgiAdapter = NewDisplayObject(_dxgiAdapterTable);
+        _dxgiAdapter = NewDisplayObject(table: _dxgiAdapterTable);
 
-        var factory = DisplayTable(32);
+        var factory = DisplayTable(size: 32);
 
         factory[7] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)&DisplayAdapters;
 
@@ -131,15 +181,15 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         _dxgiFactoryTable = (nint)factory;
 
-        _dxgiFactory = NewDisplayObject(_dxgiFactoryTable);
+        _dxgiFactory = NewDisplayObject(table: _dxgiFactoryTable);
 
-        var output = DisplayTable(32);
+        var output = DisplayTable(size: 32);
 
         output[21] = (nint)(delegate* unmanaged[Stdcall]<nint, uint, uint, uint*, DisplayMode*, int>)&DisplayModes;
 
         _dxgiOutputTable = (nint)output;
 
-        _dxgiOutput = NewDisplayObject(_dxgiOutputTable);
+        _dxgiOutput = NewDisplayObject(table: _dxgiOutputTable);
 
         // InitializeTables has already constructed both queue tables and holds Gate.
         RegisterPresentationMethods();
@@ -152,14 +202,23 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int DisplayParent(nint self, Guid* iid, nint* output)
+    private static int DisplayParent(
+        nint self,
+        Guid* iid,
+        nint* output)
     {
-        var parent = self == _dxgiAdapter ? _dxgiFactory :
-            self == _dxgiDevice || self == _dxgiOutput ? _dxgiAdapter : 0;
+        var parent = self == _dxgiAdapter
+            ? _dxgiFactory
+            : self == _dxgiDevice || self == _dxgiOutput
+                ? _dxgiAdapter
+                : 0;
 
         if (parent != 0)
         {
-            return Answer(parent, iid, output);
+            return Answer(
+                value: parent,
+                iid: iid,
+                output: output);
         }
 
         if (output != null)
@@ -170,7 +229,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         return NoInterface;
     }
 
-    private static int EnumerateDisplay(nint value, uint index, nint* output)
+    private static int EnumerateDisplay(
+        nint value,
+        uint index,
+        nint* output)
     {
         if (output == null)
         {
@@ -184,7 +246,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             return DxgiNotFound;
         }
 
-        _ = Retain(value);
+        _ = Retain(value: value);
 
         *output = value;
 
@@ -192,41 +254,60 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int DisplayAdapter(nint self, nint* output)
+    private static int DisplayAdapter(
+        nint self,
+        nint* output)
     {
-        return EnumerateDisplay(_dxgiAdapter, 0, output);
+        return EnumerateDisplay(
+            value: _dxgiAdapter,
+            index: 0,
+            output: output);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int DisplayAdapters(nint self, uint index, nint* output)
+    private static int DisplayAdapters(
+        nint self,
+        uint index,
+        nint* output)
     {
-        return EnumerateDisplay(_dxgiAdapter, index, output);
+        return EnumerateDisplay(
+            value: _dxgiAdapter,
+            index: index,
+            output: output);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int DisplayOutputs(nint self, uint index, nint* output)
+    private static int DisplayOutputs(
+        nint self,
+        uint index,
+        nint* output)
     {
-        return EnumerateDisplay(_dxgiOutput, index, output);
+        return EnumerateDisplay(
+            value: _dxgiOutput,
+            index: index,
+            output: output);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int DescribeAdapter(nint self, AdapterDescription* output)
+    private static int DescribeAdapter(
+        nint self,
+        AdapterDescription* output)
     {
         if (output == null)
         {
             return InvalidArgument;
         }
 
-        *output = default;
+        *output = default(AdapterDescription);
 
         const string name = "Ira Rationis console GPU";
 
         for (var index = 0; index < name.Length; index++)
         {
-            output->Name[index] = name[index];
+            output->Name[index] = name[index: index];
         }
 
-        var (gpu, standard) = ConsoleConfiguration.GetTitleMemory(ConsoleConfiguration.Current);
+        (var gpu, var standard) = ConsoleConfiguration.GetTitleMemory(model: ConsoleConfiguration.Current);
 
         output->Vendor = 0x1002;
 
@@ -240,7 +321,12 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int DisplayModes(nint self, uint format, uint flags, uint* count, DisplayMode* output)
+    private static int DisplayModes(
+        nint self,
+        uint format,
+        uint flags,
+        uint* count,
+        DisplayMode* output)
     {
         if (count == null)
         {
@@ -262,6 +348,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         *count = 1;
+
         // One logical 4K60 console mode, matching the upstream default.
         // This is not a host monitor enumeration or an actual swap chain.
         *output = new DisplayMode

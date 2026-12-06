@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file GraphicsCapabilityTests.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\Hardware\GraphicsCapabilityTests.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Globalization;
 using IraRationis.Graphics.Device.Hardware;
@@ -17,11 +23,33 @@ internal static class GraphicsCapabilityTests
 
     private static void MemoryHeadroomSaturatesAtZero()
     {
-        Require(new GraphicsMemoryBudgetSnapshot(100, 40).HeadroomBytes == 60, "Headroom below budget");
-        Require(new GraphicsMemoryBudgetSnapshot(100, 100).HeadroomBytes == 0, "No headroom at budget");
-        Require(new GraphicsMemoryBudgetSnapshot(100, 101).HeadroomBytes == 0, "Over-budget usage does not wrap");
-        Require(new GraphicsMemoryBudgetSnapshot(ulong.MaxValue, 0).HeadroomBytes == ulong.MaxValue,
-            "Full-width memory counters");
+        Require(
+            condition: new GraphicsMemoryBudgetSnapshot(
+                budgetBytes: 100,
+                currentUsageBytes: 40).HeadroomBytes
+            == 60,
+            message: "Headroom below budget");
+
+        Require(
+            condition: new GraphicsMemoryBudgetSnapshot(
+                budgetBytes: 100,
+                currentUsageBytes: 100).HeadroomBytes
+            == 0,
+            message: "No headroom at budget");
+
+        Require(
+            condition: new GraphicsMemoryBudgetSnapshot(
+                budgetBytes: 100,
+                currentUsageBytes: 101).HeadroomBytes
+            == 0,
+            message: "Over-budget usage does not wrap");
+
+        Require(
+            condition: new GraphicsMemoryBudgetSnapshot(
+                budgetBytes: ulong.MaxValue,
+                currentUsageBytes: 0).HeadroomBytes
+            == ulong.MaxValue,
+            message: "Full-width memory counters");
     }
 
     private static void ReportKeepsUnknownBudgetUnavailable()
@@ -41,26 +69,52 @@ internal static class GraphicsCapabilityTests
             CapturedAtUtc = DateTimeOffset.UnixEpoch
         };
 
-        using var output = new StringWriter(CultureInfo.GetCultureInfo("fr-FR"));
+        using var output = new StringWriter(formatProvider: CultureInfo.GetCultureInfo(name: "fr-FR"));
 
-        HostGraphicsCapabilityReport.WriteTo(output, capabilities);
+        HostGraphicsCapabilityReport.WriteTo(
+            writer: output,
+            capabilities: capabilities);
 
         var report = output.ToString();
 
-        Require(report.Contains("dedicatedVideoMiB=24576.0;", StringComparison.Ordinal), "Physical capacity reported");
-        Require(report.Contains("gpuLocalBudget=unavailable;", StringComparison.Ordinal),
-            "Failed query stays unavailable");
-        Require(report.Contains("queryHResult=0x80004002;", StringComparison.Ordinal), "Query failure preserved");
-        Require(!report.Contains("gpuLocalHeadroomMiB=", StringComparison.Ordinal), "Capacity cannot replace headroom");
-        Require(report.Contains("shaderModelQueryCeiling=6.5;", StringComparison.Ordinal),
-            "Bounded shader model probe");
+        Require(
+            condition: report.Contains(
+                value: "dedicatedVideoMiB=24576.0;",
+                comparisonType: StringComparison.Ordinal),
+            message: "Physical capacity reported");
+
+        Require(
+            condition: report.Contains(
+                value: "gpuLocalBudget=unavailable;",
+                comparisonType: StringComparison.Ordinal),
+            message: "Failed query stays unavailable");
+
+        Require(
+            condition: report.Contains(
+                value: "queryHResult=0x80004002;",
+                comparisonType: StringComparison.Ordinal),
+            message: "Query failure preserved");
+
+        Require(
+            condition: !report.Contains(
+                value: "gpuLocalHeadroomMiB=",
+                comparisonType: StringComparison.Ordinal),
+            message: "Capacity cannot replace headroom");
+
+        Require(
+            condition: report.Contains(
+                value: "shaderModelQueryCeiling=6.5;",
+                comparisonType: StringComparison.Ordinal),
+            message: "Bounded shader model probe");
     }
 
-    private static void Require(bool condition, string message)
+    private static void Require(
+        bool condition,
+        string message)
     {
         if (!condition)
         {
-            throw new InvalidOperationException(message);
+            throw new InvalidOperationException(message: message);
         }
     }
 }

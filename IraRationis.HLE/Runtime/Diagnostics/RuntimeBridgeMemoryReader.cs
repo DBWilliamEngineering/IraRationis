@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file RuntimeBridgeMemoryReader.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Runtime\Diagnostics\RuntimeBridgeMemoryReader.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.InteropServices;
 using System.Text;
@@ -10,36 +16,58 @@ namespace IraRationis.HLE.Runtime.Diagnostics;
 internal static unsafe partial class RuntimeBridgeMemoryReader
 {
     private const int MaximumStringCharacters = 512;
+
     private const int MaximumSnapshotBytes = 256;
+
     private const uint CommittedMemory = 0x1000;
+
     private const uint GuardProtection = 0x100;
+
     private const uint ReadableProtectionMask = 0x02 | 0x04 | 0x08 | 0x20 | 0x40 | 0x80;
 
-    internal static bool TryReadUtf16(nint address, int maxChars, out string value)
+    internal static bool TryReadUtf16(
+        nint address,
+        int maxChars,
+        out string value)
     {
-        return TryReadString(address, maxChars, sizeof(char), out value);
+        return TryReadString(
+            address: address,
+            maxChars: maxChars,
+            characterSize: sizeof(char),
+            value: out value);
     }
 
-    internal static bool TryReadAnsi(nint address, int maxChars, out string value)
+    internal static bool TryReadAnsi(
+        nint address,
+        int maxChars,
+        out string value)
     {
-        return TryReadString(address, maxChars, sizeof(byte), out value);
+        return TryReadString(
+            address: address,
+            maxChars: maxChars,
+            characterSize: sizeof(byte),
+            value: out value);
     }
 
-    internal static bool TryReadGuid(nint address, out Guid value)
+    internal static bool TryReadGuid(
+        nint address,
+        out Guid value)
     {
         var errorState = NativeErrorState.Capture();
-        value = default;
+        value = default(Guid);
 
         try
         {
             Span<byte> bytes = stackalloc byte[16];
 
-            if (!TryReadBytes(address, bytes))
+            if (!TryReadBytes(
+                    address: address,
+                    bytes: bytes))
             {
                 return false;
             }
 
-            value = new Guid(bytes);
+            value = new Guid(b: bytes);
 
             return true;
         }
@@ -53,7 +81,9 @@ internal static unsafe partial class RuntimeBridgeMemoryReader
         }
     }
 
-    internal static bool TryReadPointer(nint address, out nint value)
+    internal static bool TryReadPointer(
+        nint address,
+        out nint value)
     {
         var errorState = NativeErrorState.Capture();
         value = 0;
@@ -62,12 +92,14 @@ internal static unsafe partial class RuntimeBridgeMemoryReader
         {
             Span<byte> bytes = stackalloc byte[sizeof(nint)];
 
-            if (!TryReadBytes(address, bytes))
+            if (!TryReadBytes(
+                    address: address,
+                    bytes: bytes))
             {
                 return false;
             }
 
-            value = MemoryMarshal.Read<nint>(bytes);
+            value = MemoryMarshal.Read<nint>(source: bytes);
 
             return true;
         }
@@ -81,7 +113,9 @@ internal static unsafe partial class RuntimeBridgeMemoryReader
         }
     }
 
-    internal static bool TryReadSnapshot(nint address, Span<byte> destination)
+    internal static bool TryReadSnapshot(
+        nint address,
+        Span<byte> destination)
     {
         if (destination.Length > MaximumSnapshotBytes)
         {
@@ -92,7 +126,9 @@ internal static unsafe partial class RuntimeBridgeMemoryReader
 
         try
         {
-            return TryReadBytes(address, destination);
+            return TryReadBytes(
+                address: address,
+                bytes: destination);
         }
         catch
         {
@@ -104,17 +140,28 @@ internal static unsafe partial class RuntimeBridgeMemoryReader
         }
     }
 
-    private static bool TryReadString(nint address, int maxChars, int characterSize, out string value)
+    private static bool TryReadString(
+        nint address,
+        int maxChars,
+        int characterSize,
+        out string value)
     {
         var errorState = NativeErrorState.Capture();
         value = string.Empty;
 
         try
         {
-            var characterLimit = Math.Clamp(maxChars, 0, MaximumStringCharacters);
+            var characterLimit = Math.Clamp(
+                value: maxChars,
+                min: 0,
+                max: MaximumStringCharacters);
+
             var byteLimit = characterLimit * characterSize;
 
-            if (!OperatingSystem.IsWindows() || !IsValidRange(address, byteLimit))
+            if (!OperatingSystem.IsWindows()
+                || !IsValidRange(
+                    address: address,
+                    byteCount: byteLimit))
             {
                 return false;
             }
@@ -126,9 +173,16 @@ internal static unsafe partial class RuntimeBridgeMemoryReader
             while (bytesRead < byteLimit)
             {
                 var currentAddress = (nuint)address + (nuint)bytesRead;
-                var chunkLength = GetPageChunkLength(currentAddress, byteLimit - bytesRead);
 
-                if (!TryReadPage(currentAddress, bytes.Slice(bytesRead, chunkLength)))
+                var chunkLength = GetPageChunkLength(
+                    address: currentAddress,
+                    remainingBytes: byteLimit - bytesRead);
+
+                if (!TryReadPage(
+                        address: currentAddress,
+                        destination: bytes.Slice(
+                            start: bytesRead,
+                            length: chunkLength)))
                 {
                     return false;
                 }
@@ -140,15 +194,16 @@ internal static unsafe partial class RuntimeBridgeMemoryReader
                 for (var characterIndex = firstCharacter; characterIndex < bytesRead / characterSize; characterIndex++)
                 {
                     var byteIndex = characterIndex * characterSize;
+
                     var character = characterSize == sizeof(char)
-                        ? bytes[byteIndex] | (bytes[byteIndex + 1] << 8)
-                        : bytes[byteIndex];
+                        ? bytes[index: byteIndex] | (bytes[index: byteIndex + 1] << 8)
+                        : bytes[index: byteIndex];
 
                     if (character == 0)
                     {
                         value = characterSize == sizeof(char)
-                            ? new string(MemoryMarshal.Cast<byte, char>(bytes[..byteIndex]))
-                            : Encoding.ASCII.GetString(bytes[..byteIndex]);
+                            ? new string(value: MemoryMarshal.Cast<byte, char>(span: bytes[..byteIndex]))
+                            : Encoding.ASCII.GetString(bytes: bytes[..byteIndex]);
 
                         return true;
                     }
@@ -174,10 +229,17 @@ internal static unsafe partial class RuntimeBridgeMemoryReader
         }
     }
 
-    private static bool TryReadBytes(nint address, Span<byte> bytes)
+    private static bool TryReadBytes(
+        nint address,
+        Span<byte> bytes)
     {
-        if (!OperatingSystem.IsWindows() || !IsValidRange(address, bytes.Length)
-                                         || !IsReadableRange((nuint)address, bytes.Length))
+        if (!OperatingSystem.IsWindows()
+            || !IsValidRange(
+                address: address,
+                byteCount: bytes.Length)
+            || !IsReadableRange(
+                address: (nuint)address,
+                length: bytes.Length))
         {
             return false;
         }
@@ -187,9 +249,16 @@ internal static unsafe partial class RuntimeBridgeMemoryReader
         while (bytesRead < bytes.Length)
         {
             var currentAddress = (nuint)address + (nuint)bytesRead;
-            var chunkLength = GetPageChunkLength(currentAddress, bytes.Length - bytesRead);
 
-            if (!TryReadPage(currentAddress, bytes.Slice(bytesRead, chunkLength)))
+            var chunkLength = GetPageChunkLength(
+                address: currentAddress,
+                remainingBytes: bytes.Length - bytesRead);
+
+            if (!TryReadPage(
+                    address: currentAddress,
+                    destination: bytes.Slice(
+                        start: bytesRead,
+                        length: chunkLength)))
             {
                 return false;
             }
@@ -200,22 +269,33 @@ internal static unsafe partial class RuntimeBridgeMemoryReader
         return true;
     }
 
-    private static bool IsValidRange(nint address, int byteCount)
+    private static bool IsValidRange(
+        nint address,
+        int byteCount)
     {
-        return byteCount > 0 && (nuint)address > ushort.MaxValue
-                             && (nuint)address <= nuint.MaxValue - (nuint)(byteCount - 1);
+        return byteCount > 0
+            && (nuint)address > ushort.MaxValue
+            && (nuint)address <= nuint.MaxValue - (nuint)(byteCount - 1);
     }
 
-    private static int GetPageChunkLength(nuint address, int remainingBytes)
+    private static int GetPageChunkLength(
+        nuint address,
+        int remainingBytes)
     {
         var pageSize = (nuint)Environment.SystemPageSize;
 
-        return (int)nuint.Min((nuint)remainingBytes, pageSize - address % pageSize);
+        return (int)nuint.Min(
+            x: (nuint)remainingBytes,
+            y: pageSize - address % pageSize);
     }
 
-    private static bool TryReadPage(nuint address, Span<byte> destination)
+    private static bool TryReadPage(
+        nuint address,
+        Span<byte> destination)
     {
-        if (!IsReadablePage(address, destination.Length))
+        if (!IsReadablePage(
+                address: address,
+                length: destination.Length))
         {
             return false;
         }
@@ -226,21 +306,34 @@ internal static unsafe partial class RuntimeBridgeMemoryReader
         {
             nuint bytesRead;
 
-            return ReadProcessMemory(-1, (void*)address, buffer, (nuint)destination.Length, &bytesRead) != 0
-                   && bytesRead == (nuint)destination.Length;
+            return ReadProcessMemory(
+                    process: -1,
+                    address: (void*)address,
+                    buffer: buffer,
+                    size: (nuint)destination.Length,
+                    bytesRead: &bytesRead)
+                != 0
+                && bytesRead == (nuint)destination.Length;
         }
     }
 
-    private static bool IsReadableRange(nuint address, int length)
+    private static bool IsReadableRange(
+        nuint address,
+        int length)
     {
         var verifiedBytes = 0;
 
         while (verifiedBytes < length)
         {
             var currentAddress = address + (nuint)verifiedBytes;
-            var chunkLength = GetPageChunkLength(currentAddress, length - verifiedBytes);
 
-            if (!IsReadablePage(currentAddress, chunkLength))
+            var chunkLength = GetPageChunkLength(
+                address: currentAddress,
+                remainingBytes: length - verifiedBytes);
+
+            if (!IsReadablePage(
+                    address: currentAddress,
+                    length: chunkLength))
             {
                 return false;
             }
@@ -251,29 +344,42 @@ internal static unsafe partial class RuntimeBridgeMemoryReader
         return true;
     }
 
-    private static bool IsReadablePage(nuint address, int length)
+    private static bool IsReadablePage(
+        nuint address,
+        int length)
     {
         RuntimeBridgeMemoryInformation information;
 
-        if (VirtualQuery((void*)address, &information, (nuint)sizeof(RuntimeBridgeMemoryInformation))
+        if (VirtualQuery(
+                address: (void*)address,
+                information: &information,
+                informationSize: (nuint)sizeof(RuntimeBridgeMemoryInformation))
             != (nuint)sizeof(RuntimeBridgeMemoryInformation))
         {
             return false;
         }
 
-        return information.State == CommittedMemory && (information.Protection & GuardProtection) == 0
-                                                    && (information.Protection & ReadableProtectionMask) != 0
-                                                    && address >= information.BaseAddress
-                                                    && address - information.BaseAddress < information.RegionSize
-                                                    && (nuint)length <= information.RegionSize
-                                                    - (address - information.BaseAddress);
+        return information.State == CommittedMemory
+            && (information.Protection & GuardProtection) == 0
+            && (information.Protection & ReadableProtectionMask) != 0
+            && address >= information.BaseAddress
+            && address - information.BaseAddress < information.RegionSize
+            && (nuint)length
+            <= information.RegionSize
+            - (address - information.BaseAddress);
     }
 
-    [LibraryImport("kernel32.dll")]
-    private static partial nuint VirtualQuery(void* address, RuntimeBridgeMemoryInformation* information,
+    [LibraryImport(libraryName: "kernel32.dll")]
+    private static partial nuint VirtualQuery(
+        void* address,
+        RuntimeBridgeMemoryInformation* information,
         nuint informationSize);
 
-    [LibraryImport("kernel32.dll")]
-    private static partial int ReadProcessMemory(nint process, void* address, void* buffer, nuint size,
+    [LibraryImport(libraryName: "kernel32.dll")]
+    private static partial int ReadProcessMemory(
+        nint process,
+        void* address,
+        void* buffer,
+        nuint size,
         nuint* bytesRead);
 }

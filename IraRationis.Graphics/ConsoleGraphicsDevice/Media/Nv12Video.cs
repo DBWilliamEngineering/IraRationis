@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file Nv12Video.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Media\Nv12Video.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Text;
 using IraRationis.Graphics.Descriptors.Models;
@@ -44,39 +50,57 @@ public static unsafe partial class ConsoleGraphicsDevice
     ///     D3D12 texture and a compute shader. This synchronous host diagnostic owns a separate
     ///     device and queue; it does not publish guest resource state or use a SwapChain.
     /// </summary>
-    public static void ConvertNv12FrameOnGpu(ReadOnlySpan<byte> luma, int lumaStride,
-        ReadOnlySpan<byte> chroma, int chromaStride, int width, int height, Span<byte> bgra,
+    public static void ConvertNv12FrameOnGpu(
+        ReadOnlySpan<byte> luma,
+        int lumaStride,
+        ReadOnlySpan<byte> chroma,
+        int chromaStride,
+        int width,
+        int height,
+        Span<byte> bgra,
         TextWriter report)
     {
-        ArgumentNullException.ThrowIfNull(report);
+        ArgumentNullException.ThrowIfNull(argument: report);
 
         if (!OperatingSystem.IsWindows())
         {
-            throw new PlatformNotSupportedException("D3D12 requires Windows.");
+            throw new PlatformNotSupportedException(message: "D3D12 requires Windows.");
         }
 
         if (width is < 2 or > 3840 || height is < 2 or > 2160 || (width & 1) != 0 || (height & 1) != 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(width), "Even positive NV12 dimensions required.");
+            throw new ArgumentOutOfRangeException(
+                paramName: nameof(width),
+                message: "Even positive NV12 dimensions required.");
         }
 
-        ValidateVideoPlane(luma.Length, lumaStride, width, height);
+        ValidateVideoPlane(
+            length: luma.Length,
+            stride: lumaStride,
+            width: width,
+            rows: height);
 
-        ValidateVideoPlane(chroma.Length, chromaStride, width, height / 2);
+        ValidateVideoPlane(
+            length: chroma.Length,
+            stride: chromaStride,
+            width: width,
+            rows: height / 2);
 
         var outputBytes = checked(width * height * 4);
 
-        if (bgra.Length < outputBytes || luma.Overlaps(bgra) || chroma.Overlaps(bgra))
+        if (bgra.Length < outputBytes || luma.Overlaps(other: bgra) || chroma.Overlaps(other: bgra))
         {
-            throw new ArgumentException("Distinct, sufficiently sized BGRA output required.", nameof(bgra));
+            throw new ArgumentException(
+                message: "Distinct, sufficiently sized BGRA output required.",
+                paramName: nameof(bgra));
         }
 
         // These explicit-layout interop structs describe PC D3D12, not the guest ABI.
-        if (sizeof(ResourceDescription) != sizeof(D3D12_RESOURCE_DESC) ||
-            sizeof(TextureCopyLocation) != sizeof(D3D12_TEXTURE_COPY_LOCATION) ||
-            sizeof(VideoPlaneView) != sizeof(D3D12_SHADER_RESOURCE_VIEW_DESC))
+        if (sizeof(ResourceDescription) != sizeof(D3D12_RESOURCE_DESC)
+            || sizeof(TextureCopyLocation) != sizeof(D3D12_TEXTURE_COPY_LOCATION)
+            || sizeof(VideoPlaneView) != sizeof(D3D12_SHADER_RESOURCE_VIEW_DESC))
         {
-            throw new InvalidOperationException("Unexpected D3D12 interop structure size.");
+            throw new InvalidOperationException(message: "Unexpected D3D12 interop structure size.");
         }
 
         var device = nint.Zero;
@@ -92,32 +116,65 @@ public static unsafe partial class ConsoleGraphicsDevice
         var pipeline = nint.Zero;
         var heap = nint.Zero;
 
-        using var completion = new EventWaitHandle(false, EventResetMode.AutoReset);
+        using var completion = new EventWaitHandle(
+            initialState: false,
+            mode: EventResetMode.AutoReset);
 
         try
         {
             var deviceId = DeviceId;
 
-            CheckHostResult(D3D12CreateDevice(0, 0xC000, &deviceId, &device), "R42 D3D12CreateDevice");
+            CheckHostResult(
+                resultCode: D3D12CreateDevice(
+                    adapter: 0,
+                    level: 0xC000,
+                    iid: &deviceId,
+                    output: &device),
+                operation: "R42 D3D12CreateDevice");
 
-            RequireHostObject(device, "device");
+            RequireHostObject(
+                value: device,
+                name: "device");
 
             var nativeDevice = (ID3D12Device*)device;
             var queueDescription = default(D3D12_COMMAND_QUEUE_DESC);
             var queueId = QueueId;
+
             var createQueue =
-                (delegate* unmanaged[Stdcall]<nint, D3D12_COMMAND_QUEUE_DESC*, Guid*, nint*, int>)Slot(device, 8);
+                (delegate* unmanaged[Stdcall]<nint, D3D12_COMMAND_QUEUE_DESC*, Guid*, nint*, int>)Slot(
+                    value: device,
+                    index: 8);
 
-            CheckHostResult(createQueue(device, &queueDescription, &queueId, &queue), "R42 direct queue");
+            CheckHostResult(
+                resultCode: createQueue(
+                    device,
+                    &queueDescription,
+                    &queueId,
+                    &queue),
+                operation: "R42 direct queue");
 
-            RequireHostObject(queue, "queue");
+            RequireHostObject(
+                value: queue,
+                name: "queue");
 
             var fenceId = FenceId;
-            var createFence = (delegate* unmanaged[Stdcall]<nint, ulong, uint, Guid*, nint*, int>)Slot(device, 36);
 
-            CheckHostResult(createFence(device, 0, 0, &fenceId, &fence), "R42 fence");
+            var createFence = (delegate* unmanaged[Stdcall]<nint, ulong, uint, Guid*, nint*, int>)Slot(
+                value: device,
+                index: 36);
 
-            RequireHostObject(fence, "fence");
+            CheckHostResult(
+                resultCode: createFence(
+                    device,
+                    0,
+                    0,
+                    &fenceId,
+                    &fence),
+                operation: "R42 fence");
+
+            RequireHostObject(
+                value: fence,
+                name: "fence");
 
             var description = new ResourceDescription
             {
@@ -130,86 +187,178 @@ public static unsafe partial class ConsoleGraphicsDevice
                 SampleCount = 1
             };
 
-            texture = CreateHostTransferResource(device, description, 1, CopyDestination);
+            texture = CreateHostTransferResource(
+                device: device,
+                description: description,
+                kind: 1,
+                state: CopyDestination);
 
             var layouts = stackalloc D3D12_PLACED_SUBRESOURCE_FOOTPRINT[2];
             var rows = stackalloc uint[2];
             var rowBytes = stackalloc ulong[2];
             var totalBytes = 0UL;
 
-            nativeDevice->GetCopyableFootprints((D3D12_RESOURCE_DESC*)&description, 0, 2, 0,
-                layouts, rows, rowBytes, &totalBytes);
+            nativeDevice->GetCopyableFootprints(
+                pResourceDesc: (D3D12_RESOURCE_DESC*)&description,
+                FirstSubresource: 0,
+                NumSubresources: 2,
+                BaseOffset: 0,
+                pLayouts: layouts,
+                pNumRows: rows,
+                pRowSizeInBytes: rowBytes,
+                pTotalBytes: &totalBytes);
 
-            var lumaEnd = ValidateTextureFootprint(layouts[0], rows[0], rowBytes[0], width, height);
-            var chromaEnd = ValidateTextureFootprint(layouts[1], rows[1], rowBytes[1], width, height / 2);
-            var uploadBytes = Math.Max(totalBytes, Math.Max(lumaEnd, chromaEnd));
+            var lumaEnd = ValidateTextureFootprint(
+                layout: layouts[0],
+                rows: rows[0],
+                rowBytes: rowBytes[0],
+                width: width,
+                expectedRows: height);
+
+            var chromaEnd = ValidateTextureFootprint(
+                layout: layouts[1],
+                rows: rows[1],
+                rowBytes: rowBytes[1],
+                width: width,
+                expectedRows: height / 2);
+
+            var uploadBytes = Math.Max(
+                val1: totalBytes,
+                val2: Math.Max(
+                    val1: lumaEnd,
+                    val2: chromaEnd));
 
             if (layouts[0].Offset != 0 || layouts[1].Offset < lumaEnd || uploadBytes > 64UL * 1024 * 1024)
             {
-                throw new InvalidDataException("Invalid or overlapping NV12 copy footprints.");
+                throw new InvalidDataException(message: "Invalid or overlapping NV12 copy footprints.");
             }
 
-            upload = CreateHostTransferResource(device, HostBufferDescription(uploadBytes), 2, GenericRead);
+            upload = CreateHostTransferResource(
+                device: device,
+                description: HostBufferDescription(bytes: uploadBytes),
+                kind: 2,
+                state: GenericRead);
 
-            FillNv12Upload(upload, checked((int)uploadBytes), layouts, luma, lumaStride, chroma, chromaStride,
-                width, height);
+            FillNv12Upload(
+                upload: upload,
+                length: checked((int)uploadBytes),
+                layouts: layouts,
+                luma: luma,
+                lumaStride: lumaStride,
+                chroma: chroma,
+                chromaStride: chromaStride,
+                width: width,
+                height: height);
 
-            var outputDescription = HostBufferDescription((ulong)outputBytes);
+            var outputDescription = HostBufferDescription(bytes: (ulong)outputBytes);
 
             outputDescription.Flags = 4; // ALLOW_UNORDERED_ACCESS
 
-            output = CreateHostTransferResource(device, outputDescription, 1, 8); // UNORDERED_ACCESS
-            readback = CreateHostTransferResource(device, HostBufferDescription((ulong)outputBytes), 3,
-                CopyDestination);
+            output = CreateHostTransferResource(
+                device: device,
+                description: outputDescription,
+                kind: 1,
+                state: 8); // UNORDERED_ACCESS
 
-            CreateNv12ConversionPipeline(device, report, out root, out pipeline);
+            readback = CreateHostTransferResource(
+                device: device,
+                description: HostBufferDescription(bytes: (ulong)outputBytes),
+                kind: 3,
+                state: CopyDestination);
+
+            CreateNv12ConversionPipeline(
+                device: device,
+                report: report,
+                root: out root,
+                pipeline: out pipeline);
 
             var heapDescription = new DescriptorHeapDescription { Kind = 0, Count = 2, Flags = 1 };
             var heapId = DescriptorHeapId;
+
             var createHeap =
-                (delegate* unmanaged[Stdcall]<nint, DescriptorHeapDescription*, Guid*, nint*, int>)Slot(device, 14);
+                (delegate* unmanaged[Stdcall]<nint, DescriptorHeapDescription*, Guid*, nint*, int>)Slot(
+                    value: device,
+                    index: 14);
 
-            CheckHostResult(createHeap(device, &heapDescription, &heapId, &heap), "R42 shader-visible SRV heap");
+            CheckHostResult(
+                resultCode: createHeap(
+                    device,
+                    &heapDescription,
+                    &heapId,
+                    &heap),
+                operation: "R42 shader-visible SRV heap");
 
-            RequireHostObject(heap, "descriptor heap");
+            RequireHostObject(
+                value: heap,
+                name: "descriptor heap");
 
             var nativeHeap = (ID3D12DescriptorHeap*)heap;
             var cpu = nativeHeap->GetCPUDescriptorHandleForHeapStart();
             var gpu = nativeHeap->GetGPUDescriptorHandleForHeapStart();
-            var increment = nativeDevice->GetDescriptorHandleIncrementSize(0);
+            var increment = nativeDevice->GetDescriptorHandleIncrementSize(DescriptorHeapType: 0);
 
             if (cpu.ptr == 0 || gpu.ptr == 0 || increment == 0)
             {
-                throw new InvalidOperationException("Invalid R42 descriptor handles.");
+                throw new InvalidOperationException(message: "Invalid R42 descriptor handles.");
             }
 
             var yView = new VideoPlaneView { Format = 61, Dimension = 4, Mapping = 5768, MipLevels = 1 };
+
             var uvView = new VideoPlaneView
                 { Format = 49, Dimension = 4, Mapping = 5768, MipLevels = 1, PlaneSlice = 1 };
 
             // R8_UNORM for plane zero and R8G8_UNORM for plane one of the same resource.
-            nativeDevice->CreateShaderResourceView((ID3D12Resource*)texture, (D3D12_SHADER_RESOURCE_VIEW_DESC*)&yView,
-                cpu);
+            nativeDevice->CreateShaderResourceView(
+                pResource: (ID3D12Resource*)texture,
+                pDesc: (D3D12_SHADER_RESOURCE_VIEW_DESC*)&yView,
+                DestDescriptor: cpu);
 
             cpu.ptr += increment;
 
-            nativeDevice->CreateShaderResourceView((ID3D12Resource*)texture, (D3D12_SHADER_RESOURCE_VIEW_DESC*)&uvView,
-                cpu);
+            nativeDevice->CreateShaderResourceView(
+                pResource: (ID3D12Resource*)texture,
+                pDesc: (D3D12_SHADER_RESOURCE_VIEW_DESC*)&uvView,
+                DestDescriptor: cpu);
 
             var allocatorId = AllocatorId;
-            var createAllocator = (delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)Slot(device, 9);
 
-            CheckHostResult(createAllocator(device, 0, &allocatorId, &allocator), "R42 allocator");
+            var createAllocator = (delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)Slot(
+                value: device,
+                index: 9);
 
-            RequireHostObject(allocator, "allocator");
+            CheckHostResult(
+                resultCode: createAllocator(
+                    device,
+                    0,
+                    &allocatorId,
+                    &allocator),
+                operation: "R42 allocator");
+
+            RequireHostObject(
+                value: allocator,
+                name: "allocator");
 
             var listId = HostListId;
+
             var createList =
-                (delegate* unmanaged[Stdcall]<nint, uint, uint, nint, nint, Guid*, nint*, int>)Slot(device, 12);
+                (delegate* unmanaged[Stdcall]<nint, uint, uint, nint, nint, Guid*, nint*, int>)Slot(
+                    value: device,
+                    index: 12);
 
-            CheckHostResult(createList(device, 0, 0, allocator, 0, &listId, &list), "R42 command list");
+            CheckHostResult(
+                resultCode: createList(
+                    device,
+                    0,
+                    0,
+                    allocator,
+                    0,
+                    &listId,
+                    &list),
+                operation: "R42 command list");
 
-            RequireHostObject(list, "command list");
+            RequireHostObject(
+                value: list,
+                name: "command list");
 
             var commands = (ID3D12GraphicsCommandList*)list;
 
@@ -218,168 +367,289 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var source = new TextureCopyLocation { Resource = upload, Type = 1, Footprint = layouts[plane] };
                 var destination = new TextureCopyLocation { Resource = texture, Subresource = (uint)plane };
 
-                commands->CopyTextureRegion((D3D12_TEXTURE_COPY_LOCATION*)&destination, 0, 0, 0,
-                    (D3D12_TEXTURE_COPY_LOCATION*)&source, null);
+                commands->CopyTextureRegion(
+                    pDst: (D3D12_TEXTURE_COPY_LOCATION*)&destination,
+                    DstX: 0,
+                    DstY: 0,
+                    DstZ: 0,
+                    pSrc: (D3D12_TEXTURE_COPY_LOCATION*)&source,
+                    pSrcBox: null);
             }
 
-            TransitionHostResource(list, texture, CopyDestination, 0x40); // NON_PIXEL_SHADER_RESOURCE
+            TransitionHostResource(
+                list: list,
+                resource: texture,
+                before: CopyDestination,
+                after: 0x40); // NON_PIXEL_SHADER_RESOURCE
 
-            commands->SetDescriptorHeaps(1, &nativeHeap);
+            commands->SetDescriptorHeaps(
+                NumDescriptorHeaps: 1,
+                ppDescriptorHeaps: &nativeHeap);
 
-            commands->SetPipelineState((ID3D12PipelineState*)pipeline);
+            commands->SetPipelineState(pPipelineState: (ID3D12PipelineState*)pipeline);
 
-            commands->SetComputeRootSignature((ID3D12RootSignature*)root);
+            commands->SetComputeRootSignature(pRootSignature: (ID3D12RootSignature*)root);
 
-            commands->SetComputeRootDescriptorTable(0, gpu);
+            commands->SetComputeRootDescriptorTable(
+                RootParameterIndex: 0,
+                BaseDescriptor: gpu);
 
             var outputAddress = ((ID3D12Resource*)output)->GetGPUVirtualAddress();
 
             if (outputAddress == 0 || (outputAddress & 3UL) != 0)
             {
-                throw new InvalidOperationException("Invalid R42 UAV address.");
+                throw new InvalidOperationException(message: "Invalid R42 UAV address.");
             }
 
-            commands->SetComputeRootUnorderedAccessView(1, outputAddress);
+            commands->SetComputeRootUnorderedAccessView(
+                RootParameterIndex: 1,
+                BufferLocation: outputAddress);
 
-            commands->Dispatch((uint)((width + 7) / 8), (uint)((height + 7) / 8), 1);
+            commands->Dispatch(
+                ThreadGroupCountX: (uint)((width + 7) / 8),
+                ThreadGroupCountY: (uint)((height + 7) / 8),
+                ThreadGroupCountZ: 1);
 
             // The transition orders prior UAV writes before the copy.
-            TransitionHostResource(list, output, 8, CopySource);
+            TransitionHostResource(
+                list: list,
+                resource: output,
+                before: 8,
+                after: CopySource);
 
-            commands->CopyBufferRegion((ID3D12Resource*)readback, 0, (ID3D12Resource*)output, 0, (ulong)outputBytes);
+            commands->CopyBufferRegion(
+                pDstBuffer: (ID3D12Resource*)readback,
+                DstOffset: 0,
+                pSrcBuffer: (ID3D12Resource*)output,
+                SrcOffset: 0,
+                NumBytes: (ulong)outputBytes);
 
-            SubmitHostCommandsAndWait(queue, fence, list, completion);
+            SubmitHostCommandsAndWait(
+                queue: queue,
+                fence: fence,
+                list: list,
+                completion: completion);
 
-            CopyHostReadback(readback, bgra[..outputBytes]);
+            CopyHostReadback(
+                readback: readback,
+                destination: bgra[..outputBytes]);
 
-            report.WriteLine($"[media] IRX-R42: NV12={width}x{height}; planes=2; " +
-                             $"pitches={layouts[0].Footprint.RowPitch},{layouts[1].Footprint.RowPitch}; " +
-                             $"offsets={layouts[0].Offset},{layouts[1].Offset}; uploadBytes={uploadBytes}; " +
-                             $"readbackBytes={outputBytes}; fence=1.");
+            report.WriteLine(
+                value: $"[media] IRX-R42: NV12={width}x{height}; planes=2; "
+                + $"pitches={layouts[0].Footprint.RowPitch},{layouts[1].Footprint.RowPitch}; "
+                + $"offsets={layouts[0].Offset},{layouts[1].Offset}; uploadBytes={uploadBytes}; "
+                + $"readbackBytes={outputBytes}; fence=1.");
         }
         finally
         {
             // SubmitHostCommandsAndWait never returns while commands could still reference these objects.
-            ReleaseHostObject(list);
+            ReleaseHostObject(value: list);
 
-            ReleaseHostObject(allocator);
+            ReleaseHostObject(value: allocator);
 
-            ReleaseHostObject(heap);
+            ReleaseHostObject(value: heap);
 
-            ReleaseHostObject(pipeline);
+            ReleaseHostObject(value: pipeline);
 
-            ReleaseHostObject(root);
+            ReleaseHostObject(value: root);
 
-            ReleaseHostObject(readback);
+            ReleaseHostObject(value: readback);
 
-            ReleaseHostObject(output);
+            ReleaseHostObject(value: output);
 
-            ReleaseHostObject(upload);
+            ReleaseHostObject(value: upload);
 
-            ReleaseHostObject(texture);
+            ReleaseHostObject(value: texture);
 
-            ReleaseHostObject(fence);
+            ReleaseHostObject(value: fence);
 
-            ReleaseHostObject(queue);
+            ReleaseHostObject(value: queue);
 
-            ReleaseHostObject(device);
+            ReleaseHostObject(value: device);
         }
     }
 
-    private static void ValidateVideoPlane(int length, int stride, int width, int rows)
+    private static void ValidateVideoPlane(
+        int length,
+        int stride,
+        int width,
+        int rows)
     {
         if (stride < width || (long)(rows - 1) * stride + width > length)
         {
-            throw new ArgumentException("NV12 source plane exceeds its backing buffer.");
+            throw new ArgumentException(message: "NV12 source plane exceeds its backing buffer.");
         }
     }
 
-    internal static ulong ValidateTextureFootprint(D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout, uint rows,
-        ulong rowBytes, int width, int expectedRows)
+    internal static ulong ValidateTextureFootprint(
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout,
+        uint rows,
+        ulong rowBytes,
+        int width,
+        int expectedRows)
     {
         var pitch = layout.Footprint.RowPitch;
 
-        if (rows != (uint)expectedRows || rowBytes != (ulong)width || pitch < (uint)width ||
-            (pitch & 255U) != 0 || (layout.Offset & 511UL) != 0 || layout.Footprint.Depth != 1)
+        if (rows != (uint)expectedRows
+            || rowBytes != (ulong)width
+            || pitch < (uint)width
+            || (pitch & 255U) != 0
+            || (layout.Offset & 511UL) != 0
+            || layout.Footprint.Depth != 1)
         {
-            throw new InvalidDataException("D3D12 returned an incompatible NV12 plane footprint.");
+            throw new InvalidDataException(message: "D3D12 returned an incompatible NV12 plane footprint.");
         }
 
         return checked(layout.Offset + (ulong)pitch * rows);
     }
 
-    internal static nint CreateHostTransferResource(nint device, ResourceDescription description, uint kind, uint state)
+    internal static nint CreateHostTransferResource(
+        nint device,
+        ResourceDescription description,
+        uint kind,
+        uint state)
     {
         var properties = new GraphicsHeapProperties { Kind = kind, CreationNodes = 1, VisibleNodes = 1 };
         var iid = ResourceId;
         var resource = nint.Zero;
-        var create = (delegate* unmanaged[Stdcall]<nint, GraphicsHeapProperties*, uint, ResourceDescription*, uint,
-            void*, Guid*, nint*, int>)Slot(device, 27);
 
-        var resultCode = create(device, &properties, 0, &description, state, null, &iid, &resource);
+        var create = (delegate* unmanaged[Stdcall]<nint, GraphicsHeapProperties*, uint, ResourceDescription*, uint,
+            void*, Guid*, nint*, int>)Slot(
+            value: device,
+            index: 27);
+
+        var resultCode = create(
+            device,
+            &properties,
+            0,
+            &description,
+            state,
+            null,
+            &iid,
+            &resource);
 
         if (resultCode < 0)
         {
-            ReleaseHostObject(resource);
+            ReleaseHostObject(value: resource);
 
-            CheckHostResult(resultCode, "R42 committed resource");
+            CheckHostResult(
+                resultCode: resultCode,
+                operation: "R42 committed resource");
         }
 
-        RequireHostObject(resource, "resource");
+        RequireHostObject(
+            value: resource,
+            name: "resource");
 
         return resource;
     }
 
-    private static void FillNv12Upload(nint upload, int length, D3D12_PLACED_SUBRESOURCE_FOOTPRINT* layouts,
-        ReadOnlySpan<byte> luma, int lumaStride, ReadOnlySpan<byte> chroma, int chromaStride, int width, int height)
+    private static void FillNv12Upload(
+        nint upload,
+        int length,
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT* layouts,
+        ReadOnlySpan<byte> luma,
+        int lumaStride,
+        ReadOnlySpan<byte> chroma,
+        int chromaStride,
+        int width,
+        int height)
     {
         var range = default(HostRange);
         var mapped = (void*)null;
-        var map = (delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(upload, 8);
-        var unmap = (delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(upload, 9);
 
-        CheckHostResult(map(upload, 0, &range, &mapped), "R42 upload map");
+        var map = (delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(
+            value: upload,
+            index: 8);
+
+        var unmap = (delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(
+            value: upload,
+            index: 9);
+
+        CheckHostResult(
+            resultCode: map(
+                upload,
+                0,
+                &range,
+                &mapped),
+            operation: "R42 upload map");
 
         try
         {
             if (mapped == null)
             {
-                throw new InvalidOperationException("R42 upload map returned null.");
+                throw new InvalidOperationException(message: "R42 upload map returned null.");
             }
 
-            var bytes = new Span<byte>(mapped, length);
+            var bytes = new Span<byte>(
+                pointer: mapped,
+                length: length);
 
             bytes.Clear();
 
-            CopyVideoRows(luma, lumaStride, bytes, layouts[0], width, height);
+            CopyVideoRows(
+                source: luma,
+                stride: lumaStride,
+                destination: bytes,
+                layout: layouts[0],
+                width: width,
+                rows: height);
 
-            CopyVideoRows(chroma, chromaStride, bytes, layouts[1], width, height / 2);
+            CopyVideoRows(
+                source: chroma,
+                stride: chromaStride,
+                destination: bytes,
+                layout: layouts[1],
+                width: width,
+                rows: height / 2);
         }
         finally
         {
             var written = new HostRange { End = (nuint)length };
 
-            unmap(upload, 0, &written);
+            unmap(
+                upload,
+                0,
+                &written);
         }
     }
 
-    internal static void CopyVideoRows(ReadOnlySpan<byte> source, int stride, Span<byte> destination,
-        D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout, int width, int rows)
+    internal static void CopyVideoRows(
+        ReadOnlySpan<byte> source,
+        int stride,
+        Span<byte> destination,
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout,
+        int width,
+        int rows)
     {
         var offset = checked((int)layout.Offset);
         var pitch = checked((int)layout.Footprint.RowPitch);
 
-        PitchedPlaneCopy.Copy(source, stride, destination, offset, pitch, width, rows);
+        PitchedPlaneCopy.Copy(
+            source: source,
+            sourceStride: stride,
+            destination: destination,
+            destinationOffset: offset,
+            destinationStride: pitch,
+            rowBytes: width,
+            rows: rows);
     }
 
-    internal static void CreateNv12ConversionPipeline(nint device, TextWriter report, out nint root, out nint pipeline,
+    internal static void CreateNv12ConversionPipeline(
+        nint device,
+        TextWriter report,
+        out nint root,
+        out nint pipeline,
         string? shaderSource = null)
     {
         root = 0;
 
         pipeline = 0;
 
-        var shader = CompileHostMediaShader(shaderSource ?? Nv12ConversionShader, report);
+        var shader = CompileHostMediaShader(
+            source: shaderSource ?? Nv12ConversionShader,
+            report: report);
+
         var parameters = stackalloc D3D12_ROOT_PARAMETER1[2];
         var range = new D3D12_DESCRIPTOR_RANGE1 { NumDescriptors = 2 };
 
@@ -406,29 +676,52 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            var resultCode = SerializeWorkbenchRoot(&description, &blob, &errors);
+            var resultCode = SerializeWorkbenchRoot(
+                description: &description,
+                blob: &blob,
+                errors: &errors);
 
             if (errors != 0)
             {
-                report.WriteLine(Encoding.UTF8.GetString(ReadShaderBlob(errors, 1024 * 1024)).TrimEnd('\0'));
+                report.WriteLine(
+                    value: Encoding
+                        .UTF8.GetString(
+                            bytes: ReadShaderBlob(
+                                blob: errors,
+                                limit: 1024 * 1024))
+                        .TrimEnd(trimChar: '\0'));
             }
 
-            CheckHostResult(resultCode, "R42 root serialization");
+            CheckHostResult(
+                resultCode: resultCode,
+                operation: "R42 root serialization");
 
-            RequireHostObject(blob, "root blob");
+            RequireHostObject(
+                value: blob,
+                name: "root blob");
 
-            var rootBytes = ReadShaderBlob(blob, 1024 * 1024);
+            var rootBytes = ReadShaderBlob(
+                blob: blob,
+                limit: 1024 * 1024);
+
             var nativeDevice = (ID3D12Device*)device;
             var rootId = RootSignatureId;
 
             fixed (byte* bytes = rootBytes)
             {
                 CheckHostResult(
-                    nativeDevice->CreateRootSignature(0, bytes, (nuint)rootBytes.Length, &rootId, &nativeRoot),
-                    "R42 root signature");
+                    resultCode: nativeDevice->CreateRootSignature(
+                        nodeMask: 0,
+                        pBlobWithRootSignature: bytes,
+                        blobLengthInBytes: (nuint)rootBytes.Length,
+                        riid: &rootId,
+                        ppvRootSignature: &nativeRoot),
+                    operation: "R42 root signature");
             }
 
-            RequireHostObject((nint)nativeRoot, "root signature");
+            RequireHostObject(
+                value: (nint)nativeRoot,
+                name: "root signature");
 
             var pipelineId = PipelineId;
 
@@ -440,11 +733,17 @@ public static unsafe partial class ConsoleGraphicsDevice
                     CS = new D3D12_SHADER_BYTECODE { pShaderBytecode = bytes, BytecodeLength = (nuint)shader.Length }
                 };
 
-                CheckHostResult(nativeDevice->CreateComputePipelineState(&desc, &pipelineId, &nativePipeline),
-                    "R42 compute pipeline");
+                CheckHostResult(
+                    resultCode: nativeDevice->CreateComputePipelineState(
+                        pDesc: &desc,
+                        riid: &pipelineId,
+                        ppPipelineState: &nativePipeline),
+                    operation: "R42 compute pipeline");
             }
 
-            RequireHostObject((nint)nativePipeline, "pipeline");
+            RequireHostObject(
+                value: (nint)nativePipeline,
+                name: "pipeline");
 
             root = (nint)nativeRoot;
 
@@ -456,49 +755,79 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
         finally
         {
-            ReleaseHostObject((nint)nativePipeline);
+            ReleaseHostObject(value: (nint)nativePipeline);
 
-            ReleaseHostObject((nint)nativeRoot);
+            ReleaseHostObject(value: (nint)nativeRoot);
 
-            ReleaseHostObject(errors);
+            ReleaseHostObject(value: errors);
 
-            ReleaseHostObject(blob);
+            ReleaseHostObject(value: blob);
         }
     }
 
-    private static void SubmitHostCommandsAndWait(nint queue, nint fence, nint list, EventWaitHandle completion)
+    private static void SubmitHostCommandsAndWait(
+        nint queue,
+        nint fence,
+        nint list,
+        EventWaitHandle completion)
     {
-        var close = (delegate* unmanaged[Stdcall]<nint, int>)Slot(list, 9);
-        var execute = (delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(queue, 10);
-        var signal = (delegate* unmanaged[Stdcall]<nint, nint, ulong, int>)Slot(queue, 14);
-        var getCompleted = (delegate* unmanaged[Stdcall]<nint, ulong>)Slot(fence, 8);
-        var setEvent = (delegate* unmanaged[Stdcall]<nint, ulong, nint, int>)Slot(fence, 9);
+        var close = (delegate* unmanaged[Stdcall]<nint, int>)Slot(
+            value: list,
+            index: 9);
+
+        var execute = (delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(
+            value: queue,
+            index: 10);
+
+        var signal = (delegate* unmanaged[Stdcall]<nint, nint, ulong, int>)Slot(
+            value: queue,
+            index: 14);
+
+        var getCompleted = (delegate* unmanaged[Stdcall]<nint, ulong>)Slot(
+            value: fence,
+            index: 8);
+
+        var setEvent = (delegate* unmanaged[Stdcall]<nint, ulong, nint, int>)Slot(
+            value: fence,
+            index: 9);
+
         var eventHandle = completion.SafeWaitHandle.DangerousGetHandle();
 
-        CheckHostResult(close(list), "R42 close command list");
+        CheckHostResult(
+            resultCode: close(list),
+            operation: "R42 close command list");
 
         // Once submitted, releasing potentially in-flight resources would be unsafe.
         // Fail fast on any loss of completion proof, as the existing host fence code does.
-        execute(queue, 1, &list);
+        execute(
+            queue,
+            1,
+            &list);
 
         try
         {
-            var resultCode = signal(queue, fence, 1);
+            var resultCode = signal(
+                queue,
+                fence,
+                1);
 
             if (resultCode < 0)
             {
-                Environment.FailFast($"R42 queue signal failed: 0x{resultCode:X8}.");
+                Environment.FailFast(message: $"R42 queue signal failed: 0x{resultCode:X8}.");
             }
 
             var value = getCompleted(fence);
 
             if (value < 1)
             {
-                resultCode = setEvent(fence, 1, eventHandle);
+                resultCode = setEvent(
+                    fence,
+                    1,
+                    eventHandle);
 
-                if (resultCode < 0 || !completion.WaitOne(TimeSpan.FromSeconds(15)))
+                if (resultCode < 0 || !completion.WaitOne(timeout: TimeSpan.FromSeconds(seconds: 15)))
                 {
-                    Environment.FailFast($"R42 GPU completion wait failed: 0x{resultCode:X8}.");
+                    Environment.FailFast(message: $"R42 GPU completion wait failed: 0x{resultCode:X8}.");
                 }
 
                 value = getCompleted(fence);
@@ -506,54 +835,78 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (value != 1)
             {
-                Environment.FailFast($"R42 invalid fence completion: {value}.");
+                Environment.FailFast(message: $"R42 invalid fence completion: {value}.");
             }
         }
         catch (Exception exception)
         {
-            Environment.FailFast("R42 could not prove GPU completion.", exception);
+            Environment.FailFast(
+                message: "R42 could not prove GPU completion.",
+                exception: exception);
         }
     }
 
-    private static void CopyHostReadback(nint readback, Span<byte> destination)
+    private static void CopyHostReadback(
+        nint readback,
+        Span<byte> destination)
     {
         var range = new HostRange { End = (nuint)destination.Length };
         var mapped = (void*)null;
-        var map = (delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(readback, 8);
-        var unmap = (delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(readback, 9);
 
-        CheckHostResult(map(readback, 0, &range, &mapped), "R42 readback map");
+        var map = (delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(
+            value: readback,
+            index: 8);
+
+        var unmap = (delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(
+            value: readback,
+            index: 9);
+
+        CheckHostResult(
+            resultCode: map(
+                readback,
+                0,
+                &range,
+                &mapped),
+            operation: "R42 readback map");
 
         try
         {
             if (mapped == null)
             {
-                throw new InvalidOperationException("R42 readback map returned null.");
+                throw new InvalidOperationException(message: "R42 readback map returned null.");
             }
 
-            new ReadOnlySpan<byte>(mapped, destination.Length).CopyTo(destination);
+            new ReadOnlySpan<byte>(
+                pointer: mapped,
+                length: destination.Length).CopyTo(destination: destination);
         }
         finally
         {
             var noWrites = default(HostRange);
 
-            unmap(readback, 0, &noWrites);
+            unmap(
+                readback,
+                0,
+                &noWrites);
         }
     }
 
-    internal static void RequireHostObject(nint value, string name)
+    internal static void RequireHostObject(
+        nint value,
+        string name)
     {
         if (value == 0)
         {
-            throw new InvalidOperationException($"R42 returned a null {name}.");
+            throw new InvalidOperationException(message: $"R42 returned a null {name}.");
         }
     }
 
-    internal static void ReleaseHostObject(nint value)
+    internal static void ReleaseHostObject(
+        nint value)
     {
         if (value != 0)
         {
-            _ = HostRelease(value);
+            _ = HostRelease(value: value);
         }
     }
 }

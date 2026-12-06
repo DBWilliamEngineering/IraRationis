@@ -1,10 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// IRX stencil-only mesh position contract. Authored from the captured native program.
-// Diagnostic host shader: no pixel/material effects, no color targets.
-// Host must validate meshlet extents/counts, material flags and projection first.
-// t0: validated meshlet byte stream, padded to 4 bytes if necessary.
-// t1: selected UV stream starting at its descriptor BaseOffset, padded to 4 bytes.
-// b0: 64 bytes (one uint4 and three float4s). No unbounded root SRVs.
+// /*
+// * @file MeshStencilProjection.hlsl
+// * @path D:\Projects\Emulator\IraRationis\IraRationis.Shaders\Mesh\MeshStencilProjection.hlsl
+// * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+// * @author Damon William
+// * @date 12-06-2026::16:12:40
+// */
+
 ByteAddressBuffer Meshlets : register(t0);
 ByteAddressBuffer UvStream : register(t1);
 #ifdef IRX_DECORATION_COLOR
@@ -38,7 +39,7 @@ struct Primitive
 
 float LegacyMultiply(float a, float b)
 {
-    return (a == 0.0f || b == 0.0f) ? 0.0f : a * b;
+    return a == 0.0f || b == 0.0f ? 0.0f : a * b;
 }
 
 float2 ReadUv(ByteAddressBuffer stream, uint reference, uint format, uint stride)

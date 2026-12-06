@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file WaveMipReductionTests.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\Contracts\WaveMipReductionTests.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Buffers.Binary;
 using System.Numerics;
@@ -10,40 +16,82 @@ internal static class WaveMipReductionTests
 {
     internal static void Run()
     {
-        if (!WaveMipReductionCompiler.TryValidateExtent(2048, 2048, 128, 128, 1) ||
-            !WaveMipReductionCompiler.TryValidateExtent(32, 64, 2, 4, 1) ||
-            WaveMipReductionCompiler.TryValidateExtent(2048, 2048, 127, 128, 1) ||
-            WaveMipReductionCompiler.TryValidateExtent(24, 16, 1, 1, 1) ||
-            WaveMipReductionCompiler.TryValidateExtent(16, 16, 1, 1, 2))
+        if (!WaveMipReductionCompiler.TryValidateExtent(
+                width: 2048,
+                height: 2048,
+                x: 128,
+                y: 128,
+                z: 1)
+            || !WaveMipReductionCompiler.TryValidateExtent(
+                width: 32,
+                height: 64,
+                x: 2,
+                y: 4,
+                z: 1)
+            || WaveMipReductionCompiler.TryValidateExtent(
+                width: 2048,
+                height: 2048,
+                x: 127,
+                y: 128,
+                z: 1)
+            || WaveMipReductionCompiler.TryValidateExtent(
+                width: 24,
+                height: 16,
+                x: 1,
+                y: 1,
+                z: 1)
+            || WaveMipReductionCompiler.TryValidateExtent(
+                width: 16,
+                height: 16,
+                x: 1,
+                y: 1,
+                z: 2))
         {
-            throw new InvalidOperationException("R23 mip dispatch extent contract failed.");
+            throw new InvalidOperationException(message: "R23 mip dispatch extent contract failed.");
         }
 
-        if (WaveMipReductionCompiler.GetLevelCount(WaveMipReductionCompiler.ThreeLevelContainerHash) != 3 ||
-            WaveMipReductionCompiler.GetLevelCount(WaveMipReductionCompiler.ContainerHash) != 4 ||
-            WaveMipReductionCompiler.GetLevelCount("unknown") != 0 ||
-            WaveMipReductionCompiler.ConstantOffset(3) != 128 ||
-            WaveMipReductionCompiler.ConstantOffset(4) != 160)
+        if (WaveMipReductionCompiler.GetLevelCount(hash: WaveMipReductionCompiler.ThreeLevelContainerHash) != 3
+            || WaveMipReductionCompiler.GetLevelCount(hash: WaveMipReductionCompiler.ContainerHash) != 4
+            || WaveMipReductionCompiler.GetLevelCount(hash: "unknown") != 0
+            || WaveMipReductionCompiler.ConstantOffset(levels: 3) != 128
+            || WaveMipReductionCompiler.ConstantOffset(levels: 4) != 160)
         {
-            throw new InvalidOperationException("R24 wave mip variant binding contract failed.");
+            throw new InvalidOperationException(message: "R24 wave mip variant binding contract failed.");
         }
 
         Span<byte> constants = stackalloc byte[WaveMipReductionCompiler.GuestConstantBytes];
         constants.Clear();
-        BinaryPrimitives.WriteSingleLittleEndian(constants, 2.0f / 32);
-        BinaryPrimitives.WriteSingleLittleEndian(constants[4..], 2.0f / 64);
 
-        if (!WaveMipReductionCompiler.TryReadParameters(constants, 32, 64) ||
-            WaveMipReductionCompiler.TryReadParameters(constants, 64, 32))
+        BinaryPrimitives.WriteSingleLittleEndian(
+            destination: constants,
+            value: 2.0f / 32);
+
+        BinaryPrimitives.WriteSingleLittleEndian(
+            destination: constants[4..],
+            value: 2.0f / 64);
+
+        if (!WaveMipReductionCompiler.TryReadParameters(
+                bytes: constants,
+                width: 32,
+                height: 64)
+            || WaveMipReductionCompiler.TryReadParameters(
+                bytes: constants,
+                width: 64,
+                height: 32))
         {
-            throw new InvalidOperationException("R23 mip parameter contract failed.");
+            throw new InvalidOperationException(message: "R23 mip parameter contract failed.");
         }
 
-        BinaryPrimitives.WriteSingleLittleEndian(constants[8..], 1);
+        BinaryPrimitives.WriteSingleLittleEndian(
+            destination: constants[8..],
+            value: 1);
 
-        if (WaveMipReductionCompiler.TryReadParameters(constants, 32, 64))
+        if (WaveMipReductionCompiler.TryReadParameters(
+                bytes: constants,
+                width: 32,
+                height: 64))
         {
-            throw new InvalidOperationException("R23 mip nonzero LOD accepted.");
+            throw new InvalidOperationException(message: "R23 mip nonzero LOD accepted.");
         }
 
         const int chainedExtent = 128;
@@ -51,22 +99,48 @@ internal static class WaveMipReductionTests
         const int verticalStepOffset = sizeof(float);
         const int sampleLodOffset = 2 * sizeof(float);
         var chainedStep = 2.0f / chainedExtent;
-        BinaryPrimitives.WriteSingleLittleEndian(constants, chainedStep);
-        BinaryPrimitives.WriteSingleLittleEndian(constants[verticalStepOffset..], chainedStep);
-        BinaryPrimitives.WriteSingleLittleEndian(constants[sampleLodOffset..], chainedSourceMip);
 
-        if (!WaveMipReductionCompiler.TryReadParameters(constants, chainedExtent, chainedExtent, chainedSourceMip) ||
-            WaveMipReductionCompiler.TryReadParameters(constants, chainedExtent, chainedExtent) ||
-            WaveMipReductionCompiler.TryReadParameters(constants, chainedExtent, chainedExtent, chainedSourceMip + 1))
+        BinaryPrimitives.WriteSingleLittleEndian(
+            destination: constants,
+            value: chainedStep);
+
+        BinaryPrimitives.WriteSingleLittleEndian(
+            destination: constants[verticalStepOffset..],
+            value: chainedStep);
+
+        BinaryPrimitives.WriteSingleLittleEndian(
+            destination: constants[sampleLodOffset..],
+            value: chainedSourceMip);
+
+        if (!WaveMipReductionCompiler.TryReadParameters(
+                bytes: constants,
+                width: chainedExtent,
+                height: chainedExtent,
+                singleViewSourceMip: chainedSourceMip)
+            || WaveMipReductionCompiler.TryReadParameters(
+                bytes: constants,
+                width: chainedExtent,
+                height: chainedExtent)
+            || WaveMipReductionCompiler.TryReadParameters(
+                bytes: constants,
+                width: chainedExtent,
+                height: chainedExtent,
+                singleViewSourceMip: chainedSourceMip + 1))
         {
-            throw new InvalidOperationException("Wave mip absolute LOD must match the source subresource.");
+            throw new InvalidOperationException(message: "Wave mip absolute LOD must match the source subresource.");
         }
 
-        BinaryPrimitives.WriteSingleLittleEndian(constants[sampleLodOffset..], float.NaN);
+        BinaryPrimitives.WriteSingleLittleEndian(
+            destination: constants[sampleLodOffset..],
+            value: float.NaN);
 
-        if (WaveMipReductionCompiler.TryReadParameters(constants, chainedExtent, chainedExtent, chainedSourceMip))
+        if (WaveMipReductionCompiler.TryReadParameters(
+                bytes: constants,
+                width: chainedExtent,
+                height: chainedExtent,
+                singleViewSourceMip: chainedSourceMip))
         {
-            throw new InvalidOperationException("Wave mip accepted a non-finite LOD.");
+            throw new InvalidOperationException(message: "Wave mip accepted a non-finite LOD.");
         }
 
         const int width = 32, height = 64;
@@ -76,11 +150,18 @@ internal static class WaveMipReductionTests
         {
             for (var x = 0; x < width; x++)
             {
-                input[y * width + x] = new Vector4(x, y, x + y, 1);
+                input[y * width + x] = new Vector4(
+                    x: x,
+                    y: y,
+                    z: x + y,
+                    w: 1);
             }
         }
 
-        var levels = WaveMipReductionCompiler.Evaluate(input, width, height);
+        var levels = WaveMipReductionCompiler.Evaluate(
+            source: input,
+            width: width,
+            height: height);
 
         for (var level = 0; level < levels.Length; level++)
         {
@@ -95,22 +176,35 @@ internal static class WaveMipReductionTests
                     var centerX = x * scale + (scale - 1) * 0.5f;
                     var centerY = y * scale + (scale - 1) * 0.5f;
 
-                    if (levels[level][y * w + x] != new Vector4(centerX, centerY, centerX + centerY, 1))
+                    if (levels[level][y * w + x]
+                        != new Vector4(
+                            x: centerX,
+                            y: centerY,
+                            z: centerX + centerY,
+                            w: 1))
                     {
-                        throw new InvalidOperationException("R23 mip CPU reduction differs from analytic ramp.");
+                        throw new InvalidOperationException(
+                            message: "R23 mip CPU reduction differs from analytic ramp.");
                     }
                 }
             }
         }
 
-        var three = WaveMipReductionCompiler.Evaluate(input, width, height, 3);
+        var three = WaveMipReductionCompiler.Evaluate(
+            source: input,
+            width: width,
+            height: height,
+            levels: 3);
 
-        if (three.Length != 3 || !three[2].AsSpan().SequenceEqual(levels[2]))
+        if (three.Length != 3
+            || !three[2]
+                .AsSpan()
+                .SequenceEqual(other: levels[2]))
         {
-            throw new InvalidOperationException("R24 three-level reduction differs from four-level prefix.");
+            throw new InvalidOperationException(message: "R24 three-level reduction differs from four-level prefix.");
         }
 
-        Console.WriteLine("R24 wave mip variant and three-output CPU contracts passed.");
-        Console.WriteLine("R23 wave mip extent, CBV and four-level reduction contracts passed (CPU only).");
+        Console.WriteLine(value: "R24 wave mip variant and three-output CPU contracts passed.");
+        Console.WriteLine(value: "R23 wave mip extent, CBV and four-level reduction contracts passed (CPU only).");
     }
 }

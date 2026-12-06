@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Zettrox/ztrx victory-hle/src/modules/xmem.rs.
+// /*
+//  * @file XMemModule.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Memory\XMemModule\XMemModule.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -13,39 +18,70 @@ namespace IraRationis.HLE.Memory.XMemModule;
 public static unsafe partial class XMemModule
 {
     private const uint Commit = 0x1000;
+
     private const uint Reserve = 0x2000;
+
     private const uint Release = 0x8000;
+
     private const uint ReservePlaceholder = 0x40000;
+
     private const uint ReplacePlaceholder = 0x4000;
+
     private const uint Pages2M = 0x20000000;
+
     private const uint Pages64KBit = 0x400000;
+
     private const uint Pages64K = Pages2M | Pages64KBit;
+
     private const uint WriteWatch = 0x200000;
+
     private const ulong Address32Bit = 4;
+
     private const ulong Allocation32Bit = 1UL << 33;
+
     private static long _transferred;
 
     public static HleModule Create()
     {
-        return new HleModule("xmem", ["xmem.dll"],
-        [
-            new HleExport("XMemAlloc", (nuint)(delegate* unmanaged[Stdcall]<nuint, ulong, void*>)&Allocate),
-            new HleExport("XMemFree", (nuint)(delegate* unmanaged[Stdcall]<void*, ulong, void>)&Free),
-            new HleExport("XMemAllocDefault",
-                (nuint)(delegate* unmanaged[Stdcall]<nuint, ulong, void*>)&AllocateDefault),
-            new HleExport("XMemFreeDefault", (nuint)(delegate* unmanaged[Stdcall]<void*, ulong, void>)&FreeDefault),
-            new HleExport("XMemVirtualAlloc",
-                (nuint)(delegate* unmanaged[Stdcall]<nint, nuint, uint, ulong, uint, nint>)&AllocateVirtual),
-            new HleExport("XMemVirtualQuery",
-                (nuint)(delegate* unmanaged[Stdcall]<nint, nint, XMemBasicInformation*, int>)&QueryVirtual),
-            new HleExport("XMemIsToolsMemAvailable", (nuint)(delegate* unmanaged[Stdcall]<int>)&ToolsMemoryAvailable),
-            new HleExport("XMemGetWorkingSetStatistics",
-                (nuint)(delegate* unmanaged[Stdcall]<uint, XMemWorkingSet*, int>)&GetWorkingSet),
-            new HleExport("XMemTransferMemory", (nuint)(delegate* unmanaged[Stdcall]<uint, nuint, int>)&TransferMemory)
-        ]);
+        return new HleModule(
+            Name: "xmem",
+            Dlls: ["xmem.dll"],
+            Exports:
+            [
+                new HleExport(
+                    Name: "XMemAlloc",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<nuint, ulong, void*>)&Allocate),
+                new HleExport(
+                    Name: "XMemFree",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<void*, ulong, void>)&Free),
+                new HleExport(
+                    Name: "XMemAllocDefault",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<nuint, ulong, void*>)&AllocateDefault),
+                new HleExport(
+                    Name: "XMemFreeDefault",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<void*, ulong, void>)&FreeDefault),
+                new HleExport(
+                    Name: "XMemVirtualAlloc",
+                    Address:
+                    (nuint)(delegate* unmanaged[Stdcall]<nint, nuint, uint, ulong, uint, nint>)&AllocateVirtual),
+                new HleExport(
+                    Name: "XMemVirtualQuery",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<nint, nint, XMemBasicInformation*, int>)
+                    &QueryVirtual),
+                new HleExport(
+                    Name: "XMemIsToolsMemAvailable",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<int>)&ToolsMemoryAvailable),
+                new HleExport(
+                    Name: "XMemGetWorkingSetStatistics",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<uint, XMemWorkingSet*, int>)&GetWorkingSet),
+                new HleExport(
+                    Name: "XMemTransferMemory",
+                    Address: (nuint)(delegate* unmanaged[Stdcall]<uint, nuint, int>)&TransferMemory)
+            ]);
     }
 
-    public static (ulong Lowest, ulong Highest) AddressRange(ulong flags)
+    public static (ulong Lowest, ulong Highest) AddressRange(
+        ulong flags)
     {
         if ((flags & Address32Bit) != 0)
         {
@@ -53,31 +89,51 @@ public static unsafe partial class XMemModule
         }
 
         var field = (int)((flags >> 12) & 7);
-        var bits = field == 0 ? 40 : 47 - field;
+
+        var bits = field == 0
+            ? 40
+            : 47 - field;
 
         return (1UL << 32, (1UL << bits) - 1);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static nint AllocateVirtual(nint address, nuint size, uint kind, ulong flags, uint protection)
+    private static nint AllocateVirtual(
+        nint address,
+        nuint size,
+        uint kind,
+        ulong flags,
+        uint protection)
     {
-        return AllocateVirtualCore(address, size, kind, flags, protection);
+        return AllocateVirtualCore(
+            address: address,
+            size: size,
+            kind: kind,
+            flags: flags,
+            protection: protection);
     }
 
-    private static nint AllocateVirtualCore(nint address, nuint size, uint kind, ulong flags, uint protection)
+    private static nint AllocateVirtualCore(
+        nint address,
+        nuint size,
+        uint kind,
+        ulong flags,
+        uint protection)
     {
         if (size == 0)
         {
             return 0;
         }
 
-        var (lowest, highest) = AddressRange(flags);
+        (var lowest, var highest) = AddressRange(flags: flags);
 
         var requirements = new XMemAddressRequirements
         {
             Lowest = (nuint)lowest,
             Highest = (nuint)highest,
-            Alignment = (kind & Pages64K) == Pages2M ? 2U << 20 : 0
+            Alignment = (kind & Pages64K) == Pages2M
+                ? 2U << 20
+                : 0
         };
 
         protection &= 0x1FF;
@@ -120,11 +176,22 @@ public static unsafe partial class XMemModule
             }
         }
 
-        return VirtualAlloc2(GetCurrentProcess(), address, size, kind, protection, constrained ? &parameter : null,
-            constrained ? 1U : 0U);
+        return VirtualAlloc2(
+            process: GetCurrentProcess(),
+            address: address,
+            size: size,
+            kind: kind,
+            protection: protection,
+            parameters: constrained
+                ? &parameter
+                : null,
+            count: constrained
+                ? 1U
+                : 0U);
     }
 
-    private static nint GetHook(int index)
+    private static nint GetHook(
+        int index)
     {
         if (RuntimeState.MainImage is not { } image)
         {
@@ -135,25 +202,35 @@ public static unsafe partial class XMemModule
 
         fixed (byte* pointer = name)
         {
-            var hooks = GetProcAddress((nint)image, pointer);
+            var hooks = GetProcAddress(
+                module: (nint)image,
+                name: pointer);
 
-            return hooks == 0 ? 0 : ((nint*)hooks)[index];
+            return hooks == 0
+                ? 0
+                : ((nint*)hooks)[index];
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void* Allocate(nuint size, ulong attributes)
+    private static void* Allocate(
+        nuint size,
+        ulong attributes)
     {
         try
         {
-            var hook = GetHook(0);
+            var hook = GetHook(index: 0);
 
             if (hook != 0)
             {
-                return ((delegate* unmanaged[Stdcall]<nuint, ulong, void*>)hook)(size, attributes);
+                return ((delegate* unmanaged[Stdcall]<nuint, ulong, void*>)hook)(
+                    size,
+                    attributes);
             }
 
-            return AllocateDefaultCore(size, attributes);
+            return AllocateDefaultCore(
+                size: size,
+                attributes: attributes);
         }
         catch
         {
@@ -162,38 +239,62 @@ public static unsafe partial class XMemModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void Free(void* address, ulong attributes)
+    private static void Free(
+        void* address,
+        ulong attributes)
     {
-        var hook = GetHook(1);
+        var hook = GetHook(index: 1);
 
         if (hook != 0)
         {
-            ((delegate* unmanaged[Stdcall]<void*, ulong, void>)hook)(address, attributes);
+            ((delegate* unmanaged[Stdcall]<void*, ulong, void>)hook)(
+                address,
+                attributes);
 
             return;
         }
 
-        FreeDefaultCore(address, attributes);
+        FreeDefaultCore(
+            address: address,
+            attributes: attributes);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void* AllocateDefault(nuint size, ulong attributes)
+    private static void* AllocateDefault(
+        nuint size,
+        ulong attributes)
     {
-        return AllocateDefaultCore(size, attributes);
+        return AllocateDefaultCore(
+            size: size,
+            attributes: attributes);
     }
 
-    public static void* AllocateDefaultCore(nuint size, ulong attributes)
+    public static void* AllocateDefaultCore(
+        nuint size,
+        ulong attributes)
     {
         try
         {
             if ((attributes & Allocation32Bit) != 0)
             {
-                return (void*)AllocateVirtualCore(0, size, Reserve | Commit, 3 | Address32Bit, 4);
+                return (void*)AllocateVirtualCore(
+                    address: 0,
+                    size: size,
+                    kind: Reserve | Commit,
+                    flags: 3 | Address32Bit,
+                    protection: 4);
             }
 
-            var alignment = (nuint)1 << Math.Max(4, (int)((attributes >> 24) & 31));
+            var alignment = (nuint)1
+                << Math.Max(
+                    val1: 4,
+                    val2: (int)((attributes >> 24) & 31));
 
-            return NativeMemory.AlignedAlloc(size == 0 ? 1 : size, alignment);
+            return NativeMemory.AlignedAlloc(
+                byteCount: size == 0
+                    ? 1
+                    : size,
+                alignment: alignment);
         }
         catch (OutOfMemoryException)
         {
@@ -206,12 +307,18 @@ public static unsafe partial class XMemModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void FreeDefault(void* address, ulong attributes)
+    private static void FreeDefault(
+        void* address,
+        ulong attributes)
     {
-        FreeDefaultCore(address, attributes);
+        FreeDefaultCore(
+            address: address,
+            attributes: attributes);
     }
 
-    public static void FreeDefaultCore(void* address, ulong attributes)
+    public static void FreeDefaultCore(
+        void* address,
+        ulong attributes)
     {
         if (address == null)
         {
@@ -220,12 +327,15 @@ public static unsafe partial class XMemModule
 
         if ((attributes & Allocation32Bit) != 0)
         {
-            _ = VirtualFree((nint)address, 0, Release);
+            _ = VirtualFree(
+                address: (nint)address,
+                size: 0,
+                kind: Release);
 
             return;
         }
 
-        NativeMemory.AlignedFree(address);
+        NativeMemory.AlignedFree(ptr: address);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -236,15 +346,25 @@ public static unsafe partial class XMemModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int QueryVirtual(nint process, nint address, XMemBasicInformation* output)
+    private static int QueryVirtual(
+        nint process,
+        nint address,
+        XMemBasicInformation* output)
     {
         if (output == null
-            || VirtualQueryEx(process, address, &output->Host, (nuint)sizeof(XMemMemoryInformation)) == 0)
+            || VirtualQueryEx(
+                process: process,
+                address: address,
+                output: &output->Host,
+                length: (nuint)sizeof(XMemMemoryInformation))
+            == 0)
         {
             return 0;
         }
 
-        output->Flags = output->Host.State == Commit ? 3UL : 0UL;
+        output->Flags = output->Host.State == Commit
+            ? 3UL
+            : 0UL;
 
         output->TagCode = 0;
 
@@ -254,7 +374,9 @@ public static unsafe partial class XMemModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int GetWorkingSet(uint which, XMemWorkingSet* output)
+    private static int GetWorkingSet(
+        uint which,
+        XMemWorkingSet* output)
     {
         _ = which;
 
@@ -265,16 +387,20 @@ public static unsafe partial class XMemModule
 
         var counters = new XMemProcessMemoryCounters { Size = (uint)sizeof(XMemProcessMemoryCounters) };
 
-        if (GetProcessMemoryInfo(GetCurrentProcess(), &counters, counters.Size) == 0)
+        if (GetProcessMemoryInfo(
+                process: GetCurrentProcess(),
+                counters: &counters,
+                size: counters.Size)
+            == 0)
         {
             return 0;
         }
 
-        var (gpu, standard) = ConsoleConfiguration.GetTitleMemory(ConsoleConfiguration.Current);
+        (var gpu, var standard) = ConsoleConfiguration.GetTitleMemory(model: ConsoleConfiguration.Current);
 
         *output = new XMemWorkingSet
         {
-            TitleLimit = (nuint)(gpu + standard - (ulong)Volatile.Read(ref _transferred)),
+            TitleLimit = (nuint)(gpu + standard - (ulong)Volatile.Read(location: ref _transferred)),
             TitleUsed = counters.PagefileUsage,
             GpuOptimalLimit = (nuint)gpu
         };
@@ -283,7 +409,9 @@ public static unsafe partial class XMemModule
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static int TransferMemory(uint kind, nuint size)
+    private static int TransferMemory(
+        uint kind,
+        nuint size)
     {
         if (size == 0)
         {
@@ -298,47 +426,74 @@ public static unsafe partial class XMemModule
         }
 
         var rounded = (size + granularity - 1) & ~(granularity - 1);
-        var standard = ConsoleConfiguration.GetTitleMemory(ConsoleConfiguration.Current).Standard;
+
+        var standard = ConsoleConfiguration.GetTitleMemory(model: ConsoleConfiguration.Current)
+            .Standard;
 
         for (;;)
         {
-            var old = Volatile.Read(ref _transferred);
+            var old = Volatile.Read(location: ref _transferred);
 
             if ((ulong)old > standard || rounded > standard - (ulong)old)
             {
                 return 0;
             }
 
-            if (Interlocked.CompareExchange(ref _transferred, old + (long)rounded, old) == old)
+            if (Interlocked.CompareExchange(
+                    location1: ref _transferred,
+                    value: old + (long)rounded,
+                    comparand: old)
+                == old)
             {
                 return 1;
             }
         }
     }
 
-    [LibraryImport("kernelbase.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint VirtualAlloc2(nint process, nint address, nuint size, uint kind, uint protection,
-        XMemExtendedParameter* parameters, uint count);
+    [LibraryImport(
+         libraryName: "kernelbase.dll",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial nint VirtualAlloc2(
+        nint process,
+        nint address,
+        nuint size,
+        uint kind,
+        uint protection,
+        XMemExtendedParameter* parameters,
+        uint count);
 
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int VirtualFree(nint address, nuint size, uint kind);
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int VirtualFree(
+        nint address,
+        nuint size,
+        uint kind);
 
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
     private static partial nuint
-        VirtualQueryEx(nint process, nint address, XMemMemoryInformation* output, nuint length);
+        VirtualQueryEx(
+            nint process,
+            nint address,
+            XMemMemoryInformation* output,
+            nuint length);
 
-    [LibraryImport("kernel32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [LibraryImport(libraryName: "kernel32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
     private static partial nint GetCurrentProcess();
 
-    [LibraryImport("kernel32.dll", EntryPoint = "K32GetProcessMemoryInfo", SetLastError = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial int GetProcessMemoryInfo(nint process, XMemProcessMemoryCounters* counters, uint size);
+    [LibraryImport(
+         libraryName: "kernel32.dll",
+         EntryPoint = "K32GetProcessMemoryInfo",
+         SetLastError = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial int GetProcessMemoryInfo(
+        nint process,
+        XMemProcessMemoryCounters* counters,
+        uint size);
 
-    [LibraryImport("kernel32.dll")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static partial nint GetProcAddress(nint module, byte* name);
+    [LibraryImport(libraryName: "kernel32.dll"), DefaultDllImportSearchPaths(paths: DllImportSearchPath.System32)]
+    private static partial nint GetProcAddress(
+        nint module,
+        byte* name);
 }

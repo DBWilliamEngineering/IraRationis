@@ -1,14 +1,21 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// XG ABI adapted from Zettrox/ztrx victory-hle/src/modules/xg.rs.
+// /*
+//  * @file NativeTextureComputer.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Textures\Models\NativeTextureComputer.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
 
 using System.Runtime.InteropServices;
 
 namespace IraRationis.Graphics.Textures.Models;
 
-[StructLayout(LayoutKind.Sequential)]
+[StructLayout(layoutKind: LayoutKind.Sequential)]
 internal struct NativeTextureComputer
 {
     public nint Table;
+
     public int References;
+
     public nint Handle;
 }

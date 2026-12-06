@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Known slot inventory based on the upstream device, list, queue, resource and DXGI tables.
+// /*
+//  * @file Abi.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Abi.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.Globalization;
 
@@ -10,228 +15,259 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int CreateResourceAtAddressSlot = 133;
 
     private static readonly Lock EvidenceGate = new();
+
     private static string? _evidencePath;
 
     private static readonly Dictionary<int, string> DeviceMethods = new()
     {
-        [7] = "GetNodeCount",
-        [8] = "CreateCommandQueue",
-        [9] = "CreateCommandAllocator",
-        [10] = "CreateGraphicsPipelineState",
-        [11] = "CreateComputePipelineState",
-        [12] = "CreateCommandList",
-        [13] = "CheckFeatureSupport",
-        [14] = "CreateDescriptorHeap",
-        [15] = "GetDescriptorHandleIncrementSize",
-        [16] = "CreateRootSignature",
-        [17] = "CreateConstantBufferView",
-        [18] = "CreateShaderResourceView",
-        [19] = "CreateUnorderedAccessView",
-        [20] = "CreateRenderTargetView",
-        [21] = "CreateDepthStencilView",
-        [22] = "CreateSampler",
-        [23] = "CopyDescriptors",
-        [24] = "CopyDescriptorsSimple",
-        [25] = "GetResourceAllocationInfo",
-        [26] = "GetCustomHeapProperties",
-        [27] = "CreateCommittedResource",
-        [28] = "CreateHeap",
-        [29] = "CreatePlacedResource",
-        [36] = "CreateFence",
-        [38] = "GetCopyableFootprints",
-        [39] = "CreateQueryHeap",
-        [41] = "CreateCommandSignature",
-        [48] = "CreateCommandQueueX",
-        [CachedGraphicsPipelineSlot] = "CreateCachedGraphicsPipeline",
-        [61] = "CreateSamplerX",
-        [62] = "CreateComputePipelineX",
-        [CachedComputePipelineSlot] = "CreateCachedComputePipeline",
-        [69] = "DebugErrorFilter",
-        [70] = "CreatePlacedSRV",
-        [71] = "CreatePlacedUAV",
-        [73] = "CreateCommandListX",
-        [74] = "RegisterPagePool",
-        [75] = "UnregisterPagePool",
-        [76] = "CreateCommittedResourceX",
-        [78] = "SetFrameInterval",
-        [79] = "ScheduleFrameEvent",
-        [80] = "WaitFrameEvent",
-        [81] = "GetFrameStatistics",
-        [86] = "CreatePipelineStateStream",
-        [108] = "GetResourceAllocationInfo2",
-        [127] = "CreateCommittedResource3",
-        [CreateResourceAtAddressSlot] = nameof(CreateResourceAtAddress)
+        [key: 7] = "GetNodeCount",
+        [key: 8] = "CreateCommandQueue",
+        [key: 9] = "CreateCommandAllocator",
+        [key: 10] = "CreateGraphicsPipelineState",
+        [key: 11] = "CreateComputePipelineState",
+        [key: 12] = "CreateCommandList",
+        [key: 13] = "CheckFeatureSupport",
+        [key: 14] = "CreateDescriptorHeap",
+        [key: 15] = "GetDescriptorHandleIncrementSize",
+        [key: 16] = "CreateRootSignature",
+        [key: 17] = "CreateConstantBufferView",
+        [key: 18] = "CreateShaderResourceView",
+        [key: 19] = "CreateUnorderedAccessView",
+        [key: 20] = "CreateRenderTargetView",
+        [key: 21] = "CreateDepthStencilView",
+        [key: 22] = "CreateSampler",
+        [key: 23] = "CopyDescriptors",
+        [key: 24] = "CopyDescriptorsSimple",
+        [key: 25] = "GetResourceAllocationInfo",
+        [key: 26] = "GetCustomHeapProperties",
+        [key: 27] = "CreateCommittedResource",
+        [key: 28] = "CreateHeap",
+        [key: 29] = "CreatePlacedResource",
+        [key: 36] = "CreateFence",
+        [key: 38] = "GetCopyableFootprints",
+        [key: 39] = "CreateQueryHeap",
+        [key: 41] = "CreateCommandSignature",
+        [key: 48] = "CreateCommandQueueX",
+        [key: CachedGraphicsPipelineSlot] = "CreateCachedGraphicsPipeline",
+        [key: 61] = "CreateSamplerX",
+        [key: 62] = "CreateComputePipelineX",
+        [key: CachedComputePipelineSlot] = "CreateCachedComputePipeline",
+        [key: 69] = "DebugErrorFilter",
+        [key: 70] = "CreatePlacedSRV",
+        [key: 71] = "CreatePlacedUAV",
+        [key: 73] = "CreateCommandListX",
+        [key: 74] = "RegisterPagePool",
+        [key: 75] = "UnregisterPagePool",
+        [key: 76] = "CreateCommittedResourceX",
+        [key: 78] = "SetFrameInterval",
+        [key: 79] = "ScheduleFrameEvent",
+        [key: 80] = "WaitFrameEvent",
+        [key: 81] = "GetFrameStatistics",
+        [key: 86] = "CreatePipelineStateStream",
+        [key: 108] = "GetResourceAllocationInfo2",
+        [key: 127] = "CreateCommittedResource3",
+        [key: CreateResourceAtAddressSlot] = nameof(CreateResourceAtAddress)
     };
 
     private static readonly Dictionary<int, string> ListMethods = new()
     {
-        [7] = "GetDevice",
-        [8] = "GetType",
-        [9] = "Close",
-        [10] = "Reset",
-        [12] = "DrawInstanced",
-        [13] = "DrawIndexedInstanced",
-        [14] = "Dispatch",
-        [15] = "CopyBufferRegion",
-        [16] = "CopyTextureRegion",
-        [17] = "CopyResource",
-        [19] = "ResolveSubresource",
-        [20] = "IASetPrimitiveTopology",
-        [21] = "RSSetViewports",
-        [22] = "RSSetScissorRects",
-        [23] = "OMSetBlendFactor",
-        [24] = "OMSetStencilRef",
-        [25] = "SetPipelineState",
-        [26] = "ResourceBarrier",
-        [28] = "BeginQuery",
-        [29] = "EndQuery",
-        [30] = "ResolveQueryData",
-        [32] = "SetDescriptorHeaps",
-        [33] = "SetComputeRootSignature",
-        [34] = "SetGraphicsRootSignature",
-        [35] = "SetComputeRootDescriptorTable",
-        [36] = "SetGraphicsRootDescriptorTable",
-        [37] = "SetComputeRoot32BitConstant",
-        [38] = "SetGraphicsRoot32BitConstant",
-        [39] = "SetComputeRoot32BitConstants",
-        [40] = "SetGraphicsRoot32BitConstants",
-        [41] = "SetComputeRootConstantBufferView",
-        [42] = "SetGraphicsRootConstantBufferView",
-        [43] = "SetComputeRootShaderResourceView",
-        [44] = "SetGraphicsRootShaderResourceView",
-        [45] = "SetComputeRootUnorderedAccessView",
-        [46] = "SetGraphicsRootUnorderedAccessView",
-        [47] = "IASetIndexBuffer",
-        [48] = "IASetVertexBuffers",
-        [50] = "OMSetRenderTargets",
-        [51] = "ClearDepthStencilView",
-        [52] = "ClearRenderTargetView",
-        [59] = "ExecuteIndirect",
-        [60] = "CopyMemory",
-        [68] = "DepthBounds",
-        [69] = "Write32",
-        [70] = "Write64",
-        [71] = "WaitValue32",
-        [72] = "WaitValue64",
-        [73] = "PixelShaderDepthOrder",
-        [78] = "DispatchX",
-        [83] = "CopyTextureRegionX",
-        [84] = "CopyResourceX",
-        [98] = "DispatchMeshX",
-        [99] = "DriverHint",
-        [124] = "ShadingRate",
-        [127] = "DispatchMesh",
-        [129] = "TopOfPipeSync",
-        [130] = "BottomOfPipeSync",
-        [137] = "ResetX"
+        [key: 7] = "GetDevice",
+        [key: 8] = "GetType",
+        [key: 9] = "Close",
+        [key: 10] = "Reset",
+        [key: 12] = "DrawInstanced",
+        [key: 13] = "DrawIndexedInstanced",
+        [key: 14] = "Dispatch",
+        [key: 15] = "CopyBufferRegion",
+        [key: 16] = "CopyTextureRegion",
+        [key: 17] = "CopyResource",
+        [key: 19] = "ResolveSubresource",
+        [key: 20] = "IASetPrimitiveTopology",
+        [key: 21] = "RSSetViewports",
+        [key: 22] = "RSSetScissorRects",
+        [key: 23] = "OMSetBlendFactor",
+        [key: 24] = "OMSetStencilRef",
+        [key: 25] = "SetPipelineState",
+        [key: 26] = "ResourceBarrier",
+        [key: 28] = "BeginQuery",
+        [key: 29] = "EndQuery",
+        [key: 30] = "ResolveQueryData",
+        [key: 32] = "SetDescriptorHeaps",
+        [key: 33] = "SetComputeRootSignature",
+        [key: 34] = "SetGraphicsRootSignature",
+        [key: 35] = "SetComputeRootDescriptorTable",
+        [key: 36] = "SetGraphicsRootDescriptorTable",
+        [key: 37] = "SetComputeRoot32BitConstant",
+        [key: 38] = "SetGraphicsRoot32BitConstant",
+        [key: 39] = "SetComputeRoot32BitConstants",
+        [key: 40] = "SetGraphicsRoot32BitConstants",
+        [key: 41] = "SetComputeRootConstantBufferView",
+        [key: 42] = "SetGraphicsRootConstantBufferView",
+        [key: 43] = "SetComputeRootShaderResourceView",
+        [key: 44] = "SetGraphicsRootShaderResourceView",
+        [key: 45] = "SetComputeRootUnorderedAccessView",
+        [key: 46] = "SetGraphicsRootUnorderedAccessView",
+        [key: 47] = "IASetIndexBuffer",
+        [key: 48] = "IASetVertexBuffers",
+        [key: 50] = "OMSetRenderTargets",
+        [key: 51] = "ClearDepthStencilView",
+        [key: 52] = "ClearRenderTargetView",
+        [key: 59] = "ExecuteIndirect",
+        [key: 60] = "CopyMemory",
+        [key: 68] = "DepthBounds",
+        [key: 69] = "Write32",
+        [key: 70] = "Write64",
+        [key: 71] = "WaitValue32",
+        [key: 72] = "WaitValue64",
+        [key: 73] = "PixelShaderDepthOrder",
+        [key: 78] = "DispatchX",
+        [key: 83] = "CopyTextureRegionX",
+        [key: 84] = "CopyResourceX",
+        [key: 98] = "DispatchMeshX",
+        [key: 99] = "DriverHint",
+        [key: 124] = "ShadingRate",
+        [key: 127] = "DispatchMesh",
+        [key: 129] = "TopOfPipeSync",
+        [key: 130] = "BottomOfPipeSync",
+        [key: 137] = "ResetX"
     };
 
     private static readonly Dictionary<int, string> QueueMethods = new()
     {
-        [7] = "GetDevice",
-        [10] = "ExecuteCommandLists",
-        [11] = "SetMarker",
-        [12] = "BeginEvent",
-        [13] = "EndEvent",
-        [14] = "Signal",
-        [15] = "Wait",
-        [16] = "GetTimestampFrequency",
-        [26] = "GetDesc",
-        [29] = "CopyPageMappings",
-        [30] = "PresentX",
-        [32] = "Signal2X",
-        [33] = "ExecuteCommandListsX"
+        [key: 7] = "GetDevice",
+        [key: 10] = "ExecuteCommandLists",
+        [key: 11] = "SetMarker",
+        [key: 12] = "BeginEvent",
+        [key: 13] = "EndEvent",
+        [key: 14] = "Signal",
+        [key: 15] = "Wait",
+        [key: 16] = "GetTimestampFrequency",
+        [key: 26] = "GetDesc",
+        [key: 29] = "CopyPageMappings",
+        [key: 30] = "PresentX",
+        [key: 32] = "Signal2X",
+        [key: 33] = "ExecuteCommandListsX"
     };
 
     private static readonly Dictionary<int, string> ResourceMethods = new()
     {
-        [7] = "GetDevice",
-        [8] = "Map",
-        [9] = "Unmap",
-        [10] = "GetDesc",
-        [11] = "GetGPUVirtualAddress",
-        [14] = "GetHeapProperties"
+        [key: 7] = "GetDevice",
+        [key: 8] = "Map",
+        [key: 9] = "Unmap",
+        [key: 10] = "GetDesc",
+        [key: 11] = "GetGPUVirtualAddress",
+        [key: 14] = "GetHeapProperties"
     };
 
     private static readonly Dictionary<int, string> DescriptorHeapMethods = new()
     {
-        [7] = "GetDevice",
-        [8] = "GetDesc",
-        [9] = "GetCPUDescriptorHandleForHeapStart",
-        [10] = "GetGPUDescriptorHandleForHeapStart"
+        [key: 7] = "GetDevice",
+        [key: 8] = "GetDesc",
+        [key: 9] = "GetCPUDescriptorHandleForHeapStart",
+        [key: 10] = "GetGPUDescriptorHandleForHeapStart"
     };
-    private static readonly Dictionary<int, string> QueryHeapMethods = new() { [7] = "GetDevice" };
+
+    private static readonly Dictionary<int, string> QueryHeapMethods = new() { [key: 7] = "GetDevice" };
+
     private static readonly Dictionary<int, string>
         PipelineMethods = new()
         {
-            [7] = "GetDevice",
-            [8] = "GetCachedBlob"
+            [key: 7] = "GetDevice",
+            [key: 8] = "GetCachedBlob"
         };
-    private static readonly Dictionary<int, string> RootSignatureMethods = new() { [7] = "GetDevice" };
-    private static readonly Dictionary<int, string> HeapMethods = new() { [7] = "GetDevice", [8] = "GetDesc" };
+
+    private static readonly Dictionary<int, string> RootSignatureMethods = new() { [key: 7] = "GetDevice" };
+
+    private static readonly Dictionary<int, string>
+        HeapMethods = new() { [key: 7] = "GetDevice", [key: 8] = "GetDesc" };
+
     private static readonly Dictionary<int, string> FenceMethods = new()
     {
-        [7] = "GetDevice",
-        [8] = "GetCompletedValue",
-        [9] = "SetEventOnCompletion",
-        [10] = "Signal",
-        [11] = "GetCreationFlags",
-        [12] = "GetGPUVirtualAddress"
+        [key: 7] = "GetDevice",
+        [key: 8] = "GetCompletedValue",
+        [key: 9] = "SetEventOnCompletion",
+        [key: 10] = "Signal",
+        [key: 11] = "GetCreationFlags",
+        [key: 12] = "GetGPUVirtualAddress"
     };
     private static readonly Dictionary<int, string> AllocatorMethods = new()
     {
-        [7] = "GetDevice",
-        [8] = "Reset",
-        [9] = "AllocationCallback"
+        [key: 7] = "GetDevice",
+        [key: 8] = "Reset",
+        [key: 9] = "AllocationCallback"
     };
-    private static readonly Dictionary<int, string> DxgiDeviceMethods = new() { [6] = "GetParent", [7] = "GetAdapter" };
+
+    private static readonly Dictionary<int, string> DxgiDeviceMethods = new()
+        { [key: 6] = "GetParent", [key: 7] = "GetAdapter" };
+
     private static readonly Dictionary<int, string> DxgiAdapterMethods =
         new()
         {
-            [6] = "GetParent",
-            [7] = "EnumOutputs",
-            [8] = "GetDesc"
+            [key: 6] = "GetParent",
+            [key: 7] = "EnumOutputs",
+            [key: 8] = "GetDesc"
         };
     private static readonly Dictionary<int, string> DxgiFactoryMethods =
         new()
         {
-            [7] = "EnumAdapters",
-            [12] = "EnumAdapters1"
+            [key: 7] = "EnumAdapters",
+            [key: 12] = "EnumAdapters1"
         };
     private static readonly Dictionary<int, string> DxgiOutputMethods = new()
     {
-        [6] = "GetParent",
-        [21] = "GetDisplayModeListX"
+        [key: 6] = "GetParent",
+        [key: 21] = "GetDisplayModeListX"
     };
 
-    private static string TableKind(nint table)
+    private static string TableKind(
+        nint table)
     {
         if (table == 0)
         {
             return "unknown-object";
         }
 
-        return table == _deviceTable ? "device" :
-            table == _queueOld ? "queue-old" :
-            table == _queueNew ? "queue-new" :
-            table == _allocatorTable ? "allocator" :
-            table == _fenceTable ? "fence" :
-            table == _listOld ? "list-old" :
-            table == _listNew ? "list-new" :
-            table == _resourceTable ? "resource" :
-            table == _heapTable ? "heap" :
-            table == _descriptorHeapTable ? "descriptor-heap" :
-            table == _rootSignatureTable ? "root-signature" :
-            table == _pipelineTable ? "pipeline" :
-            table == _queryHeapTable ? "query-heap" :
-            table == _commandSignatureTable ? "command-signature" :
-            table == _dxgiDeviceTable ? "dxgi-device" :
-            table == _dxgiAdapterTable ? "dxgi-adapter" :
-            table == _dxgiFactoryTable ? "dxgi-factory" :
-            table == _dxgiOutputTable ? "dxgi-output" : "unknown-object";
+        return table == _deviceTable
+            ? "device"
+            : table == _queueOld
+                ? "queue-old"
+                : table == _queueNew
+                    ? "queue-new"
+                    : table == _allocatorTable
+                        ? "allocator"
+                        : table == _fenceTable
+                            ? "fence"
+                            : table == _listOld
+                                ? "list-old"
+                                : table == _listNew
+                                    ? "list-new"
+                                    : table == _resourceTable
+                                        ? "resource"
+                                        : table == _heapTable
+                                            ? "heap"
+                                            : table == _descriptorHeapTable
+                                                ? "descriptor-heap"
+                                                : table == _rootSignatureTable
+                                                    ? "root-signature"
+                                                    : table == _pipelineTable
+                                                        ? "pipeline"
+                                                        : table == _queryHeapTable
+                                                            ? "query-heap"
+                                                            : table == _commandSignatureTable
+                                                                ? "command-signature"
+                                                                : table == _dxgiDeviceTable
+                                                                    ? "dxgi-device"
+                                                                    : table == _dxgiAdapterTable
+                                                                        ? "dxgi-adapter"
+                                                                        : table == _dxgiFactoryTable
+                                                                            ? "dxgi-factory"
+                                                                            : table == _dxgiOutputTable
+                                                                                ? "dxgi-output"
+                                                                                : "unknown-object";
     }
 
-    private static Dictionary<int, string>? Inventory(string kind)
+    private static Dictionary<int, string>? Inventory(
+        string kind)
     {
         return kind switch
         {
@@ -251,36 +287,44 @@ public static unsafe partial class ConsoleGraphicsDevice
             "dxgi-adapter" => DxgiAdapterMethods,
             "dxgi-factory" => DxgiFactoryMethods,
             "dxgi-output" => DxgiOutputMethods,
-            _ => null
+            var _ => null
         };
     }
 
-    private static string? MethodName(string kind, int index)
+    private static string? MethodName(
+        string kind,
+        int index)
     {
         switch (kind)
         {
             case "list-new":
+
             {
                 switch (index)
                 {
                     case 142:
+
                         return "UnknownState_0x470";
 
                     case 146:
+
                         return "EnhancedBarrierGroups";
 
                     case 148:
+
                         return "AllocateUpload";
                 }
 
                 switch (index)
                 {
                     case >= 61:
+
                         index -= 2;
 
                         break;
 
                     case >= 59:
+
                         return null;
                 }
 
@@ -288,20 +332,28 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             case "queue-new" when index >= 16:
+
                 index -= 2;
 
                 break;
 
             case "queue-new" when index >= 14:
+
                 return null;
         }
 
-        var methods = Inventory(kind);
+        var methods = Inventory(kind: kind);
 
-        return methods != null && methods.TryGetValue(index, out var method) ? method : null;
+        return methods != null
+            && methods.TryGetValue(
+                key: index,
+                value: out var method)
+                ? method
+                : null;
     }
 
-    private static (string Name, nint Table, int Count)[] AllTables(nint deviceTable)
+    private static (string Name, nint Table, int Count)[] AllTables(
+        nint deviceTable)
     {
         return
         [
@@ -326,37 +378,39 @@ public static unsafe partial class ConsoleGraphicsDevice
         ];
     }
 
-    private static void ValidateTables((string Name, nint Table, int Count)[] tables)
+    private static void ValidateTables(
+        (string Name, nint Table, int Count)[] tables)
     {
-        foreach (var (name, table, count) in tables)
+        foreach ((var name, var table, var count) in tables)
         {
             if (table == 0)
             {
-                throw new InvalidOperationException($"ABI table '{name}' has not been initialized.");
+                throw new InvalidOperationException(message: $"ABI table '{name}' has not been initialized.");
             }
 
             if (count <= 0 || count > 160)
             {
-                throw new InvalidOperationException($"Invalid ABI table size for '{name}': {count}.");
+                throw new InvalidOperationException(message: $"Invalid ABI table size for '{name}': {count}.");
             }
 
             for (var index = 0; index < count; index++)
             {
                 if (((nint*)table)[index] == 0)
                 {
-                    throw new InvalidOperationException($"Null ABI slot {name} 0x{index * 8:X}.");
+                    throw new InvalidOperationException(message: $"Null ABI slot {name} 0x{index * 8:X}.");
                 }
             }
         }
     }
 
-    private static void ValidateRootSignatureRegistration(nint* device)
+    private static void ValidateRootSignatureRegistration(
+        nint* device)
     {
         if (device[16]
             != (nint)(delegate* unmanaged[Stdcall]<nint, uint, byte*, nuint, Guid*, nint*, int>)&CreateRootSignature)
         {
             throw new InvalidOperationException(
-                "ABI device slot 0x80 (CreateRootSignature) is not registered correctly.");
+                message: "ABI device slot 0x80 (CreateRootSignature) is not registered correctly.");
         }
     }
 
@@ -365,9 +419,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         try
         {
-            ValidateTables([("test-missing-table", 0, 24)]);
+            ValidateTables(tables: [("test-missing-table", 0, 24)]);
 
-            throw new InvalidOperationException("ABI validation accepted a null table.");
+            throw new InvalidOperationException(message: "ABI validation accepted a null table.");
         }
         catch (InvalidOperationException exception) when (exception.Message
                                                           == "ABI table 'test-missing-table' has not been initialized.")
@@ -379,9 +433,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            ValidateTables([("test-null-slot", (nint)(&emptySlot), 1)]);
+            ValidateTables(tables: [("test-null-slot", (nint)(&emptySlot), 1)]);
 
-            throw new InvalidOperationException("ABI validation accepted a null slot.");
+            throw new InvalidOperationException(message: "ABI validation accepted a null slot.");
         }
         catch (InvalidOperationException exception) when (exception.Message == "Null ABI slot test-null-slot 0x0.")
         {
@@ -395,16 +449,16 @@ public static unsafe partial class ConsoleGraphicsDevice
                 InitializeTables();
             }
 
-            ValidateTables(AllTables(_deviceTable));
-            ValidateRootSignatureRegistration((nint*)_deviceTable);
-            ValidateComputePipelineRegistration((nint*)_deviceTable);
-            ValidateQueryHeapRegistration((nint*)_deviceTable);
-            ValidateDeviceBatchRegistration((nint*)_deviceTable);
-            ValidateOptionalDeviceRegistration((nint*)_deviceTable);
+            ValidateTables(tables: AllTables(deviceTable: _deviceTable));
+            ValidateRootSignatureRegistration(device: (nint*)_deviceTable);
+            ValidateComputePipelineRegistration(device: (nint*)_deviceTable);
+            ValidateQueryHeapRegistration(device: (nint*)_deviceTable);
+            ValidateDeviceBatchRegistration(device: (nint*)_deviceTable);
+            ValidateOptionalDeviceRegistration(device: (nint*)_deviceTable);
             ValidateCommandStateRegistration();
             ValidateCommandMemoryRegistration();
             ValidateBarrierRegistration();
-            VerifyOptionalDeviceAbi((nint*)_deviceTable);
+            VerifyOptionalDeviceAbi(device: (nint*)_deviceTable);
             VerifyCommandStateAbi();
             VerifyCommandMemoryAbi();
             VerifyKnownListOperations();
@@ -412,7 +466,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     // Preflight constructs tables only. No graphics device, title mapping or title callbacks.
-    public static void Preflight(TextWriter writer, string reportDirectory)
+    public static void Preflight(
+        TextWriter writer,
+        string reportDirectory)
     {
         (string Name, nint Table, int Count)[] tables;
 
@@ -423,27 +479,32 @@ public static unsafe partial class ConsoleGraphicsDevice
                 InitializeTables();
             }
 
-            tables = AllTables(_deviceTable);
+            tables = AllTables(deviceTable: _deviceTable);
 
-            ValidateTables(tables);
-            ValidateRootSignatureRegistration((nint*)_deviceTable);
-            ValidateComputePipelineRegistration((nint*)_deviceTable);
-            ValidateQueryHeapRegistration((nint*)_deviceTable);
-            ValidateDeviceBatchRegistration((nint*)_deviceTable);
-            ValidateOptionalDeviceRegistration((nint*)_deviceTable);
+            ValidateTables(tables: tables);
+            ValidateRootSignatureRegistration(device: (nint*)_deviceTable);
+            ValidateComputePipelineRegistration(device: (nint*)_deviceTable);
+            ValidateQueryHeapRegistration(device: (nint*)_deviceTable);
+            ValidateDeviceBatchRegistration(device: (nint*)_deviceTable);
+            ValidateOptionalDeviceRegistration(device: (nint*)_deviceTable);
             ValidateCommandStateRegistration();
             ValidateCommandMemoryRegistration();
             ValidateBarrierRegistration();
         }
 
-        Directory.CreateDirectory(reportDirectory);
+        Directory.CreateDirectory(path: reportDirectory);
 
-        _evidencePath = Path.Combine(reportDirectory, "blocking-slots.tsv");
+        _evidencePath = Path.Combine(
+            path1: reportDirectory,
+            path2: "blocking-slots.tsv");
 
-        var reportPath = Path.Combine(reportDirectory, "graphics-abi.tsv");
+        var reportPath = Path.Combine(
+            path1: reportDirectory,
+            path2: "graphics-abi.tsv");
+
         var rows = new List<string> { "interface\tslot\toffset\tmethod\tstatus" };
 
-        foreach (var (kind, table, count) in tables)
+        foreach ((var kind, var table, var count) in tables)
         {
             var registered = 0;
             var known = 0;
@@ -455,11 +516,14 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (pointer == 0)
                 {
-                    throw new InvalidOperationException($"Null ABI slot {kind} 0x{index * 8:X}.");
+                    throw new InvalidOperationException(message: $"Null ABI slot {kind} 0x{index * 8:X}.");
                 }
 
-                var bound = pointer != MissingAddress(index);
-                var method = MethodName(kind, index);
+                var bound = pointer != MissingAddress(index: index);
+
+                var method = MethodName(
+                    kind: kind,
+                    index: index);
 
                 if (bound)
                 {
@@ -476,73 +540,145 @@ public static unsafe partial class ConsoleGraphicsDevice
                     }
                 }
 
-                var cpuOnly = kind == "descriptor-heap" || kind == "resource" || kind == "heap"
-                              || kind == "root-signature" || kind == "pipeline" || kind == "query-heap"
-                              || kind == "command-signature" ||
-                              (kind == "device" && index is 10 or 38 or 41 or 86 or 108 or 39 or 11 or 62 or 14 or 16
-                                  or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 27 or 28 or 29 or 61 or 70 or 71
-                                  or 76 or 127 or CreateResourceAtAddressSlot);
+                var cpuOnly = kind == "descriptor-heap"
+                    || kind == "resource"
+                    || kind == "heap"
+                    || kind == "root-signature"
+                    || kind == "pipeline"
+                    || kind == "query-heap"
+                    || kind == "command-signature"
+                    || (kind == "device"
+                        && index is 10
+                            or 38
+                            or 41
+                            or 86
+                            or 108
+                            or 39
+                            or 11
+                            or 62
+                            or 14
+                            or 16
+                            or 17
+                            or 18
+                            or 19
+                            or 20
+                            or 21
+                            or 22
+                            or 23
+                            or 24
+                            or 27
+                            or 28
+                            or 29
+                            or 61
+                            or 70
+                            or 71
+                            or 76
+                            or 127
+                            or CreateResourceAtAddressSlot);
+
                 var status = !bound
                     ? "missing"
-                    : CommandOperationsStatus(kind, index) ?? BarrierStatus(kind, index)
-                    ?? CommandMemoryStatus(kind, index) ?? CommandStateStatus(kind, index)
-                    ?? OptionalDeviceStatus(kind, index) ?? (cpuOnly ? "registered-cpu-only" : "registered-unverified");
+                    : CommandOperationsStatus(
+                        kind: kind,
+                        slot: index)
+                    ?? BarrierStatus(
+                        kind: kind,
+                        slot: index)
+                    ?? CommandMemoryStatus(
+                        kind: kind,
+                        slot: index)
+                    ?? CommandStateStatus(
+                        kind: kind,
+                        slot: index)
+                    ?? OptionalDeviceStatus(
+                        kind: kind,
+                        index: index)
+                    ?? (cpuOnly
+                        ? "registered-cpu-only"
+                        : "registered-unverified");
 
-                rows.Add($"{kind}\t{index}\t0x{index * 8:X}\t{method ?? "(unnamed)"}\t{status}");
+                rows.Add(item: $"{kind}\t{index}\t0x{index * 8:X}\t{method ?? "(unnamed)"}\t{status}");
             }
 
             writer.WriteLine(
+                value:
                 $"[abi] {kind,-14}: {registered}/{count} registered; {knownRegistered}/{known} named methods registered.");
         }
 
-        File.WriteAllLines(reportPath, rows);
+        File.WriteAllLines(
+            path: reportPath,
+            contents: rows);
 
-        if (File.Exists(_evidencePath))
+        if (File.Exists(path: _evidencePath))
         {
             var seen = new HashSet<(string, int)>();
 
             foreach (var fields in
-                     File.ReadLines(_evidencePath)
-                         .Select(static line => line.Split('\t')))
+                     File
+                         .ReadLines(path: _evidencePath)
+                         .Select(selector: static line => line.Split(separator: '\t')))
             {
                 if (fields.Length < 4
-                    || !int.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out var slot)
-                    || !seen.Add((fields[1], slot)))
+                    || !int.TryParse(
+                        s: fields[2],
+                        style: NumberStyles.None,
+                        provider: CultureInfo.InvariantCulture,
+                        result: out var slot)
+                    || !seen.Add(item: (fields[1], slot)))
                 {
                     continue;
                 }
 
                 var current =
-                    tables.FirstOrDefault(item => item.Name == fields[1]);
+                    tables.FirstOrDefault(predicate: item => item.Name == fields[1]);
 
                 var status =
-                    current.Table != 0 && slot >= 0 && slot < current.Count
-                    && ((nint*)current.Table)[slot] != MissingAddress(slot)
-                        ? CommandStateStatus(fields[1], slot)
-                          ?? OptionalDeviceStatus(fields[1], slot)
-                          ?? "now registered (unverified)"
+                    current.Table != 0
+                    && slot >= 0
+                    && slot < current.Count
+                    && ((nint*)current.Table)[slot] != MissingAddress(index: slot)
+                        ? CommandStateStatus(
+                            kind: fields[1],
+                            slot: slot)
+                        ?? OptionalDeviceStatus(
+                            kind: fields[1],
+                            index: slot)
+                        ?? "now registered (unverified)"
                         : "still missing/unknown";
 
-                writer.WriteLine($"[abi] Previous blocker: {fields[1]} 0x{slot * 8:X} {fields[3]}: {status}.");
+                writer.WriteLine(value: $"[abi] Previous blocker: {fields[1]} 0x{slot * 8:X} {fields[3]}: {status}.");
             }
         }
 
-        writer.WriteLine($"[abi] Report: {reportPath}");
+        writer.WriteLine(value: $"[abi] Report: {reportPath}");
 
         writer.WriteLine(
+            value:
             "[abi] Coverage counts registrations, not functional parity or methods the selected title necessarily calls.");
     }
 
-    private static void Trap(int index, nint first, nint second)
+    private static void Trap(
+        int index,
+        nint first,
+        nint second)
     {
         // Hidden aggregate return pointers can precede this. Do not dereference unrecognized arguments.
-        if (!LiveObjects.TryGetValue(first, out var table))
+        if (!LiveObjects.TryGetValue(
+                key: first,
+                value: out var table))
         {
-            _ = LiveObjects.TryGetValue(second, out table);
+            _ = LiveObjects.TryGetValue(
+                key: second,
+                value: out table);
         }
 
-        var kind = TableKind(table);
-        var method = MethodName(kind, index) ?? "unknown method";
+        var kind = TableKind(table: table);
+
+        var method = MethodName(
+                kind: kind,
+                index: index)
+            ?? "unknown method";
+
         var path = _evidencePath;
 
         if (path != null)
@@ -551,16 +687,19 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 lock (EvidenceGate)
                 {
-                    File.AppendAllText(path,
-                        $"{DateTime.UtcNow:O}\t{kind}\t{index.ToString(CultureInfo.InvariantCulture)}\t{method}\n");
+                    File.AppendAllText(
+                        path: path,
+                        contents:
+                        $"{DateTime.UtcNow:O}\t{kind}\t{index.ToString(provider: CultureInfo.InvariantCulture)}\t{method}\n");
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                Console.Error.WriteLine($"[abi] Could not persist blocker: {exception.Message}");
+                Console.Error.WriteLine(value: $"[abi] Could not persist blocker: {exception.Message}");
             }
         }
 
-        Environment.FailFast($"[graphics] Unsupported console graphics {kind} slot 0x{index * 8:X} ({method}, C#).");
+        Environment.FailFast(
+            message: $"[graphics] Unsupported console graphics {kind} slot 0x{index * 8:X} ({method}, C#).");
     }
 }

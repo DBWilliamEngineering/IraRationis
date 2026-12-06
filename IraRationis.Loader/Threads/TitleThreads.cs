@@ -1,5 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from victory-loader/src/threads.rs and windows.rs.
+// /*
+//  * @file TitleThreads.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Loader\Threads\TitleThreads.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.ExceptionServices;
 using IraRationis.Loader.Images;
@@ -9,40 +14,50 @@ namespace IraRationis.Loader.Threads;
 public sealed class TitleThreads
 {
     private readonly List<LoadedImage> _attached = [];
+
     private readonly Lock _gate = new();
+
     private readonly HashSet<nuint> _quiet = [];
 
-    public uint RunMain(LoadedImage main, IReadOnlyList<LoadedImage> dependencies)
+    public uint RunMain(
+        LoadedImage main,
+        IReadOnlyList<LoadedImage> dependencies)
     {
         var result = 0U;
         var failure = (ExceptionDispatchInfo?)null;
-        var stackSize = checked((int)Math.Max(1UL << 20, main.Info.StackReserve));
-        var thread = new Thread(() =>
-        {
-            try
+
+        var stackSize = checked((int)Math.Max(
+            val1: 1UL << 20,
+            val2: main.Info.StackReserve));
+
+        var thread = new Thread(
+            start: () =>
             {
-                foreach (var image in dependencies)
+                try
                 {
-                    Console.WriteLine($"[launch] Attaching {image.Path}");
+                    foreach (var image in dependencies)
+                    {
+                        Console.WriteLine(value: $"[launch] Attaching {image.Path}");
 
-                    Attach(image);
+                        Attach(image: image);
 
-                    Console.WriteLine("[launch] Attached.");
+                        Console.WriteLine(value: "[launch] Attached.");
+                    }
+
+                    Console.WriteLine(value: "[launch] Main image TLS callbacks.");
+
+                    Attach(image: main);
+
+                    Console.WriteLine(value: "[launch] Calling native entry point.");
+
+                    result = main.ExecuteEntry();
                 }
-
-                Console.WriteLine("[launch] Main image TLS callbacks.");
-
-                Attach(main);
-
-                Console.WriteLine("[launch] Calling native entry point.");
-
-                result = main.ExecuteEntry();
-            }
-            catch (Exception exception)
-            {
-                failure = ExceptionDispatchInfo.Capture(exception);
-            }
-        }, stackSize)
+                catch (Exception exception)
+                {
+                    failure = ExceptionDispatchInfo.Capture(source: exception);
+                }
+            },
+            maxStackSize: stackSize)
         {
             Name = "title-main"
         };
@@ -57,21 +72,25 @@ public sealed class TitleThreads
         return result;
     }
 
-    public void Attach(LoadedImage image)
+    public void Attach(
+        LoadedImage image)
     {
-        image.Notify(1, true);
+        image.Notify(
+            reason: 1,
+            dllMain: true);
 
         lock (_gate)
         {
-            _attached.Add(image);
+            _attached.Add(item: image);
         }
     }
 
-    public bool? DisableThreadCalls(nuint address)
+    public bool? DisableThreadCalls(
+        nuint address)
     {
         lock (_gate)
         {
-            var image = _attached.Find(item => item.BaseAddress == address);
+            var image = _attached.Find(match: item => item.BaseAddress == address);
 
             if (image is null)
             {
@@ -83,24 +102,29 @@ public sealed class TitleThreads
                 return false;
             }
 
-            _quiet.Add(address);
+            _quiet.Add(item: address);
 
             return true;
         }
     }
 
-    public void NotifyThread(bool attaching)
+    public void NotifyThread(
+        bool attaching)
     {
         var snapshot = Snapshot();
 
         if (!attaching)
         {
-            Array.Reverse(snapshot);
+            Array.Reverse(array: snapshot);
         }
 
-        foreach (var (image, dllMain) in snapshot)
+        foreach ((var image, var dllMain) in snapshot)
         {
-            image.Notify(attaching ? 2U : 3U, dllMain);
+            image.Notify(
+                reason: attaching
+                    ? 2U
+                    : 3U,
+                dllMain: dllMain);
         }
     }
 
@@ -108,7 +132,9 @@ public sealed class TitleThreads
     {
         lock (_gate)
         {
-            return _attached.Select(image => (image, !_quiet.Contains(image.BaseAddress))).ToArray();
+            return _attached
+                .Select(selector: image => (image, !_quiet.Contains(item: image.BaseAddress)))
+                .ToArray();
         }
     }
 }

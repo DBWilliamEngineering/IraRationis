@@ -1,3 +1,11 @@
+// /*
+//  * @file GpuTextureCopy.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Textures\GpuTextureCopy.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:39
+//  */
+
 /*
  * @file GpuTextureCopy.cs
  * @description Copies and resolves same-queue color textures through the host graphics queue.
@@ -15,9 +23,12 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static unsafe partial class ConsoleGraphicsDevice
 {
-    private static bool TryRecordWholeGpuTextureCopy(nint self, nint destination, nint source)
+    private static bool TryRecordWholeGpuTextureCopy(
+        nint self,
+        nint destination,
+        nint source)
     {
-        if (source == destination || !IsResource(source) || !IsResource(destination))
+        if (source == destination || !IsResource(value: source) || !IsResource(value: destination))
         {
             return false;
         }
@@ -27,44 +38,72 @@ public static unsafe partial class ConsoleGraphicsDevice
         var from = sourceObject->Description;
         var to = destinationObject->Description;
 
-        if (CanCopyDepthStencil(from, to))
+        if (CanCopyDepthStencil(
+                source: from,
+                destination: to))
         {
-            return TryRecordDepthStencilTransfer(self, destinationObject, sourceObject, null);
+            return TryRecordDepthStencilTransfer(
+                self: self,
+                destination: destinationObject,
+                source: sourceObject,
+                planes: null);
         }
 
-        var storageFormat = HostTextureViewFormats.BackingFormat(from);
+        var storageFormat = HostTextureViewFormats.BackingFormat(guest: from);
 
-        if (!IsGpuCopyColorSurface(to) ||
-            from.Width != to.Width || from.Height != to.Height ||
-            from.MipLevels != to.MipLevels || from.DepthOrArraySize != to.DepthOrArraySize ||
-            storageFormat != HostTextureViewFormats.BackingFormat(to) ||
-            !HostTextureViewFormats.TryGetColorCopyFormat(storageFormat, out _))
+        if (!IsGpuCopyColorSurface(description: to)
+            || from.Width != to.Width
+            || from.Height != to.Height
+            || from.MipLevels != to.MipLevels
+            || from.DepthOrArraySize != to.DepthOrArraySize
+            || storageFormat != HostTextureViewFormats.BackingFormat(guest: to)
+            || !HostTextureViewFormats.TryGetColorCopyFormat(
+                storage: storageFormat,
+                format: out var _))
         {
             return false;
         }
 
-        if (!IsGpuCopyColorSurface(from))
+        if (!IsGpuCopyColorSurface(description: from))
         {
-            return TryRecordCpuOriginTextureCopy(self, destinationObject, sourceObject);
+            return TryRecordCpuOriginTextureCopy(
+                self: self,
+                destination: destinationObject,
+                source: sourceObject);
         }
 
         // Preserve the existing single-surface contract. The expanded path requires
         // a stable disjoint physical mapping or two owned allocations.
         TextureTransferBackingProof? proof = null;
-        if ((from.MipLevels > 1 || from.DepthOrArraySize > 1) &&
-            (!TryProveTextureTransferBacking(sourceObject, destinationObject, out proof, out _, true) ||
-             proof?.DestinationKind == ReservedTransferBacking))
+
+        if ((from.MipLevels > 1 || from.DepthOrArraySize > 1)
+            && (!TryProveTextureTransferBacking(
+                    source: sourceObject,
+                    destination: destinationObject,
+                    proof: out proof,
+                    reason: out var _,
+                    allowPrivateDestination: true)
+                || proof?.DestinationKind == ReservedTransferBacking))
         {
             return false;
         }
 
-        return TryRecordGpuTextureTransfer(self, destinationObject, sourceObject, backingProof: proof);
+        return TryRecordGpuTextureTransfer(
+            self: self,
+            destination: destinationObject,
+            source: sourceObject,
+            backingProof: proof);
     }
 
-    private static bool TryRecordGpuTextureResolve(nint self, nint destination, uint destinationSubresource,
-        nint source, uint sourceSubresource, uint format)
+    private static bool TryRecordGpuTextureResolve(
+        nint self,
+        nint destination,
+        uint destinationSubresource,
+        nint source,
+        uint sourceSubresource,
+        uint format)
     {
-        if (_host == null || source == destination || !IsResource(source) || !IsResource(destination))
+        if (_host == null || source == destination || !IsResource(value: source) || !IsResource(value: destination))
         {
             return false;
         }
@@ -72,122 +111,196 @@ public static unsafe partial class ConsoleGraphicsDevice
         var sourceObject = (ResourceObject*)source;
         var destinationObject = (ResourceObject*)destination;
 
-        return MultisampleColorPolicy.CanResolve(sourceObject->Description, sourceSubresource,
-                   destinationObject->Description, destinationSubresource, format) &&
-               !IsColorLutCpuTextureShape(destinationObject->Description) &&
-               SupportsHostTextureAccess(format, D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_MULTISAMPLE_RESOLVE) &&
-               TryRecordGpuTextureTransfer(self, destinationObject, sourceObject, format);
+        return MultisampleColorPolicy.CanResolve(
+                source: sourceObject->Description,
+                sourceSubresource: sourceSubresource,
+                destination: destinationObject->Description,
+                destinationSubresource: destinationSubresource,
+                format: format)
+            && !IsColorLutCpuTextureShape(description: destinationObject->Description)
+            && SupportsHostTextureAccess(
+                format: format,
+                requiredSupport: D3D12_FORMAT_SUPPORT1.D3D12_FORMAT_SUPPORT1_MULTISAMPLE_RESOLVE)
+            && TryRecordGpuTextureTransfer(
+                self: self,
+                destination: destinationObject,
+                source: sourceObject,
+                resolveFormat: format);
     }
 
-    private static bool TryRecordGpuTextureTransfer(nint self, ResourceObject* destination, ResourceObject* source,
-        uint resolveFormat = 0, GpuTextureSubresourceCopy? subresources = null,
-        TextureSource? decorationInput = null, TextureSource? decorationOutput = null,
-        TextureTransferBackingProof? backingProof = null, BlockCopyPlan? blockCopy = null,
-        BlockRegionCopyPlan? blockRegion = null, bool cpuOrigin = false, bool depthStencil = false)
+    private static bool TryRecordGpuTextureTransfer(
+        nint self,
+        ResourceObject* destination,
+        ResourceObject* source,
+        uint resolveFormat = 0,
+        GpuTextureSubresourceCopy? subresources = null,
+        TextureSource? decorationInput = null,
+        TextureSource? decorationOutput = null,
+        TextureTransferBackingProof? backingProof = null,
+        BlockCopyPlan? blockCopy = null,
+        BlockRegionCopyPlan? blockRegion = null,
+        bool cpuOrigin = false,
+        bool depthStencil = false)
     {
-        if (Host(self) == 0 || !CanExecuteDirectCompute(self) ||
-            (resolveFormat != 0 && *(uint*)(self + 0x10) != GuestDirectKind) ||
-            source->Address == 0 || destination->Address == 0 ||
-            !ResourceFootprint(source->Description, out var sourceFootprint) ||
-            !ResourceFootprint(destination->Description, out var destinationFootprint) ||
-            sourceFootprint.Size == 0 || destinationFootprint.Size == 0 ||
-            sourceFootprint.Size > ulong.MaxValue - source->Address ||
-            destinationFootprint.Size > ulong.MaxValue - destination->Address ||
-            (source->Address < destination->Address + destinationFootprint.Size &&
-             destination->Address < source->Address + sourceFootprint.Size))
+        if (Host(value: self) == 0
+            || !CanExecuteDirectCompute(list: self)
+            || (resolveFormat != 0 && *(uint*)(self + 0x10) != GuestDirectKind)
+            || source->Address == 0
+            || destination->Address == 0
+            || !ResourceFootprint(
+                description: source->Description,
+                info: out var sourceFootprint)
+            || !ResourceFootprint(
+                description: destination->Description,
+                info: out var destinationFootprint)
+            || sourceFootprint.Size == 0
+            || destinationFootprint.Size == 0
+            || sourceFootprint.Size > ulong.MaxValue - source->Address
+            || destinationFootprint.Size > ulong.MaxValue - destination->Address
+            || (source->Address < destination->Address + destinationFootprint.Size
+                && destination->Address < source->Address + sourceFootprint.Size))
         {
             return false;
         }
 
-        var state = StateFor(self);
+        var state = StateFor(self: self);
 
         if (state.MemoryBoundaries.Count >= MaximumMemoryOperations)
         {
             return false;
         }
 
-        state.RetainObject((nint)source);
-        state.RetainObject((nint)destination);
+        state.RetainObject(value: (nint)source);
+        state.RetainObject(value: (nint)destination);
 
-        var transfer = new GpuTextureTransfer((nint)source, source->Generation, (nint)destination,
-            destination->Generation, resolveFormat, subresources, decorationInput, decorationOutput, backingProof,
-            blockCopy, blockRegion, cpuOrigin, depthStencil);
+        var transfer = new GpuTextureTransfer(
+            Source: (nint)source,
+            SourceGeneration: source->Generation,
+            Destination: (nint)destination,
+            DestinationGeneration: destination->Generation,
+            ResolveFormat: resolveFormat,
+            Subresources: subresources,
+            DecorationInput: decorationInput,
+            DecorationOutput: decorationOutput,
+            BackingProof: backingProof,
+            BlockCopy: blockCopy,
+            BlockRegion: blockRegion,
+            CpuOrigin: cpuOrigin,
+            DepthStencil: depthStencil);
 
-        SealMemoryBoundary(self, state, null, null, new DeferredCopy(0, 0, 0, GpuTexture: transfer));
+        SealMemoryBoundary(
+            self: self,
+            state: state,
+            write: null,
+            wait: null,
+            copy: new DeferredCopy(
+                Destination: 0,
+                Source: 0,
+                Size: 0,
+                GpuTexture: transfer));
 
         return true;
     }
 
-    private static bool IsGpuCopyColorSurface(in ResourceDescription description)
+    private static bool IsGpuCopyColorSurface(
+        in ResourceDescription description)
     {
-        const uint colorWrite = (uint)(D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
-                                       D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        const uint colorWrite = (uint)(D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET
+            | D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
 
-        return Texture2DGeometry.TryGetExtent(description, 0, out _, out _) &&
-               (description.Flags & colorWrite) != 0 && !IsColorLutCpuTextureShape(description);
+        return Texture2DGeometry.TryGetExtent(
+                description: description,
+                subresource: 0,
+                width: out var _,
+                height: out var _)
+            && (description.Flags & colorWrite) != 0
+            && !IsColorLutCpuTextureShape(description: description);
     }
 
-    private static void ExecuteGpuTextureTransfer(nint queue, GpuTextureTransfer transfer)
+    private static void ExecuteGpuTextureTransfer(
+        nint queue,
+        GpuTextureTransfer transfer)
     {
         const uint allSubresources = uint.MaxValue;
         var resolve = transfer.ResolveFormat != (uint)DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
+
         var operation = resolve
             ? "GPU multisample resolve"
             : transfer.Subresources.HasValue
                 ? "GPU texture mip copy"
                 : "GPU texture copy";
 
-        if (queue == 0 || !IsResource(transfer.Source) || !IsResource(transfer.Destination) ||
-            ((ResourceObject*)transfer.Source)->Generation != transfer.SourceGeneration ||
-            ((ResourceObject*)transfer.Destination)->Generation != transfer.DestinationGeneration)
+        if (queue == 0
+            || !IsResource(value: transfer.Source)
+            || !IsResource(value: transfer.Destination)
+            || ((ResourceObject*)transfer.Source)->Generation != transfer.SourceGeneration
+            || ((ResourceObject*)transfer.Destination)->Generation != transfer.DestinationGeneration)
         {
-            Environment.FailFast($"[graphics] {operation} requires retained source and destination generations.");
+            Environment.FailFast(
+                message: $"[graphics] {operation} requires retained source and destination generations.");
         }
 
         if (transfer.DecorationInput is { } input)
         {
-            if (transfer.DecorationOutput is not { } output || !IsTextureSourceCurrent(input) ||
-                !IsTextureSourceCurrent(output))
+            if (transfer.DecorationOutput is not { } output
+                || !IsTextureSourceCurrent(source: input)
+                || !IsTextureSourceCurrent(source: output))
             {
-                Environment.FailFast("[graphics] R18 DecorationCopy descriptors changed before submission.");
+                Environment.FailFast(message: "[graphics] R18 DecorationCopy descriptors changed before submission.");
             }
         }
 
-        if (transfer.BackingProof is { } proof &&
-            !IsTextureTransferBackingCurrent((ResourceObject*)transfer.Source,
-                (ResourceObject*)transfer.Destination, proof))
+        if (transfer.BackingProof is { } proof
+            && !IsTextureTransferBackingCurrent(
+                source: (ResourceObject*)transfer.Source,
+                destination: (ResourceObject*)transfer.Destination,
+                proof: proof))
         {
-            Environment.FailFast("[graphics] R19 texture transfer physical mapping changed before submission.");
+            Environment.FailFast(
+                message: "[graphics] R19 texture transfer physical mapping changed before submission.");
         }
 
         if (transfer.DepthStencil)
         {
-            ExecuteDepthStencilCopy(queue, transfer);
+            ExecuteDepthStencilCopy(
+                queue: queue,
+                transfer: transfer);
 
             return;
         }
 
         if (transfer.CpuOrigin)
         {
-            ExecuteCpuOriginTextureCopy(queue, transfer);
+            ExecuteCpuOriginTextureCopy(
+                queue: queue,
+                transfer: transfer);
 
             return;
         }
 
         if (transfer.BlockRegion is { } blockRegion)
         {
-            ExecuteBlockRegionTransfer(queue, transfer, blockRegion);
+            ExecuteBlockRegionTransfer(
+                queue: queue,
+                transfer: transfer,
+                plan: blockRegion);
 
             return;
         }
 
         var source = ((ResourceObject*)transfer.Source)->HostResource;
+
         var sourceWriter = transfer.Subresources is { } selected
-            ? GetColorSubresourceWriter(transfer.Source, selected.Source)
-            : GetResourceWriterQueue(transfer.Source);
+            ? GetColorSubresourceWriter(
+                value: transfer.Source,
+                subresource: selected.Source)
+            : GetResourceWriterQueue(resource: transfer.Source);
+
         var destinationWriter = transfer.Subresources is { } selectedDestination
-            ? GetColorSubresourceWriter(transfer.Destination, selectedDestination.Destination)
-            : GetResourceWriterQueue(transfer.Destination);
+            ? GetColorSubresourceWriter(
+                value: transfer.Destination,
+                subresource: selectedDestination.Destination)
+            : GetResourceWriterQueue(resource: transfer.Destination);
 
         var diagnosticTransfer = false;
         var validSource = sourceWriter == queue;
@@ -195,19 +308,31 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (transfer.Subresources is { } selectedMips)
         {
-            validSource = TryReadDecorationProducer(transfer.Source, selectedMips.Source, queue, out var sourceDiagnostic);
+            validSource = TryReadDecorationProducer(
+                resource: transfer.Source,
+                subresource: selectedMips.Source,
+                queue: queue,
+                diagnostic: out var sourceDiagnostic);
+
             // A cropped copy into the entire destination establishes that subresource.
             // A partial overwrite must preserve previously established contents outside the box.
             bool destinationDiagnostic;
+
             if (selectedMips.Region is { CoversDestination: false })
             {
-                validDestination = TryReadDecorationProducer(transfer.Destination, selectedMips.Destination, queue,
-                    out destinationDiagnostic);
+                validDestination = TryReadDecorationProducer(
+                    resource: transfer.Destination,
+                    subresource: selectedMips.Destination,
+                    queue: queue,
+                    diagnostic: out destinationDiagnostic);
             }
             else
             {
-                validDestination = CheckDecorationDestination(transfer.Destination, selectedMips.Destination, queue,
-                    out destinationDiagnostic);
+                validDestination = CheckDecorationDestination(
+                    resource: transfer.Destination,
+                    subresource: selectedMips.Destination,
+                    queue: queue,
+                    diagnostic: out destinationDiagnostic);
             }
 
             diagnosticTransfer = sourceDiagnostic || destinationDiagnostic;
@@ -220,28 +345,40 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
         else if (!resolve)
         {
-            validSource = CheckWholeColorTransfer(transfer.Source, queue, true);
-            validDestination = CheckWholeColorTransfer(transfer.Destination, queue, false);
+            validSource = CheckWholeColorTransfer(
+                value: transfer.Source,
+                queue: queue,
+                requireProducer: true);
+
+            validDestination = CheckWholeColorTransfer(
+                value: transfer.Destination,
+                queue: queue,
+                requireProducer: false);
         }
 
         if (source == 0 || !validSource || !validDestination)
         {
-            RefuseUnavailableProducer("GpuTextureTransfer", $"{operation} coherence refused at submission: " +
-                                      $"sourceGeneration={transfer.SourceGeneration}; sourceHost=0x{source:X}; " +
-                                      $"sourceMip={transfer.Subresources?.Source.ToString() ?? "all"}; sourceWriter=0x{sourceWriter:X}; " +
-                                      $"destinationGeneration={transfer.DestinationGeneration}; " +
-                                      $"destinationMip={transfer.Subresources?.Destination.ToString() ?? "all"}; " +
-                                      $"destinationWriter=0x{destinationWriter:X}; queue=0x{queue:X}. " +
-                                      "A host allocation or diagnostic mesh dispatch does not prove valid source contents.");
+            RefuseUnavailableProducer(
+                family: "GpuTextureTransfer",
+                reason: $"{operation} coherence refused at submission: "
+                + $"sourceGeneration={transfer.SourceGeneration}; sourceHost=0x{source:X}; "
+                + $"sourceMip={transfer.Subresources?.Source.ToString() ?? "all"}; sourceWriter=0x{sourceWriter:X}; "
+                + $"destinationGeneration={transfer.DestinationGeneration}; "
+                + $"destinationMip={transfer.Subresources?.Destination.ToString() ?? "all"}; "
+                + $"destinationWriter=0x{destinationWriter:X}; queue=0x{queue:X}. "
+                + "A host allocation or diagnostic mesh dispatch does not prove valid source contents.");
 
             return;
         }
 
-        var result = MaterializeHostResource(transfer.Destination, out var destination);
+        var result = MaterializeHostResource(
+            value: transfer.Destination,
+            host: out var destination);
 
         if (result < 0 || destination == 0 || destination == source)
         {
             Environment.FailFast(
+                message:
                 $"[graphics] {operation} could not materialize a distinct destination, HRESULT=0x{result:X8}.");
         }
 
@@ -249,104 +386,177 @@ public static unsafe partial class ConsoleGraphicsDevice
         var destinationSubresource = transfer.Subresources?.Destination ?? allSubresources;
         var to = (ResourceObject*)transfer.Destination;
 
-        if (!ResourceFootprint(to->Description, out var footprint))
+        if (!ResourceFootprint(
+                description: to->Description,
+                info: out var footprint))
         {
-            throw new InvalidOperationException("GPU texture transfer destination footprint unavailable.");
+            throw new InvalidOperationException(message: "GPU texture transfer destination footprint unavailable.");
         }
 
-        ReserveGpuWritableBacking(to, footprint.Size, true);
+        ReserveGpuWritableBacking(
+            resource: to,
+            bytes: footprint.Size,
+            force: true);
 
-        if (transfer.BackingProof is { } beforeCopy &&
-            !IsTextureTransferBackingCurrent((ResourceObject*)transfer.Source, to, beforeCopy))
+        if (transfer.BackingProof is { } beforeCopy
+            && !IsTextureTransferBackingCurrent(
+                source: (ResourceObject*)transfer.Source,
+                destination: to,
+                proof: beforeCopy))
         {
-            Environment.FailFast("[graphics] Texture copy backing changed during destination preparation.");
+            Environment.FailFast(message: "[graphics] Texture copy backing changed during destination preparation.");
         }
 
         if (transfer.BlockCopy is { } block)
         {
             var from = (ResourceObject*)transfer.Source;
 
-            if (!BlockCopyPolicy.TryPlan(from->Description, sourceSubresource, to->Description,
-                    destinationSubresource, out var current) || current != block)
+            if (!BlockCopyPolicy.TryPlan(
+                    source: from->Description,
+                    sourceSubresource: sourceSubresource,
+                    destination: to->Description,
+                    destinationSubresource: destinationSubresource,
+                    plan: out var current)
+                || current != block)
             {
-                throw new InvalidOperationException("IRX block copy shape changed before submission.");
+                throw new InvalidOperationException(message: "IRX block copy shape changed before submission.");
             }
 
-            ExecuteBlockMipCopy(queue, source, destination, block);
+            ExecuteBlockMipCopy(
+                queue: queue,
+                source: source,
+                destination: destination,
+                plan: block);
         }
         else
         {
             const uint common = (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON;
-            using var utility = AcquireUtilityContext(0, 0);
-            var list = utility.List;
-            var sourceState = resolve ? (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RESOLVE_SOURCE : CopySource;
-            var destinationState =
-                resolve ? (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RESOLVE_DEST : CopyDestination;
 
-            TransitionHostResource(list, source, common, sourceState, sourceSubresource);
-            TransitionHostResource(list, destination, common, destinationState, destinationSubresource);
+            using var utility = AcquireUtilityContext(
+                uploadBytes: 0,
+                descriptorCount: 0);
+
+            var list = utility.List;
+
+            var sourceState = resolve
+                ? (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RESOLVE_SOURCE
+                : CopySource;
+
+            var destinationState =
+                resolve
+                    ? (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RESOLVE_DEST
+                    : CopyDestination;
+
+            TransitionHostResource(
+                list: list,
+                resource: source,
+                before: common,
+                after: sourceState,
+                subresource: sourceSubresource);
+
+            TransitionHostResource(
+                list: list,
+                resource: destination,
+                before: common,
+                after: destinationState,
+                subresource: destinationSubresource);
 
             var native = (ID3D12GraphicsCommandList*)list;
 
             if (resolve)
             {
-                native->ResolveSubresource((ID3D12Resource*)destination, 0, (ID3D12Resource*)source, 0,
-                    (DXGI_FORMAT)transfer.ResolveFormat);
+                native->ResolveSubresource(
+                    pDstResource: (ID3D12Resource*)destination,
+                    DstSubresource: 0,
+                    pSrcResource: (ID3D12Resource*)source,
+                    SrcSubresource: 0,
+                    Format: (DXGI_FORMAT)transfer.ResolveFormat);
             }
             else if (transfer.Subresources is { } subresources)
             {
-                RecordGpuTextureSubresourceCopy(native, destination, source, subresources);
+                RecordGpuTextureSubresourceCopy(
+                    list: native,
+                    destination: destination,
+                    source: source,
+                    subresources: subresources);
             }
             else
             {
-                native->CopyResource((ID3D12Resource*)destination, (ID3D12Resource*)source);
+                native->CopyResource(
+                    pDstResource: (ID3D12Resource*)destination,
+                    pSrcResource: (ID3D12Resource*)source);
             }
 
-            TransitionHostResource(list, destination, destinationState, common, destinationSubresource);
-            TransitionHostResource(list, source, sourceState, common, sourceSubresource);
+            TransitionHostResource(
+                list: list,
+                resource: destination,
+                before: destinationState,
+                after: common,
+                subresource: destinationSubresource);
 
-            utility.SubmitAndWait(queue);
+            TransitionHostResource(
+                list: list,
+                resource: source,
+                before: sourceState,
+                after: common,
+                subresource: sourceSubresource);
+
+            utility.SubmitAndWait(queue: queue);
         }
 
-        if (transfer.BackingProof is { } afterCopy &&
-            !IsTextureTransferBackingCurrent((ResourceObject*)transfer.Source, to, afterCopy))
+        if (transfer.BackingProof is { } afterCopy
+            && !IsTextureTransferBackingCurrent(
+                source: (ResourceObject*)transfer.Source,
+                destination: to,
+                proof: afterCopy))
         {
-            Environment.FailFast("[graphics] Texture copy backing changed before publication.");
+            Environment.FailFast(message: "[graphics] Texture copy backing changed before publication.");
         }
 
         if (diagnosticTransfer)
         {
-            MarkDecorationDiagnosticWrite(queue, transfer.Destination, destinationSubresource);
+            MarkDecorationDiagnosticWrite(
+                queue: queue,
+                resource: transfer.Destination,
+                subresource: destinationSubresource);
         }
-        else if (transfer.Subresources.HasValue &&
-                 SupportsColorSubresourceTracking(((ResourceObject*)transfer.Destination)->Description))
+        else if (transfer.Subresources.HasValue
+                 && SupportsColorSubresourceTracking(resource: ((ResourceObject*)transfer.Destination)->Description))
         {
-            MarkSubmittedColorSubresources(queue, new AttachmentWrite(0, transfer.Destination,
-                destinationSubresource, 1));
+            MarkSubmittedColorSubresources(
+                queue: queue,
+                write: new AttachmentWrite(
+                    SegmentIndex: 0,
+                    Resource: transfer.Destination,
+                    FirstSubresource: destinationSubresource,
+                    SubresourceCount: 1));
         }
         else
         {
-            MarkGpuWrite(transfer.Destination, queue);
+            MarkGpuWrite(
+                resource: transfer.Destination,
+                queue: queue);
         }
 
         if (transfer.DecorationInput != null)
         {
-            Interlocked.Increment(ref _dispatches);
-            TraceGraphicsSuccess($"[graphics] IRX-GFX-COMPUTE-R22: GPU COMPLETED identity copy mip " +
-                                 $"{sourceSubresource} -> {destinationSubresource}; diagnostic={diagnosticTransfer}; " +
-                                 "content not readback-verified.");
+            Interlocked.Increment(location: ref _dispatches);
+
+            TraceGraphicsSuccess(
+                message: $"[graphics] IRX-GFX-COMPUTE-R22: GPU COMPLETED identity copy mip "
+                + $"{sourceSubresource} -> {destinationSubresource}; diagnostic={diagnosticTransfer}; "
+                + "content not readback-verified.");
         }
 
         if (transfer.BlockCopy is { } completed)
         {
             TraceGraphicsSuccess(
+                message:
                 $"[graphics] IRX-BC-COPY GPU COMPLETED: format={completed.SourceFormat}->{completed.DestinationFormat}; "
-                +
-                $"subresources={sourceSubresource}->{destinationSubresource}; bytes={(ulong)completed.Rows * completed.RowBytes}; "
-                +
-                $"diagnostic={diagnosticTransfer}.");
+                + $"subresources={sourceSubresource}->{destinationSubresource}; bytes={(ulong)completed.Rows * completed.RowBytes}; "
+                + $"diagnostic={diagnosticTransfer}.");
         }
 
-        TraceGraphicsSuccess($"[graphics] Ordered {operation} completed.");
+        TraceGraphicsSuccess(message: $"[graphics] Ordered {operation} completed.");
     }
 }

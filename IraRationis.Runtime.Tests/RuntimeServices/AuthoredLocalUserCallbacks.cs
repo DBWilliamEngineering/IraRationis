@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file AuthoredLocalUserCallbacks.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Runtime.Tests\RuntimeServices\AuthoredLocalUserCallbacks.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -9,7 +15,9 @@ namespace IraRationis.Runtime.Tests.RuntimeServices;
 internal static unsafe class AuthoredLocalUserCallbacks
 {
     internal static int Completions;
+
     internal static int Changes;
+
     internal static nint LastBlock;
 
     internal static nint CompletionAddress
@@ -36,14 +44,18 @@ internal static unsafe class AuthoredLocalUserCallbacks
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void Completed(XAsyncBlock* block)
+    private static void Completed(
+        XAsyncBlock* block)
     {
         Completions++;
         LastBlock = (nint)block;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void Changed(nint context, ulong localId, uint change)
+    private static void Changed(
+        nint context,
+        ulong localId,
+        uint change)
     {
         Changes++;
     }

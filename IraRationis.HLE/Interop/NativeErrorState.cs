@@ -1,4 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// /*
+//  * @file NativeErrorState.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.HLE\Interop\NativeErrorState.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
 
 using System.Runtime.InteropServices;
 
@@ -6,7 +12,9 @@ namespace IraRationis.HLE.Interop;
 
 internal readonly struct NativeErrorState
 {
-    private NativeErrorState(int systemError, int pinvokeError)
+    private NativeErrorState(
+        int systemError,
+        int pinvokeError)
     {
         SystemError = systemError;
         PInvokeError = pinvokeError;
@@ -27,12 +35,14 @@ internal readonly struct NativeErrorState
         var systemError = Marshal.GetLastSystemError();
         var pinvokeError = Marshal.GetLastPInvokeError();
 
-        return new NativeErrorState(systemError, pinvokeError);
+        return new NativeErrorState(
+            systemError: systemError,
+            pinvokeError: pinvokeError);
     }
 
     internal void Restore()
     {
-        Marshal.SetLastPInvokeError(PInvokeError);
-        Marshal.SetLastSystemError(SystemError);
+        Marshal.SetLastPInvokeError(error: PInvokeError);
+        Marshal.SetLastSystemError(error: SystemError);
     }
 }

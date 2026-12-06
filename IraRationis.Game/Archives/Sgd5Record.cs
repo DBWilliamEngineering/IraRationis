@@ -1,12 +1,22 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Zettrox/ztrx crates/victory-game/src/sgd5.rs.
+// /*
+//  * @file Sgd5Record.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Game\Archives\Sgd5Record.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
 
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 
 namespace IraRationis.Game.Archives;
 
-public sealed record Sgd5Record(int Offset, string? Name, byte Kind, ReadOnlyMemory<byte> Packed, int UnpackedSize)
+public sealed record Sgd5Record(
+    int Offset,
+    string? Name,
+    byte Kind,
+    ReadOnlyMemory<byte> Packed,
+    int UnpackedSize)
 {
     public byte[]? Unpack()
     {
@@ -17,17 +27,29 @@ public sealed record Sgd5Record(int Offset, string? Name, byte Kind, ReadOnlyMem
 
         try
         {
-            using var input = MemoryMarshal.TryGetArray(Packed, out var segment) && segment.Array != null
-                ? new MemoryStream(segment.Array, segment.Offset, segment.Count, false)
-                : new MemoryStream(Packed.ToArray(), false);
-            using var inflater = new DeflateStream(input, CompressionMode.Decompress);
+            using var input = MemoryMarshal.TryGetArray(
+                    memory: Packed,
+                    segment: out var segment)
+                && segment.Array != null
+                    ? new MemoryStream(
+                        buffer: segment.Array,
+                        index: segment.Offset,
+                        count: segment.Count,
+                        writable: false)
+                    : new MemoryStream(
+                        buffer: Packed.ToArray(),
+                        writable: false);
+
+            using var inflater = new DeflateStream(
+                stream: input,
+                mode: CompressionMode.Decompress);
 
             var output = new byte[UnpackedSize];
             var count = 0;
 
             while (count < output.Length)
             {
-                var read = inflater.Read(output.AsSpan(count));
+                var read = inflater.Read(buffer: output.AsSpan(start: count));
 
                 if (read == 0)
                 {

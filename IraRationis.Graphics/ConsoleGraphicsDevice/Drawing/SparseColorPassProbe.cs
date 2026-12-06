@@ -1,3 +1,11 @@
+// /*
+//  * @file SparseColorPassProbe.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\ConsoleGraphicsDevice\Drawing\SparseColorPassProbe.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
+
 /*
  * @file SparseColorPassProbe.cs
  * @description Verifies sparse render target slots, the selected mip, and writer publication.
@@ -18,16 +26,26 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const int SparseColorProbeTargetCount = 3;
+
     private const int SparseColorProbeMipCount = 2;
+
     private const int SparseColorProbeBaseMip = 0;
+
     private const int SparseColorProbeDrawMip = 1;
+
     private const int SparseColorProbeBaseExtent = 4;
+
     private const int SparseColorProbeDrawExtent = SparseColorProbeBaseExtent >> SparseColorProbeDrawMip;
+
     private const int SparseColorProbeRedSlot = 0;
+
     private const int SparseColorProbeGreenSlot = 2;
-    private const uint SparseColorProbeWritableSlots = (1U << SparseColorProbeRedSlot) |
-                                                       (1U << SparseColorProbeGreenSlot);
+
+    private const uint SparseColorProbeWritableSlots
+        = (1U << SparseColorProbeRedSlot) | (1U << SparseColorProbeGreenSlot);
+
     private const DXGI_FORMAT SparseColorProbeFormat = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
+
     private const string SparseColorProbeVertexShader = """
                                                         float4 main(uint vertex : SV_VertexID) : SV_Position
                                                         {
@@ -51,13 +69,25 @@ public static unsafe partial class ConsoleGraphicsDevice
                                                        }
                                                        """;
 
-    private static void VerifySparseColorPassGpu(nint queue, nint allocator)
+    private static void VerifySparseColorPassGpu(
+        nint queue,
+        nint allocator)
     {
-        VerifySparseColorPassGpu(queue, allocator, false);
-        VerifySparseColorPassGpu(queue, allocator, true);
+        VerifySparseColorPassGpu(
+            queue: queue,
+            allocator: allocator,
+            bindTypedNull: false);
+
+        VerifySparseColorPassGpu(
+            queue: queue,
+            allocator: allocator,
+            bindTypedNull: true);
     }
 
-    private static void VerifySparseColorPassGpu(nint queue, nint allocator, bool bindTypedNull)
+    private static void VerifySparseColorPassGpu(
+        nint queue,
+        nint allocator,
+        bool bindTypedNull)
     {
         var textures = new nint[SparseColorProbeTargetCount];
         var attachmentCount = SparseColorProbeTargetCount * SparseColorProbeMipCount;
@@ -72,207 +102,352 @@ public static unsafe partial class ConsoleGraphicsDevice
             var listId = HostListId;
             var direct = (uint)D3D12_COMMAND_LIST_TYPE.D3D12_COMMAND_LIST_TYPE_DIRECT;
 
-            CheckHostResult(NewList(0, direct, allocator, 0, &listId, &guestList), "sparse color probe guest list");
-            RequireHostObject(guestList, "sparse color probe guest list");
+            CheckHostResult(
+                resultCode: NewList(
+                    nodes: 0,
+                    kind: direct,
+                    allocator: allocator,
+                    pipeline: 0,
+                    iid: &listId,
+                    output: &guestList),
+                operation: "sparse color probe guest list");
 
-            CreateSparseColorProbePipeline(out root, out pipeline);
+            RequireHostObject(
+                value: guestList,
+                name: "sparse color probe guest list");
 
-            var textureDescription = RasterTexture(SparseColorProbeBaseExtent, SparseColorProbeBaseExtent,
-                (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+            CreateSparseColorProbePipeline(
+                root: out root,
+                pipeline: out pipeline);
+
+            var textureDescription = RasterTexture(
+                width: SparseColorProbeBaseExtent,
+                height: SparseColorProbeBaseExtent,
+                flags: (uint)D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
 
             textureDescription.MipLevels = SparseColorProbeMipCount;
 
             for (var slot = 0; slot < textures.Length; slot++)
             {
-                textures[slot] = CreateTransferProbeResource(textureDescription);
+                textures[slot] = CreateTransferProbeResource(description: textureDescription);
             }
 
-            var state = StateFor(guestList);
-            var hostList = Host(guestList);
+            var state = StateFor(self: guestList);
+            var hostList = Host(value: guestList);
             Span<ColorPassAttachment> baseAttachments = stackalloc ColorPassAttachment[SparseColorProbeTargetCount];
             Span<ColorPassAttachment> drawAttachments = stackalloc ColorPassAttachment[SparseColorProbeTargetCount];
             Span<ColorPassAttachment> drawBindings = stackalloc ColorPassAttachment[SparseColorProbeTargetCount];
 
-            ResolveSparseColorProbeMip(guestList, textures, SparseColorProbeBaseMip, baseAttachments);
-            ResolveSparseColorProbeMip(guestList, textures, SparseColorProbeDrawMip, drawAttachments);
+            ResolveSparseColorProbeMip(
+                list: guestList,
+                textures: textures,
+                mip: SparseColorProbeBaseMip,
+                attachments: baseAttachments);
+
+            ResolveSparseColorProbeMip(
+                list: guestList,
+                textures: textures,
+                mip: SparseColorProbeDrawMip,
+                attachments: drawAttachments);
 
             if (bindTypedNull)
             {
-                ResolveSparseColorProbeMip(guestList, textures, SparseColorProbeDrawMip, drawBindings,
-                    SparseColorProbeWritableSlots);
+                ResolveSparseColorProbeMip(
+                    list: guestList,
+                    textures: textures,
+                    mip: SparseColorProbeDrawMip,
+                    attachments: drawBindings,
+                    writableSlots: SparseColorProbeWritableSlots);
             }
             else
             {
-                drawAttachments.CopyTo(drawBindings);
+                drawAttachments.CopyTo(destination: drawBindings);
             }
 
-            RecordSparseColorProbeDraw(hostList, state, baseAttachments, drawAttachments, drawBindings, root, pipeline,
-                bindTypedNull);
+            RecordSparseColorProbeDraw(
+                list: hostList,
+                state: state,
+                baseAttachments: baseAttachments,
+                drawAttachments: drawAttachments,
+                drawBindings: drawBindings,
+                root: root,
+                pipeline: pipeline,
+                bindTypedNull: bindTypedNull);
 
-            var bytes = GetSparseColorProbeFootprints(drawAttachments, footprints);
+            var bytes = GetSparseColorProbeFootprints(
+                attachments: drawAttachments,
+                footprints: footprints);
 
-            CheckHostResult(CreateHostResource(HostBufferDescription(bytes),
-                    (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK, CopyDestination, &readback),
-                "sparse color probe readback");
-            RequireHostObject(readback, "sparse color probe readback");
+            CheckHostResult(
+                resultCode: CreateHostResource(
+                    description: HostBufferDescription(bytes: bytes),
+                    heapKind: (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK,
+                    state: CopyDestination,
+                    output: &readback),
+                operation: "sparse color probe readback");
+
+            RequireHostObject(
+                value: readback,
+                name: "sparse color probe readback");
 
             for (var slot = 0; slot < textures.Length; slot++)
             {
-                var host = drawAttachments[slot].Host;
+                var host = drawAttachments[index: slot].Host;
 
-                TransitionHostResource(hostList, host, ColorPassCommonState, CopySource);
+                TransitionHostResource(
+                    list: hostList,
+                    resource: host,
+                    before: ColorPassCommonState,
+                    after: CopySource);
 
                 for (var mip = 0; mip < SparseColorProbeMipCount; mip++)
                 {
-                    CopyEntityMaskProbePlane((ID3D12GraphicsCommandList*)hostList, host, (uint)mip, readback,
-                        footprints[slot * SparseColorProbeMipCount + mip]);
+                    CopyEntityMaskProbePlane(
+                        commands: (ID3D12GraphicsCommandList*)hostList,
+                        resource: host,
+                        plane: (uint)mip,
+                        readback: readback,
+                        footprint: footprints[slot * SparseColorProbeMipCount + mip]);
                 }
             }
 
-            VerifySparseColorProbeWriters(textures, 0);
+            VerifySparseColorProbeWriters(
+                textures: textures,
+                queue: 0);
 
             delegate* unmanaged[Stdcall]<nint, int> close = &CloseList;
 
-            CheckHostResult(close(guestList), "close sparse color probe guest list");
-            SubmitWithCommandMemory(queue, guestList, hostList);
-            WaitForHostCompletion(queue);
-            VerifySparseColorProbeWriters(textures, queue);
-            VerifySparseColorProbePixels(readback, bytes, footprints);
+            CheckHostResult(
+                resultCode: close(guestList),
+                operation: "close sparse color probe guest list");
+
+            SubmitWithCommandMemory(
+                queue: queue,
+                list: guestList,
+                hostList: hostList);
+
+            WaitForHostCompletion(queue: queue);
+
+            VerifySparseColorProbeWriters(
+                textures: textures,
+                queue: queue);
+
+            VerifySparseColorProbePixels(
+                readback: readback,
+                bytes: bytes,
+                footprints: footprints);
 
             if (bindTypedNull)
             {
                 Console.WriteLine(
-                    "[graphics-probe] Typed null RTV preserved the sparse color slot and writer publication.");
+                    value: "[graphics-probe] Typed null RTV preserved the sparse color slot and writer publication.");
             }
             else
             {
-                VerifySampledTextureReadinessProbe(textures, queue);
+                VerifySampledTextureReadinessProbe(
+                    textures: textures,
+                    queue: queue);
+
                 Console.WriteLine(
+                    value:
                     "[graphics-probe] Sparse MRT mip selection, pixels, and writer publication passed GPU readback.");
             }
         }
         finally
         {
-            ReleaseProbe(ref guestList);
+            ReleaseProbe(value: ref guestList);
 
             for (var slot = 0; slot < textures.Length; slot++)
             {
-                ReleaseProbe(ref textures[slot]);
+                ReleaseProbe(value: ref textures[slot]);
             }
 
-            ReleaseHostObject(readback);
-            ReleaseHostObject(pipeline);
-            ReleaseHostObject(root);
+            ReleaseHostObject(value: readback);
+            ReleaseHostObject(value: pipeline);
+            ReleaseHostObject(value: root);
         }
     }
 
-    private static void ResolveSparseColorProbeMip(nint list, ReadOnlySpan<nint> textures, uint mip,
-        Span<ColorPassAttachment> attachments, uint? writableSlots = null)
+    private static void ResolveSparseColorProbeMip(
+        nint list,
+        ReadOnlySpan<nint> textures,
+        uint mip,
+        Span<ColorPassAttachment> attachments,
+        uint? writableSlots = null)
     {
         const uint heapKind = (uint)D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
         const int viewWordCount = 6;
-        var stride = (int)DescriptorStride(heapKind);
+        var stride = (int)DescriptorStride(kind: heapKind);
         var storage = stackalloc byte[checked(textures.Length * stride)];
+
         var description = stackalloc uint[viewWordCount]
         {
             (uint)SparseColorProbeFormat,
             (uint)D3D12_RTV_DIMENSION.D3D12_RTV_DIMENSION_TEXTURE2D,
             mip, 0, 0, 0
         };
+
         Span<ulong> handles = stackalloc ulong[textures.Length];
         Span<DXGI_FORMAT> formats = stackalloc DXGI_FORMAT[textures.Length];
 
-        formats.Fill(SparseColorProbeFormat);
+        formats.Fill(value: SparseColorProbeFormat);
 
         for (var slot = 0; slot < textures.Length; slot++)
         {
             if (writableSlots.HasValue && (writableSlots.Value & (1U << slot)) == 0)
             {
-                handles[slot] = 0;
+                handles[index: slot] = 0;
 
                 continue;
             }
 
             var handle = (ulong)(nuint)(storage + stride * slot);
 
-            RecordDescriptor(ColorPassDescriptorKind, heapKind, handle, textures[slot], 0, description, viewWordCount);
+            RecordDescriptor(
+                kind: ColorPassDescriptorKind,
+                heapKind: heapKind,
+                handle: handle,
+                resource: textures[index: slot],
+                counter: 0,
+                description: description,
+                words: viewWordCount);
 
-            handles[slot] = handle;
+            handles[index: slot] = handle;
         }
 
         var extent = SparseColorProbeBaseExtent >> (int)mip;
 
-        if (!TryResolveColorPassAttachments(list, handles, formats, (ulong)extent, (uint)extent, 0, 0, attachments,
-                true, writableSlots))
+        if (!TryResolveColorPassAttachments(
+                list: list,
+                handles: handles,
+                formats: formats,
+                width: (ulong)extent,
+                height: (uint)extent,
+                excludedSource: 0,
+                excludedDepth: 0,
+                attachments: attachments,
+                allowMipViews: true,
+                writableSlots: writableSlots))
         {
-            throw new InvalidOperationException($"Sparse color probe RTVs refused mip {mip}.");
+            throw new InvalidOperationException(message: $"Sparse color probe RTVs refused mip {mip}.");
         }
 
         for (var slot = 0; slot < attachments.Length; slot++)
         {
             if (writableSlots.HasValue && (writableSlots.Value & (1U << slot)) == 0)
             {
-                if (attachments[slot] is not { Host: 0, Resource: 0, Descriptor: not 0 })
+                if (attachments[index: slot] is not { Host: 0, Resource: 0, Descriptor: not 0 })
                 {
-                    throw new InvalidOperationException($"Sparse color probe slot {slot} was not a typed null view.");
+                    throw new InvalidOperationException(
+                        message: $"Sparse color probe slot {slot} was not a typed null view.");
                 }
 
                 continue;
             }
 
-            if (attachments[slot].Subresource != mip)
+            if (attachments[index: slot].Subresource != mip)
             {
-                throw new InvalidOperationException($"Sparse color probe slot {slot} retained the wrong mip.");
+                throw new InvalidOperationException(message: $"Sparse color probe slot {slot} retained the wrong mip.");
             }
         }
     }
 
-    private static void RecordSparseColorProbeDraw(nint list, RecordedCommandState state,
-        ReadOnlySpan<ColorPassAttachment> baseAttachments, ReadOnlySpan<ColorPassAttachment> drawAttachments,
-        ReadOnlySpan<ColorPassAttachment> drawBindings, nint root, nint pipeline, bool bindTypedNull)
+    private static void RecordSparseColorProbeDraw(
+        nint list,
+        RecordedCommandState state,
+        ReadOnlySpan<ColorPassAttachment> baseAttachments,
+        ReadOnlySpan<ColorPassAttachment> drawAttachments,
+        ReadOnlySpan<ColorPassAttachment> drawBindings,
+        nint root,
+        nint pipeline,
+        bool bindTypedNull)
     {
         var commands = (ID3D12GraphicsCommandList*)list;
         var baseColor = stackalloc float[] { 1, 1, 0, 1 };
         var drawColor = stackalloc float[] { 0, 0, 1, 1 };
 
-        ClearSparseColorProbeMip(list, state, baseAttachments, baseColor);
-        ClearSparseColorProbeMip(list, state, drawAttachments, drawColor);
+        ClearSparseColorProbeMip(
+            list: list,
+            state: state,
+            attachments: baseAttachments,
+            color: baseColor);
+
+        ClearSparseColorProbeMip(
+            list: list,
+            state: state,
+            attachments: drawAttachments,
+            color: drawColor);
 
         var viewport = new D3D12_VIEWPORT
             { Width = SparseColorProbeDrawExtent, Height = SparseColorProbeDrawExtent, MaxDepth = 1 };
+
         var scissor = new RECT { right = SparseColorProbeDrawExtent, bottom = SparseColorProbeDrawExtent };
 
-        commands->SetGraphicsRootSignature((ID3D12RootSignature*)root);
-        commands->SetPipelineState((ID3D12PipelineState*)pipeline);
-        commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        commands->RSSetViewports(1, &viewport);
-        commands->RSSetScissorRects(1, &scissor);
+        commands->SetGraphicsRootSignature(pRootSignature: (ID3D12RootSignature*)root);
+        commands->SetPipelineState(pPipelineState: (ID3D12PipelineState*)pipeline);
+        commands->IASetPrimitiveTopology(PrimitiveTopology: D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-        BindColorPassAttachments(list, drawBindings, null);
-        commands->DrawInstanced(3, 1, 0, 0);
+        commands->RSSetViewports(
+            NumViewports: 1,
+            pViewports: &viewport);
+
+        commands->RSSetScissorRects(
+            NumRects: 1,
+            pRects: &scissor);
+
+        BindColorPassAttachments(
+            list: list,
+            attachments: drawBindings,
+            depth: null);
+
+        commands->DrawInstanced(
+            VertexCountPerInstance: 3,
+            InstanceCount: 1,
+            StartVertexLocation: 0,
+            StartInstanceLocation: 0);
 
         // Include the hole in the publish request to verify that null attachments cannot become writers.
-        var requestedWrites = bindTypedNull ? (1U << SparseColorProbeTargetCount) - 1 : SparseColorProbeWritableSlots;
+        var requestedWrites = bindTypedNull
+            ? (1U << SparseColorProbeTargetCount) - 1
+            : SparseColorProbeWritableSlots;
 
-        FinishColorPassAttachments(list, state, drawBindings, requestedWrites);
+        FinishColorPassAttachments(
+            list: list,
+            state: state,
+            attachments: drawBindings,
+            writableSlots: requestedWrites);
     }
 
-    private static void ClearSparseColorProbeMip(nint list, RecordedCommandState state,
-        ReadOnlySpan<ColorPassAttachment> attachments, float* color)
+    private static void ClearSparseColorProbeMip(
+        nint list,
+        RecordedCommandState state,
+        ReadOnlySpan<ColorPassAttachment> attachments,
+        float* color)
     {
-        BindColorPassAttachments(list, attachments, null);
+        BindColorPassAttachments(
+            list: list,
+            attachments: attachments,
+            depth: null);
 
         foreach (var attachment in attachments)
         {
             ((ID3D12GraphicsCommandList*)list)->ClearRenderTargetView(
-                new D3D12_CPU_DESCRIPTOR_HANDLE { ptr = attachment.Descriptor }, color, 0, null);
+                RenderTargetView: new D3D12_CPU_DESCRIPTOR_HANDLE { ptr = attachment.Descriptor },
+                ColorRGBA: color,
+                NumRects: 0,
+                pRects: null);
         }
 
         // Sentinel setup initializes host storage. Only the test draw publishes guest writers.
-        FinishColorPassAttachments(list, state, attachments, 0);
+        FinishColorPassAttachments(
+            list: list,
+            state: state,
+            attachments: attachments,
+            writableSlots: 0);
     }
 
-    private static ulong GetSparseColorProbeFootprints(ReadOnlySpan<ColorPassAttachment> attachments,
+    private static ulong GetSparseColorProbeFootprints(
+        ReadOnlySpan<ColorPassAttachment> attachments,
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprints)
     {
         const ulong alignment = D3D12.D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
@@ -281,7 +456,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         for (var slot = 0; slot < attachments.Length; slot++)
         {
-            var description = ((ID3D12Resource*)attachments[slot].Host)->GetDesc();
+            var description = ((ID3D12Resource*)attachments[index: slot].Host)->GetDesc();
 
             for (var mip = 0; mip < SparseColorProbeMipCount; mip++)
             {
@@ -289,14 +464,24 @@ public static unsafe partial class ConsoleGraphicsDevice
                 var extent = SparseColorProbeBaseExtent >> mip;
                 ulong rowBytes = 0;
 
-                _host->GetCopyableFootprints(&description, (uint)mip, 1, end, footprint, null, &rowBytes, null);
+                _host->GetCopyableFootprints(
+                    pResourceDesc: &description,
+                    FirstSubresource: (uint)mip,
+                    NumSubresources: 1,
+                    BaseOffset: end,
+                    pLayouts: footprint,
+                    pNumRows: null,
+                    pRowSizeInBytes: &rowBytes,
+                    pTotalBytes: null);
 
-                if (footprint->Offset != end || footprint->Footprint.Width != extent ||
-                    footprint->Footprint.Height != extent || rowBytes != (ulong)(extent * channels) ||
-                    footprint->Footprint.RowPitch < rowBytes)
+                if (footprint->Offset != end
+                    || footprint->Footprint.Width != extent
+                    || footprint->Footprint.Height != extent
+                    || rowBytes != (ulong)(extent * channels)
+                    || footprint->Footprint.RowPitch < rowBytes)
                 {
                     throw new InvalidOperationException(
-                        $"Sparse color probe footprint differs for slot {slot}, mip {mip}.");
+                        message: $"Sparse color probe footprint differs for slot {slot}, mip {mip}.");
                 }
 
                 var rangeEnd = end + (ulong)footprint->Footprint.RowPitch * (uint)extent;
@@ -308,64 +493,121 @@ public static unsafe partial class ConsoleGraphicsDevice
         return end;
     }
 
-    private static void VerifySparseColorProbeWriters(ReadOnlySpan<nint> textures, nint queue)
+    private static void VerifySparseColorProbeWriters(
+        ReadOnlySpan<nint> textures,
+        nint queue)
     {
         for (var slot = 0; slot < textures.Length; slot++)
         {
-            var expectedMipWriter = (SparseColorProbeWritableSlots & (1U << slot)) != 0 ? queue : 0;
-            var texture = textures[slot];
+            var expectedMipWriter = (SparseColorProbeWritableSlots & (1U << slot)) != 0
+                ? queue
+                : 0;
 
-            if (GetResourceWriterQueue(texture) != 0 || GetColorSubresourceWriter(texture, SparseColorProbeBaseMip) != 0
-                                                     ||
-                                                     GetColorSubresourceWriter(texture, SparseColorProbeDrawMip)
-                                                     != expectedMipWriter)
+            var texture = textures[index: slot];
+
+            if (GetResourceWriterQueue(resource: texture) != 0
+                || GetColorSubresourceWriter(
+                    value: texture,
+                    subresource: SparseColorProbeBaseMip)
+                != 0
+                || GetColorSubresourceWriter(
+                    value: texture,
+                    subresource: SparseColorProbeDrawMip)
+                != expectedMipWriter)
             {
-                throw new InvalidOperationException($"Sparse color probe published the wrong writer for RTV {slot}.");
+                throw new InvalidOperationException(
+                    message: $"Sparse color probe published the wrong writer for RTV {slot}.");
             }
         }
     }
 
-    private static void VerifySampledTextureReadinessProbe(ReadOnlySpan<nint> textures, nint queue)
+    private static void VerifySampledTextureReadinessProbe(
+        ReadOnlySpan<nint> textures,
+        nint queue)
     {
-        var resource = (ResourceObject*)textures[SparseColorProbeRedSlot];
+        var resource = (ResourceObject*)textures[index: SparseColorProbeRedSlot];
         var view = new byte[40];
-        BinaryPrimitives.WriteUInt32LittleEndian(view, (uint)SparseColorProbeFormat);
-        BinaryPrimitives.WriteUInt32LittleEndian(view.AsSpan(4), 4);
-        BinaryPrimitives.WriteUInt32LittleEndian(view.AsSpan(8), 5768);
-        BinaryPrimitives.WriteUInt32LittleEndian(view.AsSpan(16), 1);
-        BinaryPrimitives.WriteUInt32LittleEndian(view.AsSpan(20), 1);
-        var source = new TextureSource(0, 0, 18,
-            (nint)resource, resource->Generation, view);
-        var binding = new PlanarColorTextureBinding(source, resource->HostResource);
 
-        if (GetSampledTextureReadiness(binding, queue) != SampledTextureReadiness.Ready ||
-            GetSampledTextureReadiness(binding, queue ^ 1) != SampledTextureReadiness.ForeignQueue)
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: view,
+            value: (uint)SparseColorProbeFormat);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: view.AsSpan(start: 4),
+            value: 4);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: view.AsSpan(start: 8),
+            value: 5768);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: view.AsSpan(start: 16),
+            value: 1);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: view.AsSpan(start: 20),
+            value: 1);
+
+        var source = new TextureSource(
+            Handle: 0,
+            Token: 0,
+            Kind: 18,
+            Resource: (nint)resource,
+            Generation: resource->Generation,
+            Description: view);
+
+        var binding = new PlanarColorTextureBinding(
+            Source: source,
+            Host: resource->HostResource);
+
+        if (GetSampledTextureReadiness(
+                binding: binding,
+                queue: queue)
+            != SampledTextureReadiness.Ready
+            || GetSampledTextureReadiness(
+                binding: binding,
+                queue: queue ^ 1)
+            != SampledTextureReadiness.ForeignQueue)
         {
-            throw new InvalidOperationException("Selected mip writer is not visible to the correct sampling queue.");
+            throw new InvalidOperationException(
+                message: "Selected mip writer is not visible to the correct sampling queue.");
         }
 
-        BinaryPrimitives.WriteUInt32LittleEndian(view.AsSpan(16), 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: view.AsSpan(start: 16),
+            value: 0);
 
-        if (GetSampledTextureReadiness(binding, queue) != SampledTextureReadiness.Missing)
+        if (GetSampledTextureReadiness(
+                binding: binding,
+                queue: queue)
+            != SampledTextureReadiness.Missing)
         {
-            throw new InvalidOperationException("Unpublished mip was accepted as initialized.");
+            throw new InvalidOperationException(message: "Unpublished mip was accepted as initialized.");
         }
 
-        BinaryPrimitives.WriteUInt32LittleEndian(view.AsSpan(20), 2);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            destination: view.AsSpan(start: 20),
+            value: 2);
 
-        if (GetSampledTextureReadiness(binding, queue) != SampledTextureReadiness.Partial ||
-            GetSampledTextureReadiness(binding with { Source = source with { Generation = source.Generation + 1 } },
-                queue)
+        if (GetSampledTextureReadiness(
+                binding: binding,
+                queue: queue)
+            != SampledTextureReadiness.Partial
+            || GetSampledTextureReadiness(
+                binding: binding with { Source = source with { Generation = source.Generation + 1 } },
+                queue: queue)
             != SampledTextureReadiness.Invalid)
         {
-            throw new InvalidOperationException("Partial or stale texture view readiness contract failed.");
+            throw new InvalidOperationException(message: "Partial or stale texture view readiness contract failed.");
         }
 
         Console.WriteLine(
-            "[graphics-probe] Selected-mip sampling readiness passed against GPU MRT writer publication.");
+            value: "[graphics-probe] Selected-mip sampling readiness passed against GPU MRT writer publication.");
     }
 
-    private static void VerifySparseColorProbePixels(nint readback, ulong bytes,
+    private static void VerifySparseColorProbePixels(
+        nint readback,
+        ulong bytes,
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprints)
     {
         const int channels = 4;
@@ -373,13 +615,18 @@ public static unsafe partial class ConsoleGraphicsDevice
         var read = new D3D12_RANGE { End = checked((nuint)bytes) };
         void* mapped = null;
 
-        CheckHostResult(resource->Map(0, &read, &mapped), "sparse color probe readback map");
+        CheckHostResult(
+            resultCode: resource->Map(
+                Subresource: 0,
+                pReadRange: &read,
+                ppData: &mapped),
+            operation: "sparse color probe readback map");
 
         try
         {
             if (mapped == null)
             {
-                throw new InvalidOperationException("Sparse color probe readback mapping is null.");
+                throw new InvalidOperationException(message: "Sparse color probe readback mapping is null.");
             }
 
             for (var slot = 0; slot < SparseColorProbeTargetCount; slot++)
@@ -388,23 +635,30 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     ReadOnlySpan<byte> expected = (slot, mip) switch
                     {
-                        (_, SparseColorProbeBaseMip) => [255, 255, 0, 255],
-                        (SparseColorProbeRedSlot, _) => [255, 0, 0, 255],
-                        (SparseColorProbeGreenSlot, _) => [0, 255, 0, 255],
-                        _ => [0, 0, 255, 255]
+                        (var _, SparseColorProbeBaseMip) => [255, 255, 0, 255],
+                        (SparseColorProbeRedSlot, var _) => [255, 0, 0, 255],
+                        (SparseColorProbeGreenSlot, var _) => [0, 255, 0, 255],
+                        var _ => [0, 0, 255, 255]
                     };
+
                     var footprint = footprints[slot * SparseColorProbeMipCount + mip];
                     var extent = SparseColorProbeBaseExtent >> mip;
 
                     for (var row = 0; row < extent; row++)
                     {
-                        var pixels = EntityMaskProbeReadbackRow((byte*)mapped, footprint, row);
+                        var pixels = EntityMaskProbeReadbackRow(
+                            data: (byte*)mapped,
+                            layout: footprint,
+                            row: row);
 
                         for (var column = 0; column < extent; column++)
                         {
-                            if (!new ReadOnlySpan<byte>(pixels + column * channels, channels).SequenceEqual(expected))
+                            if (!new ReadOnlySpan<byte>(
+                                    pointer: pixels + column * channels,
+                                    length: channels).SequenceEqual(other: expected))
                             {
                                 throw new InvalidOperationException(
+                                    message:
                                     $"Sparse color probe pixel ({column}, {row}) differs for RTV {slot}, mip {mip}.");
                             }
                         }
@@ -416,18 +670,31 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             var written = default(D3D12_RANGE);
 
-            resource->Unmap(0, &written);
+            resource->Unmap(
+                Subresource: 0,
+                pWrittenRange: &written);
         }
     }
 
-    private static void CreateSparseColorProbePipeline(out nint root, out nint pipeline)
+    private static void CreateSparseColorProbePipeline(
+        out nint root,
+        out nint pipeline)
     {
-        var vertex = CompileHostShader(SparseColorProbeVertexShader, "vs_5_1", Console.Error)
-                     ?? throw new InvalidOperationException("Sparse color probe vertex shader compilation failed.");
-        var pixel = CompileHostShader(SparseColorProbePixelShader, "ps_5_1", Console.Error)
-                    ?? throw new InvalidOperationException("Sparse color probe pixel shader compilation failed.");
+        var vertex = CompileHostShader(
+                source: SparseColorProbeVertexShader,
+                profile: "vs_5_1",
+                report: Console.Error)
+            ?? throw new InvalidOperationException(message: "Sparse color probe vertex shader compilation failed.");
+
+        var pixel = CompileHostShader(
+                source: SparseColorProbePixelShader,
+                profile: "ps_5_1",
+                report: Console.Error)
+            ?? throw new InvalidOperationException(message: "Sparse color probe pixel shader compilation failed.");
+
         var signature = new D3D12_VERSIONED_ROOT_SIGNATURE_DESC
             { Version = D3D_ROOT_SIGNATURE_VERSION.D3D_ROOT_SIGNATURE_VERSION_1_1 };
+
         nint blob = 0;
         nint errors = 0;
         void* nativeRoot = null;
@@ -435,52 +702,81 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         try
         {
-            CheckHostResult(SerializeWorkbenchRoot(&signature, &blob, &errors),
-                "sparse color probe root serialization");
-            RequireHostObject(blob, "sparse color probe serialized root");
+            CheckHostResult(
+                resultCode: SerializeWorkbenchRoot(
+                    description: &signature,
+                    blob: &blob,
+                    errors: &errors),
+                operation: "sparse color probe root serialization");
 
-            var bytes = ReadShaderBlob(blob, MaximumRootSignatureBytes);
+            RequireHostObject(
+                value: blob,
+                name: "sparse color probe serialized root");
+
+            var bytes = ReadShaderBlob(
+                blob: blob,
+                limit: MaximumRootSignatureBytes);
+
             var rootId = RootSignatureId;
 
             fixed (byte* pointer = bytes)
             {
-                CheckHostResult(CreateWorkbenchRootSignature(0, pointer, (nuint)bytes.Length, &rootId, &nativeRoot),
-                    "sparse color probe root");
+                CheckHostResult(
+                    resultCode: CreateWorkbenchRootSignature(
+                        nodes: 0,
+                        data: pointer,
+                        size: (nuint)bytes.Length,
+                        iid: &rootId,
+                        root: &nativeRoot),
+                    operation: "sparse color probe root");
             }
 
-            RequireHostObject((nint)nativeRoot, "sparse color probe root");
+            RequireHostObject(
+                value: (nint)nativeRoot,
+                name: "sparse color probe root");
 
             fixed (byte* vertexBytes = vertex)
-            fixed (byte* pixelBytes = pixel)
             {
-                var state = CreateEntityMaskHostState((ID3D12RootSignature*)nativeRoot);
-                var pipelineId = PipelineId;
-
-                state.VS = new D3D12_SHADER_BYTECODE
-                    { pShaderBytecode = vertexBytes, BytecodeLength = (nuint)vertex.Length };
-                state.PS = new D3D12_SHADER_BYTECODE
-                    { pShaderBytecode = pixelBytes, BytecodeLength = (nuint)pixel.Length };
-                state.DSVFormat = DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
-                state.DepthStencilState.DepthEnable = false;
-                state.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK.D3D12_DEPTH_WRITE_MASK_ZERO;
-                state.DepthStencilState.StencilEnable = false;
-                state.NumRenderTargets = SparseColorProbeTargetCount;
-                state.BlendState.IndependentBlendEnable = true;
-
-                for (var slot = 0; slot < SparseColorProbeTargetCount; slot++)
+                fixed (byte* pixelBytes = pixel)
                 {
-                    state.RTVFormats[slot] = SparseColorProbeFormat;
-                    state.BlendState.RenderTarget[slot].RenderTargetWriteMask =
-                        (SparseColorProbeWritableSlots & (1U << slot)) != 0
-                            ? (byte)D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL
-                            : (byte)0;
-                }
+                    var state = CreateEntityMaskHostState(root: (ID3D12RootSignature*)nativeRoot);
+                    var pipelineId = PipelineId;
 
-                CheckHostResult(CreateWorkbenchGraphicsPipeline(&state, &pipelineId, &nativePipeline),
-                    "sparse color probe pipeline");
+                    state.VS = new D3D12_SHADER_BYTECODE
+                        { pShaderBytecode = vertexBytes, BytecodeLength = (nuint)vertex.Length };
+
+                    state.PS = new D3D12_SHADER_BYTECODE
+                        { pShaderBytecode = pixelBytes, BytecodeLength = (nuint)pixel.Length };
+
+                    state.DSVFormat = DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
+                    state.DepthStencilState.DepthEnable = false;
+                    state.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK.D3D12_DEPTH_WRITE_MASK_ZERO;
+                    state.DepthStencilState.StencilEnable = false;
+                    state.NumRenderTargets = SparseColorProbeTargetCount;
+                    state.BlendState.IndependentBlendEnable = true;
+
+                    for (var slot = 0; slot < SparseColorProbeTargetCount; slot++)
+                    {
+                        state.RTVFormats[slot] = SparseColorProbeFormat;
+
+                        state.BlendState.RenderTarget[slot].RenderTargetWriteMask =
+                            (SparseColorProbeWritableSlots & (1U << slot)) != 0
+                                ? (byte)D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL
+                                : (byte)0;
+                    }
+
+                    CheckHostResult(
+                        resultCode: CreateWorkbenchGraphicsPipeline(
+                            description: &state,
+                            iid: &pipelineId,
+                            pipeline: &nativePipeline),
+                        operation: "sparse color probe pipeline");
+                }
             }
 
-            RequireHostObject((nint)nativePipeline, "sparse color probe pipeline");
+            RequireHostObject(
+                value: (nint)nativePipeline,
+                name: "sparse color probe pipeline");
 
             root = (nint)nativeRoot;
             pipeline = (nint)nativePipeline;
@@ -488,10 +784,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
         finally
         {
-            ReleaseHostObject((nint)nativePipeline);
-            ReleaseHostObject((nint)nativeRoot);
-            ReleaseHostObject(errors);
-            ReleaseHostObject(blob);
+            ReleaseHostObject(value: (nint)nativePipeline);
+            ReleaseHostObject(value: (nint)nativeRoot);
+            ReleaseHostObject(value: errors);
+            ReleaseHostObject(value: blob);
         }
     }
 }

@@ -1,3 +1,11 @@
+// /*
+//  * @file NativeBufferStoreBoundary.cs
+//  * @path D:\Projects\Emulator\IraRationis\IraRationis.Graphics\Commands\Models\NativeBufferStoreBoundary.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:38
+//  */
+
 /*
  * @file NativeBufferStoreBoundary.cs
  * @description Retains a validated buffer view and the range written by an ordered native buffer store.

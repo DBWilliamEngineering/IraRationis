@@ -1,55 +1,152 @@
+// /*
+//  * @file Program.cs
+//  * @path D:\Projects\Emulator\IraRationis\tests\storage-contract\Program.cs
+//  * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+//  * @author Damon William
+//  * @date 12-06-2026::16:12:40
+//  */
+
 using System.IO.Compression;
 using IraRationis.HLE.Storage;
 
-static void Require(bool condition, string name)
+static void Require(
+    bool condition,
+    string name)
 {
     if (!condition)
     {
-        throw new InvalidOperationException(name);
+        throw new InvalidOperationException(message: name);
     }
 
-    Console.WriteLine($"PASS: {name}");
+    Console.WriteLine(value: $"PASS: {name}");
 }
 
-static byte[] Compress(byte[] data)
+static byte[] Compress(
+    byte[] data)
 {
     using var memory = new MemoryStream();
 
-    using (var stream = new ZLibStream(memory, CompressionLevel.Optimal, true))
+    using (var stream = new ZLibStream(
+               stream: memory,
+               compressionLevel: CompressionLevel.Optimal,
+               leaveOpen: true))
     {
-        stream.Write(data);
+        stream.Write(buffer: data);
     }
 
     return memory.ToArray();
 }
 
-Require(DirectStoragePayload.IsRawLengthValid(8, 8, true), "raw exact length");
-Require(!DirectStoragePayload.IsRawLengthValid(8, 16, true), "raw short rejected");
-Require(!DirectStoragePayload.IsRawLengthValid(16, 8, false), "raw overflow rejected");
-Require(DirectStoragePayload.IsRawLengthValid(8, 16, false), "legacy short raw accepted");
+Require(
+    condition: DirectStoragePayload.IsRawLengthValid(
+        source: 8,
+        destination: 8,
+        strict: true),
+    name: "raw exact length");
 
-var expected = Enumerable.Range(0, 4096).Select(value => (byte)(value & 255)).ToArray();
-var compressed = Compress(expected);
+Require(
+    condition: !DirectStoragePayload.IsRawLengthValid(
+        source: 8,
+        destination: 16,
+        strict: true),
+    name: "raw short rejected");
+
+Require(
+    condition: !DirectStoragePayload.IsRawLengthValid(
+        source: 16,
+        destination: 8,
+        strict: false),
+    name: "raw overflow rejected");
+
+Require(
+    condition: DirectStoragePayload.IsRawLengthValid(
+        source: 8,
+        destination: 16,
+        strict: false),
+    name: "legacy short raw accepted");
+
+var expected = Enumerable
+    .Range(
+        start: 0,
+        count: 4096)
+    .Select(selector: value => (byte)(value & 255))
+    .ToArray();
+
+var compressed = Compress(data: expected);
 var exact = new byte[expected.Length];
 
-Require(DirectStoragePayload.TryInflate(compressed, exact, true, out var exactWritten)
-        && exactWritten == expected.Length && exact.AsSpan().SequenceEqual(expected), "exact zlib output");
+Require(
+    condition: DirectStoragePayload.TryInflate(
+        source: compressed,
+        destination: exact,
+        strict: true,
+        written: out var exactWritten)
+    && exactWritten == expected.Length
+    && exact
+        .AsSpan()
+        .SequenceEqual(other: expected),
+    name: "exact zlib output");
 
 var staging = new byte[compressed.Length + 12];
-staging.AsSpan().Fill(0xff);
-compressed.AsSpan().CopyTo(staging.AsSpan(4));
-var stagedSource = new ArraySegment<byte>(staging, 4, compressed.Length);
-Require(DirectStoragePayload.TryInflate(stagedSource, exact, true, out var stagedWritten)
-        && stagedWritten == expected.Length && exact.AsSpan().SequenceEqual(expected),
-    "exact zlib from a staged segment");
+
+staging
+    .AsSpan()
+    .Fill(value: 0xff);
+
+compressed
+    .AsSpan()
+    .CopyTo(destination: staging.AsSpan(start: 4));
+
+var stagedSource = new ArraySegment<byte>(
+    array: staging,
+    offset: 4,
+    count: compressed.Length);
+
+Require(
+    condition: DirectStoragePayload.TryInflate(
+        source: stagedSource,
+        destination: exact,
+        strict: true,
+        written: out var stagedWritten)
+    && stagedWritten == expected.Length
+    && exact
+        .AsSpan()
+        .SequenceEqual(other: expected),
+    name: "exact zlib from a staged segment");
+
 var longer = new byte[expected.Length + 64];
 
-Require(!DirectStoragePayload.TryInflate(compressed, longer, true, out _), "short zlib rejected");
-Require(DirectStoragePayload.TryInflate(compressed, longer, false, out var shortWritten)
-        && shortWritten == expected.Length, "legacy short zlib accepted");
+Require(
+    condition: !DirectStoragePayload.TryInflate(
+        source: compressed,
+        destination: longer,
+        strict: true,
+        written: out var _),
+    name: "short zlib rejected");
 
-Require(!DirectStoragePayload.TryInflate(compressed, new byte[expected.Length - 1], true, out _),
-    "zlib overflow rejected");
-Require(!DirectStoragePayload.TryInflate([255, 255, 255, 255], exact, true, out _), "invalid zlib rejected");
+Require(
+    condition: DirectStoragePayload.TryInflate(
+        source: compressed,
+        destination: longer,
+        strict: false,
+        written: out var shortWritten)
+    && shortWritten == expected.Length,
+    name: "legacy short zlib accepted");
 
-Console.WriteLine("Storage contract checks passed.");
+Require(
+    condition: !DirectStoragePayload.TryInflate(
+        source: compressed,
+        destination: new byte[expected.Length - 1],
+        strict: true,
+        written: out var _),
+    name: "zlib overflow rejected");
+
+Require(
+    condition: !DirectStoragePayload.TryInflate(
+        source: [255, 255, 255, 255],
+        destination: exact,
+        strict: true,
+        written: out var _),
+    name: "invalid zlib rejected");
+
+Console.WriteLine(value: "Storage contract checks passed.");

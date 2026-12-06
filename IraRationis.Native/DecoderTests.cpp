@@ -1,3 +1,11 @@
+// /*
+// * @file DecoderTests.cpp
+// * @path D:\Projects\Emulator\IraRationis\IraRationis.Native\DecoderTests.cpp
+// * @description Implements checked descriptor, buffer and LDS access over staged workgroup memory.
+// * @author Damon William
+// * @date 12-06-2026::16:12:40
+// */
+
 #include "InstructionDecoder.h"
 #include "AdjacentClzeroBatch.h"
 #include <cassert>
@@ -23,7 +31,7 @@ static void VerifyAdjacentClzeroBatch()
     auto merged = first;
     merged.Extend(loops, sizeof(loops), secondLimit, secondLimit);
     assert(merged.lastLoopOffset == secondLoopOffset && merged.endAddress == secondLimit);
-    assert(merged.changedRegisters == (1U << limitRegister) && merged.registerValues[limitRegister] == secondLimit);
+    assert(merged.changedRegisters == 1U << limitRegister && merged.registerValues[limitRegister] == secondLimit);
 
     auto boundary = first;
     boundary.Extend(loops, sizeof(loops), secondLimit - 1, secondLimit);
