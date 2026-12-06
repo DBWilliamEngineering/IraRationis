@@ -87,8 +87,9 @@ public static class NativeBufferStoreCompiler
     {
         plan = default;
 
-        if (program.Stage != NativeShaderStage.Compute || !program.Wave64 || program.LocalBytes != 0 ||
+        if (program.Stage != NativeShaderStage.Compute || program.LocalBytes != 0 ||
             program.Threads is not [1 or NativeBufferStorePlan.IndexedGroupWidth, 1, 1] ||
+            (!program.Wave64 && program.Threads is not [1, 1, 1]) ||
             program.VectorRegisters is 0 or > MaximumVectorRegisters || program.Code.Length > MaximumCodeBytes ||
             !Rdna2EntryPrelude.TrySkip(program.Code, out var preludeBytes))
         {
@@ -164,7 +165,9 @@ public static class NativeBufferStoreCompiler
 
         var expectedBytes = (indexed ? 2 : 1) * NativeBindingBytes;
 
-        if (program.UsedResources.Length != expectedBytes || program.RootLayout.Length != expectedBytes)
+        if (program.UsedResources.Length != expectedBytes || (indexed ? program.RootLayout.Length != expectedBytes :
+                program.RootLayout.Length < NativeBindingBytes || program.RootLayout.Length > 65536 * NativeBindingBytes ||
+                program.RootLayout.Length % NativeBindingBytes != 0))
         {
             return false;
         }
@@ -186,7 +189,7 @@ public static class NativeBufferStoreCompiler
                 (indexed && output.ShapeOrStride is not (1 or sizeof(uint))) ||
                 (output.ShapeOrStride != 1 && (output.ShapeOrStride is < sizeof(uint) or > MaximumStructureStride ||
                                                (output.ShapeOrStride & (sizeof(uint) - 1)) != 0)) ||
-                !MatchesRoot(output, roots[0]))
+                (indexed ? !MatchesRoot(output, roots[0]) : !HasUniqueStoreRoot(output, roots)))
             {
                 return false;
             }
@@ -208,6 +211,31 @@ public static class NativeBufferStoreCompiler
         {
             return false;
         }
+    }
+
+    // Archive root metadata may describe unused entries. Only the exact live
+    // resource selected by the straight-line store may be matched, once.
+    private static bool HasUniqueStoreRoot(NativeResourceBinding resource, ReadOnlySpan<NativeRootBinding> roots)
+    {
+        var found = false;
+
+        foreach (var root in roots)
+        {
+            if (root.Kind != resource.RootKind || root.UserData != resource.UserData ||
+                root.Slot != resource.Slot || root.TableDword != resource.TableDword)
+            {
+                continue;
+            }
+
+            if (found || !MatchesRoot(resource, root))
+            {
+                return false;
+            }
+
+            found = true;
+        }
+
+        return found;
     }
 
     private static bool MatchesRoot(NativeResourceBinding resource, NativeRootBinding root)

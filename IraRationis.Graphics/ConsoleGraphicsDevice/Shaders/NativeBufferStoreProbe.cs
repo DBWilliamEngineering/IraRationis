@@ -41,6 +41,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void VerifyNativeBufferStoreReplay(nint queue, nint allocator)
     {
+        VerifyScalarWaveStoreContracts();
         VerifyStridedBufferStoreContracts();
         VerifyPlacedBufferStoreDescriptorContract();
 
@@ -128,6 +129,39 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         Console.WriteLine(
             "[graphics-probe] Native buffer stores: two captured meshlet clears, two argument seeds, alternate root layout, and exact submission output passed (CPU-backed).");
+    }
+
+    private static void VerifyScalarWaveStoreContracts()
+    {
+        // Authored one-lane, one-store program. Unused sampler root entries
+        // must not alter the meaning of the unique live UAV binding.
+        uint[] code = [0xBE850380, 0xF4080002, 0xFA000000, 0x7E000287,
+            0xBF8CC07F, 0xE0700000, 0x80000000, 0xBF810000];
+        uint[] roots = [4, 0, 0, 9, 0, 3, 0, 1, 17, 4];
+        uint[] resources = [0x303, 0, 17, 1, 0x404];
+        var program = new NativeProgram(NativeShaderStage.Compute, false, 4, 8, 0,
+            MemoryMarshal.AsBytes(roots.AsSpan()).ToArray(),
+            MemoryMarshal.AsBytes(resources.AsSpan()).ToArray(), [1, 1, 1],
+            MemoryMarshal.AsBytes(code.AsSpan()).ToArray());
+
+        if (!NativeBufferStoreCompiler.TryDecode(program, out var plan) || plan.Indexed || plan.Typed ||
+            plan.WordsPerStore != 1 || plan.First != 7 ||
+            !NativeBufferStoreCompiler.TryDecode(program with { Wave64 = true }, out var wave64) || wave64 != plan ||
+            NativeBufferStoreCompiler.TryDecode(program with { Threads = [64, 1, 1] }, out _))
+        {
+            throw new InvalidOperationException("Scalar wave-width store contract failed.");
+        }
+
+        // An ambiguous live root cannot be selected by array position.
+        roots[0] = 3;
+        roots[2] = 1;
+        roots[3] = 17;
+        roots[4] = 4;
+
+        if (NativeBufferStoreCompiler.TryDecode(program with { RootLayout = MemoryMarshal.AsBytes(roots.AsSpan()).ToArray() }, out _))
+        {
+            throw new InvalidOperationException("Scalar store accepted duplicate live root coordinates.");
+        }
     }
 
     private static void VerifyStridedBufferStoreContracts()

@@ -39,3 +39,6 @@ __pycache__/
 /docs/DIAGNOSTICS.md
 /docs/DGTE-SHADER-INPUT-SNAPSHOTS.md
 /docs/DGTE-WORKGROUP-REFERENCE.md
+/bcpack-entropy.bin
+/bcpack-tables.bin
+/docs/QUEUE-EXECUTION.md

@@ -62,7 +62,19 @@ try {
     }
     $irx = (Resolve-Path -LiteralPath (Join-Path $hostDirectory 'irx.exe')).Path
     if (!$NativeOnly) {
-        Invoke-IrxStep 'Graphics probe' $irx @('graphics-probe') (Join-Path $output 'graphics-probe.log')
+        $previousAsync = [Environment]::GetEnvironmentVariable('IRX_ASYNC_QUEUE_SCHEDULING', 'Process')
+        $previousTrace = [Environment]::GetEnvironmentVariable('IRX_TRACE_COMMAND_DEPENDENCIES', 'Process')
+        try {
+            [Environment]::SetEnvironmentVariable('IRX_ASYNC_QUEUE_SCHEDULING', '0', 'Process')
+            [Environment]::SetEnvironmentVariable('IRX_TRACE_COMMAND_DEPENDENCIES', '1', 'Process')
+            Invoke-IrxStep 'Graphics probe (sync queues)' $irx @('graphics-probe') (Join-Path $output 'graphics-probe.log')
+            [Environment]::SetEnvironmentVariable('IRX_ASYNC_QUEUE_SCHEDULING', '1', 'Process')
+            Invoke-IrxStep 'Graphics probe (async queues)' $irx @('graphics-probe') (Join-Path $output 'graphics-probe-async.log')
+        }
+        finally {
+            [Environment]::SetEnvironmentVariable('IRX_ASYNC_QUEUE_SCHEDULING', $previousAsync, 'Process')
+            [Environment]::SetEnvironmentVariable('IRX_TRACE_COMMAND_DEPENDENCIES', $previousTrace, 'Process')
+        }
     }
     # Each fixture normalizes the expected guest sentinel 42 to test exit code 0.
     # Run in a child PowerShell so fixture failures cannot terminate this runner.

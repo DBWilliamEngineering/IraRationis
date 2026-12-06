@@ -21,11 +21,22 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static readonly Dictionary<nint, int> QueueObjectLeases = new();
     private static int _queuedLists;
     private static long _queuedSubmissions;
+    [ThreadStatic]
+    private static AsyncQueueLane? _activeQueueLane;
 
     private sealed class AsyncQueueLane(nint guestQueue)
     {
         internal readonly nint GuestQueue = guestQueue;
         internal readonly Queue<Action> Work = new();
+        internal readonly AutoResetEvent Ready = new(false);
+        internal bool Running;
+        internal long Completed;
+        internal ulong WaitAddress;
+        internal nint WaitList;
+        internal int WaitSegment;
+        internal ulong WaitReference;
+        internal uint WaitComparison;
+        internal int WaitBytes;
     }
 
     // Gate is held only during admission and retirement, never across native
@@ -57,11 +68,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         lane.Work.Enqueue(action);
-        Monitor.PulseAll(QueueScheduleGate);
+
+        if (!lane.Running && lane.Work.Count == 1)
+        {
+            lane.Ready.Set();
+        }
     }
 
     private static void RunAsyncQueueLane(AsyncQueueLane lane)
     {
+        _activeQueueLane = lane;
+
         try
         {
             for (;;)
@@ -70,36 +87,42 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 lock (QueueScheduleGate)
                 {
-                    var idleStarted = Stopwatch.GetTimestamp();
-
-                    while (lane.Work.Count == 0)
-                    {
-                        var remaining = QueueIdleMilliseconds - (int)Stopwatch.GetElapsedTime(idleStarted).TotalMilliseconds;
-
-                        if (remaining <= 0)
-                        {
-                            break;
-                        }
-
-                        _ = Monitor.Wait(QueueScheduleGate, remaining);
-                    }
-
-                    if (lane.Work.Count == 0)
-                    {
-                        _ = QueueLanes.Remove(lane.GuestQueue);
-                    }
-                    else
+                    if (lane.Work.Count != 0)
                     {
                         work = lane.Work.Dequeue();
+                        lane.Running = true;
                     }
                 }
 
                 if (work is null)
                 {
-                    return;
+                    if (lane.Ready.WaitOne(QueueIdleMilliseconds))
+                    {
+                        continue;
+                    }
+
+                    lock (QueueScheduleGate)
+                    {
+                        // Admission and removal share the gate. A late arrival
+                        // cannot enqueue work on a retired or disposed lane.
+                        if (lane.Work.Count == 0)
+                        {
+                            _ = QueueLanes.Remove(lane.GuestQueue);
+
+                            return;
+                        }
+                    }
+
+                    continue;
                 }
 
                 work();
+
+                lock (QueueScheduleGate)
+                {
+                    lane.Running = false;
+                    lane.Completed++;
+                }
             }
         }
         catch (Exception exception)
@@ -108,7 +131,55 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
         finally
         {
+            _activeQueueLane = null;
+            lane.Ready.Dispose();
             _ = Drop(lane.GuestQueue);
+        }
+    }
+
+    private static void SetAsyncQueueMemoryWait(ulong address, nint list, int segment, ulong reference,
+        uint comparison, int bytes)
+    {
+        if (_activeQueueLane is not { } lane)
+        {
+            return;
+        }
+
+        lock (QueueScheduleGate)
+        {
+            lane.WaitAddress = address;
+            lane.WaitList = list;
+            lane.WaitSegment = segment;
+            lane.WaitReference = reference;
+            lane.WaitComparison = comparison;
+            lane.WaitBytes = bytes;
+        }
+    }
+
+    private static void ReportAsyncQueueState()
+    {
+        List<string> snapshot;
+
+        lock (QueueScheduleGate)
+        {
+            snapshot = new List<string>(QueueLanes.Count + 1)
+            {
+                $"[graphics] IRX-QUEUE-STATE async={AsyncQueueSchedulingEnabled}; lanes={QueueLanes.Count}; " +
+                $"leasedObjects={QueueObjectLeases.Count}; queuedLists={_queuedLists}."
+            };
+
+            foreach (var lane in QueueLanes.Values)
+            {
+                snapshot.Add($"[graphics] IRX-QUEUE-LANE guest=0x{lane.GuestQueue:X}; host=0x{Host(lane.GuestQueue):X}; running={lane.Running}; " +
+                    $"pending={lane.Work.Count}; completed={lane.Completed}; waitAddress=0x{lane.WaitAddress:X}; " +
+                    $"list=0x{lane.WaitList:X}; segment={lane.WaitSegment}; bytes={lane.WaitBytes}; " +
+                    $"comparison={lane.WaitComparison}; reference=0x{lane.WaitReference:X}.");
+            }
+        }
+
+        foreach (var line in snapshot)
+        {
+            Console.Error.WriteLine(line);
         }
     }
 
@@ -196,6 +267,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 _ = Retain(list);
                 AddQueueLease(list);
+                TraceCommandDependency(CommandDependencyEvent.ListAdmitted, Host(queue), list, -1, 0, 0, 0, 0);
             }
 
             foreach (var allocator in allocators)
@@ -217,6 +289,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void ExecuteQueuedSubmission(nint queue, nint[] lists, nint[] allocators)
     {
+        var hostQueue = Host(queue);
+
+        foreach (var list in lists)
+        {
+            TraceCommandDependency(CommandDependencyEvent.ListBatchStarted, hostQueue, list, -1, 0, 0, 0, 0);
+        }
+
         // No early retirement. The final plain host segment must also complete
         // before guest list reset can release the deferred upload allocations.
         fixed (nint* batch = lists)
@@ -230,6 +309,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             foreach (var list in lists)
             {
+                TraceCommandDependency(CommandDependencyEvent.ListRetired, hostQueue, list, -1, 0, 0, 0, 0);
                 RemoveQueueLease(list);
             }
 
@@ -335,7 +415,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         nint consumerQueue = 0, producerQueue = 0, consumerAllocator = 0, producerAllocator = 0;
         nint consumerList = 0, producerList = 0;
-        var words = (ulong*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(2, (nuint)sizeof(ulong));
+        var words = (ulong*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(3, (nuint)sizeof(ulong));
         var description = new GraphicsQueueDescription { Kind = 0, Nodes = 1 };
         var queueId = QueueId;
         var allocatorId = AllocatorId;
@@ -354,19 +434,33 @@ public static unsafe partial class ConsoleGraphicsDevice
             RecordMemoryWait(consumerList, (ulong)words, 7, 42, 8);
             RecordMemoryWrite(consumerList, (ulong)(words + 1), 99, 8, 0);
             RecordMemoryWrite(producerList, (ulong)words, 42, 8, 0);
+            RecordMemoryWait(producerList, (ulong)(words + 1), 3, 99, 8);
+            RecordMemoryWrite(producerList, (ulong)(words + 2), 123, 8, 0);
             CheckHostResult(close(consumerList), "async probe close consumer");
             CheckHostResult(close(producerList), "async probe close producer");
             EnqueueQueueSubmission(consumerQueue, 1, &consumerList);
+            // Observe the unmet consumer before allowing its producer to enter.
+            // The deadline is a probe assertion, not a production wait policy.
+            var waitAddress = (ulong)words;
+            var observedQueue = consumerQueue;
+            var observedWait = SpinWait.SpinUntil(() =>
+            {
+                lock (QueueScheduleGate)
+                {
+                    return QueueLanes.TryGetValue(observedQueue, out var lane) && lane.WaitAddress == waitAddress;
+                }
+            }, 5000);
             EnqueueQueueSubmission(producerQueue, 1, &producerList);
             AwaitQueuedObject(consumerList);
             AwaitQueuedObject(producerList);
 
-            if (words[0] != 42 || words[1] != 99)
+            if (!observedWait || words[0] != 42 || words[1] != 99 || words[2] != 123)
             {
                 throw new InvalidOperationException("Async queue dependency publication contract failed.");
             }
 
             Console.WriteLine("[graphics-probe] IRX-ASYNC-QUEUE consumer-before-producer publication passed.");
+            Console.WriteLine("[graphics-probe] IRX-ASYNC-QUEUE bidirectional dependency chain passed.");
         }
         finally
         {

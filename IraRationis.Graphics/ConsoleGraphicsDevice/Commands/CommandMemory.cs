@@ -385,6 +385,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             wait.Address, wait.Reference, wait.Bytes, wait.Comparison);
         var started = Stopwatch.GetTimestamp();
         var wake = GetCommandMemoryWakeBucket(wait.Address);
+        SetAsyncQueueMemoryWait(wait.Address, list, segmentIndex, wait.Reference, wait.Comparison, wait.Bytes);
 
         for (;;)
         {
@@ -400,6 +401,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 RecordGuestWait(Stopwatch.GetTimestamp() - started);
                 TraceCommandDependency(CommandDependencyEvent.WaitSatisfied, queue, list, segmentIndex,
                     wait.Address, value, wait.Bytes, wait.Comparison);
+                SetAsyncQueueMemoryWait(0, 0, -1, 0, 0, 0);
 
                 return;
             }
@@ -609,8 +611,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         ((delegate* unmanaged[Stdcall]<nint, uint, nint*, void>)Slot(queue, HostExecuteCommandListsSlot))
             (queue, 1, &hostList);
-        MarkSubmittedAttachmentWrites(queue, attachmentWrites, segmentIndex, ref nextAttachmentWrite);
-        // Earlier segments are retained until reset; the final segment uses the guest fence lifecycle.
+        // Publication is used as completed texture authority, not merely as
+        // submission provenance. In particular, another async lane may inspect it.
+        if (attachmentWrites != null && nextAttachmentWrite < attachmentWrites.Count)
+        {
+            WaitForHostCompletion(queue);
+            MarkSubmittedAttachmentWrites(queue, attachmentWrites, segmentIndex, ref nextAttachmentWrite);
+        }
     }
 
     private static bool IsIsolatedScalarBoundary(in MemoryBoundary boundary)
@@ -690,9 +697,21 @@ public static unsafe partial class ConsoleGraphicsDevice
             write.Address, value, write.Bytes, write.Flags);
     }
 
+    private static void VerifyCommandMemoryComparisonContracts()
+    {
+        if (CompareMemory(0, 0xD3C, 7, 8) || !CompareMemory(0xD3C, 0xD3C, 7, 8) ||
+            !CompareMemory(ulong.MaxValue, 0xD3C, 7, 8) ||
+            CompareMemory(0x100000000, 1, 7, 4) || !CompareMemory(0x100000001, 1, 7, 4) ||
+            !CompareMemory(0x80000000, 0x7FFFFFFF, 7, 4))
+        {
+            throw new InvalidOperationException("Command memory unsigned comparison contract failed.");
+        }
+    }
+
     private static void VerifyCommandMemoryAbi()
     {
         VerifyCommandMemoryWakeContracts();
+        VerifyCommandMemoryComparisonContracts();
         ValidateCommandMemoryRegistration();
 
         VerifyPageMappingPlan();

@@ -185,7 +185,7 @@ internal static class HostTextureViewFormats
     {
         return depth
             ? format is 40 or 45 or 55 or 20
-            : format is 2 or 10 or 24 or Rgb11Float or 28 or 29 or 41 or 49 or 61 or A8Unorm or 87 or 91;
+            : format is 2 or 10 or 24 or Rgb11Float or 28 or 29 or 41 or 49 or 61 or A8Unorm or 87 or 91 or 115;
     }
 
     // Integer RTVs are distinct from float-sampled views and legacy draw bindings.

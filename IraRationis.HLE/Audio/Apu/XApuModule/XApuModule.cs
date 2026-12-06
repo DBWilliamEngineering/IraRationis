@@ -343,7 +343,7 @@ public static unsafe partial class XApuModule
             _ = Interlocked.Add(ref _decodedFrames, result.Frames);
         }
 
-        if (TraceAudio && (observation <= 4 || (observation & (observation - 1)) == 0))
+        if (observation <= 4 || (TraceAudio && (observation & (observation - 1)) == 0))
         {
             Console.Error.WriteLine(
                 $"[audio] XApu decode: attempts={observation}; failures={Interlocked.Read(ref _decodeFailures)}; frames={Interlocked.Read(ref _decodedFrames)}; rate={command.TargetPitch}; elapsedMs={Stopwatch.GetElapsedTime(started).TotalMilliseconds:F3}.");

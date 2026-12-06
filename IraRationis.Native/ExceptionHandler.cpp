@@ -31,6 +31,7 @@ namespace
     std::atomic<bool> active{false};
     irx::ImageRangeIndex<ImageRange, MaxRanges> imageIndex;
     volatile LONG breakpointReports = 0;
+    volatile LONG accessViolationReports = 0;
     bool batchClzero = false;
     bool profileInstructions = false;
     bool useResidentPageQueries = false;
@@ -360,6 +361,70 @@ namespace
         WriteDiagnostic(message, static_cast<DWORD>(cursor - message));
     }
 
+    // First-chance only. No heap allocation, guest memory dereference, or
+    // exception recovery. The operating system still decides whether to unwind.
+    void ReportAccessViolation(const EXCEPTION_POINTERS& exception) noexcept
+    {
+        const auto& ctx = *exception.ContextRecord;
+        const auto& record = *exception.ExceptionRecord;
+        if (!imageIndex.Contains(static_cast<ULONG_PTR>(ctx.Rip)) ||
+            InterlockedIncrement(&accessViolationReports) > 32)
+        {
+            return;
+        }
+
+        char message[1536]{};
+        char* cursor = message;
+        AppendText(cursor, "[veh] guest first-chance AV tid=");
+        AppendHex(cursor, GetCurrentThreadId());
+        AppendText(cursor, " rip=");
+        AppendHex(cursor, ctx.Rip);
+        for (unsigned i = 0; i < rangeCount; ++i)
+        {
+            if (ctx.Rip >= ranges[i].start && ctx.Rip < ranges[i].end)
+            {
+                AppendText(cursor, " image-base=");
+                AppendHex(cursor, ranges[i].start);
+                AppendText(cursor, " rva=");
+                AppendHex(cursor, ctx.Rip - ranges[i].start);
+                break;
+            }
+        }
+        if (record.NumberParameters >= 2)
+        {
+            AppendText(cursor, " access=");
+            AppendHex(cursor, record.ExceptionInformation[0]);
+            const auto target = record.ExceptionInformation[1];
+            AppendText(cursor, " target=");
+            AppendHex(cursor, target);
+            MEMORY_BASIC_INFORMATION mbi{};
+            if (VirtualQuery(reinterpret_cast<const void*>(target), &mbi, sizeof(mbi)) == sizeof(mbi))
+            {
+                AppendText(cursor, " region=");
+                AppendHex(cursor, reinterpret_cast<ULONG_PTR>(mbi.BaseAddress));
+                AppendText(cursor, " size=");
+                AppendHex(cursor, mbi.RegionSize);
+                AppendText(cursor, " state=");
+                AppendHex(cursor, mbi.State);
+                AppendText(cursor, " protect=");
+                AppendHex(cursor, mbi.Protect);
+            }
+        }
+        const char* names[] = { " rax=", " rcx=", " rdx=", " rbx=", " rsp=", " rbp=", " rsi=", " rdi=",
+                                " r8=", " r9=", " r10=", " r11=", " r12=", " r13=", " r14=", " r15=" };
+        const DWORD64 values[] = { ctx.Rax, ctx.Rcx, ctx.Rdx, ctx.Rbx, ctx.Rsp, ctx.Rbp, ctx.Rsi, ctx.Rdi,
+                                  ctx.R8, ctx.R9, ctx.R10, ctx.R11, ctx.R12, ctx.R13, ctx.R14, ctx.R15 };
+        for (unsigned i = 0; i < 16; ++i)
+        {
+            AppendText(cursor, names[i]);
+            AppendHex(cursor, values[i]);
+        }
+        AppendText(cursor, " flags=");
+        AppendHex(cursor, ctx.EFlags);
+        AppendText(cursor, " (not handled)\r\n");
+        WriteDiagnostic(message, static_cast<DWORD>(cursor - message));
+    }
+
     LONG CALLBACK Handle(EXCEPTION_POINTERS* exception) noexcept
     {
         if (!exception || !exception->ExceptionRecord || !exception->ContextRecord)
@@ -367,7 +432,8 @@ namespace
             return EXCEPTION_CONTINUE_SEARCH;
         }
         const auto code = exception->ExceptionRecord->ExceptionCode;
-        if (code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_BREAKPOINT)
+        if (code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_BREAKPOINT &&
+            code != EXCEPTION_ACCESS_VIOLATION)
         {
             return EXCEPTION_CONTINUE_SEARCH;
         }
@@ -383,6 +449,10 @@ namespace
             if (code == EXCEPTION_BREAKPOINT)
             {
                 ReportBreakpoint(*exception);
+            }
+            else if (code == EXCEPTION_ACCESS_VIOLATION)
+            {
+                ReportAccessViolation(*exception);
             }
             else
             {

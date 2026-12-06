@@ -339,10 +339,14 @@ public static unsafe partial class ConsoleGraphicsDevice
                 MarkDecorationDiagnosticWrite(queue, boundary.Output.Resource, 0);
             }
 
-            Console.Error.WriteLine(
-                $"[graphics] IRX-REGION-SAMPLE GPU COMPLETED operation={boundary.Operation}; generation={destination->Generation}; queue=0x{queue:X}; "
-                +
-                $"rect={region.X},{region.Y},{region.Width},{region.Height}; completeCoverage={complete}; diagnostic=True; b5={Convert.ToHexString(bytes)}.");
+            var observations = Interlocked.Increment(ref _colorRegionCompletions);
+
+            if (!AllowIncompleteOperations || TraceEveryGraphicsRefusal || observations <= 4 || (observations & (observations - 1)) == 0)
+            {
+                Console.Error.WriteLine(
+                    $"[graphics] IRX-REGION-SAMPLE GPU COMPLETED operation={boundary.Operation}; generation={destination->Generation}; queue=0x{queue:X}; " +
+                    $"rect={region.X},{region.Y},{region.Width},{region.Height}; completeCoverage={complete}; diagnostic=True; b5={Convert.ToHexString(bytes)}; observations={observations}.");
+            }
         }
 
         Interlocked.Increment(ref _dispatches);

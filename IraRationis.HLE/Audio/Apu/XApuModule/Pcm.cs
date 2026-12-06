@@ -47,12 +47,9 @@ public static partial class XApuModule
 
         var observation = new XApuPcmObservation(stream, sink);
 
-        if (Interlocked.CompareExchange(ref _pcmObservation, observation, null) is not null)
-        {
-            throw new InvalidOperationException("A runtime PCM observation is already active.");
-        }
-
-        return observation;
+        return Interlocked.CompareExchange(ref _pcmObservation, observation, null) is not null
+            ? throw new InvalidOperationException("A runtime PCM observation is already active.")
+            : observation;
     }
 
     // Int16 -> float is exact at this power-of-two scale. Vectorize the common

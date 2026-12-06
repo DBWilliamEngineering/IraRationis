@@ -22,7 +22,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         WriteEntered,
         WritePublished,
         WaitEntered,
-        WaitSatisfied
+        WaitSatisfied,
+        ListAdmitted,
+        ListBatchStarted,
+        ListRetired
     }
 
     private readonly record struct CommandDependencyEntry(long Sequence, long Timestamp,
@@ -57,6 +60,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         Console.Error.WriteLine($"[graphics] IRX-COMMAND-WAIT: queue=0x{queue:X}; list=0x{list:X}; segment={segment}; " +
             $"address=0x{wait.Address:X}; bytes={wait.Bytes}; comparison={wait.Comparison}; reference=0x{wait.Reference:X}; current=0x{value:X}.");
 
+        ReportAsyncQueueState();
+
         // Explicit future scalar writes on the blocked list cannot execute until
         // this wait succeeds. Other queues/omitted GPU producers still need tracing.
         var laterWrites = 0;
@@ -87,6 +92,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         Span<CommandDependencyEntry> matches = stackalloc CommandDependencyEntry[64];
+        Span<CommandDependencyEntry> lifecycle = stackalloc CommandDependencyEntry[64];
+        var relatedLists = new HashSet<nint>();
+        var lifecycleCopied = 0;
+        var lifecycleMatched = 0;
         var copied = 0;
         var matched = 0;
         long total;
@@ -103,7 +112,38 @@ public static unsafe partial class ConsoleGraphicsDevice
                     if (copied < matches.Length)
                     {
                         matches[copied++] = entry;
+
+                        if (entry.List != 0)
+                        {
+                            _ = relatedLists.Add(entry.List);
+                        }
                     }
+                }
+            }
+
+            if (list != 0)
+            {
+                _ = relatedLists.Add(list);
+            }
+
+            // Pointer identities can be reused; sequence order is evidence, not
+            // a generation proof. This bounded second scan runs only on failure.
+            for (var sequence = total; sequence >= oldest; sequence--)
+            {
+                var entry = history[(int)((sequence - 1) & (CommandDependencyTraceCapacity - 1))];
+
+                if (entry.Sequence != sequence ||
+                    entry.Event is not (CommandDependencyEvent.ListAdmitted or CommandDependencyEvent.ListBatchStarted or CommandDependencyEvent.ListRetired) ||
+                    !relatedLists.Contains(entry.List))
+                {
+                    continue;
+                }
+
+                lifecycleMatched++;
+
+                if (lifecycleCopied < lifecycle.Length)
+                {
+                    lifecycle[lifecycleCopied++] = entry;
                 }
             }
         }
@@ -116,6 +156,15 @@ public static unsafe partial class ConsoleGraphicsDevice
             Console.Error.WriteLine($"[graphics] IRX-COMMAND-DEPENDENCY seq={entry.Sequence}; event={entry.Event}; " +
                 $"qpc={entry.Timestamp}; thread={entry.Thread}; queue=0x{entry.Queue:X}; list=0x{entry.List:X}; " +
                 $"segment={entry.Segment}; address=0x{entry.Address:X}; bytes={entry.Bytes}; value=0x{entry.Value:X}; flags={entry.Flags}.");
+        }
+
+        Console.Error.WriteLine($"[graphics] IRX-COMMAND-LIFECYCLE relatedLists={relatedLists.Count}; matches={lifecycleMatched}; printed={lifecycleCopied}.");
+
+        for (var index = lifecycleCopied - 1; index >= 0; index--)
+        {
+            var entry = lifecycle[index];
+            Console.Error.WriteLine($"[graphics] IRX-COMMAND-LIFECYCLE seq={entry.Sequence}; event={entry.Event}; " +
+                $"qpc={entry.Timestamp}; thread={entry.Thread}; hostQueue=0x{entry.Queue:X}; list=0x{entry.List:X}.");
         }
     }
 }

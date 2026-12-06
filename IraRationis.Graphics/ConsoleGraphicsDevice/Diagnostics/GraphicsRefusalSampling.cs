@@ -10,6 +10,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static long _rectangleContractRefusals;
     private static long _vertexFetchContractRefusals;
     private static long _textureCopyRefusals;
+    private static long _colorRegionCompletions;
 
     private static bool ShouldReportGraphicsRefusal(ref long counter, out long count)
     {

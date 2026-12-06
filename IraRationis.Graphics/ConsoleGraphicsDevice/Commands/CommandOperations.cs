@@ -453,6 +453,20 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void ExecuteDeferredCopy(DeferredCopy copy, nint queue = 0)
     {
+        if (copy.ColorReadback is { } readback)
+        {
+            try
+            {
+                ExecuteGpuColorReadback(queue, readback);
+            }
+            catch (Exception exception)
+            {
+                Environment.FailFast($"[graphics] IRX-COLOR-READBACK submission refused: {exception.Message}", exception);
+            }
+
+            return;
+        }
+
         if (copy.SeparableFilter is { } filter)
         {
             try
@@ -960,6 +974,13 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void IndirectGuest(nint self, nint signature, uint max, nint arguments, ulong offset, nint count,
         ulong countOffset)
     {
+        if (max == 0)
+        {
+            _ = StateFor(self);
+
+            return;
+        }
+
         if (TryRecordIndirectDispatch(self, signature, max, arguments, offset, count, countOffset))
         {
             return;
@@ -1008,6 +1029,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         return TryRecordBlockMipCopy(self, destination, x, y, z, source, box) ||
                TryRecordBlockRegionCopy(self, destination, x, y, z, source, box) ||
                TryRecordGpuMipCopy(self, destination, x, y, z, source, box) ||
+               TryRecordGpuColorReadback(self, destination, x, y, z, source, box) ||
                TryRecordConsoleLinearTextureTransfer(self, destination, x, y, z, source, box) ||
                (LinearTextureTransferEnabled
                 && TryRecordLinearTextureTransfer(self, destination, x, y, z, source, box));

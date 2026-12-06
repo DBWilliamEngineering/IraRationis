@@ -2,6 +2,10 @@
 
 This document describes current ownership contracts and authored diagnostic paths. It replaces release-specific patch instructions. A successful build does not establish game movie playback, account selection, audible output, or gameplay performance.
 
+## Queue dependency execution
+
+See [queue execution and dependency validation](QUEUE-EXECUTION.md) for independent FIFO scheduling, scalar publication evidence, controlled async/sync launches and validation boundaries. These contracts do not establish GPU resource alias coherence or production rendering.
+
 ## Completion-owned utility contexts
 
 Runtime texture-upload and compute paths can reuse a DIRECT command allocator/list, upload allocation, and optional shader-visible descriptor heap after a real host completion fence. Aborted recording is destroyed rather than returned to the idle pool.

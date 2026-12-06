@@ -1082,10 +1082,18 @@ public static unsafe partial class ConsoleGraphicsDevice
             return;
         }
 
+        var completed = false;
+
         for (var index = 0; index < hosts.Length; index++)
         {
-            if (CommandStates.TryGetValue(lists[index], out var state))
+            if (CommandStates.TryGetValue(lists[index], out var state) && state.AttachmentWrites is { Count: > 0 })
             {
+                if (!completed)
+                {
+                    WaitForHostCompletion(host);
+                    completed = true;
+                }
+
                 var nextAttachmentWrite = 0;
                 MarkSubmittedAttachmentWrites(host, state.AttachmentWrites, 0, ref nextAttachmentWrite);
             }

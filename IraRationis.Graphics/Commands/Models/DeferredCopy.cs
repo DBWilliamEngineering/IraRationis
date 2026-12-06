@@ -24,4 +24,5 @@ internal readonly record struct DeferredCopy(
     HeapCompactionBoundary? HeapCompaction = null,
     HeapRelocationBoundary? HeapRelocation = null,
     NativeBufferStoreBoundary? BufferStore = null,
-    SeparableFilterDraw? SeparableFilter = null);
+    SeparableFilterDraw? SeparableFilter = null,
+    GpuColorReadback? ColorReadback = null);
