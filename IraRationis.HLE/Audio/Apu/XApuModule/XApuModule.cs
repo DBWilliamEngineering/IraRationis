@@ -231,8 +231,12 @@ public static unsafe partial class XApuModule
                 id.Kind == Process ? Unsafe.ReadUnaligned<XApuProcessCommand>(command) : default);
 
             var result = default(XApuResult);
+            var wakeRequired = false;
             if (connection.Pending is { } commands)
             {
+                // The consumer drains this FIFO until empty. Only the empty-to-nonempty
+                // transition needs a kernel event; both sides inspect the queue under Gate.
+                wakeRequired = commands.Count == 0;
                 commands.Enqueue(pending);
             }
             else
@@ -250,7 +254,10 @@ public static unsafe partial class XApuModule
 
             if (connection.WorkReady is { } wake)
             {
-                wake.Set();
+                if (wakeRequired)
+                {
+                    _ = wake.Set();
+                }
             }
             else
             {

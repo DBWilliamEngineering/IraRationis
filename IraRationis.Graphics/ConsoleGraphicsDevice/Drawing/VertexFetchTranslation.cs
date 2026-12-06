@@ -727,6 +727,7 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         VerifyMaximumDepthCoverage();
         VerifyClearCoverage();
+        IraRationis.Graphics.Resources.PlanarColorVertexRange.Verify();
         RootDescriptorResolver.Verify();
         VerifyOrdinaryEntityMaskState();
         HostShaderBytecodeCache.Verify();

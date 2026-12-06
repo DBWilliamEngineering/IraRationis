@@ -196,8 +196,20 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (transfer.Subresources is { } selectedMips)
         {
             validSource = TryReadDecorationProducer(transfer.Source, selectedMips.Source, queue, out var sourceDiagnostic);
-            validDestination = CheckDecorationDestination(transfer.Destination, selectedMips.Destination, queue,
-                out var destinationDiagnostic);
+            // A cropped copy into the entire destination establishes that subresource.
+            // A partial overwrite must preserve previously established contents outside the box.
+            bool destinationDiagnostic;
+            if (selectedMips.Region is { CoversDestination: false })
+            {
+                validDestination = TryReadDecorationProducer(transfer.Destination, selectedMips.Destination, queue,
+                    out destinationDiagnostic);
+            }
+            else
+            {
+                validDestination = CheckDecorationDestination(transfer.Destination, selectedMips.Destination, queue,
+                    out destinationDiagnostic);
+            }
+
             diagnosticTransfer = sourceDiagnostic || destinationDiagnostic;
 
             if (diagnosticTransfer && transfer.DecorationInput == null && !transfer.BlockCopy.HasValue)

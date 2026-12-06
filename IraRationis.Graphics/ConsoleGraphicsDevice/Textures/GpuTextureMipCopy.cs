@@ -102,6 +102,24 @@ public static unsafe partial class ConsoleGraphicsDevice
             SubresourceIndex = subresources.Source
         };
 
-        list->CopyTextureRegion(&destinationLocation, 0, 0, 0, &sourceLocation, null);
+        if (subresources.Region is { } region)
+        {
+            var box = new LinearCopyBox
+            {
+                Left = region.Left, Top = region.Top, Front = 0,
+                Right = region.Right, Bottom = region.Bottom, Back = 1
+            };
+            if (sizeof(LinearCopyBox) != sizeof(D3D12_BOX))
+            {
+                throw new InvalidOperationException("Native color copy box ABI mismatch.");
+            }
+
+            list->CopyTextureRegion(&destinationLocation, region.DestinationX, region.DestinationY, 0,
+                &sourceLocation, (D3D12_BOX*)&box);
+        }
+        else
+        {
+            list->CopyTextureRegion(&destinationLocation, 0, 0, 0, &sourceLocation, null);
+        }
     }
 }

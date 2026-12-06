@@ -28,6 +28,8 @@ param(
     [switch]$TextureAuthorityTrace,
     [switch]$TraceMedia,
     [switch]$AsyncAudio,
+    [switch]$FullDependencyStallTrace,
+    [switch]$ReuseScalarSegments,
     [switch]$UnblockReviewedFixtures
 )
 
@@ -167,6 +169,8 @@ try {
     Set-LaunchVariable 'IRX_RUNTIME_PCM_MONITOR_STREAM' $null
     Set-LaunchVariable 'IRX_PROBE_INDEXED_UI_UNOCCLUDED' '0'
     Set-LaunchVariable 'IRX_ASYNC_XAPU_COMMANDS' '0'
+    Set-LaunchVariable 'IRX_TRACE_FULL_DEPENDENCY_STALLS' '0'
+    Set-LaunchVariable 'IRX_REUSE_STATE_ONLY_MEMORY_SEGMENTS' '0'
     Set-LaunchVariable 'IRX_ASYNC_QUEUE_SCHEDULING' $(if ($Synchronous) { '0' } else { '1' })
     Set-LaunchVariable 'IRX_HOST_RESOURCE_BUDGET_MIB' ([string]$HostResourceBudgetMiB)
     Set-LaunchVariable 'IRX_HOST_MAX_RESOURCE_MIB' ([string]$MaximumResourceMiB)
@@ -206,6 +210,13 @@ try {
         Set-LaunchVariable $name '1'
     }
     Set-LaunchVariable 'IRX_PRESENT_HEADLESS' '0'
+    if ($FullDependencyStallTrace) {
+        Set-LaunchVariable 'IRX_TRACE_COMMAND_DEPENDENCIES' '1'
+        Set-LaunchVariable 'IRX_TRACE_FULL_DEPENDENCY_STALLS' '1'
+    }
+    if ($ReuseScalarSegments) {
+        Set-LaunchVariable 'IRX_REUSE_STATE_ONLY_MEMORY_SEGMENTS' '1'
+    }
     if ($AsyncAudio) {
         if (!$exploring) { throw 'Experimental asynchronous XApu requires Explore or Diagnostic mode.' }
         Set-LaunchVariable 'IRX_ASYNC_XAPU_COMMANDS' '1'

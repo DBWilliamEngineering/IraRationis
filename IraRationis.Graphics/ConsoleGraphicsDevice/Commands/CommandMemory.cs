@@ -32,6 +32,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static long _guardedPublicationMisses;
     private static long _skippedEmptyDrawSegments;
     private static long _reusedStateOnlyMemorySegments;
+    private static readonly bool FullDependencyStallTrace =
+        Environment.GetEnvironmentVariable("IRX_TRACE_FULL_DEPENDENCY_STALLS") == "1";
+    private static long _slowDependencyWaits;
 
     private static readonly bool ManagedPublicationEnabled =
         Environment.GetEnvironmentVariable("IRX_MANAGED_PUBLICATION") == "1";
@@ -409,18 +412,45 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 
-            if (!reportedSlow && elapsed >= 1000 && CommandDependencyHistory != null)
+            if (!reportedSlow && elapsed >= 1000)
             {
                 reportedSlow = true;
-                Console.Error.WriteLine($"[graphics] IRX-DEPENDENCY-STALL elapsedMs={elapsed:F0}; snapshot before timeout.");
-                ReportCommandDependencyFailure(wait, queue, list, segmentIndex, value);
+                var count = Interlocked.Increment(ref _slowDependencyWaits);
+                if (FullDependencyStallTrace || count <= 4 || (count & (count - 1)) == 0)
+                {
+                    Console.Error.WriteLine($"[graphics] IRX-DEPENDENCY-STALL elapsedMs={elapsed:F0}; " +
+                        $"count={count}; queue=0x{queue:X}; address=0x{wait.Address:X}; " +
+                        $"reference=0x{wait.Reference:X}; current=0x{value:X}.");
+                }
+
+                if (FullDependencyStallTrace && CommandDependencyHistory != null)
+                {
+                    ReportCommandDependencyFailure(wait, queue, list, segmentIndex, value);
+                }
             }
 
             if (elapsed >= MemoryWaitTimeoutMilliseconds)
             {
                 ReportCommandDependencyFailure(wait, queue, list, segmentIndex, value);
+                // The diagnostic scan and console I/O can take time. A real producer may
+                // publish while the snapshot is being written. Recheck actual memory.
+                if (!TryReadMemory(wait.Address, wait.Bytes, out var finalValue))
+                {
+                    Environment.FailFast($"[graphics] Unmapped command memory wait: 0x{wait.Address:X}.");
+                }
+
+                if (CompareMemory(finalValue, wait.Reference, wait.Comparison, wait.Bytes))
+                {
+                    RecordGuestWait(Stopwatch.GetTimestamp() - started);
+                    TraceCommandDependency(CommandDependencyEvent.WaitSatisfied, queue, list, segmentIndex,
+                        wait.Address, finalValue, wait.Bytes, wait.Comparison);
+                    SetAsyncQueueMemoryWait(0, 0, -1, 0, 0, 0);
+
+                    return;
+                }
+
                 Environment.FailFast(
-                    $"[graphics] Command memory wait timed out: address=0x{wait.Address:X}, comparison={wait.Comparison}, reference=0x{wait.Reference:X}, current=0x{value:X}. Segmented asynchronous queue scheduling may be required.");
+                    $"[graphics] Command memory wait timed out: address=0x{wait.Address:X}, comparison={wait.Comparison}, reference=0x{wait.Reference:X}, current=0x{finalValue:X}. Producer dependency unresolved.");
             }
 
             WaitForCommandMemoryPublication(wake, version);

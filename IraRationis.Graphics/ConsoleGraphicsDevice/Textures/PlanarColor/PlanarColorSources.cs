@@ -12,10 +12,14 @@ public static unsafe partial class ConsoleGraphicsDevice
     private const int PlanarColorVertexOffset = 768;
     private const int PlanarColorSharedConstantBytes = 132;
     private const int PlanarColorLookupEnableOffset = 0x70;
+    private static long _planarColorRefusalObservations;
 
     private static bool RejectPlanarColorDraw(string reason)
     {
-        Console.Error.WriteLine($"[graphics] planar-color draw REFUSED: {reason}.");
+        if (ShouldReportGraphicsRefusal(ref _planarColorRefusalObservations, out var count))
+        {
+            Console.Error.WriteLine($"[graphics] planar-color draw REFUSED: {reason}; observations={count}.");
+        }
 
         return false;
     }

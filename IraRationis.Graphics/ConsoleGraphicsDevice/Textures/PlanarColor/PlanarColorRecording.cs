@@ -35,7 +35,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         var srgbTexture = IsSrgbTextureStrip(metadata);
 
         if (!ExecuteGuestVertexFetch || _host == null || Host(self) == 0 || *(uint*)(self + 0x10) != 0 ||
-            vertices != 4 || instances != 1 || firstInstance != 0 || state.Topology != TriangleStripTopology ||
+            vertices is < 3 or > PlanarColorVertexRange.MaximumVertices || instances != 1 || firstInstance != 0 ||
+            state.Topology != TriangleStripTopology ||
             state.Viewports is not { Length: 1 } || state.Scissors is not { Length: 1 } || state.Targets.Length != 1 ||
             (state.Depth.HasValue && !srgbTexture) || state.Vertices.Count != 1
             || !state.Vertices.TryGetValue(0, out var vertex) ||
@@ -43,20 +44,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             state.Graphics.Views.Count != 0 || state.Graphics.Constants.Count != 0)
         {
             return RejectPlanarColorDraw(
-                "requires a supported four-vertex triangle strip, one vertex stream/table, and compatible depth state");
+                "requires a supported triangle strip, one vertex stream/table, and compatible depth state");
         }
 
-        var start = (ulong)first * vertex.FormatOrStride;
-        var vertexBytes = (ulong)vertices * vertex.FormatOrStride;
-        var capacity = vertexBytes + PlanarColorVertexOffset;
-
-        if (vertex.FormatOrStride != 24 || vertex.Address == 0 || vertex.Address > (ulong)nint.MaxValue ||
-            start > vertex.Size || vertexBytes > vertex.Size - start ||
-            start > (ulong)nint.MaxValue - vertex.Address ||
-            vertexBytes > (ulong)nint.MaxValue - vertex.Address - start || table == 0 ||
-            table > (ulong)nint.MaxValue - 0xD0 ||
+        if (!PlanarColorVertexRange.TryPlan(vertices, first, vertex.FormatOrStride, vertex.Address, vertex.Size,
+                PlanarColorVertexOffset, state.UploadBytes, UploadBudget, out var vertexAddress,
+                out var vertexBytes, out var capacity) || table == 0 || table > (ulong)nint.MaxValue - 0xD0 ||
             state.MemoryBoundaries.Count > MaximumMemoryOperations - 2 ||
-            state.HostViews.Count > MaximumCommandHostViews - 5 || state.UploadBytes > UploadBudget - capacity)
+            state.HostViews.Count > MaximumCommandHostViews - 5)
         {
             return RejectPlanarColorDraw("vertex extent, descriptor table, or command budget invalid");
         }
@@ -98,7 +93,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                              $"hostFormat={HostTextureViewFormats.BackingFormat(targetDescription)}; viewFormat={colorFormat}.");
 
         return RecordPlanarColorBindings(self, state, pipeline, transform, textures, table,
-            vertex.Address + start, (int)vertexBytes, (int)capacity, color, renderTargetView, target);
+            vertexAddress, vertexBytes, capacity, color, renderTargetView, target);
     }
 
     private static bool RecordPlanarColorBindings(nint self, RecordedCommandState state, PlanarColorPipeline pipeline,
@@ -165,12 +160,12 @@ public static unsafe partial class ConsoleGraphicsDevice
             if (pipeline.SrgbTexture)
             {
                 TraceGraphicsSuccess(
-                    "[graphics] srgb-texture-strip RECORDED: vertices=4; textures=1; depthInactive=True; awaiting submission.");
+                    $"[graphics] srgb-texture-strip RECORDED: vertices={vertexBytes / 24}; textures=1; depthInactive=True; awaiting submission.");
             }
             else
             {
                 TraceGraphicsSuccess(
-                    $"[graphics] planar-color RECORDED: vertices=4; planes=3; lookupView={textures.Length == 4}; awaiting submission.");
+                    $"[graphics] planar-color RECORDED: vertices={vertexBytes / 24}; planes=3; lookupView={textures.Length == 4}; awaiting submission.");
             }
 
             return true;
@@ -220,7 +215,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         RecordHostGpuCommand(self, "planar-color triangle-strip DrawInstanced");
 
-        commands->DrawInstanced(4, 1, 0, 0);
+        commands->DrawInstanced(vertexBytes / 24, 1, 0, 0);
         commands->OMSetRenderTargets(0, null, false, null);
 
         TransitionPlanarColorTextures(list, textures, 0x80, 0);
