@@ -13,6 +13,7 @@
  * @date 2026-12-04
  */
 
+using System.Collections.Immutable;
 using IraRationis.Shaders.Native.Models;
 
 namespace IraRationis.Shaders.Compute.Models;
@@ -32,6 +33,23 @@ public readonly record struct NativeBufferStorePlan(
     public const uint IndexedGroupWidth = 64;
 
     public const uint MaximumDispatchGroups = 65535;
+
+    private const int MaximumScalarWriteOffsets = 16;
+    private const uint MaximumScalarOffset = 4092;
+
+    public bool RelocatedScalarTable
+    {
+        get;
+
+        init;
+    }
+
+    public ImmutableArray<uint> ScalarStoreOffsets
+    {
+        get;
+
+        init;
+    }
 
     // Indexed typed fills use a count guard. Raw strided stores instead use the inline scalar as a byte stride.
     public bool Strided
@@ -103,11 +121,37 @@ public readonly record struct NativeBufferStorePlan(
             return true;
         }
 
+        var maximumOffset = ByteOffset;
+        if (RelocatedScalarTable)
+        {
+            if (Indexed || Typed || Strided || ScalarStoreOffsets.IsDefaultOrEmpty
+                || ScalarStoreOffsets.Length > MaximumScalarWriteOffsets || ScalarStoreOffsets[0] != ByteOffset)
+            {
+                return false;
+            }
+
+            var end = 0U;
+            foreach (var offset in ScalarStoreOffsets)
+            {
+                if (offset < end || offset > MaximumScalarOffset || offset % sizeof(uint) != 0)
+                {
+                    return false;
+                }
+
+                maximumOffset = offset;
+                end = offset + (uint)WordsPerStore * sizeof(uint);
+            }
+        }
+        else if (!ScalarStoreOffsets.IsDefaultOrEmpty)
+        {
+            return false;
+        }
+
         var words = Indexed
             ? Math.Min(
                 val1: groupsX * IndexedGroupWidth,
                 val2: elementCount)
-            : (uint)WordsPerStore + ByteOffset / sizeof(uint);
+            : (uint)WordsPerStore + maximumOffset / sizeof(uint);
 
         if (words > viewWords)
         {

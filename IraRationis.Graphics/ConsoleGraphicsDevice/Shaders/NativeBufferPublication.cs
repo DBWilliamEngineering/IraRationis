@@ -58,6 +58,13 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool HasStableOwnedBufferPublication(
         in CpuBufferView view)
     {
+        return HasCurrentCpuBufferPublication(view: view)
+            && HasOwnedTextureBacking(resource: (ResourceObject*)view.Resource);
+    }
+
+    private static bool HasCurrentCpuBufferPublication(
+        in CpuBufferView view)
+    {
         if (view.Resource == 0 || view.Bytes <= 0 || !IsResource(value: view.Resource))
         {
             return false;
@@ -68,7 +75,6 @@ public static unsafe partial class ConsoleGraphicsDevice
         return resource->Generation == view.Generation
             && resource->HostResource == 0
             && resource->HostWriterQueue == 0
-            && HasOwnedTextureBacking(resource: resource)
             && view.Address >= resource->Address
             && view.Address - resource->Address <= resource->Description.Width
             && (ulong)view.Bytes <= resource->Description.Width - (view.Address - resource->Address);
@@ -111,7 +117,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         bool mappedLease)
     {
         if (!CanUseBatchBufferPublication()
-            || (mappedLease ? view.Resource != 0 : !HasStableOwnedBufferPublication(view: view))
+            || (mappedLease
+                ? view.Resource != 0 && !HasCurrentCpuBufferPublication(view: view)
+                : !HasStableOwnedBufferPublication(view: view))
             || view.Bytes <= 0
             || view.Address > (ulong)nint.MaxValue
             || pattern.Length is < 1 or > MaximumPublicationPatternWords

@@ -22,7 +22,7 @@ using IraRationis.Shaders.Native.Models;
 
 namespace IraRationis.Shaders.Compute;
 
-public static class NativeBufferStoreCompiler
+public static partial class NativeBufferStoreCompiler
 {
     public const int MaximumContainerBytes = 4096;
 
@@ -196,6 +196,23 @@ public static class NativeBufferStoreCompiler
             return false;
         }
 
+        // One-lane programs may relocate their descriptor table and write several
+        // disjoint offsets. The independent lowering proves every store effect.
+        if (!indexed && TryReadScalarStoreSequence(
+                program: program,
+                instructions: instructions,
+                body: body,
+                output: output,
+                plan: out plan))
+        {
+            return true;
+        }
+
+        if (output.UserData != TableUserDataRegister || output.Slot != TableRootSlot)
+        {
+            return false;
+        }
+
         var begin = 0;
         var indexRegister = 0U;
 
@@ -301,9 +318,9 @@ public static class NativeBufferStoreCompiler
 
             if (output is not
                 {
-                    Kind: UnorderedAccessKind, RootKind: BufferTableKind, TableDword: 0, DescriptorDwords: 4,
-                    UserData: TableUserDataRegister, Slot: TableRootSlot
+                    Kind: UnorderedAccessKind, RootKind: BufferTableKind, TableDword: 0, DescriptorDwords: 4
                 }
+                || (indexed && (output.UserData != TableUserDataRegister || output.Slot != TableRootSlot))
                 || (indexed && output.ShapeOrStride is not (1 or sizeof(uint)))
                 || (output.ShapeOrStride != 1
                     && (output.ShapeOrStride is < sizeof(uint) or > MaximumStructureStride

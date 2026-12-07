@@ -59,6 +59,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         nint allocator)
     {
         VerifyScalarWaveStoreContracts();
+        VerifyRelocatedScalarStoreContracts();
         VerifyStridedBufferStoreContracts();
         VerifyPlacedBufferStoreDescriptorContract();
 
@@ -286,6 +287,41 @@ public static unsafe partial class ConsoleGraphicsDevice
         Console.WriteLine(
             value:
             "[graphics-probe] Native buffer stores: two captured meshlet clears, two argument seeds, alternate root layout, and exact submission output passed (CPU-backed).");
+    }
+
+    private static void VerifyRelocatedScalarStoreContracts()
+    {
+        // Authored synthetic fixture: noncanonical table slot, relocated pair,
+        // scalar constants, two separated stores. No captured shader is embedded.
+        uint[] code = [0xBE820305, 0xBE830380, 0xBE860387, 0xF4080001, 0xFA000000,
+            0x7E000206, 0x7E020288, 0x7E040289, 0xBF8CC07F,
+            0xE07C0000, 0x80000000, 0xE07C0020, 0x80000000, 0xBF810000];
+        uint[] roots = [3, 0, 1, 17, 0x105];
+        uint[] resources = [0x303, 0, 17, 1, 0x10504];
+        var program = new NativeProgram(Stage: NativeShaderStage.Compute, Wave64: true,
+            VectorRegisters: 3, ScalarRegisters: 9, LocalBytes: 0,
+            RootLayout: MemoryMarshal.AsBytes(span: roots.AsSpan()).ToArray(),
+            UsedResources: MemoryMarshal.AsBytes(span: resources.AsSpan()).ToArray(),
+            Threads: [1, 1, 1], Code: MemoryMarshal.AsBytes(span: code.AsSpan()).ToArray());
+
+        if (!NativeBufferStoreCompiler.TryDecode(program: program, plan: out var plan)
+            || !plan.RelocatedScalarTable || plan.WordsPerStore != 3
+            || plan.First != 7 || plan.Second != 8 || plan.Third != 9
+            || !plan.ScalarStoreOffsets.AsSpan().SequenceEqual(other: new uint[] { 0, 32 })
+            || !plan.TryGetWriteWords(groupsX: 1, groupsY: 1, groupsZ: 1,
+                elementCount: 0, viewWords: 11, writeWords: out var extent) || extent != 11
+            || plan.TryGetWriteWords(groupsX: 1, groupsY: 1, groupsZ: 1,
+                elementCount: 0, viewWords: 10, writeWords: out var _))
+        {
+            throw new InvalidOperationException(message: "Relocated scalar store sequence contract failed.");
+        }
+
+        code[11] = 0xE07C0004;
+        if (NativeBufferStoreCompiler.TryDecode(program: program with
+            { Code = MemoryMarshal.AsBytes(span: code.AsSpan()).ToArray() }, plan: out var _))
+        {
+            throw new InvalidOperationException(message: "Overlapping scalar store sequence accepted.");
+        }
     }
 
     private static void VerifyScalarWaveStoreContracts()

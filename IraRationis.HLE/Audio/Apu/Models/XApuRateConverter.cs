@@ -68,6 +68,31 @@ internal sealed class XApuRateConverter
         int incomingFrames,
         float targetPitch)
     {
+        return PrepareCore(incomingFrames: incomingFrames, targetPitch: targetPitch, drainFrames: 0);
+    }
+
+    internal bool PrepareForOutput(
+        int incomingFrames,
+        float targetPitch,
+        int outputSampleCapacity,
+        int chunk,
+        bool planarOutput)
+    {
+        if (chunk <= 0 || chunk > MaximumInputFrames || outputSampleCapacity < 0)
+        {
+            return false;
+        }
+
+        var drain = ReadyDrainFrames(outputSampleCapacity: outputSampleCapacity, chunk: chunk,
+            planarOutput: planarOutput);
+        return PrepareCore(incomingFrames: incomingFrames, targetPitch: targetPitch, drainFrames: drain);
+    }
+
+    private bool PrepareCore(
+        int incomingFrames,
+        float targetPitch,
+        int drainFrames)
+    {
         if (incomingFrames < 0 || incomingFrames > MaximumInputFrames - _input.Count / _channels)
         {
             return false;
@@ -89,13 +114,15 @@ internal sealed class XApuRateConverter
             ? 0
             : checked((int)Math.Ceiling(a: extent / minimumStep) + 1);
 
-        if (potential > MaximumBufferedOutputFrames - _output.Count / _channels)
+        var remainingOutput = _output.Count / _channels - drainFrames;
+        if (remainingOutput < 0 || potential > MaximumBufferedOutputFrames - remainingOutput)
         {
             return false;
         }
 
         _input.EnsureCapacity(required: total * _channels);
-        _output.EnsureCapacity(required: _output.Count + potential * _channels);
+        _output.EnsureCapacity(required: Math.Max(val1: _output.Count,
+            val2: (remainingOutput + potential) * _channels));
 
         return true;
     }
@@ -121,9 +148,12 @@ internal sealed class XApuRateConverter
         if (samples.Length % _channels != 0
             || chunk <= 0
             || chunk > MaximumInputFrames
-            || !Prepare(
+            || !PrepareForOutput(
                 incomingFrames: samples.Length / _channels,
-                targetPitch: targetPitch))
+                targetPitch: targetPitch,
+                outputSampleCapacity: destination.Length,
+                chunk: chunk,
+                planarOutput: planarOutput))
         {
             throw new InvalidOperationException(message: "PCM conversion extent or queue capacity exceeded.");
         }
@@ -144,6 +174,17 @@ internal sealed class XApuRateConverter
                     _input.Push(value: samples[index: index * _channels + channel]);
                 }
             }
+        }
+
+        // Copy all input first, even if guest input and output overlap. When a full
+        // output chunk is already queued, it is exactly the prefix this call owes.
+        // Draining it first creates real capacity without dropping any PCM.
+        var planar = planarOutput && _channels == 2;
+        var earlyGive = ReadyDrainFrames(outputSampleCapacity: destination.Length,
+            chunk: chunk, planarOutput: planarOutput);
+        if (earlyGive != 0)
+        {
+            DrainOutput(destination: destination, frames: earlyGive, chunk: chunk, planar: planar);
         }
 
         var target = NormalizePitch(
@@ -197,40 +238,14 @@ internal sealed class XApuRateConverter
         _input.Discard(count: consumed * _channels);
         _position -= consumed;
 
-        var ready = _output.Count / _channels;
-
-        var give = ready >= chunk
-            ? chunk
-            : flush
-                ? ready
-                : 0;
-
-        var planar = planarOutput && _channels == 2;
-
-        var capacity = planar
-            ? Math.Max(
-                val1: 0,
-                val2: destination.Length - chunk)
-            : destination.Length / _channels;
-
-        give = Math.Min(
-            val1: give,
-            val2: capacity);
-
-        for (var frame = 0; frame < give; frame++)
+        var give = earlyGive;
+        if (give == 0)
         {
-            if (planar)
-            {
-                destination[index: frame] = _output.Pop();
-                destination[index: chunk + frame] = _output.Pop();
-            }
-            else
-            {
-                for (var channel = 0; channel < _channels; channel++)
-                {
-                    destination[index: frame * _channels + channel] = _output.Pop();
-                }
-            }
+            var ready = _output.Count / _channels;
+            give = ready >= chunk ? chunk : flush ? ready : 0;
+            give = Math.Min(val1: give, val2: OutputCapacity(outputSampleCapacity: destination.Length,
+                chunk: chunk, planarOutput: planarOutput));
+            DrainOutput(destination: destination, frames: give, chunk: chunk, planar: planar);
         }
 
         var left = _output.Count / _channels;
@@ -269,8 +284,43 @@ internal sealed class XApuRateConverter
             StateData: data);
     }
 
+    private int OutputCapacity(int outputSampleCapacity, int chunk, bool planarOutput)
+    {
+        return planarOutput && _channels == 2
+            ? Math.Max(val1: 0, val2: outputSampleCapacity - chunk)
+            : outputSampleCapacity / _channels;
+    }
+
+    private int ReadyDrainFrames(int outputSampleCapacity, int chunk, bool planarOutput)
+    {
+        return _output.Count / _channels >= chunk
+            ? Math.Min(val1: chunk, val2: OutputCapacity(outputSampleCapacity: outputSampleCapacity,
+                chunk: chunk, planarOutput: planarOutput))
+            : 0;
+    }
+
+    private void DrainOutput(Span<float> destination, int frames, int chunk, bool planar)
+    {
+        for (var frame = 0; frame < frames; frame++)
+        {
+            if (planar)
+            {
+                destination[frame] = _output.Pop();
+                destination[chunk + frame] = _output.Pop();
+            }
+            else
+            {
+                for (var channel = 0; channel < _channels; channel++)
+                {
+                    destination[frame * _channels + channel] = _output.Pop();
+                }
+            }
+        }
+    }
+
     internal static void VerifyContracts()
     {
+        VerifyOutputCredit();
         var mono = new XApuRateConverter(
             channels: 1,
             pitch: 1);
@@ -380,6 +430,33 @@ internal sealed class XApuRateConverter
             {
                 throw new InvalidOperationException(message: "PCM ring wrap/growth regression.");
             }
+        }
+    }
+
+    private static void VerifyOutputCredit()
+    {
+        var converter = new XApuRateConverter(channels: 1, pitch: 0.125f);
+        var initial = new float[MaximumInputFrames - 1];
+        initial.AsSpan().Fill(value: 0.25f);
+        _ = converter.Process(samples: initial, planarInput: false, targetPitch: 0.125f,
+            pitchRamp: 0, destination: Span<float>.Empty, chunk: MaximumInputFrames,
+            planarOutput: false, flush: false);
+
+        var next = new float[32];
+        next.AsSpan().Fill(value: 0.5f);
+        var output = new float[MaximumInputFrames];
+        if (converter.Prepare(incomingFrames: next.Length, targetPitch: 0.125f)
+            || !converter.PrepareForOutput(incomingFrames: next.Length, targetPitch: 0.125f,
+                outputSampleCapacity: output.Length, chunk: output.Length, planarOutput: false))
+        {
+            throw new InvalidOperationException(message: "PCM output capacity credit regression.");
+        }
+
+        var result = converter.Process(samples: next, planarInput: false, targetPitch: 0.125f,
+            pitchRamp: 0, destination: output, chunk: output.Length, planarOutput: false, flush: false);
+        if (result.Frames != output.Length || output.AsSpan().ContainsAnyExcept(value: 0.25f))
+        {
+            throw new InvalidOperationException(message: "PCM output capacity credit changed the queued prefix.");
         }
     }
 

@@ -67,9 +67,12 @@ public static unsafe partial class XApuModule
 
                 var sampleCount = (int)(command.InputLength / sizeof(float));
 
-                if (!converter.Prepare(
+                if (!converter.PrepareForOutput(
                         incomingFrames: sampleCount / channels,
-                        targetPitch: command.TargetPitch))
+                        targetPitch: command.TargetPitch,
+                        outputSampleCapacity: (int)(command.OutputLength / sizeof(float)),
+                        chunk: connection.FramesPerOutput,
+                        planarOutput: (connection.Options & DeinterleavedOutput) != 0))
                 {
                     result.Error = QueueFull;
 
@@ -95,9 +98,12 @@ public static unsafe partial class XApuModule
                     val1: command.FrameCount,
                     val2: MaxFrames);
 
-                if (!converter.Prepare(
+                if (!converter.PrepareForOutput(
                         incomingFrames: bound,
-                        targetPitch: command.TargetPitch))
+                        targetPitch: command.TargetPitch,
+                        outputSampleCapacity: (int)(command.OutputLength / sizeof(float)),
+                        chunk: connection.FramesPerOutput,
+                        planarOutput: (connection.Options & DeinterleavedOutput) != 0))
                 {
                     result.Error = QueueFull;
 

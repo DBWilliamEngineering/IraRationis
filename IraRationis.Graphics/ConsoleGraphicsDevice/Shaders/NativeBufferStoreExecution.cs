@@ -81,6 +81,16 @@ public static unsafe partial class ConsoleGraphicsDevice
         NativeBufferStorePlan plan,
         ReadOnlySpan<byte> root)
     {
+        if (plan.RelocatedScalarTable)
+        {
+            // Do not infer an ABI from the scalar register alone. The independently
+            // decoded native use and serialized root must agree on the selected slot.
+            return RootDescriptorResolver.TryResolve(
+                    blob: root, kind: 1, register: plan.Output.Register, space: 0,
+                    visibility: 0, binding: out var binding)
+                && binding.Parameter == plan.Output.Slot && binding.DescriptorIndex == 0;
+        }
+
         // RTS0 validates the argument slots. The native binding supplies the console table byte offset.
         return RootDescriptorResolver.HasSingleComputeUavTable(
             blob: root,
@@ -124,8 +134,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         if (state.Compute.Signature != pipeline.Root
-            || state.Compute.Views.Count != 0
-            || state.Compute.Tables.Count != 1
+            || (!plan.RelocatedScalarTable && (state.Compute.Views.Count != 0 || state.Compute.Tables.Count != 1))
             || state.MemoryBoundaries.Count >= MaximumMemoryOperations
             || !state.Compute.Tables.TryGetValue(
                 key: plan.Output.Slot,
@@ -134,10 +143,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             return RejectColorLutDispatch(reason: "native buffer store root table or boundary budget");
         }
 
-        if (!TryReadBufferStoreCount(
+        var count = 0U;
+        if (!plan.RelocatedScalarTable && !TryReadBufferStoreCount(
                 state: state.Compute,
                 indexed: plan.Indexed,
-                count: out var count))
+                count: out count))
         {
             return RejectColorLutDispatch(reason: "native buffer store inline scalar missing or unwritten");
         }
@@ -585,7 +595,27 @@ public static unsafe partial class ConsoleGraphicsDevice
                     message: "Native buffer store backing or view changed before publication.");
             }
 
-            if (view.Resource == 0)
+            var mappedPublished = false;
+            if (view.Resource != 0 && backingKind == MappedTransferBacking && CanUseBatchBufferPublication())
+            {
+                lock (GpuWritableBackingGate)
+                {
+                    var size = (ulong)proofWords * sizeof(uint);
+                    if (!_gpuWritableBackingHistoryIncomplete
+                        && !HasGpuWritableBackingOverlap(address: view.Address, bytes: size))
+                    {
+                        mappedPublished = TryUseMappedBufferAuthority(address: view.Address, bytes: size,
+                            runs: backing, publish: () => PublishNativeBufferStore(view: view,
+                                operation: operation, mappedLease: true));
+                    }
+                }
+            }
+
+            if (mappedPublished)
+            {
+                // Publication completed inside the checked mapping lease.
+            }
+            else if (view.Resource == 0)
             {
                 // Lock order: HostResourceGate -> GpuWritableBackingGate -> HLE ViewGate.
                 // Guest synchronization remains mandatory for concurrent CPU stores.
@@ -648,6 +678,16 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var plan = operation.Plan;
         ReadOnlySpan<uint> words = [plan.First, plan.Second, plan.Third, plan.Fourth];
+
+        if (plan.RelocatedScalarTable)
+        {
+            foreach (var offset in plan.ScalarStoreOffsets)
+            {
+                WriteGuestBufferWords(address: view.Address + offset, words: words[..plan.WordsPerStore]);
+            }
+
+            return;
+        }
 
         if (!plan.Strided)
         {
