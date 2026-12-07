@@ -6,7 +6,7 @@
 //  * @date 12-06-2026::16:12:40
 //  */
 
-using IraRationis.Shaders.Native;
+using IraRationis.Shaders.Native.Semantics;
 
 namespace IraRationis.Shaders.Compute.Workgroups;
 
@@ -126,8 +126,9 @@ internal static class WorkgroupIntegerAlu
             : result;
     }
 
-    internal static uint ReverseBits(uint value)
+    internal static uint ReverseBits(
+        uint value)
     {
-        return global::IraRationis.Shaders.Native.Semantics.IntegerWord32.ReverseBits(value: value);
+        return IntegerWord32.ReverseBits(value: value);
     }
 }

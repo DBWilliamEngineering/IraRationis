@@ -7,7 +7,7 @@
 
 namespace irx
 {
-    template<std::size_t Buckets = 256, std::size_t Ways = 16>
+    template <std::size_t Buckets = 256, std::size_t Ways = 16>
     class HandlerThreadGate final
     {
         static_assert(Buckets != 0 && (Buckets & (Buckets - 1)) == 0);
@@ -65,7 +65,7 @@ namespace irx
                 }
                 std::uint32_t expected = 0;
                 if (vacant->compare_exchange_strong(expected, id,
-                    std::memory_order_acq_rel, std::memory_order_acquire))
+                                                    std::memory_order_acq_rel, std::memory_order_acquire))
                 {
                     return {vacant, false};
                 }

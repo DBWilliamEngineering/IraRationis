@@ -2,10 +2,12 @@
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
-public static unsafe partial class ConsoleGraphicsDevice
+public static partial class ConsoleGraphicsDevice
 {
     private const string CompletedPrefixRetirementVariable = "IRX_RETIRE_COMPLETED_QUEUE_PREFIX";
+
     private const string CompletedPrefixRetirementDisabledValue = "0";
+
     private const int RetiredListSegment = -1;
 
     private static readonly bool CompletedPrefixRetirementEnabled =
@@ -29,7 +31,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 var list = lists[index];
 
-                TraceRetiredQueueList(queue: queue, list: list);
+                TraceRetiredQueueList(
+                    queue: queue,
+                    list: list);
+
                 RemoveQueueLease(value: list);
                 RemoveQueueLease(value: allocators[index]);
             }
@@ -45,7 +50,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (end < lists.Length)
         {
-            _ = Interlocked.Add(location1: ref _earlyRetiredQueueLists, value: end - start);
+            _ = Interlocked.Add(
+                location1: ref _earlyRetiredQueueLists,
+                value: end - start);
         }
     }
 
@@ -66,7 +73,10 @@ public static unsafe partial class ConsoleGraphicsDevice
                     Environment.FailFast(message: "[graphics] Detached recording retirement lost ownership.");
                 }
 
-                TraceRetiredQueueList(queue: queue, list: recording.List);
+                TraceRetiredQueueList(
+                    queue: queue,
+                    list: recording.List);
+
                 RemoveQueueLease(value: recording.List);
                 RemoveQueueLease(value: recording.Allocator);
             }
@@ -85,7 +95,9 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 if (recording.State is { } state)
                 {
-                    ReleaseRecordedCommandState(state: state, recycleRectangleUploads: true);
+                    ReleaseRecordedCommandState(
+                        state: state,
+                        recycleRectangleUploads: true);
                 }
 
                 _ = HostRelease(value: recording.Host);
@@ -97,7 +109,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (end < recordings.Length)
         {
-            _ = Interlocked.Add(location1: ref _earlyRetiredQueueLists, value: end - start);
+            _ = Interlocked.Add(
+                location1: ref _earlyRetiredQueueLists,
+                value: end - start);
         }
     }
 
@@ -118,7 +132,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void ReportCompletedQueueRetirement()
     {
-        LogPerformance(message: $"[performance] IRX-QUEUE-RETIREMENT enabled={CompletedPrefixRetirementEnabled}; "
-            + $"earlyRetiredLists={Interlocked.Read(ref _earlyRetiredQueueLists)}.");
+        LogPerformance(
+            message: $"[performance] IRX-QUEUE-RETIREMENT enabled={CompletedPrefixRetirementEnabled}; "
+            + $"earlyRetiredLists={Interlocked.Read(location: ref _earlyRetiredQueueLists)}.");
     }
 }

@@ -265,6 +265,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             ReportAsyncQueueState();
             ReportBufferPublicationMetrics();
             ReportCompletedQueueRetirement();
+
             Environment.FailFast(
                 message: $"[graphics] Async queue object 0x{value:X} did not retire. Reset refused.");
         }
@@ -401,21 +402,28 @@ public static unsafe partial class ConsoleGraphicsDevice
         // currently executing list can still need its retained state and allocator.
         var retired = 0;
 
-        void RetirePrefix(int end)
+        void RetirePrefix(
+            int end)
         {
             if (end <= retired)
             {
                 return;
             }
 
-            RetireQueuedPrefix(queue: hostQueue, lists: lists, allocators: allocators,
-                start: retired, end: end);
+            RetireQueuedPrefix(
+                queue: hostQueue,
+                lists: lists,
+                allocators: allocators,
+                start: retired,
+                end: end);
+
             retired = end;
         }
 
         var retireCompletedPrefix = CompletedPrefixRetirementEnabled && lists.Length > 1
             ? new Action<int>(RetirePrefix)
             : null;
+
         var completed = false;
 
         fixed (nint* batch = lists)
@@ -432,7 +440,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             WaitForHostCompletion(queue: hostQueue);
         }
 
-        RetirePrefix(lists.Length);
+        RetirePrefix(end: lists.Length);
     }
 
     private static void EnqueueQueueFence(
@@ -763,9 +771,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             Console.WriteLine(value: "[graphics-probe] IRX-ASYNC-QUEUE consumer-before-producer publication passed.");
             Console.WriteLine(value: "[graphics-probe] IRX-ASYNC-QUEUE bidirectional dependency chain passed.");
 
-            VerifyCompletedQueuePrefix(consumerQueue: consumerQueue, producerQueue: producerQueue,
-                consumerAllocator: consumerAllocator, producerAllocator: producerAllocator,
-                first: consumerList, second: producerList, words: words);
+            VerifyCompletedQueuePrefix(
+                consumerQueue: consumerQueue,
+                producerQueue: producerQueue,
+                consumerAllocator: consumerAllocator,
+                producerAllocator: producerAllocator,
+                first: consumerList,
+                second: producerList,
+                words: words);
 
             if (DetachedQueueRecordingsEnabled && AsyncQueueSchedulingEnabled)
             {

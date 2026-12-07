@@ -16,6 +16,7 @@
  */
 
 using System.Text;
+using IraRationis.Shaders.Native.Semantics;
 using IraRationis.Shaders.Scalar;
 
 namespace IraRationis.Shaders.Native;
@@ -254,13 +255,19 @@ public static class WaveRegisterCompiler
             }
             else
             {
-                if (!Semantics.VectorIntegerInstruction.TryDecode(instruction, vgprs, out var operation))
+                if (!VectorIntegerInstruction.TryDecode(
+                        native: instruction,
+                        vgprs: vgprs,
+                        instruction: out var operation))
                 {
                     throw Unsupported(instruction: instruction);
                 }
 
-                var expression = Semantics.VectorIntegerInstruction.HlslExpression(operation.Operation,
-                    "leftOperand", "rightOperand");
+                var expression = VectorIntegerInstruction.HlslExpression(
+                    operation: operation.Operation,
+                    a: "leftOperand",
+                    b: "rightOperand");
+
                 source.AppendLine(handler: $"vectorRegisters[{destinationRegister}]={expression};");
             }
         }
@@ -350,18 +357,26 @@ public static class WaveRegisterCompiler
         Gfx10Instruction instruction,
         int vgprs)
     {
-        if (!Semantics.VectorIntegerInstruction.TryDecode(instruction, vgprs, out var operation))
+        if (!VectorIntegerInstruction.TryDecode(
+                native: instruction,
+                vgprs: vgprs,
+                instruction: out var operation))
         {
             throw Unsupported(instruction: instruction);
         }
 
         var first = FormatIntegerOperand(operand: operation.First);
         var second = FormatIntegerOperand(operand: operation.Second);
-        var third = operation.Arity == Semantics.IntegerVectorOperationInfo.TernaryArity
+
+        var third = operation.Arity == IntegerVectorOperationInfo.TernaryArity
             ? FormatIntegerOperand(operand: operation.Third)
-            : Semantics.VectorIntegerHlslEmitter.ZeroLiteral;
-        var expression = Semantics.VectorIntegerInstruction.HlslExpression(
-            operation: operation.Operation, a: "firstOperand", b: "secondOperand", c: "thirdOperand");
+            : VectorIntegerHlslEmitter.ZeroLiteral;
+
+        var expression = VectorIntegerInstruction.HlslExpression(
+            operation: operation.Operation,
+            a: "firstOperand",
+            b: "secondOperand",
+            c: "thirdOperand");
 
         // Snapshot sources before the destination is modified.
         source.AppendLine(
@@ -369,14 +384,15 @@ public static class WaveRegisterCompiler
             $"if(active) {{ uint firstOperand={first}; uint secondOperand={second}; uint thirdOperand={third}; vectorRegisters[{operation.Destination}]={expression}; }} pc={instruction.Next}u;");
     }
 
-    private static string FormatIntegerOperand(Semantics.IntegerVectorOperand operand)
+    private static string FormatIntegerOperand(
+        IntegerVectorOperand operand)
     {
         return operand.Kind switch
         {
-            Semantics.IntegerVectorOperandKind.ScalarRegister => $"scalarRegisters[{operand.Value}]",
-            Semantics.IntegerVectorOperandKind.VectorRegister => $"vectorRegisters[{operand.Value}]",
-            Semantics.IntegerVectorOperandKind.Constant => $"0x{operand.Value:X8}u",
-            _ => throw new InvalidDataException(message: "Unsupported typed vector operand.")
+            IntegerVectorOperandKind.ScalarRegister => $"scalarRegisters[{operand.Value}]",
+            IntegerVectorOperandKind.VectorRegister => $"vectorRegisters[{operand.Value}]",
+            IntegerVectorOperandKind.Constant => $"0x{operand.Value:X8}u",
+            var _ => throw new InvalidDataException(message: "Unsupported typed vector operand.")
         };
     }
 

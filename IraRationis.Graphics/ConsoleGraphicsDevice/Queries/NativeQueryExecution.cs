@@ -1,7 +1,7 @@
+using System.Collections.Immutable;
 using IraRationis.Graphics.Commands;
 using IraRationis.Graphics.Commands.Models;
 using IraRationis.Graphics.Queries.Models;
-using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using TerraFX.Interop.DirectX;
 
@@ -25,7 +25,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private const uint TimestampQueryKind = 2;
 
-    private static bool SupportsNativeQuery(uint heapKind, uint queryKind)
+    private static bool SupportsNativeQuery(
+        uint heapKind,
+        uint queryKind)
     {
         return (heapKind, queryKind) is (OcclusionHeapKind, OcclusionQueryKind or BinaryOcclusionQueryKind)
             or (TimestampHeapKind, TimestampQueryKind);
@@ -41,7 +43,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         recording = null;
 
-        if (_host == null || Host(value: self) == 0 || *(uint*)(self + 0x10) != 0
+        if (_host == null
+            || Host(value: self) == 0
+            || *(uint*)(self + 0x10) != 0
             || !IsQueryHeap(value: heap))
         {
             return false;
@@ -51,7 +55,9 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         // Occlusion results cannot be treated as complete when the exploratory
         // renderer may have intentionally omitted the covered geometry.
-        if (!SupportsNativeQuery(heapKind: description.Kind, queryKind: kind)
+        if (!SupportsNativeQuery(
+                heapKind: description.Kind,
+                queryKind: kind)
             || (AllowIncompleteOperations && kind != TimestampQueryKind)
             || description.Nodes > 1
             || description.Count == 0
@@ -60,7 +66,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        if (state.NativeQueries is { } existing && existing.TryGetValue(key: heap, value: out recording))
+        if (state.NativeQueries is { } existing
+            && existing.TryGetValue(
+                key: heap,
+                value: out recording))
         {
             return true;
         }
@@ -80,7 +89,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         nint native = 0;
 
         var result = ((delegate* unmanaged[Stdcall]<nint, QueryHeapDescription*, Guid*, nint*, int>)Slot(
-            value: (nint)_host, index: 39))((nint)_host, &description, &iid, &native);
+            value: (nint)_host,
+            index: 39))(
+            (nint)_host,
+            &description,
+            &iid,
+            &native);
 
         if (result < 0 || native == 0)
         {
@@ -92,16 +106,22 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        var created = new NativeQueryRecording(host: native, kind: description.Kind, count: description.Count);
+        var created = new NativeQueryRecording(
+            host: native,
+            kind: description.Kind,
+            count: description.Count);
 
         (state.NativeQueries ??=
-            new Dictionary<nint, NativeQueryRecording>())
-            .Add(key: heap, value: created);
+                new Dictionary<nint, NativeQueryRecording>())
+            .Add(
+                key: heap,
+                value: created);
 
         state.HostViews.Add(item: native);
         state.RetainObject(value: heap);
         state.NativeQueryCapacity += description.Count;
         recording = created;
+
         return true;
     }
 
@@ -115,8 +135,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         var state = StateFor(self: self);
 
         if ((begin && kind == TimestampQueryKind)
-            || !TryGetNativeQueryRecording(self: self, state: state, heap: heap, kind: kind,
-                index: index, recording: out var query)
+            || !TryGetNativeQueryRecording(
+                self: self,
+                state: state,
+                heap: heap,
+                kind: kind,
+                index: index,
+                recording: out var query)
             || query is null)
         {
             return false;
@@ -128,21 +153,34 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (begin)
         {
-            if (!query.Active.TryAdd(key: index, value: kind))
+            if (!query.Active.TryAdd(
+                    key: index,
+                    value: kind))
             {
                 return false;
             }
 
             _ = query.Completed.Remove(key: index);
             state.OpenNativeQueries++;
-            RecordHostGpuCommand(self: self, operation: "BeginQuery");
-            nativeList->BeginQuery(pQueryHeap: nativeHeap, Type: queryType, Index: index);
+
+            RecordHostGpuCommand(
+                self: self,
+                operation: "BeginQuery");
+
+            nativeList->BeginQuery(
+                pQueryHeap: nativeHeap,
+                Type: queryType,
+                Index: index);
+
             return true;
         }
 
         if (kind != TimestampQueryKind)
         {
-            if (!query.Active.TryGetValue(key: index, value: out var activeKind) || activeKind != kind)
+            if (!query.Active.TryGetValue(
+                    key: index,
+                    value: out var activeKind)
+                || activeKind != kind)
             {
                 return false;
             }
@@ -151,9 +189,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             state.OpenNativeQueries--;
         }
 
-        RecordHostGpuCommand(self: self, operation: "EndQuery");
-        nativeList->EndQuery(pQueryHeap: nativeHeap, Type: queryType, Index: index);
+        RecordHostGpuCommand(
+            self: self,
+            operation: "EndQuery");
+
+        nativeList->EndQuery(
+            pQueryHeap: nativeHeap,
+            Type: queryType,
+            Index: index);
+
         query.Completed[key: index] = kind;
+
         return true;
     }
 
@@ -173,12 +219,18 @@ public static unsafe partial class ConsoleGraphicsDevice
             return true;
         }
 
-        if (state.OpenNativeQueries != 0 || offset % sizeof(ulong) != 0
+        if (state.OpenNativeQueries != 0
+            || offset % sizeof(ulong) != 0
             || state.MemoryBoundaries.Count >= MaximumMemoryOperations
             || state.NativeQueries is not { } queries
-            || !queries.TryGetValue(key: heap, value: out var query)
-            || !SupportsNativeQuery(heapKind: query.Kind, queryKind: kind)
-            || first >= query.Count || count > query.Count - first
+            || !queries.TryGetValue(
+                key: heap,
+                value: out var query)
+            || !SupportsNativeQuery(
+                heapKind: query.Kind,
+                queryKind: kind)
+            || first >= query.Count
+            || count > query.Count - first
             || !IsResource(value: buffer))
         {
             return false;
@@ -188,7 +240,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         // heap does not claim results originating in a different recording.
         for (var index = 0U; index < count; index++)
         {
-            if (!query.Completed.TryGetValue(key: first + index, value: out var completedKind) || completedKind != kind)
+            if (!query.Completed.TryGetValue(
+                    key: first + index,
+                    value: out var completedKind)
+                || completedKind != kind)
             {
                 return false;
             }
@@ -227,9 +282,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         nint native = 0;
 
-        var result = CreateHostResource(description: HostBufferDescription(bytes: bytes),
+        var result = CreateHostResource(
+            description: HostBufferDescription(bytes: bytes),
             heapKind: (uint)D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK,
-            state: (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST, output: &native);
+            state: (uint)D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST,
+            output: &native);
 
         Console.Error.WriteLine(
             value: $"[graphics] IRX-NATIVE-QUERY-READBACK: "
@@ -250,32 +307,66 @@ public static unsafe partial class ConsoleGraphicsDevice
         state.RetainObject(value: buffer);
         state.NativeQueryReadbackBytes += bytes;
 
-        var operation = new NativeQueryReadback(HostReadback: native, Destination: buffer,
-            Generation: destination->Generation, Address: destination->Address, Offset: offset, Bytes: bytes);
+        var operation = new NativeQueryReadback(
+            HostReadback: native,
+            Destination: buffer,
+            Generation: destination->Generation,
+            Address: destination->Address,
+            Offset: offset,
+            Bytes: bytes);
 
-        RecordHostGpuCommand(self: self, operation: "ResolveQueryData");
+        RecordHostGpuCommand(
+            self: self,
+            operation: "ResolveQueryData");
+
         ((ID3D12GraphicsCommandList*)Host(value: self))->ResolveQueryData(
-            pQueryHeap: (ID3D12QueryHeap*)query.Host, Type: (D3D12_QUERY_TYPE)kind, StartIndex: first, NumQueries: count, pDestinationBuffer: (ID3D12Resource*)native, AlignedDestinationBufferOffset: 0);
+            pQueryHeap: (ID3D12QueryHeap*)query.Host,
+            Type: (D3D12_QUERY_TYPE)kind,
+            StartIndex: first,
+            NumQueries: count,
+            pDestinationBuffer: (ID3D12Resource*)native,
+            AlignedDestinationBufferOffset: 0);
 
         // Resolve is a real GPU command, so the following existing segment fence
         // establishes completion before publication to authoritative CPU storage.
-        SealMemoryBoundary(self: self, state: state, write: null, wait: null,
-            copy: new DeferredCopy(Destination: 0, Source: 0, Size: 0, QueryReadback: operation));
+        SealMemoryBoundary(
+            self: self,
+            state: state,
+            write: null,
+            wait: null,
+            copy: new DeferredCopy(
+                Destination: 0,
+                Source: 0,
+                Size: 0,
+                QueryReadback: operation));
+
         return true;
     }
 
-    private static void ExecuteNativeQueryReadback(nint queue, NativeQueryReadback operation)
+    private static void ExecuteNativeQueryReadback(
+        nint queue,
+        NativeQueryReadback operation)
     {
         if (queue == 0 || _host == null || operation.HostReadback == 0)
         {
             Environment.FailFast(message: "[graphics] Query readback requires a completed native segment.");
         }
 
-        CheckHostResult(resultCode: _host->GetDeviceRemovedReason(), operation: "query readback device status");
+        CheckHostResult(
+            resultCode: _host->GetDeviceRemovedReason(),
+            operation: "query readback device status");
+
         var range = new HostRange { End = (nuint)operation.Bytes };
         void* mapped = null;
-        CheckHostResult(resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(
-            value: operation.HostReadback, index: HostMapResourceSlot))(operation.HostReadback, 0, &range, &mapped),
+
+        CheckHostResult(
+            resultCode: ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void**, int>)Slot(
+                value: operation.HostReadback,
+                index: HostMapResourceSlot))(
+                operation.HostReadback,
+                0,
+                &range,
+                &mapped),
             operation: "query readback map");
 
         if (mapped == null)
@@ -320,8 +411,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                     nuint written = 0;
 
-                    if (WriteProcessMemory(process: -1, address: (void*)(nuint)address, buffer: mapped,
-                            size: (nuint)operation.Bytes, transferred: &written) == 0
+                    if (WriteProcessMemory(
+                            process: -1,
+                            address: (void*)(nuint)address,
+                            buffer: mapped,
+                            size: (nuint)operation.Bytes,
+                            transferred: &written)
+                        == 0
                         || written != (nuint)operation.Bytes)
                     {
                         Environment.FailFast(message: "[graphics] Native query result publication failed.");
@@ -332,8 +428,13 @@ public static unsafe partial class ConsoleGraphicsDevice
         finally
         {
             var noWrites = default(HostRange);
+
             ((delegate* unmanaged[Stdcall]<nint, uint, HostRange*, void>)Slot(
-                value: operation.HostReadback, index: HostUnmapResourceSlot))(operation.HostReadback, 0, &noWrites);
+                value: operation.HostReadback,
+                index: HostUnmapResourceSlot))(
+                operation.HostReadback,
+                0,
+                &noWrites);
         }
 
         TraceGraphicsSuccess(message: $"[graphics] IRX-NATIVE-QUERY GPU COMPLETED: bytes={operation.Bytes}.");
@@ -365,7 +466,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                     address: (void*)(nuint)address,
                     buffer: (void*)source,
                     size: (nuint)bytes,
-                    transferred: &written) != 0
+                    transferred: &written)
+                != 0
                 && written == (nuint)bytes;
         }
 
@@ -389,7 +491,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         var status = capture(
             address: address,
             bytes: bytes,
-            expected: default,
+            expected: default(ImmutableArray<(ulong SectionId, ulong ByteOffset, ulong ByteLength)>),
             allowUntracked: false,
             read: () =>
                 IsPrivateShaderInput(
@@ -400,7 +502,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     size: bytes,
                     writable: true)
                 && Access(),
-            activeRanges: default,
+            activeRanges: default(ReadOnlySpan<(ulong Address, ulong Bytes)>),
             allowRetiredPrivate: true);
 
         if (status != MappedTextureSnapshotStatus.CapturedRetiredPrivate)

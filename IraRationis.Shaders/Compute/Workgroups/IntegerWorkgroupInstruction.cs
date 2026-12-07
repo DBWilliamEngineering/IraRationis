@@ -14,6 +14,7 @@
  */
 
 using IraRationis.Shaders.Native;
+using IraRationis.Shaders.Native.Semantics;
 
 namespace IraRationis.Shaders.Compute.Workgroups;
 
@@ -23,6 +24,17 @@ internal readonly record struct IntegerWorkgroupInstruction(
     uint Literal,
     int Target)
 {
-    internal global::IraRationis.Shaders.Native.Semantics.IntegerVectorOperation VectorOperation { get; init; }
-    internal byte VectorArity { get; init; }
+    internal IntegerVectorOperation VectorOperation
+    {
+        get;
+
+        init;
+    }
+
+    internal byte VectorArity
+    {
+        get;
+
+        init;
+    }
 }

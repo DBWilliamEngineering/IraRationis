@@ -21,14 +21,6 @@ internal sealed class RecordedCommandState
 
     public readonly List<nint> HostViews = new();
 
-    internal Dictionary<nint, NativeQueryRecording>? NativeQueries;
-
-    internal uint NativeQueryCapacity;
-
-    internal uint OpenNativeQueries;
-
-    internal ulong NativeQueryReadbackBytes;
-
     public readonly List<MemoryBoundary> MemoryBoundaries = new();
 
     public readonly HashSet<nint> Owned = new();
@@ -57,7 +49,15 @@ internal sealed class RecordedCommandState
 
     public string? LastHostCommand;
 
+    internal Dictionary<nint, NativeQueryRecording>? NativeQueries;
+
+    internal uint NativeQueryCapacity;
+
+    internal ulong NativeQueryReadbackBytes;
+
     public Dictionary<DXGI_FORMAT, nuint>? NullColorTargetViews;
+
+    internal uint OpenNativeQueries;
 
     public nint Pipeline;
 

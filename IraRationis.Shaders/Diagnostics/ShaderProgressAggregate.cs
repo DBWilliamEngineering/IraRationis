@@ -4,29 +4,42 @@ namespace IraRationis.Shaders.Diagnostics;
 
 public static partial class ShaderWork
 {
-    private static readonly Lazy<System.Threading.Timer> AggregateTimer = new(
-        valueFactory: static () => new System.Threading.Timer(
+    private static readonly Lazy<Timer> AggregateTimer = new(
+        valueFactory: static () => new Timer(
             callback: static _ => PublishAggregateProgress(),
             state: null,
-            dueTime: 1000, period: 1000));
+            dueTime: 1000,
+            period: 1000));
 
     private static long _lastAggregateCompleted = -1;
+
     private static long _lastAggregateDropped = -1;
+
     private static int _aggregatePublishing;
 
     // Do not allocate a scope for the container parser, cache lookup or other
     // cheap/high-frequency work when only aggregate status was requested.
-    private static bool IsAggregateOperation(string operation)
+    private static bool IsAggregateOperation(
+        string operation)
     {
-        return operation is "FXC-O3-D3DCompile" or "DXC-O3" or "compiler-admission"
-            or "RDNA2-lower/HLSL" or "native-pixel-lowering"
-            or "D3D12-compute-PSO" or "D3D12-graphics-PSO" or "D3D12-stream-PSO"
-            or "native-compute-replay" or "native-pipeline-replay";
+        return operation is "FXC-O3-D3DCompile"
+            or "DXC-O3"
+            or "compiler-admission"
+            or "RDNA2-lower/HLSL"
+            or "native-pixel-lowering"
+            or "D3D12-compute-PSO"
+            or "D3D12-graphics-PSO"
+            or "D3D12-stream-PSO"
+            or "native-compute-replay"
+            or "native-pipeline-replay";
     }
 
     private static void PublishAggregateProgress()
     {
-        if (Interlocked.Exchange(location1: ref _aggregatePublishing, value: 1) != 0)
+        if (Interlocked.Exchange(
+                location1: ref _aggregatePublishing,
+                value: 1)
+            != 0)
         {
             return;
         }
@@ -67,14 +80,18 @@ public static partial class ShaderWork
                     oldest = scope.Operation;
                 }
             }
+
             var elapsed =
-                (oldestStart == long.MaxValue)
+                oldestStart == long.MaxValue
                     ? 0D
-                    : Stopwatch.GetElapsedTime(oldestStart).TotalMilliseconds;
+                    : Stopwatch.GetElapsedTime(startingTimestamp: oldestStart)
+                        .TotalMilliseconds;
 
             // No console or filesystem operations occur under the shader work lock.
-            Console.Error.WriteLine(value: FormattableString.Invariant(
-                formattable: $"[shader-progress] active={active}; finished-scopes={completed}; failed-scopes={failed}; dropped-scopes={dropped}; oldest={oldest}; oldestMs={elapsed:F0}; utc={DateTimeOffset.UtcNow:O}"));
+            Console.Error.WriteLine(
+                value: FormattableString.Invariant(
+                    formattable:
+                    $"[shader-progress] active={active}; finished-scopes={completed}; failed-scopes={failed}; dropped-scopes={dropped}; oldest={oldest}; oldestMs={elapsed:F0}; utc={DateTimeOffset.UtcNow:O}"));
         }
         catch (IOException)
         {
@@ -85,7 +102,9 @@ public static partial class ShaderWork
         }
         finally
         {
-            Volatile.Write(location: ref _aggregatePublishing, 0);
+            Volatile.Write(
+                location: ref _aggregatePublishing,
+                value: 0);
         }
     }
 }

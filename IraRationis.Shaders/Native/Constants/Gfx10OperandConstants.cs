@@ -1,7 +1,7 @@
 namespace IraRationis.Shaders.Native.Constants;
 
 /// <summary>
-/// Shared GFX10 inline and literal operand selectors.
+///     Shared GFX10 inline and literal operand selectors.
 /// </summary>
 internal static class Gfx10OperandConstants
 {

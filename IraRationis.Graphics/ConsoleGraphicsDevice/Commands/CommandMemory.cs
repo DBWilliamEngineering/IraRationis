@@ -979,7 +979,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 // block the current list. Its own recording remains leased.
                 if (segmentIndex == 1 && priorListCount != 0 && !reuseCompletedFence)
                 {
-                    retireCompletedPrefix?.Invoke(priorListCount);
+                    retireCompletedPrefix?.Invoke(obj: priorListCount);
                 }
 
                 if (boundary.Write is { } write)

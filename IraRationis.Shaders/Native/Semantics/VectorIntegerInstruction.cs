@@ -1,4 +1,3 @@
-using System;
 using static IraRationis.Shaders.Native.Constants.Gfx10IntegerVectorEncodingConstants;
 using static IraRationis.Shaders.Native.Constants.Gfx10IntegerVectorOpcodeConstants;
 
@@ -15,7 +14,9 @@ public readonly record struct VectorIntegerInstruction(
     int Arity)
 {
     private const int RegisterInitializationMaskWidth = IntegerWord32.BitWidth;
+
     private const uint RegisterInitializationBit = 1U;
+
     private const uint EmptyRegisterInitializationMask = IntegerWord32.Zero;
 
     public static bool TryGetOperation(
@@ -43,7 +44,8 @@ public readonly record struct VectorIntegerInstruction(
             (Gfx10Encoding.Vop2, Vop2AddOpcode) => IntegerVectorOperation.Add,
             (Gfx10Encoding.Vop2, Vop2SubtractOpcode) => IntegerVectorOperation.Subtract,
             (Gfx10Encoding.Vop2, Vop2ReverseSubtractOpcode) => IntegerVectorOperation.ReverseSubtract,
-            (Gfx10Encoding.Vop3, Vop3MultiplyLowOpcode or Vop3MultiplyLowOpcodeLegacyAlias) => IntegerVectorOperation.MultiplyLow,
+            (Gfx10Encoding.Vop3, Vop3MultiplyLowOpcode or Vop3MultiplyLowOpcodeLegacyAlias) => IntegerVectorOperation
+                .MultiplyLow,
             (Gfx10Encoding.Vop3, Vop3BitSelectOpcode) => IntegerVectorOperation.BitSelect,
             (Gfx10Encoding.Vop3, Vop3Min3Opcode) => IntegerVectorOperation.Min3,
             (Gfx10Encoding.Vop3, Vop3Max3Opcode) => IntegerVectorOperation.Max3,
@@ -59,7 +61,7 @@ public readonly record struct VectorIntegerInstruction(
             (Gfx10Encoding.Vop3, Vop3ShiftOrOpcode) => IntegerVectorOperation.ShiftOr,
             (Gfx10Encoding.Vop3, Vop3AndOrOpcode) => IntegerVectorOperation.AndOr,
             (Gfx10Encoding.Vop3, Vop3Or3Opcode) => IntegerVectorOperation.Or3,
-            _ => (IntegerVectorOperation?)null
+            var _ => (IntegerVectorOperation?)null
         };
 
         operation = candidate.GetValueOrDefault();
@@ -98,22 +100,24 @@ public readonly record struct VectorIntegerInstruction(
             : (native.Word0 >> Vop12DestinationShift) & VectorRegisterIndexMask);
 
         if (destination >= vgprs
-            || (vop3 && (native.Bytes != ExtendedInstructionBytes
-                || (native.Word0 & Vop3Word0ModifierMask) != NoModifiers
-                || (native.Word1 & Vop3Word1ModifierMask) != NoModifiers)))
+            || (vop3
+                && (native.Bytes != ExtendedInstructionBytes
+                    || (native.Word0 & Vop3Word0ModifierMask) != NoModifiers
+                    || (native.Word1 & Vop3Word1ModifierMask) != NoModifiers)))
         {
             return false;
         }
 
         var selector = (vop3
-            ? native.Word1
-            : native.Word0)
+                ? native.Word1
+                : native.Word0)
             & OperandSelectorMask;
 
         if (!vop3
-            && native.Bytes != (selector == LiteralOperandSelector
-            ? ExtendedInstructionBytes
-            : ShortInstructionBytes))
+            && native.Bytes
+            != (selector == LiteralOperandSelector
+                ? ExtendedInstructionBytes
+                : ShortInstructionBytes))
         {
             return false;
         }
@@ -147,7 +151,11 @@ public readonly record struct VectorIntegerInstruction(
         }
 
         if (arity == IntegerVectorOperationInfo.TernaryArity
-            && !TryOperand(selector: (native.Word1 >> ThirdOperandShift) & OperandSelectorMask, native: native, vgprs: vgprs, operand: out third))
+            && !TryOperand(
+                selector: (native.Word1 >> ThirdOperandShift) & OperandSelectorMask,
+                native: native,
+                vgprs: vgprs,
+                operand: out third))
         {
             return false;
         }
@@ -176,6 +184,7 @@ public readonly record struct VectorIntegerInstruction(
         switch (selector)
         {
             case < ScalarRegisterSelectorLimit:
+
                 operand =
                     new IntegerVectorOperand(
                         Kind: IntegerVectorOperandKind.ScalarRegister,
@@ -243,6 +252,7 @@ public readonly record struct VectorIntegerInstruction(
                 return true;
 
             default:
+
                 return false;
         }
     }
@@ -253,7 +263,11 @@ public readonly record struct VectorIntegerInstruction(
         uint b = IntegerWord32.Zero,
         uint c = IntegerWord32.Zero)
     {
-        return VectorIntegerEvaluator.Evaluate(operation: operation, a: a, b: b, c: c);
+        return VectorIntegerEvaluator.Evaluate(
+            operation: operation,
+            a: a,
+            b: b,
+            c: c);
     }
 
     public static string HlslExpression(
@@ -262,7 +276,11 @@ public readonly record struct VectorIntegerInstruction(
         string b = VectorIntegerHlslEmitter.ZeroLiteral,
         string c = VectorIntegerHlslEmitter.ZeroLiteral)
     {
-        return VectorIntegerHlslEmitter.Emit(operation: operation, a: a, b: b, c: c);
+        return VectorIntegerHlslEmitter.Emit(
+            operation: operation,
+            a: a,
+            b: b,
+            c: c);
     }
 
     private static bool TryConstant(
@@ -299,6 +317,7 @@ public readonly record struct VectorIntegerInstruction(
                 return true;
 
             case IntegerVectorOperandKind.VectorRegister:
+
                 if (index >= (uint)registers.Length
                     || index >= RegisterInitializationMaskWidth
                     || (initialized & (RegisterInitializationBit << (int)index)) == EmptyRegisterInitializationMask)
@@ -311,6 +330,7 @@ public readonly record struct VectorIntegerInstruction(
                 return true;
 
             default:
+
                 throw
                     new ArgumentOutOfRangeException(
                         paramName: nameof(operand),
@@ -320,7 +340,10 @@ public readonly record struct VectorIntegerInstruction(
     }
 
     /// <summary>Fold only proven constant operands, not arbitrary lane-dependent register contents.</summary>
-    public bool TryFold(ReadOnlySpan<uint> registers, uint initialized, out uint result)
+    public bool TryFold(
+        ReadOnlySpan<uint> registers,
+        uint initialized,
+        out uint result)
     {
         return TryFold(
             registers: registers,
@@ -347,16 +370,38 @@ public readonly record struct VectorIntegerInstruction(
 
         if (expectedArity == IntegerVectorOperationInfo.InvalidArity
             || Arity != expectedArity
-            || !TryConstant(operand: First, registers: registers, initialized: initialized, scalar: scalar, scalarKnown: scalarKnown, value: out var a)
+            || !TryConstant(
+                operand: First,
+                registers: registers,
+                initialized: initialized,
+                scalar: scalar,
+                scalarKnown: scalarKnown,
+                value: out var a)
             || (Arity >= IntegerVectorOperationInfo.BinaryArity
-                && !TryConstant(operand: Second, registers: registers, initialized: initialized, scalar: scalar, scalarKnown: scalarKnown, value: out b))
+                && !TryConstant(
+                    operand: Second,
+                    registers: registers,
+                    initialized: initialized,
+                    scalar: scalar,
+                    scalarKnown: scalarKnown,
+                    value: out b))
             || (Arity == IntegerVectorOperationInfo.TernaryArity
-                && !TryConstant(operand: Third, registers: registers, initialized: initialized, scalar: scalar, scalarKnown: scalarKnown, value: out c)))
+                && !TryConstant(
+                    operand: Third,
+                    registers: registers,
+                    initialized: initialized,
+                    scalar: scalar,
+                    scalarKnown: scalarKnown,
+                    value: out c)))
         {
             return false;
         }
 
-        result = Evaluate(operation: Operation, a: a, b: b, c: c);
+        result = Evaluate(
+            operation: Operation,
+            a: a,
+            b: b,
+            c: c);
 
         return true;
     }
@@ -388,8 +433,14 @@ public readonly record struct VectorIntegerInstruction(
             Flow: Gfx10Flow.Next,
             Target: noBranchTarget);
 
-        if (!TryDecode(native: move, vgprs: fixtureVgprCount, instruction: out var ir)
-            || !ir.TryFold(registers: [], initialized: EmptyRegisterInitializationMask, result: out var result)
+        if (!TryDecode(
+                native: move,
+                vgprs: fixtureVgprCount,
+                instruction: out var ir)
+            || !ir.TryFold(
+                registers: [],
+                initialized: EmptyRegisterInitializationMask,
+                result: out var result)
             || result != inlineSeven)
         {
             throw
@@ -399,9 +450,18 @@ public readonly record struct VectorIntegerInstruction(
 
         var dependent = move with { Word0 = (move.Word0 & ~OperandSelectorMask) | VectorRegisterSelectorBase };
 
-        if (!TryDecode(native: dependent, vgprs: fixtureVgprCount, instruction: out ir)
-            || ir.TryFold(registers: [registerFixtureValue], initialized: EmptyRegisterInitializationMask, result: out _)
-            || !ir.TryFold(registers: [registerFixtureValue], initialized: RegisterInitializationBit, result: out result)
+        if (!TryDecode(
+                native: dependent,
+                vgprs: fixtureVgprCount,
+                instruction: out ir)
+            || ir.TryFold(
+                registers: [registerFixtureValue],
+                initialized: EmptyRegisterInitializationMask,
+                result: out var _)
+            || !ir.TryFold(
+                registers: [registerFixtureValue],
+                initialized: RegisterInitializationBit,
+                result: out result)
             || result != registerFixtureValue)
         {
             throw
@@ -409,7 +469,13 @@ public readonly record struct VectorIntegerInstruction(
                     message: "Integer vector definedness contract failed.");
         }
 
-        if (TryDecode(native: move with { Word0 = (move.Word0 & ~OperandSelectorMask) | dppSelector, Bytes = ExtendedInstructionBytes }, vgprs: fixtureVgprCount, instruction: out _))
+        if (TryDecode(
+                native: move with
+                {
+                    Word0 = (move.Word0 & ~OperandSelectorMask) | dppSelector, Bytes = ExtendedInstructionBytes
+                },
+                vgprs: fixtureVgprCount,
+                instruction: out var _))
         {
             throw
                 new InvalidOperationException(
@@ -419,12 +485,18 @@ public readonly record struct VectorIntegerInstruction(
         var negativeFour =
             move with
             {
-                Word0 = (move.Word0 & ~OperandSelectorMask) | InlineFloatNegativeFour 
-
+                Word0 = (move.Word0 & ~OperandSelectorMask) | InlineFloatNegativeFour
             };
 
-        if (!TryDecode(native: negativeFour, vgprs: fixtureVgprCount, instruction: out ir)
-            || !ir.TryFold(registers: [], initialized: EmptyRegisterInitializationMask, result: out result) || result != FloatNegativeFourBits)
+        if (!TryDecode(
+                native: negativeFour,
+                vgprs: fixtureVgprCount,
+                instruction: out ir)
+            || !ir.TryFold(
+                registers: [],
+                initialized: EmptyRegisterInitializationMask,
+                result: out result)
+            || result != FloatNegativeFourBits)
         {
             throw
                 new InvalidOperationException(
@@ -457,10 +529,28 @@ public readonly record struct VectorIntegerInstruction(
                 Kind: IntegerVectorOperandKind.VectorRegister,
                 Value: firstUnsupportedRegister);
 
-        if (!TryConstant(operand: supported, registers: registers, initialized: supportedRegisterMask, scalar: default(ReadOnlySpan<uint>), scalarKnown: default(ReadOnlySpan<bool>), value: out var value)
+        if (!TryConstant(
+                operand: supported,
+                registers: registers,
+                initialized: supportedRegisterMask,
+                scalar: default(ReadOnlySpan<uint>),
+                scalarKnown: default(ReadOnlySpan<bool>),
+                value: out var value)
             || value != supportedRegisterValue
-            || TryConstant(operand: supported, registers: registers, initialized: EmptyRegisterInitializationMask, scalar: default(ReadOnlySpan<uint>), scalarKnown: default(ReadOnlySpan<bool>), value: out _)
-            || TryConstant(operand: unsupported, registers: registers, initialized: allRegistersInitialized, scalar: default(ReadOnlySpan<uint>), scalarKnown: default(ReadOnlySpan<bool>), value: out _))
+            || TryConstant(
+                operand: supported,
+                registers: registers,
+                initialized: EmptyRegisterInitializationMask,
+                scalar: default(ReadOnlySpan<uint>),
+                scalarKnown: default(ReadOnlySpan<bool>),
+                value: out var _)
+            || TryConstant(
+                operand: unsupported,
+                registers: registers,
+                initialized: allRegistersInitialized,
+                scalar: default(ReadOnlySpan<uint>),
+                scalarKnown: default(ReadOnlySpan<bool>),
+                value: out var _))
         {
             throw
                 new InvalidOperationException(

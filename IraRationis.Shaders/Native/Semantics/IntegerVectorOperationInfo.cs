@@ -4,11 +4,15 @@ namespace IraRationis.Shaders.Native.Semantics;
 internal static class IntegerVectorOperationInfo
 {
     internal const int InvalidArity = 0;
+
     internal const int UnaryArity = 1;
+
     internal const int BinaryArity = 2;
+
     internal const int TernaryArity = 3;
 
-    internal static int GetArity(IntegerVectorOperation operation)
+    internal static int GetArity(
+        IntegerVectorOperation operation)
     {
         return operation switch
         {

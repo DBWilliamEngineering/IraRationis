@@ -43,13 +43,15 @@ namespace irx
     inline int BufferPublicationExceptionFilter(DWORD code) noexcept
     {
         return code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_IN_PAGE_ERROR
-            || code == EXCEPTION_GUARD_PAGE
-            ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH;
+               || code == EXCEPTION_GUARD_PAGE
+                   ? EXCEPTION_EXECUTE_HANDLER
+                   : EXCEPTION_CONTINUE_SEARCH;
     }
 
     inline BufferPublicationResult TryPublishBufferPattern(std::uintptr_t address, std::size_t capacity,
-        const std::uint32_t* pattern, std::size_t patternWords, std::size_t count,
-        std::size_t strideWords) noexcept
+                                                           const std::uint32_t* pattern, std::size_t patternWords,
+                                                           std::size_t count,
+                                                           std::size_t strideWords) noexcept
     {
         std::size_t bytes = 0;
         if (!pattern || !TryPatternExtent(address, capacity, count, strideWords, patternWords, bytes)
@@ -76,8 +78,9 @@ namespace irx
     }
 
     inline BufferPublicationResult TryPublishMaskedBuffer(std::uintptr_t address, std::size_t capacity,
-        const std::uint32_t* source, std::size_t words, const std::uint64_t* masks,
-        std::size_t maskCount) noexcept
+                                                          const std::uint32_t* source, std::size_t words,
+                                                          const std::uint64_t* masks,
+                                                          std::size_t maskCount) noexcept
     {
         std::size_t bytes = 0;
         if (!source || !masks || !TryMaskedExtent(address, capacity, words, maskCount, bytes)

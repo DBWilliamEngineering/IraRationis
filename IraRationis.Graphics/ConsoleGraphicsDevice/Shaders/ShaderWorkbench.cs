@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Text;
 using IraRationis.Graphics.Presentation;
 using IraRationis.Graphics.Shaders;
+using IraRationis.Graphics.Shaders.Models;
 using IraRationis.Shaders.Compute;
 using IraRationis.Shaders.Diagnostics;
 using IraRationis.Shaders.Native;
@@ -58,7 +59,10 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static int ReadShaderCompilerWorkers()
     {
-        var requested = Math.Clamp(Environment.ProcessorCount / 2, 1, MaximumCompilerWorkers);
+        var requested = Math.Clamp(
+            value: Environment.ProcessorCount / 2,
+            min: 1,
+            max: MaximumCompilerWorkers);
 
         if (int.TryParse(
                 s: Environment.GetEnvironmentVariable(variable: "IRX_SHADER_COMPILER_WORKERS"),
@@ -109,7 +113,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         ShaderWorkbenchArtifact.VerifyContracts();
         ComputePipelineRecipe.Verify();
         NativeRasterRecipe.Verify();
-        IraRationis.Graphics.Shaders.Models.GuestPipelineDefinition.VerifyContracts();
+        GuestPipelineDefinition.VerifyContracts();
         HostShaderBytecodeCache.Verify();
 
         return 0;
@@ -285,29 +289,44 @@ public static unsafe partial class ConsoleGraphicsDevice
         EnsureShaderWorkbench();
 
         // Verify the supplied identity before selecting or invoking a translator.
-        if (Convert.ToHexString(SHA256.HashData(bytes)) != identity)
+        if (Convert.ToHexString(inArray: SHA256.HashData(source: bytes)) != identity)
         {
             return "binding-or-native-refused";
         }
 
-        if (FindExistingCorpusStage(identity) is { } existing)
+        if (FindExistingCorpusStage(identity: identity) is { } existing)
         {
-            return PrepareExistingCorpusStage(bytes, existing.Profile, existing.Source, report);
+            return PrepareExistingCorpusStage(
+                bytes: bytes,
+                profile: existing.Profile,
+                source: existing.Source,
+                report: report);
         }
 
         if (identity == DepthDownsampleCompiler.ContainerHash)
         {
-            return DepthDownsampleCompiler.TryTranslate(container: bytes, source: out var depthSource)
+            return DepthDownsampleCompiler.TryTranslate(
+                    container: bytes,
+                    source: out var depthSource)
                 && depthSource is not null
-                && CompilePersistentShader(depthSource, "ps_5_1", report, requirePersistence: true) is not null
-                ? "bytecode-ready"
-                : "binding-or-native-refused";
+                && CompilePersistentShader(
+                    source: depthSource,
+                    profile: "ps_5_1",
+                    report: report,
+                    requirePersistence: true) is not null
+                    ? "bytecode-ready"
+                    : "binding-or-native-refused";
         }
 
         if (identity == DepthDownsampleCompiler.VertexContainerHash)
         {
-            return CompilePersistentShader(DepthDownsampleCompiler.VertexHostSource, "vs_5_1", report,
-                requirePersistence: true) is not null ? "bytecode-ready" : "compile-or-persistence-refused";
+            return CompilePersistentShader(
+                source: DepthDownsampleCompiler.VertexHostSource,
+                profile: "vs_5_1",
+                report: report,
+                requirePersistence: true) is not null
+                ? "bytecode-ready"
+                : "compile-or-persistence-refused";
         }
 
         var lightingVertex = identity == LightingLookupCompiler.VertexHash;
@@ -323,6 +342,21 @@ public static unsafe partial class ConsoleGraphicsDevice
             && identity != Bc7BlockEncoderCompiler.ContainerHash
             && !RegionSampleCompiler.IsSupportedContainer(identity: identity))
         {
+            // Diagnostic artifacts cannot satisfy a production pipeline dependency.
+            if (Environment.GetEnvironmentVariable(variable: "IRX_OFFLINE_PIXEL_DIAGNOSTICS") == "1"
+                && NativeStraightLinePixelCompiler.FindOrTranslate(
+                    identity: identity,
+                    containerBytes: bytes) is { } experimental)
+            {
+                return CompilePersistentShader(
+                    source: experimental.PixelSource,
+                    profile: "ps_5_1",
+                    report: report,
+                    requirePersistence: true) is not null
+                    ? "diagnostic-bytecode-ready"
+                    : "diagnostic-compile-refused";
+            }
+
             return "no-admitted-stage-translator";
         }
 
@@ -332,7 +366,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                 ? "ps_5_1"
                 : "cs_5_1";
 
-        if (!HasSingleCorpusStage(bytes, profile))
+        if (!HasSingleCorpusStage(
+                bytes: bytes,
+                profile: profile))
         {
             return "binding-or-native-refused";
         }
@@ -407,8 +443,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                 profile: "cs",
                 workload: checked((long)description->CS.BytecodeLength));
 
-        var result = CreateCachedWorkbenchComputePipeline(description: description, iid: iid,
-            pipeline: pipeline, hit: out var _);
+        var result = CreateCachedWorkbenchComputePipeline(
+            description: description,
+            iid: iid,
+            pipeline: pipeline,
+            hit: out var _);
 
         if (result >= 0 && *pipeline != null)
         {
@@ -431,7 +470,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             profile: "graphics",
             workload: checked((long)description->VS.BytecodeLength + (long)description->PS.BytecodeLength));
 
-        var result = CreateCachedWorkbenchRasterPipeline(description: description, iid: iid, pipeline: pipeline);
+        var result = CreateCachedWorkbenchRasterPipeline(
+            description: description,
+            iid: iid,
+            pipeline: pipeline);
 
         if (result >= 0 && *pipeline != null)
         {
@@ -465,7 +507,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (result >= 0 && *root != null)
         {
-            TagComputeRecipeRoot(root: (nint)(*root), nodes: nodes, bytes: data, size: size);
+            TagComputeRecipeRoot(
+                root: (nint)(*root),
+                nodes: nodes,
+                bytes: data,
+                size: size);
+
             operation?.Complete();
         }
 
@@ -509,8 +556,12 @@ public static unsafe partial class ConsoleGraphicsDevice
                 profile: "stream",
                 workload: checked((long)description->SizeInBytes));
 
-        var result = CreateCachedWorkbenchRasterStream(device: device, description: description,
-            iid: iid, pipeline: pipeline, diagnostic: diagnostic);
+        var result = CreateCachedWorkbenchRasterStream(
+            device: device,
+            description: description,
+            iid: iid,
+            pipeline: pipeline,
+            diagnostic: diagnostic);
 
         if (result >= 0 && *pipeline != null)
         {

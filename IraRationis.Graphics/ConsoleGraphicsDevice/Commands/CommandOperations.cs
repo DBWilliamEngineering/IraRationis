@@ -739,11 +739,14 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             try
             {
-                ExecuteNativeQueryReadback(queue: queue, operation: queryReadback);
+                ExecuteNativeQueryReadback(
+                    queue: queue,
+                    operation: queryReadback);
             }
             catch (Exception exception)
             {
-                Environment.FailFast(message: $"[graphics] Native query publication failed: {exception.Message}",
+                Environment.FailFast(
+                    message: $"[graphics] Native query publication failed: {exception.Message}",
                     exception: exception);
             }
 
@@ -1583,9 +1586,16 @@ public static unsafe partial class ConsoleGraphicsDevice
         uint kind,
         uint index)
     {
-        if (!TryRecordNativeQuery(self: self, heap: heap, kind: kind, index: index, begin: true))
+        if (!TryRecordNativeQuery(
+                self: self,
+                heap: heap,
+                kind: kind,
+                index: index,
+                begin: true))
         {
-            IncompleteOperation(self: self, operation: "BeginQuery",
+            IncompleteOperation(
+                self: self,
+                operation: "BeginQuery",
                 reason: "supported native query kind, live recording and complete query semantics");
         }
     }
@@ -1597,9 +1607,16 @@ public static unsafe partial class ConsoleGraphicsDevice
         uint kind,
         uint index)
     {
-        if (!TryRecordNativeQuery(self: self, heap: heap, kind: kind, index: index, begin: false))
+        if (!TryRecordNativeQuery(
+                self: self,
+                heap: heap,
+                kind: kind,
+                index: index,
+                begin: false))
         {
-            IncompleteOperation(self: self, operation: "EndQuery",
+            IncompleteOperation(
+                self: self,
+                operation: "EndQuery",
                 reason: "supported native query kind, live recording and complete query semantics");
         }
     }
@@ -1614,10 +1631,18 @@ public static unsafe partial class ConsoleGraphicsDevice
         nint buffer,
         ulong offset)
     {
-        if (!TryRecordNativeQueryResolve(self: self, heap: heap, kind: kind,
-                first: first, count: count, buffer: buffer, offset: offset))
+        if (!TryRecordNativeQueryResolve(
+                self: self,
+                heap: heap,
+                kind: kind,
+                first: first,
+                count: count,
+                buffer: buffer,
+                offset: offset))
         {
-            IncompleteOperation(self: self, operation: "ResolveQueryData",
+            IncompleteOperation(
+                self: self,
+                operation: "ResolveQueryData",
                 reason: "initialized native query slots and authoritative private CPU destination");
         }
     }

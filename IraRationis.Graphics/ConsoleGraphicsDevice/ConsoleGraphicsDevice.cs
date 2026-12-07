@@ -116,28 +116,40 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool IsQueue(
         nint value)
     {
-        return value != 0 && LiveObjects.TryGetValue(key: value, value: out var table)
+        return value != 0
+            && LiveObjects.TryGetValue(
+                key: value,
+                value: out var table)
             && (table == _queueOld || table == _queueNew);
     }
 
     private static bool IsList(
         nint value)
     {
-        return value != 0 && LiveObjects.TryGetValue(key: value, value: out var table)
+        return value != 0
+            && LiveObjects.TryGetValue(
+                key: value,
+                value: out var table)
             && (table == _listOld || table == _listNew);
     }
 
     private static bool IsAllocator(
         nint value)
     {
-        return value != 0 && LiveObjects.TryGetValue(key: value, value: out var table)
+        return value != 0
+            && LiveObjects.TryGetValue(
+                key: value,
+                value: out var table)
             && table == _allocatorTable;
     }
 
     private static bool IsFence(
         nint value)
     {
-        return value != 0 && LiveObjects.TryGetValue(key: value, value: out var table)
+        return value != 0
+            && LiveObjects.TryGetValue(
+                key: value,
+                value: out var table)
             && table == _fenceTable;
     }
 
@@ -241,8 +253,15 @@ public static unsafe partial class ConsoleGraphicsDevice
                 // Snapshot every handle before unregistering; Host() must never
                 // reclassify the object after removal (fences otherwise use +0x18).
                 var isList = IsList(value: value);
-                var allocator = isList ? *(nint*)(value + ListAllocator) : 0;
-                var enhanced = isList ? *(nint*)(value + ListEnhancedHost) : 0;
+
+                var allocator = isList
+                    ? *(nint*)(value + ListAllocator)
+                    : 0;
+
+                var enhanced = isList
+                    ? *(nint*)(value + ListEnhancedHost)
+                    : 0;
+
                 var host = Host(value: value);
 
                 if (host == 0)
@@ -1355,8 +1374,11 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static int CloseList(
         nint self)
     {
-        if (!IsList(value: self) || (CommandStates.TryGetValue(key: self, value: out var state)
-            && state.OpenNativeQueries != 0))
+        if (!IsList(value: self)
+            || (CommandStates.TryGetValue(
+                    key: self,
+                    value: out var state)
+                && state.OpenNativeQueries != 0))
         {
             return InvalidArgument;
         }
@@ -1572,7 +1594,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                     if (completed)
                     {
-                        retireCompletedPrefix?.Invoke(index);
+                        retireCompletedPrefix?.Invoke(obj: index);
                     }
 
                     continue;
@@ -1602,7 +1624,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (completed)
                 {
-                    retireCompletedPrefix?.Invoke(index);
+                    retireCompletedPrefix?.Invoke(obj: index);
                 }
             }
 

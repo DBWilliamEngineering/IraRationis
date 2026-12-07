@@ -19,6 +19,7 @@ using IraRationis.Shaders.Compute.Models;
 using IraRationis.Shaders.Containers;
 using IraRationis.Shaders.Native;
 using IraRationis.Shaders.Native.Models;
+using IraRationis.Shaders.Native.Semantics;
 
 namespace IraRationis.Shaders.Compute;
 
@@ -198,7 +199,8 @@ public static partial class NativeBufferStoreCompiler
 
         // One-lane programs may relocate their descriptor table and write several
         // disjoint offsets. The independent lowering proves every store effect.
-        if (!indexed && TryReadScalarStoreSequence(
+        if (!indexed
+            && TryReadScalarStoreSequence(
                 program: program,
                 instructions: instructions,
                 body: body,
@@ -511,17 +513,26 @@ public static partial class NativeBufferStoreCompiler
                 continue;
             }
 
-            if (IraRationis.Shaders.Native.Semantics.VectorIntegerInstruction.TryDecode(
-                    instruction, registers.Length, out var operation))
+            if (VectorIntegerInstruction.TryDecode(
+                    native: instruction,
+                    vgprs: registers.Length,
+                    instruction: out var operation))
             {
                 var destination = (uint)operation.Destination;
-                if (destination == offsetRegister || (offsetRegister == uint.MaxValue && destination == indexRegister)
-                    || !operation.TryFold(registers, initialized, out var constant))
+
+                if (destination == offsetRegister
+                    || (offsetRegister == uint.MaxValue && destination == indexRegister)
+                    || !operation.TryFold(
+                        registers: registers,
+                        initialized: initialized,
+                        result: out var constant))
                 {
                     return false;
                 }
-                registers[operation.Destination] = constant;
+
+                registers[index: operation.Destination] = constant;
                 initialized |= 1U << operation.Destination;
+
                 continue;
             }
 
@@ -623,17 +634,23 @@ public static partial class NativeBufferStoreCompiler
 
         foreach (var instruction in instructions[..^1])
         {
-            if (IraRationis.Shaders.Native.Semantics.VectorIntegerInstruction.TryDecode(
-                    instruction, registers.Length, out var operation))
+            if (VectorIntegerInstruction.TryDecode(
+                    native: instruction,
+                    vgprs: registers.Length,
+                    instruction: out var operation))
             {
                 if ((indexed && (uint)operation.Destination == indexRegister)
-                    || !operation.TryFold(registers, initializedRegisters, out var constant))
+                    || !operation.TryFold(
+                        registers: registers,
+                        initialized: initializedRegisters,
+                        result: out var constant))
                 {
                     return false;
                 }
 
-                registers[operation.Destination] = constant;
+                registers[index: operation.Destination] = constant;
                 initializedRegisters |= 1U << operation.Destination;
+
                 continue;
             }
 

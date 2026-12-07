@@ -370,6 +370,32 @@ public static partial class NativeStraightLinePixelCompiler
                 continue;
             }
 
+            if (TryReadPixelInteger(
+                    code: code,
+                    offset: offset,
+                    word: word,
+                    pc: ref pc,
+                    registerCount: RegisterCount,
+                    forward: false,
+                    operation: out var integerOperation))
+            {
+                var expression = LowerPixelInteger(
+                    registers: registers,
+                    operation: integerOperation,
+                    word: word);
+
+                packed[index: integerOperation.Destination] = false;
+
+                Define(
+                    source: source,
+                    registers: registers,
+                    next: ref next,
+                    destination: integerOperation.Destination,
+                    expression: expression);
+
+                continue;
+            }
+
             if ((word & 0xFFFFFF00U) == 0xD54B0000U)
             {
                 var operands = Take(

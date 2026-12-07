@@ -35,7 +35,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         // A bounded batch is admitted only for the existing proved compute kernels.
         // The live count and all argument packets are snapshotted after the producer fence.
-        if (max == 0 || max > MaximumIndirectDispatchPackets || (count == 0 && countOffset != 0)
+        if (max == 0
+            || max > MaximumIndirectDispatchPackets
+            || (count == 0 && countOffset != 0)
             || !IsCommandSignature(value: signature))
         {
             return false;
@@ -64,8 +66,12 @@ public static unsafe partial class ConsoleGraphicsDevice
                 value: out pipeline);
         }
 
-        var extent = max == 1 ? layout->Stride : (ulong)(max - 1) * layout->Stride + IndirectDispatchSource.Bytes;
-        if (pipeline is null || extent > uint.MaxValue
+        var extent = max == 1
+            ? layout->Stride
+            : (ulong)(max - 1) * layout->Stride + IndirectDispatchSource.Bytes;
+
+        if (pipeline is null
+            || extent > uint.MaxValue
             || !TryResolveIndirectDispatchSource(
                 value: arguments,
                 offset: offset,

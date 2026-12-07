@@ -58,8 +58,10 @@ public static partial class ConsoleGraphicsDevice
         {
             if (IsNativeWarmupRequired)
             {
-                Environment.FailFast("[graphics] IRX-PRELAUNCH: persistent host shader cache unavailable in strict mode.");
+                Environment.FailFast(
+                    message: "[graphics] IRX-PRELAUNCH: persistent host shader cache unavailable in strict mode.");
             }
+
             return requirePersistence
                 ? null
                 : CompileShaderUncached(
@@ -139,7 +141,13 @@ public static partial class ConsoleGraphicsDevice
         // admission so identical production HLSL cannot compile twice concurrently.
         lock (ShaderCacheShardLocks[key[0]])
         {
-            cached = ReadBytecode(path: path, key: key) ?? ReadBytecode(path: legacyPath, key: key);
+            cached = ReadBytecode(
+                    path: path,
+                    key: key)
+                ?? ReadBytecode(
+                    path: legacyPath,
+                    key: key);
+
             if (cached is not null)
             {
                 return cached;
@@ -147,17 +155,33 @@ public static partial class ConsoleGraphicsDevice
 
             if (IsNativeWarmupRequired)
             {
-                Environment.FailFast($"[graphics] IRX-PRELAUNCH: cold host shader refused: {digest}; profile={profile}.");
+                Environment.FailFast(
+                    message: $"[graphics] IRX-PRELAUNCH: cold host shader refused: {digest}; profile={profile}.");
             }
-            var bytes = CompileShaderUncached(source: source, profile: profile, report: report);
-            if (bytes is not null && bytes.Length <= MaximumPersistentShaderEntryBytes
-                && StoreBytecode(directory: directory, path: path, key: key, bytes: bytes))
+
+            var bytes = CompileShaderUncached(
+                source: source,
+                profile: profile,
+                report: report);
+
+            if (bytes is not null
+                && bytes.Length <= MaximumPersistentShaderEntryBytes
+                && StoreBytecode(
+                    directory: directory,
+                    path: path,
+                    key: key,
+                    bytes: bytes))
             {
-                TraceGraphicsSuccess(message: $"[graphics] IRX-R64-DISK: stored; profile={profile}; bytes={bytes.Length}.");
+                TraceGraphicsSuccess(
+                    message: $"[graphics] IRX-R64-DISK: stored; profile={profile}; bytes={bytes.Length}.");
             }
 
             // Only report a warm success when the runtime's own reader reopens it.
-            return requirePersistence ? ReadBytecode(path: path, key: key) : bytes;
+            return requirePersistence
+                ? ReadBytecode(
+                    path: path,
+                    key: key)
+                : bytes;
         }
     }
 

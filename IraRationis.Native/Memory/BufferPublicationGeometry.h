@@ -23,9 +23,9 @@ namespace irx
     };
 
     // The exclusive end must fit; count is a record count, not a span length.
-    inline constexpr bool TryPatternExtent(std::uintptr_t address, std::size_t capacity,
-                                          std::size_t count, std::size_t strideWords,
-                                          std::size_t patternWords, std::size_t& bytes) noexcept
+    constexpr bool TryPatternExtent(std::uintptr_t address, std::size_t capacity,
+                                    std::size_t count, std::size_t strideWords,
+                                    std::size_t patternWords, std::size_t& bytes) noexcept
     {
         bytes = 0;
         if (address == 0 || address % PublicationWordBytes != 0 || count == 0
@@ -51,14 +51,14 @@ namespace irx
         return true;
     }
 
-    inline constexpr std::size_t PublicationMaskCount(std::size_t words) noexcept
+    constexpr std::size_t PublicationMaskCount(std::size_t words) noexcept
     {
         return words / PublicationMaskBits + (words % PublicationMaskBits != 0 ? 1 : 0);
     }
 
-    inline constexpr bool TryMaskedExtent(std::uintptr_t address, std::size_t capacity,
-                                         std::size_t words, std::size_t masks,
-                                         std::size_t& bytes) noexcept
+    constexpr bool TryMaskedExtent(std::uintptr_t address, std::size_t capacity,
+                                   std::size_t words, std::size_t masks,
+                                   std::size_t& bytes) noexcept
     {
         bytes = 0;
         if (address == 0 || address % PublicationWordBytes != 0 || words == 0

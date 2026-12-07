@@ -1,5 +1,3 @@
-using System;
-
 namespace IraRationis.Shaders.Native.Semantics;
 
 /// <summary>Pure modifier-free 32-bit VALU semantics. No EXEC or VCC updates.</summary>
@@ -35,29 +33,59 @@ internal static class VectorIntegerEvaluator
 
                 // Signed selection
                 IntegerVectorOperation.SignedMin =>
-                    (uint)Math.Min(val1: (int)a, val2: (int)b),
+                    (uint)Math.Min(
+                        val1: (int)a,
+                        val2: (int)b),
                 IntegerVectorOperation.SignedMax =>
-                    (uint)Math.Max(val1: (int)a, val2: (int)b),
+                    (uint)Math.Max(
+                        val1: (int)a,
+                        val2: (int)b),
 
                 IntegerVectorOperation.SignedMin3 =>
-                    (uint)Math.Min(Math.Min((int)a, (int)b), (int)c),
+                    (uint)Math.Min(
+                        val1: Math.Min(
+                            val1: (int)a,
+                            val2: (int)b),
+                        val2: (int)c),
                 IntegerVectorOperation.SignedMax3 =>
-                    (uint)Math.Max(Math.Max((int)a, (int)b), (int)c),
+                    (uint)Math.Max(
+                        val1: Math.Max(
+                            val1: (int)a,
+                            val2: (int)b),
+                        val2: (int)c),
                 IntegerVectorOperation.SignedMedian3 =>
-                    (uint)IntegerWord32.Median((int)a, (int)b, (int)c),
+                    (uint)IntegerWord32.Median(
+                        first: (int)a,
+                        second: (int)b,
+                        third: (int)c),
 
                 // Unsigned selection
                 IntegerVectorOperation.UnsignedMin =>
-                    Math.Min(val1: a, val2: b),
+                    Math.Min(
+                        val1: a,
+                        val2: b),
                 IntegerVectorOperation.UnsignedMax =>
-                    Math.Max(val1: a, val2: b),
+                    Math.Max(
+                        val1: a,
+                        val2: b),
                 IntegerVectorOperation.Min3 =>
-                    Math.Min(val1: Math.Min(val1: a, val2: b), val2: c),
+                    Math.Min(
+                        val1: Math.Min(
+                            val1: a,
+                            val2: b),
+                        val2: c),
                 IntegerVectorOperation.Max3 =>
-                    Math.Max(val1: Math.Max(val1: a, val2: b), val2: c),
+                    Math.Max(
+                        val1: Math.Max(
+                            val1: a,
+                            val2: b),
+                        val2: c),
 
                 IntegerVectorOperation.UnsignedMedian3 =>
-                    IntegerWord32.Median(a, b, c),
+                    IntegerWord32.Median(
+                        first: a,
+                        second: b,
+                        third: c),
 
                 // Bitwise logic
                 IntegerVectorOperation.Not =>
@@ -82,7 +110,10 @@ internal static class VectorIntegerEvaluator
                 IntegerVectorOperation.ShiftOr =>
                     (a << (int)(b & IntegerWord32.ShiftCountMask)) | c,
                 IntegerVectorOperation.ExtractUnsigned =>
-                    IntegerWord32.ExtractUnsigned(a, b, c),
+                    IntegerWord32.ExtractUnsigned(
+                        value: a,
+                        offset: b,
+                        width: c),
 
                 // Bit permutation
                 IntegerVectorOperation.ReverseBits =>

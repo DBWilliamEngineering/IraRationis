@@ -21,7 +21,8 @@ public readonly record struct ScalarMaskInstruction(
         }
     }
 
-    public static bool IsOpcode(Gfx10Instruction instruction)
+    public static bool IsOpcode(
+        Gfx10Instruction instruction)
     {
         return instruction is
         {
@@ -31,7 +32,9 @@ public readonly record struct ScalarMaskInstruction(
         };
     }
 
-    public static bool TryDecode(Gfx10Instruction native, out ScalarMaskInstruction result)
+    public static bool TryDecode(
+        Gfx10Instruction native,
+        out ScalarMaskInstruction result)
     {
         result = default(ScalarMaskInstruction);
 
@@ -42,6 +45,7 @@ public readonly record struct ScalarMaskInstruction(
 
         var pair = native.Opcode == OpsConstants.Sop1WholeQuadB64Opcode;
         var sourceSelector = (int)(native.Word0 & EncodingConstants.ScalarSourceSelectorMask);
+
         var destinationSelector = (int)((native.Word0 >> EncodingConstants.ScalarDestinationShift)
             & EncodingConstants.ScalarDestinationRegisterMask);
 
@@ -53,34 +57,51 @@ public readonly record struct ScalarMaskInstruction(
 
         if (native.Bytes != expectedInstructionBytes
             || (pair && hasLiteralOperand)
-            || !ScalarMaskRegisterInfo.IsRegister(selector: destinationSelector, pair: pair)
-            || !TryDecodeSource(selector: sourceSelector, pair: pair,
-                literal: native.Word1, operand: out var input))
+            || !ScalarMaskRegisterInfo.IsRegister(
+                selector: destinationSelector,
+                pair: pair)
+            || !TryDecodeSource(
+                selector: sourceSelector,
+                pair: pair,
+                literal: native.Word1,
+                operand: out var input))
         {
             return false;
         }
 
         result = new ScalarMaskInstruction(
-            Operation: pair ? ScalarMaskOperation.WholeQuad64 : ScalarMaskOperation.WholeQuad32,
+            Operation: pair
+                ? ScalarMaskOperation.WholeQuad64
+                : ScalarMaskOperation.WholeQuad32,
             Offset: native.Offset,
             Next: native.Next,
             Source: input,
             Destination: new ScalarMaskOperand(
-                Kind: pair ? ScalarMaskOperandKind.RegisterPair : ScalarMaskOperandKind.Register,
+                Kind: pair
+                    ? ScalarMaskOperandKind.RegisterPair
+                    : ScalarMaskOperandKind.Register,
                 Selector: destinationSelector,
                 Bits: QuadMaskOperations.EmptyMask));
 
         return true;
     }
 
-    private static bool TryDecodeSource(int selector, bool pair, uint literal, out ScalarMaskOperand operand)
+    private static bool TryDecodeSource(
+        int selector,
+        bool pair,
+        uint literal,
+        out ScalarMaskOperand operand)
     {
         operand = default(ScalarMaskOperand);
 
-        if (ScalarMaskRegisterInfo.IsRegister(selector: selector, pair: pair))
+        if (ScalarMaskRegisterInfo.IsRegister(
+                selector: selector,
+                pair: pair))
         {
             operand = new ScalarMaskOperand(
-                Kind: pair ? ScalarMaskOperandKind.RegisterPair : ScalarMaskOperandKind.Register,
+                Kind: pair
+                    ? ScalarMaskOperandKind.RegisterPair
+                    : ScalarMaskOperandKind.Register,
                 Selector: selector,
                 Bits: QuadMaskOperations.EmptyMask);
 
@@ -102,11 +123,14 @@ public readonly record struct ScalarMaskInstruction(
             case >= OperandConstants.InlineNegativeIntegerSelectorStart
                 and <= OperandConstants.InlineNegativeIntegerSelectorEnd:
 
-                var signedValue = (long)OperandConstants.InlinePositiveIntegerSelectorEnd - selector;
+                var signedValue = OperandConstants.InlinePositiveIntegerSelectorEnd - selector;
+
                 operand = new ScalarMaskOperand(
                     Kind: ScalarMaskOperandKind.InlineInteger,
                     Selector: selector,
-                    Bits: pair ? unchecked((ulong)signedValue) : unchecked((uint)signedValue));
+                    Bits: pair
+                        ? unchecked((ulong)signedValue)
+                        : unchecked((uint)signedValue));
 
                 return true;
 
@@ -125,27 +149,36 @@ public readonly record struct ScalarMaskInstruction(
         }
     }
 
-    public static uint ExpandQuads(uint mask)
+    public static uint ExpandQuads(
+        uint mask)
     {
         return QuadMaskOperations.Expand(mask: mask);
     }
 
-    public ulong Evaluate(ulong operand)
+    public ulong Evaluate(
+        ulong operand)
     {
         return IsPair
             ? QuadMaskOperations.Expand(mask: operand)
             : QuadMaskOperations.Expand(mask: unchecked((uint)operand));
     }
 
-    public static string HlslExpand(string operand)
+    public static string HlslExpand(
+        string operand)
     {
         return ScalarMaskHlslEmitter.ExpandExpression(operand: operand);
     }
 
-    internal bool TryEmit(StringBuilder source, bool logicalWave, int lanes)
+    internal bool TryEmit(
+        StringBuilder source,
+        bool logicalWave,
+        int lanes)
     {
-        return ScalarMaskHlslEmitter.TryEmit(instruction: this, source: source,
-            logicalWave: logicalWave, lanes: lanes);
+        return ScalarMaskHlslEmitter.TryEmit(
+            instruction: this,
+            source: source,
+            logicalWave: logicalWave,
+            lanes: lanes);
     }
 
     internal static void VerifyContracts()

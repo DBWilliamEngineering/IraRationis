@@ -35,6 +35,7 @@ public readonly record struct NativeBufferStorePlan(
     public const uint MaximumDispatchGroups = 65535;
 
     private const int MaximumScalarWriteOffsets = 16;
+
     private const uint MaximumScalarOffset = 4092;
 
     public bool RelocatedScalarTable
@@ -122,15 +123,21 @@ public readonly record struct NativeBufferStorePlan(
         }
 
         var maximumOffset = ByteOffset;
+
         if (RelocatedScalarTable)
         {
-            if (Indexed || Typed || Strided || ScalarStoreOffsets.IsDefaultOrEmpty
-                || ScalarStoreOffsets.Length > MaximumScalarWriteOffsets || ScalarStoreOffsets[0] != ByteOffset)
+            if (Indexed
+                || Typed
+                || Strided
+                || ScalarStoreOffsets.IsDefaultOrEmpty
+                || ScalarStoreOffsets.Length > MaximumScalarWriteOffsets
+                || ScalarStoreOffsets[index: 0] != ByteOffset)
             {
                 return false;
             }
 
             var end = 0U;
+
             foreach (var offset in ScalarStoreOffsets)
             {
                 if (offset < end || offset > MaximumScalarOffset || offset % sizeof(uint) != 0)

@@ -1,6 +1,3 @@
-using IraRationis.Shaders.Native;
-using IraRationis.Shaders.Native.Constants;
-
 using EncodingConstants =
     IraRationis.Shaders.Native.Constants.Gfx10ScalarEncodingConstants;
 using OperandConstants =
@@ -11,20 +8,21 @@ using OpsConstants =
 namespace IraRationis.Shaders.Native.Semantics;
 
 /// <summary>
-/// A closed scalar constant evaluation contract. Only callers proving SCC dead
-/// may use this result without separately evaluating SCC. No memory, special
-/// registers, unknown values, branches, or conditional instructions are admitted.
+///     A closed scalar constant evaluation contract. Only callers proving SCC dead
+///     may use this result without separately evaluating SCC. No memory, special
+///     registers, unknown values, branches, or conditional instructions are admitted.
 /// </summary>
 internal static class ScalarConstantInstruction
 {
     /// <summary>
-    /// Maximum scalar register index admitted by the current
-    /// constant propagation implementation.
+    ///     Maximum scalar register index admitted by the current
+    ///     constant propagation implementation.
     /// </summary>
     private const uint MaximumFoldableScalarRegisterIndex =
         100U;
 
-    internal static bool IsSupported(Gfx10Instruction instruction)
+    internal static bool IsSupported(
+        Gfx10Instruction instruction)
     {
         return instruction.Encoding switch
         {
@@ -37,8 +35,7 @@ internal static class ScalarConstantInstruction
             // Immediate scalar instructions
 
             Gfx10Encoding.Sopk =>
-                instruction.Opcode ==
-                OpsConstants.SopkMoveI32Opcode,
+                instruction.Opcode == OpsConstants.SopkMoveI32Opcode,
 
             // Dual-operand scalar instructions
             Gfx10Encoding.Sop2 => instruction.Opcode
@@ -76,11 +73,11 @@ internal static class ScalarConstantInstruction
     }
 
     internal static bool TryFold(
-    Gfx10Instruction instruction,
-    ReadOnlySpan<uint> registers,
-    ReadOnlySpan<bool> known,
-    out uint destination,
-    out uint result)
+        Gfx10Instruction instruction,
+        ReadOnlySpan<uint> registers,
+        ReadOnlySpan<bool> known,
+        out uint destination,
+        out uint result)
     {
         // Decode Destination Register
 
@@ -134,7 +131,7 @@ internal static class ScalarConstantInstruction
             firstSelector == OperandConstants.LiteralOperandSelector
             || (instruction.Encoding == Gfx10Encoding.Sop2
                 && secondSelector
-                    == OperandConstants.LiteralOperandSelector);
+                == OperandConstants.LiteralOperandSelector);
 
         var expectedInstructionBytes = hasLiteralOperand
             ? EncodingConstants.LiteralInstructionBytes
@@ -242,6 +239,7 @@ internal static class ScalarConstantInstruction
 
             // Unsupported or Undefined Operand
             default:
+
                 return false;
         }
     }
@@ -258,11 +256,11 @@ internal static class ScalarConstantInstruction
                 // Integer Arithmetic
                 OpsConstants.Sop2AddU32Opcode
                     or OpsConstants.Sop2AddI32Opcode =>
-                        left + right,
+                    left + right,
 
                 OpsConstants.Sop2SubtractU32Opcode
                     or OpsConstants.Sop2SubtractI32Opcode =>
-                        left - right,
+                    left - right,
 
                 OpsConstants.Sop2MultiplyI32Opcode =>
                     left * right,
@@ -309,11 +307,13 @@ internal static class ScalarConstantInstruction
 
                 // Logical Bit Shifts
                 OpsConstants.Sop2LogicalShiftLeftB32Opcode =>
-                    left << (int)(
+                    left
+                    << (int)(
                         right & IntegerWord32.ShiftCountMask),
 
                 OpsConstants.Sop2LogicalShiftRightB32Opcode =>
-                    left >> (int)(
+                    left
+                    >> (int)(
                         right & IntegerWord32.ShiftCountMask),
 
                 // Arithmetic Bit Shifts

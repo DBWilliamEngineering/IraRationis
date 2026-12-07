@@ -11,7 +11,7 @@ namespace irx
         constexpr std::uint32_t sentinel = 0xD15EA5E;
         constexpr std::size_t count = 11;
         constexpr std::size_t stride = 5;
-        constexpr std::array<std::uint32_t, 2> pattern{ 7, 13 };
+        constexpr std::array<std::uint32_t, 2> pattern{7, 13};
         std::array<std::uint32_t, count * stride> target{};
         target.fill(sentinel);
         std::size_t extent = 0;
@@ -43,7 +43,7 @@ namespace irx
         std::array<std::uint32_t, words> source{};
         masked.fill(sentinel);
         source.fill(19);
-        std::array<std::uint64_t, 2> masks{ 1ULL << (PublicationMaskBits - 1), 5 };
+        std::array<std::uint64_t, 2> masks{1ULL << (PublicationMaskBits - 1), 5};
         const auto maskedAddress = reinterpret_cast<std::uintptr_t>(masked.data());
         const auto maskedBytes = masked.size() * PublicationWordBytes;
         if (!TryMaskedExtent(maskedAddress, maskedBytes, words, masks.size(), extent)

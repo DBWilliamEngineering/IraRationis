@@ -17,6 +17,7 @@
 
 using System.Text;
 using IraRationis.Shaders.Native;
+using IraRationis.Shaders.Native.Semantics;
 
 namespace IraRationis.Shaders.Scalar;
 
@@ -157,10 +158,15 @@ public static class ScalarFlowCompiler
         Gfx10Instruction instruction,
         bool provenPcRead = false)
     {
-        if (IraRationis.Shaders.Native.Semantics.ScalarMaskInstruction.IsOpcode(instruction))
+        if (ScalarMaskInstruction.IsOpcode(instruction: instruction))
         {
-            if (!IraRationis.Shaders.Native.Semantics.ScalarMaskInstruction.TryDecode(instruction, out var mask)
-                || !mask.TryEmit(source, logicalWave: false, lanes: 64))
+            if (!ScalarMaskInstruction.TryDecode(
+                    native: instruction,
+                    result: out var mask)
+                || !mask.TryEmit(
+                    source: source,
+                    logicalWave: false,
+                    lanes: 64))
             {
                 throw Unsupported(instruction: instruction);
             }
@@ -416,20 +422,32 @@ public static class ScalarFlowCompiler
             }
 
             case Gfx10Encoding.Sop2 when instruction.Opcode is ScalarPairShift.Left
-                or ScalarPairShift.LogicalRight or ScalarPairShift.ArithmeticRight:
+                or ScalarPairShift.LogicalRight
+                or ScalarPairShift.ArithmeticRight:
+
             {
                 if (!IsRegisterPair(firstRegister: (uint)destinationRegister))
                 {
                     throw Unsupported(instruction: instruction);
                 }
 
-                var pair = RegisterPairExpression(firstRegister: instructionWord & OperandSelectorMask,
+                var pair = RegisterPairExpression(
+                    firstRegister: instructionWord & OperandSelectorMask,
                     instruction: instruction);
-                var count = Operand(value: (instructionWord >> SecondOperandShift) & OperandSelectorMask,
+
+                var count = Operand(
+                    value: (instructionWord >> SecondOperandShift) & OperandSelectorMask,
                     instruction: instruction);
-                ScalarPairShift.Emit(source: source, opcode: instruction.Opcode, pair: pair, count: count);
+
+                ScalarPairShift.Emit(
+                    source: source,
+                    opcode: instruction.Opcode,
+                    pair: pair,
+                    count: count);
+
                 source.AppendLine(handler: $"scalarRegisters[{destinationRegister}]=result.x;");
                 source.AppendLine(handler: $"scalarRegisters[{destinationRegister + 1}]=result.y;");
+
                 break;
             }
 

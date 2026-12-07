@@ -286,20 +286,27 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var retired = 0;
 
-        void RetirePrefix(int end)
+        void RetirePrefix(
+            int end)
         {
             if (end <= retired)
             {
                 return;
             }
 
-            RetireDetachedPrefix(queue: queue, recordings: recordings, start: retired, end: end);
+            RetireDetachedPrefix(
+                queue: queue,
+                recordings: recordings,
+                start: retired,
+                end: end);
+
             retired = end;
         }
 
         var retireCompletedPrefix = CompletedPrefixRetirementEnabled && recordings.Length > 1
             ? new Action<int>(RetirePrefix)
             : null;
+
         var index = 0;
         var completed = false;
 
@@ -321,7 +328,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (completed)
                 {
-                    retireCompletedPrefix?.Invoke(index);
+                    retireCompletedPrefix?.Invoke(obj: index);
                 }
 
                 continue;
@@ -379,7 +386,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (completed)
             {
-                retireCompletedPrefix?.Invoke(index);
+                retireCompletedPrefix?.Invoke(obj: index);
             }
         }
 
@@ -388,7 +395,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             WaitForHostCompletion(queue: queue);
         }
 
-        RetirePrefix(recordings.Length);
+        RetirePrefix(end: recordings.Length);
     }
 
     private sealed class QueuedRecording(

@@ -16,6 +16,8 @@
  */
 
 using System.Buffers.Binary;
+using IraRationis.Shaders.Native.Semantics;
+using IraRationis.Shaders.Raster;
 using IraRationis.Shaders.Scalar;
 
 namespace IraRationis.Shaders.Native;
@@ -24,17 +26,29 @@ internal static class ShaderNextContracts
 {
     internal static void Verify()
     {
-        Semantics.ScalarMaskInstruction.VerifyContracts();
-        Semantics.VectorIntegerInstruction.VerifyContracts();
-        Semantics.WaveBitCountContracts.Verify();
+        ScalarMaskInstruction.VerifyContracts();
+        VectorIntegerInstruction.VerifyContracts();
+        WaveBitCountContracts.Verify();
         ScalarPairShift.VerifyContracts();
+        NativeStraightLinePixelCompiler.VerifyPixelIntegerContracts();
 
         // Actual GFX10 pair-shift encodings, followed by endpgm.
-        var pairShift = ScalarFlowCompiler.Lower(code: Bytes(words: [
-            0x8f80a002, 0x9080bf02, 0x9180c102, 0xbf810000]));
-        if (!pairShift.Contains("pairShift<32u", StringComparison.Ordinal)
-            || !pairShift.Contains("pairShift-32u", StringComparison.Ordinal)
-            || !pairShift.Contains("asint(pairValue.y)>>31u", StringComparison.Ordinal))
+        var pairShift = ScalarFlowCompiler.Lower(
+            code: Bytes(
+                words:
+                [
+                    0x8f80a002, 0x9080bf02, 0x9180c102, 0xbf810000
+                ]));
+
+        if (!pairShift.Contains(
+                value: "pairShift<32u",
+                comparisonType: StringComparison.Ordinal)
+            || !pairShift.Contains(
+                value: "pairShift-32u",
+                comparisonType: StringComparison.Ordinal)
+            || !pairShift.Contains(
+                value: "asint(pairValue.y)>>31u",
+                comparisonType: StringComparison.Ordinal))
         {
             throw new InvalidOperationException(message: "SALU pair shift lowering contract failed.");
         }

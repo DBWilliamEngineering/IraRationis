@@ -15,6 +15,7 @@
 
 using System.Numerics;
 using IraRationis.Shaders.Native;
+using IraRationis.Shaders.Native.Semantics;
 using static IraRationis.Shaders.Compute.Workgroups.IntegerWorkgroupOperation;
 
 namespace IraRationis.Shaders.Compute.Workgroups;
@@ -652,13 +653,16 @@ internal ref struct IntegerWorkgroupWave
                 ShiftVectorArithmeticRight => (uint)((int)right >> ((int)left & ShiftMask)),
                 ShiftVectorLeft => right << ((int)left & ShiftMask),
                 AndVector => left & right,
-                VectorExtended => global::IraRationis.Shaders.Native.Semantics.VectorIntegerInstruction.Evaluate(
+                VectorExtended => VectorIntegerInstruction.Evaluate(
                     operation: instruction.VectorOperation,
                     a: left,
                     b: right,
-                    c: instruction.VectorArity == global::IraRationis.Shaders.Native.Semantics.IntegerVectorOperationInfo.TernaryArity
-                        ? ReadOperand(selector: third, lane: lane, literal: literal)
-                        : global::IraRationis.Shaders.Native.Semantics.IntegerWord32.Zero),
+                    c: instruction.VectorArity == IntegerVectorOperationInfo.TernaryArity
+                        ? ReadOperand(
+                            selector: third,
+                            lane: lane,
+                            literal: literal)
+                        : IntegerWord32.Zero),
                 VectorFloat when native.Encoding == Gfx10Encoding.Vop1 =>
                     WorkgroupFloatAlu.EvaluateApproximation(
                         opcode: native.Opcode,
@@ -685,12 +689,16 @@ internal ref struct IntegerWorkgroupWave
                         selector: third,
                         lane: lane,
                         literal: literal),
-                CountLowerLanes => global::IraRationis.Shaders.Native.Semantics.WaveBitCountOperations.Evaluate(
-                    operation: global::IraRationis.Shaders.Native.Semantics.WaveBitCountOperation.LowerLaneCountAdd,
-                    mask: left, addend: right, lane: lane),
-                CountUpperLanes => global::IraRationis.Shaders.Native.Semantics.WaveBitCountOperations.Evaluate(
-                    operation: global::IraRationis.Shaders.Native.Semantics.WaveBitCountOperation.UpperLaneCountAdd,
-                    mask: left, addend: right, lane: lane),
+                CountLowerLanes => WaveBitCountOperations.Evaluate(
+                    operation: WaveBitCountOperation.LowerLaneCountAdd,
+                    mask: left,
+                    addend: right,
+                    lane: lane),
+                CountUpperLanes => WaveBitCountOperations.Evaluate(
+                    operation: WaveBitCountOperation.UpperLaneCountAdd,
+                    mask: left,
+                    addend: right,
+                    lane: lane),
                 var _ => throw new InvalidDataException(message: "Uncompiled GFX10 vector operation.")
             };
 
@@ -1072,14 +1080,21 @@ internal ref struct IntegerWorkgroupWave
             {
                 if (_scalarCondition)
                 {
-                    WriteScalar(register: destination, value: immediate);
+                    WriteScalar(
+                        register: destination,
+                        value: immediate);
                 }
             }
             else if (opcode is >= 3 and <= 14)
             {
-                _scalarCondition = WorkgroupIntegerAlu.Compare(opcode: opcode - 3,
-                    left: ReadScalar(selector: destination, literal: literal),
-                    right: opcode < 9 ? immediate : (ushort)native.Word0);
+                _scalarCondition = WorkgroupIntegerAlu.Compare(
+                    opcode: opcode - 3,
+                    left: ReadScalar(
+                        selector: destination,
+                        literal: literal),
+                    right: opcode < 9
+                        ? immediate
+                        : (ushort)native.Word0);
             }
             else if (opcode == 15)
             {
@@ -1107,25 +1122,38 @@ internal ref struct IntegerWorkgroupWave
             return;
         }
 
-        if (IraRationis.Shaders.Native.Semantics.ScalarMaskInstruction.IsOpcode(native))
+        if (ScalarMaskInstruction.IsOpcode(instruction: native))
         {
-            if (!IraRationis.Shaders.Native.Semantics.ScalarMaskInstruction.TryDecode(native, out var mask))
+            if (!ScalarMaskInstruction.TryDecode(
+                    native: native,
+                    result: out var mask))
             {
                 throw new InvalidDataException(message: "Unsupported whole-quad mask operands or wave width.");
             }
 
-            var operand = mask.IsPair ? ReadPair(selector: first) : ReadScalar(selector: first, literal: literal);
-            var expanded = mask.Evaluate(operand);
+            var operand = mask.IsPair
+                ? ReadPair(selector: first)
+                : ReadScalar(
+                    selector: first,
+                    literal: literal);
+
+            var expanded = mask.Evaluate(operand: operand);
+
             if (mask.IsPair)
             {
-                WritePair(register: destination, value: expanded);
+                WritePair(
+                    register: destination,
+                    value: expanded);
             }
             else
             {
-                WriteScalar(register: destination, value: (uint)expanded);
+                WriteScalar(
+                    register: destination,
+                    value: (uint)expanded);
             }
 
             _scalarCondition = expanded != 0;
+
             return;
         }
 
@@ -1137,11 +1165,17 @@ internal ref struct IntegerWorkgroupWave
                 {
                     if (opcode == 5)
                     {
-                        WriteScalar(register: destination, value: ReadScalar(selector: first, literal: literal));
+                        WriteScalar(
+                            register: destination,
+                            value: ReadScalar(
+                                selector: first,
+                                literal: literal));
                     }
                     else
                     {
-                        WritePair(register: destination, value: ReadPair(selector: first));
+                        WritePair(
+                            register: destination,
+                            value: ReadPair(selector: first));
                     }
                 }
 
@@ -1150,17 +1184,29 @@ internal ref struct IntegerWorkgroupWave
 
             if (opcode == 7)
             {
-                var complement = ~ReadScalar(selector: first, literal: literal);
-                WriteScalar(register: destination, value: complement);
+                var complement = ~ReadScalar(
+                    selector: first,
+                    literal: literal);
+
+                WriteScalar(
+                    register: destination,
+                    value: complement);
+
                 _scalarCondition = complement != 0;
+
                 return;
             }
 
             if (opcode == 8)
             {
                 var complement = ~ReadPair(selector: first);
-                WritePair(register: destination, value: complement);
+
+                WritePair(
+                    register: destination,
+                    value: complement);
+
                 _scalarCondition = complement != 0;
+
                 return;
             }
 
@@ -1234,10 +1280,19 @@ internal ref struct IntegerWorkgroupWave
 
         if (opcode is ScalarPairShift.Left or ScalarPairShift.LogicalRight or ScalarPairShift.ArithmeticRight)
         {
-            var shifted = ScalarPairShift.Apply(opcode: opcode, value: ReadPair(selector: first),
-                count: ReadScalar(selector: second, literal: literal));
-            WritePair(register: destination, value: shifted);
+            var shifted = ScalarPairShift.Apply(
+                opcode: opcode,
+                value: ReadPair(selector: first),
+                count: ReadScalar(
+                    selector: second,
+                    literal: literal));
+
+            WritePair(
+                register: destination,
+                value: shifted);
+
             _scalarCondition = shifted != 0;
+
             return;
         }
 
@@ -1245,6 +1300,7 @@ internal ref struct IntegerWorkgroupWave
         {
             var leftPair = ReadPair(selector: first);
             var rightPair = ReadPair(selector: second);
+
             var result = opcode switch
             {
                 0x17 => leftPair | ~rightPair,
@@ -1252,8 +1308,13 @@ internal ref struct IntegerWorkgroupWave
                 0x1b => ~(leftPair | rightPair),
                 var _ => ~(leftPair ^ rightPair)
             };
-            WritePair(register: destination, value: result);
+
+            WritePair(
+                register: destination,
+                value: result);
+
             _scalarCondition = result != 0;
+
             return;
         }
 

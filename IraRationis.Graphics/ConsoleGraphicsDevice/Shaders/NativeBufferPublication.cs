@@ -10,30 +10,48 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 public static unsafe partial class ConsoleGraphicsDevice
 {
     private const string BufferPublicationVariable = "IRX_BATCH_BUFFER_PUBLICATION";
+
     private const string BufferPublicationDisabledValue = "0";
+
     private const string BufferPublicationNativeLibrary = "irx-native";
+
     private const string PatternPublicationEntryPoint = "IrxTryPublishBufferPattern";
+
     private const string MaskedPublicationEntryPoint = "IrxTryPublishMaskedBuffer";
+
     private const int MaximumPublicationPatternWords = 4;
+
     private const int PublicationBitsPerByte = 8;
+
     private const int PublicationBitsPerMask = sizeof(ulong) * PublicationBitsPerByte;
+
     private const int PublicationRefused = 0;
+
     private const int PublicationCompleted = 1;
 
     private static readonly bool BatchBufferPublicationEnabled =
         Environment.GetEnvironmentVariable(variable: BufferPublicationVariable) != BufferPublicationDisabledValue;
 
     private static int _bufferPublicationUnavailable;
+
     private static long _bufferPublicationPatterns;
+
     private static long _bufferPublicationRecords;
+
     private static long _bufferPublicationMasks;
+
     private static long _bufferPublicationMaskWords;
+
     private static long _bufferPublicationLegacyCalls;
+
     private static long _bufferPublicationRefusals;
+
     private static long _bufferPublicationTicks;
 
-    [DllImport(BufferPublicationNativeLibrary, EntryPoint = PatternPublicationEntryPoint, ExactSpelling = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.ApplicationDirectory)]
+    [DllImport(
+         dllName: BufferPublicationNativeLibrary,
+         EntryPoint = PatternPublicationEntryPoint,
+         ExactSpelling = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.ApplicationDirectory)]
     private static extern int PublishBufferPatternNative(
         nuint address,
         nuint capacity,
@@ -42,8 +60,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         nuint count,
         nuint strideWords);
 
-    [DllImport(BufferPublicationNativeLibrary, EntryPoint = MaskedPublicationEntryPoint, ExactSpelling = true)]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.ApplicationDirectory)]
+    [DllImport(
+         dllName: BufferPublicationNativeLibrary,
+         EntryPoint = MaskedPublicationEntryPoint,
+         ExactSpelling = true), DefaultDllImportSearchPaths(paths: DllImportSearchPath.ApplicationDirectory)]
     private static extern int PublishMaskedBufferNative(
         nuint address,
         nuint capacity,
@@ -90,7 +110,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         int result,
         long started)
     {
-        _ = Interlocked.Add(location1: ref _bufferPublicationTicks, value: Stopwatch.GetTimestamp() - started);
+        _ = Interlocked.Add(
+            location1: ref _bufferPublicationTicks,
+            value: Stopwatch.GetTimestamp() - started);
 
         if (result == PublicationCompleted)
         {
@@ -130,6 +152,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var capacityWords = (uint)view.Bytes / sizeof(uint);
+
         if ((uint)pattern.Length > capacityWords
             || count - 1 > (capacityWords - (uint)pattern.Length) / strideWords)
         {
@@ -159,13 +182,18 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        if (!InterpretBufferPublicationResult(result: result, started: started))
+        if (!InterpretBufferPublicationResult(
+                result: result,
+                started: started))
         {
             return false;
         }
 
         _ = Interlocked.Increment(location: ref _bufferPublicationPatterns);
-        _ = Interlocked.Add(location1: ref _bufferPublicationRecords, value: count);
+
+        _ = Interlocked.Add(
+            location1: ref _bufferPublicationRecords,
+            value: count);
 
         return true;
     }
@@ -186,7 +214,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var tail = words.Length % PublicationBitsPerMask;
-        if (tail != 0 && (masks[^1] >> tail) != 0)
+
+        if (tail != 0 && masks[^1] >> tail != 0)
         {
             throw new InvalidOperationException(message: "Buffer publication mask exceeds its source extent.");
         }
@@ -197,15 +226,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         try
         {
             fixed (uint* source = words)
-            fixed (ulong* mask = masks)
             {
-                result = PublishMaskedBufferNative(
-                    address: (nuint)view.Address,
-                    capacity: (nuint)view.Bytes,
-                    source: source,
-                    words: (nuint)words.Length,
-                    masks: mask,
-                    maskCount: (nuint)masks.Length);
+                fixed (ulong* mask = masks)
+                {
+                    result = PublishMaskedBufferNative(
+                        address: (nuint)view.Address,
+                        capacity: (nuint)view.Bytes,
+                        source: source,
+                        words: (nuint)words.Length,
+                        masks: mask,
+                        maskCount: (nuint)masks.Length);
+                }
             }
         }
         catch (EntryPointNotFoundException)
@@ -215,34 +246,45 @@ public static unsafe partial class ConsoleGraphicsDevice
             return false;
         }
 
-        if (!InterpretBufferPublicationResult(result: result, started: started))
+        if (!InterpretBufferPublicationResult(
+                result: result,
+                started: started))
         {
             return false;
         }
 
         _ = Interlocked.Increment(location: ref _bufferPublicationMasks);
-        _ = Interlocked.Add(location1: ref _bufferPublicationMaskWords, value: words.Length);
+
+        _ = Interlocked.Add(
+            location1: ref _bufferPublicationMaskWords,
+            value: words.Length);
 
         return true;
     }
 
     private static void DisableUnavailableBufferPublication()
     {
-        if (Interlocked.Exchange(location1: ref _bufferPublicationUnavailable, value: 1) == 0)
+        if (Interlocked.Exchange(
+                location1: ref _bufferPublicationUnavailable,
+                value: 1)
+            == 0)
         {
-            Console.Error.WriteLine(value: "[graphics] IRX-BUFFER-PUBLISH native export unavailable; using legacy guarded writes.");
+            Console.Error.WriteLine(
+                value: "[graphics] IRX-BUFFER-PUBLISH native export unavailable; using legacy guarded writes.");
         }
     }
 
     private static void ReportBufferPublicationMetrics()
     {
-        var elapsedMs = Interlocked.Read(ref _bufferPublicationTicks) * 1000.0 / Stopwatch.Frequency;
-        LogPerformance(message: $"[performance] IRX-BUFFER-PUBLISH enabled={CanUseBatchBufferPublication()}; "
-            + $"patternBatches={Interlocked.Read(ref _bufferPublicationPatterns)}; "
-            + $"patternRecords={Interlocked.Read(ref _bufferPublicationRecords)}; "
-            + $"maskBatches={Interlocked.Read(ref _bufferPublicationMasks)}; "
-            + $"maskSourceWords={Interlocked.Read(ref _bufferPublicationMaskWords)}; "
-            + $"legacyCalls={Interlocked.Read(ref _bufferPublicationLegacyCalls)}; "
-            + $"preflightRefusals={Interlocked.Read(ref _bufferPublicationRefusals)}; nativeMs={elapsedMs:F3}.");
+        var elapsedMs = Interlocked.Read(location: ref _bufferPublicationTicks) * 1000.0 / Stopwatch.Frequency;
+
+        LogPerformance(
+            message: $"[performance] IRX-BUFFER-PUBLISH enabled={CanUseBatchBufferPublication()}; "
+            + $"patternBatches={Interlocked.Read(location: ref _bufferPublicationPatterns)}; "
+            + $"patternRecords={Interlocked.Read(location: ref _bufferPublicationRecords)}; "
+            + $"maskBatches={Interlocked.Read(location: ref _bufferPublicationMasks)}; "
+            + $"maskSourceWords={Interlocked.Read(location: ref _bufferPublicationMaskWords)}; "
+            + $"legacyCalls={Interlocked.Read(location: ref _bufferPublicationLegacyCalls)}; "
+            + $"preflightRefusals={Interlocked.Read(location: ref _bufferPublicationRefusals)}; nativeMs={elapsedMs:F3}.");
     }
 }

@@ -93,6 +93,7 @@ public static partial class ConsoleGraphicsDevice
                 if (InventoriedShaders.Count >= MaximumInventoryShaders)
                 {
                     StopPipelineInventory(reason: "unique shader-stage budget reached");
+
                     return;
                 }
 

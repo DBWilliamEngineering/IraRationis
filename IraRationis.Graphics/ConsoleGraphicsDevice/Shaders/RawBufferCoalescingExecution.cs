@@ -501,7 +501,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         ReadOnlySpan<uint> words,
         ReadOnlySpan<ulong> writes)
     {
-        if (TryPublishOwnedBufferMask(view: view, words: words, masks: writes))
+        if (TryPublishOwnedBufferMask(
+                view: view,
+                words: words,
+                masks: writes))
         {
             return;
         }

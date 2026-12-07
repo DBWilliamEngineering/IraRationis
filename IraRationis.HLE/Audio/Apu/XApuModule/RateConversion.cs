@@ -41,9 +41,10 @@ public static unsafe partial class XApuModule
             || command.InputLength > int.MaxValue
             || command.OutputLength > int.MaxValue
             || (command.OutputLength & 3U) != 0
-            || (!drainOnly && !connection.Contains(
-                address: command.Input,
-                length: command.InputLength))
+            || (!drainOnly
+                && !connection.Contains(
+                    address: command.Input,
+                    length: command.InputLength))
             || !connection.Contains(
                 address: command.Output,
                 length: command.OutputLength))

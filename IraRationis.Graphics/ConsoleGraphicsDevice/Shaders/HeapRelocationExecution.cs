@@ -277,27 +277,39 @@ public static unsafe partial class ConsoleGraphicsDevice
             lock (HostResourceGate)
             {
                 var packets = ReadIndirectDispatchBatch(source: batch);
+
                 for (var index = 0; index < packets.Length; index += 3)
                 {
-                    var dimensions = packets.AsSpan(index, 3);
-                    if (!dimensions.Contains(0U) && (dimensions[1] != 1 || dimensions[2] != 1
-                        || dimensions[0] > HeapRelocationProgram.MaximumMoves
-                        || dimensions[0] > operation.Moves.Bytes / HeapRelocationProgram.MoveStride))
+                    var dimensions = packets.AsSpan(
+                        start: index,
+                        length: 3);
+
+                    if (!dimensions.Contains(value: 0U)
+                        && (dimensions[index: 1] != 1
+                            || dimensions[index: 2] != 1
+                            || dimensions[index: 0] > HeapRelocationProgram.MaximumMoves
+                            || dimensions[index: 0] > operation.Moves.Bytes / HeapRelocationProgram.MoveStride))
                     {
-                        throw new InvalidOperationException(message: "Indirect relocation batch geometry exceeds its proved view.");
+                        throw new InvalidOperationException(
+                            message: "Indirect relocation batch geometry exceeds its proved view.");
                     }
                 }
 
                 for (var index = 0; index < packets.Length; index += 3)
                 {
-                    var dimensions = packets.AsSpan(index, 3);
-                    if (!dimensions.Contains(0U))
+                    var dimensions = packets.AsSpan(
+                        start: index,
+                        length: 3);
+
+                    if (!dimensions.Contains(value: 0U))
                     {
-                        ExecuteHeapRelocation(queue: queue, operation: operation with
-                        {
-                            Indirect = null,
-                            DirectGroupCount = dimensions[0]
-                        });
+                        ExecuteHeapRelocation(
+                            queue: queue,
+                            operation: operation with
+                            {
+                                Indirect = null,
+                                DirectGroupCount = dimensions[index: 0]
+                            });
                     }
                 }
             }

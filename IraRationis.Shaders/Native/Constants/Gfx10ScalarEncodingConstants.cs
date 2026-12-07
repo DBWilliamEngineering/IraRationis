@@ -1,8 +1,8 @@
 namespace IraRationis.Shaders.Native.Constants;
 
 /// <summary>
-/// Defines the instruction encoding fields used by GFX10
-/// scalar arithmetic and logical instructions.
+///     Defines the instruction encoding fields used by GFX10
+///     scalar arithmetic and logical instructions.
 /// </summary>
 internal static class Gfx10ScalarEncodingConstants
 {
@@ -21,6 +21,7 @@ internal static class Gfx10ScalarEncodingConstants
 
     // Destination Operand Encoding
     internal const int ScalarDestinationShift = 16;
+
     internal const uint ScalarDestinationRegisterMask =
         0x7FU;
 

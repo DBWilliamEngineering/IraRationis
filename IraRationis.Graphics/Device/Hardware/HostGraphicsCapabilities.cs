@@ -36,10 +36,12 @@ public static unsafe class HostGraphicsCapabilities
 
         // IDXGIAdapter::CheckInterfaceSupport(IDXGIDevice) returns the UMD package version.
         // D3D12 still validates every cached pipeline blob on acquisition.
-        var driverVersion = QueryDriverVersion(selectedAdapter);
+        var driverVersion = QueryDriverVersion(adapter: selectedAdapter);
+
         var capabilities = new HostGraphicsCapabilitySnapshot
         {
-            PipelineDriverIdentity = $"{description.SubSysId:X8}-{description.Revision:X8}-{driverVersion}-{Environment.OSVersion.Version}",
+            PipelineDriverIdentity
+                = $"{description.SubSysId:X8}-{description.Revision:X8}-{driverVersion}-{Environment.OSVersion.Version}",
             AdapterName = adapterName,
             VendorId = description.VendorId,
             DeviceId = description.DeviceId,
@@ -60,19 +62,27 @@ public static unsafe class HostGraphicsCapabilities
         return capabilities;
     }
 
-    private static string QueryDriverVersion(nint adapter)
+    private static string QueryDriverVersion(
+        nint adapter)
     {
         if (adapter == 0)
         {
             return "unknown";
         }
 
-        var iid = new Guid("54ec77fa-1377-44e6-8c32-88fd5f44c84c");
+        var iid = new Guid(g: "54ec77fa-1377-44e6-8c32-88fd5f44c84c");
         long version = 0;
         var table = *(nint**)adapter;
         var query = (delegate* unmanaged[Stdcall]<nint, Guid*, long*, int>)table[9];
-        var result = query(adapter, &iid, &version);
-        return result >= 0 ? unchecked((ulong)version).ToString("X16") : "unknown";
+
+        var result = query(
+            adapter,
+            &iid,
+            &version);
+
+        return result >= 0
+            ? unchecked((ulong)version).ToString(format: "X16")
+            : "unknown";
     }
 
     private static int QueryLocalMemoryBudget(

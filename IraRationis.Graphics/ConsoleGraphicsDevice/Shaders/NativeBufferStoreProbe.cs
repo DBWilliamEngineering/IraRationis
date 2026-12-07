@@ -293,57 +293,131 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         // Authored synthetic fixture: noncanonical table slot, relocated pair,
         // scalar constants, two separated stores. No captured shader is embedded.
-        uint[] code = [0xBE820305, 0xBE830380, 0xBE860387, 0xF4080001, 0xFA000000,
+        uint[] code =
+        [
+            0xBE820305, 0xBE830380, 0xBE860387, 0xF4080001, 0xFA000000,
             0x7E000206, 0x7E020288, 0x7E040289, 0xBF8CC07F,
-            0xE07C0000, 0x80000000, 0xE07C0020, 0x80000000, 0xBF810000];
+            0xE07C0000, 0x80000000, 0xE07C0020, 0x80000000, 0xBF810000
+        ];
+
         uint[] roots = [3, 0, 1, 17, 0x105];
         uint[] resources = [0x303, 0, 17, 1, 0x10504];
-        var program = new NativeProgram(Stage: NativeShaderStage.Compute, Wave64: true,
-            VectorRegisters: 3, ScalarRegisters: 9, LocalBytes: 0,
-            RootLayout: MemoryMarshal.AsBytes(span: roots.AsSpan()).ToArray(),
-            UsedResources: MemoryMarshal.AsBytes(span: resources.AsSpan()).ToArray(),
-            Threads: [1, 1, 1], Code: MemoryMarshal.AsBytes(span: code.AsSpan()).ToArray());
 
-        if (!NativeBufferStoreCompiler.TryDecode(program: program, plan: out var plan)
-            || !plan.RelocatedScalarTable || plan.WordsPerStore != 3
-            || plan.First != 7 || plan.Second != 8 || plan.Third != 9
-            || !plan.ScalarStoreOffsets.AsSpan().SequenceEqual(other: new uint[] { 0, 32 })
-            || !plan.TryGetWriteWords(groupsX: 1, groupsY: 1, groupsZ: 1,
-                elementCount: 0, viewWords: 11, writeWords: out var extent) || extent != 11
-            || plan.TryGetWriteWords(groupsX: 1, groupsY: 1, groupsZ: 1,
-                elementCount: 0, viewWords: 10, writeWords: out var _))
+        var program = new NativeProgram(
+            Stage: NativeShaderStage.Compute,
+            Wave64: true,
+            VectorRegisters: 3,
+            ScalarRegisters: 9,
+            LocalBytes: 0,
+            RootLayout: MemoryMarshal
+                .AsBytes(span: roots.AsSpan())
+                .ToArray(),
+            UsedResources: MemoryMarshal
+                .AsBytes(span: resources.AsSpan())
+                .ToArray(),
+            Threads: [1, 1, 1],
+            Code: MemoryMarshal
+                .AsBytes(span: code.AsSpan())
+                .ToArray());
+
+        if (!NativeBufferStoreCompiler.TryDecode(
+                program: program,
+                plan: out var plan)
+            || !plan.RelocatedScalarTable
+            || plan.WordsPerStore != 3
+            || plan.First != 7
+            || plan.Second != 8
+            || plan.Third != 9
+            || !plan
+                .ScalarStoreOffsets.AsSpan()
+                .SequenceEqual(other: new uint[] { 0, 32 })
+            || !plan.TryGetWriteWords(
+                groupsX: 1,
+                groupsY: 1,
+                groupsZ: 1,
+                elementCount: 0,
+                viewWords: 11,
+                writeWords: out var extent)
+            || extent != 11
+            || plan.TryGetWriteWords(
+                groupsX: 1,
+                groupsY: 1,
+                groupsZ: 1,
+                elementCount: 0,
+                viewWords: 10,
+                writeWords: out var _))
         {
             throw new InvalidOperationException(message: "Relocated scalar store sequence contract failed.");
         }
 
         // R07 SALU store propagation: s_movk_i32 s6,5; s_add_u32 s6,s6,2.
         // The later v_mov reads s6. Root coordinates and store effects remain identical.
-        uint[] scalarCode = [0xBE820305, 0xBE830380, 0xB0060005, 0x80068206,
+        uint[] scalarCode =
+        [
+            0xBE820305, 0xBE830380, 0xB0060005, 0x80068206,
             0xF4080001, 0xFA000000, 0x7E000206, 0x7E020288, 0x7E040289,
-            0xBF8CC07F, 0xE07C0000, 0x80000000, 0xE07C0020, 0x80000000, 0xBF810000];
-        var scalarProgram = program with { Code = MemoryMarshal.AsBytes(scalarCode.AsSpan()).ToArray() };
-        if (!NativeBufferStoreCompiler.TryDecode(scalarProgram, out var folded)
-            || !folded.RelocatedScalarTable || folded.First != 7 || folded.Second != 8 || folded.Third != 9
-            || !folded.ScalarStoreOffsets.AsSpan().SequenceEqual(other: new uint[] { 0, 32 }))
+            0xBF8CC07F, 0xE07C0000, 0x80000000, 0xE07C0020, 0x80000000, 0xBF810000
+        ];
+
+        var scalarProgram = program with
+        {
+            Code = MemoryMarshal
+                .AsBytes(span: scalarCode.AsSpan())
+                .ToArray()
+        };
+
+        if (!NativeBufferStoreCompiler.TryDecode(
+                program: scalarProgram,
+                plan: out var folded)
+            || !folded.RelocatedScalarTable
+            || folded.First != 7
+            || folded.Second != 8
+            || folded.Third != 9
+            || !folded
+                .ScalarStoreOffsets.AsSpan()
+                .SequenceEqual(other: new uint[] { 0, 32 }))
         {
             throw new InvalidOperationException(message: "R07 SALU store propagation failed.");
         }
+
         scalarCode[3] = 0x80068207; // Unknown s7 must not fold.
-        if (NativeBufferStoreCompiler.TryDecode(scalarProgram with
-            { Code = MemoryMarshal.AsBytes(scalarCode.AsSpan()).ToArray() }, out _))
+
+        if (NativeBufferStoreCompiler.TryDecode(
+                program: scalarProgram with
+                {
+                    Code = MemoryMarshal
+                        .AsBytes(span: scalarCode.AsSpan())
+                        .ToArray()
+                },
+                plan: out var _))
         {
             throw new InvalidOperationException(message: "Unknown SALU source accepted.");
         }
+
         scalarCode[3] = 0x80028206; // Attempt to overwrite descriptor-table pointer.
-        if (NativeBufferStoreCompiler.TryDecode(scalarProgram with
-            { Code = MemoryMarshal.AsBytes(scalarCode.AsSpan()).ToArray() }, out _))
+
+        if (NativeBufferStoreCompiler.TryDecode(
+                program: scalarProgram with
+                {
+                    Code = MemoryMarshal
+                        .AsBytes(span: scalarCode.AsSpan())
+                        .ToArray()
+                },
+                plan: out var _))
         {
             throw new InvalidOperationException(message: "SALU table alias accepted.");
         }
 
         code[11] = 0xE07C0004;
-        if (NativeBufferStoreCompiler.TryDecode(program: program with
-            { Code = MemoryMarshal.AsBytes(span: code.AsSpan()).ToArray() }, plan: out var _))
+
+        if (NativeBufferStoreCompiler.TryDecode(
+                program: program with
+                {
+                    Code = MemoryMarshal
+                        .AsBytes(span: code.AsSpan())
+                        .ToArray()
+                },
+                plan: out var _))
         {
             throw new InvalidOperationException(message: "Overlapping scalar store sequence accepted.");
         }
@@ -399,17 +473,38 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         // Same native binding and store contract, but the data is computed by VALU.
         // v_mov_b32 v0,7; v_add_nc_u32 v0,3,v0; store v0.
-        uint[] arithmetic = [0xBE850380, 0xF4080002, 0xFA000000, 0x7E000287,
-            0x4A000083, 0xBF8CC07F, 0xE0700000, 0x80000000, 0xBF810000];
-        var arithmeticProgram = program with { Code = MemoryMarshal.AsBytes(arithmetic.AsSpan()).ToArray() };
-        if (!NativeBufferStoreCompiler.TryDecode(arithmeticProgram, out var folded) || folded.First != 10)
+        uint[] arithmetic =
+        [
+            0xBE850380, 0xF4080002, 0xFA000000, 0x7E000287,
+            0x4A000083, 0xBF8CC07F, 0xE0700000, 0x80000000, 0xBF810000
+        ];
+
+        var arithmeticProgram = program with
+        {
+            Code = MemoryMarshal
+                .AsBytes(span: arithmetic.AsSpan())
+                .ToArray()
+        };
+
+        if (!NativeBufferStoreCompiler.TryDecode(
+                program: arithmeticProgram,
+                plan: out var folded)
+            || folded.First != 10)
         {
             throw new InvalidOperationException(message: "Constant VALU store folding contract failed.");
         }
+
         // Reading an uninitialized vector register must never become a literal.
         arithmetic[4] = 0x4A000283;
-        if (NativeBufferStoreCompiler.TryDecode(arithmeticProgram with
-            { Code = MemoryMarshal.AsBytes(arithmetic.AsSpan()).ToArray() }, out _))
+
+        if (NativeBufferStoreCompiler.TryDecode(
+                program: arithmeticProgram with
+                {
+                    Code = MemoryMarshal
+                        .AsBytes(span: arithmetic.AsSpan())
+                        .ToArray()
+                },
+                plan: out var _))
         {
             throw new InvalidOperationException(message: "Unknown vector source was accepted as a constant.");
         }

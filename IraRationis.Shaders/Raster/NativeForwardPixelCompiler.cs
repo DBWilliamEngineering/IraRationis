@@ -264,6 +264,24 @@ public static partial class NativeStraightLinePixelCompiler
                 continue;
             }
 
+            if (TryReadPixelInteger(
+                    code: code,
+                    offset: offset,
+                    word: word,
+                    pc: ref pc,
+                    registerCount: registerCount,
+                    forward: true,
+                    operation: out var integerOperation))
+            {
+                state.Write(
+                    register: integerOperation.Destination,
+                    expression: LowerForwardInteger(
+                        state: state,
+                        operation: integerOperation));
+
+                continue;
+            }
+
             if ((word & 0xFC000000U) == 0xD4000000U)
             {
                 var opcode = (word >> 16) & 0x3FF;

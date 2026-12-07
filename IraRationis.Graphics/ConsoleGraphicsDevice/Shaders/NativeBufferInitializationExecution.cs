@@ -58,10 +58,10 @@ public static unsafe partial class ConsoleGraphicsDevice
             || !IsBufferStoreCommandList(listType: *(uint*)(self + 0x10))
             || flags != 0
             || !plan.TryGetByteCount(
-                x,
-                y,
-                z,
-                out var bytes)
+                groupsX: x,
+                groupsY: y,
+                groupsZ: z,
+                bytes: out var bytes)
             || state.Compute.Signature != metadata.Root
             || !IsRootSignature(value: metadata.Root)
             || state.Compute.Tables.Count != 1

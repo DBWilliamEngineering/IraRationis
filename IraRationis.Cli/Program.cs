@@ -68,27 +68,41 @@ internal static class Program
                     output: Console.Out);
             }
 
-            if ((args.Length is 1 or 2) && args[0] == "pipeline-warm")
+            if (args.Length is 1 or 2 && args[0] == "pipeline-warm")
             {
-                Environment.SetEnvironmentVariable("IRX_NATIVE_PSO_CACHE", "1");
-                return ConsoleGraphicsDevice.WarmAllNativePipelines(Console.Out,
-                    requiredManifest: args.Length == 2 ? Path.GetFullPath(args[1]) : null);
+                Environment.SetEnvironmentVariable(
+                    variable: "IRX_NATIVE_PSO_CACHE",
+                    value: "1");
+
+                return ConsoleGraphicsDevice.WarmAllNativePipelines(
+                    output: Console.Out,
+                    requiredManifest: args.Length == 2
+                        ? Path.GetFullPath(path: args[1])
+                        : null);
             }
 
             if (args is ["pipeline-warm-diagnostics"])
             {
-                Environment.SetEnvironmentVariable("IRX_NATIVE_PSO_CACHE", "1");
-                return ConsoleGraphicsDevice.WarmAllNativePipelines(Console.Out, diagnostics: true);
+                Environment.SetEnvironmentVariable(
+                    variable: "IRX_NATIVE_PSO_CACHE",
+                    value: "1");
+
+                return ConsoleGraphicsDevice.WarmAllNativePipelines(
+                    output: Console.Out,
+                    diagnostics: true);
             }
 
             if (args is ["pipeline-inventory"])
             {
-                return ConsoleGraphicsDevice.WriteNativePipelineInventory(Console.Out);
+                return ConsoleGraphicsDevice.WriteNativePipelineInventory(output: Console.Out);
             }
 
             if (args is ["guest-pipeline-link", var inventory, var preparationReport])
             {
-                return GuestPipelineLinkCommand.Execute(inventory, preparationReport, Console.Out);
+                return GuestPipelineLinkCommand.Execute(
+                    inventory: inventory,
+                    preparationReport: preparationReport,
+                    report: Console.Out);
             }
 
             if (args.Length > 0 && args[0] == "shader-warm")

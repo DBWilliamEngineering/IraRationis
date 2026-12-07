@@ -241,11 +241,13 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (resultCode < 0 || created == 0)
             {
-                Console.Error.WriteLine(value: $"[graphics] IRX-HOST-ALLOCATION-REFUSED hr=0x{resultCode:X8}; "
+                Console.Error.WriteLine(
+                    value: $"[graphics] IRX-HOST-ALLOCATION-REFUSED hr=0x{resultCode:X8}; "
                     + $"guestFormat={resource->Description.Format}; hostFormat={description.Format}; "
                     + $"dimension={description.Dimension}; extent={description.Width}x{description.Height}x{description.DepthOrArraySize}; "
                     + $"mips={description.MipLevels}; samples={description.SampleCount}; quality={description.SampleQuality}; "
                     + $"guestFlags=0x{resource->Description.Flags:X}; hostFlags=0x{description.Flags:X}; layout={description.Layout}.");
+
                 return resultCode < 0
                     ? resultCode
                     : NotImplemented;

@@ -16,6 +16,8 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using IraRationis.Shaders.Native;
+using IraRationis.Shaders.Native.Constants;
+using IraRationis.Shaders.Native.Semantics;
 using static IraRationis.Shaders.Compute.Workgroups.IntegerWorkgroupOperation;
 
 namespace IraRationis.Shaders.Compute.Workgroups;
@@ -89,17 +91,24 @@ internal sealed class IntegerWorkgroupProgram(
             // Do not extend the existing unverified legacy opcode alias to this backend.
             if (operation == None
                 && instruction.Encoding == Gfx10Encoding.Vop3
-                && instruction.Opcode != global::IraRationis.Shaders.Native.Constants.Gfx10IntegerVectorOpcodeConstants.Vop3MultiplyLowOpcodeLegacyAlias
-                && global::IraRationis.Shaders.Native.Semantics.VectorIntegerInstruction.TryDecode(instruction, vectorRegisters, out _))
+                && instruction.Opcode != Gfx10IntegerVectorOpcodeConstants.Vop3MultiplyLowOpcodeLegacyAlias
+                && VectorIntegerInstruction.TryDecode(
+                    native: instruction,
+                    vgprs: vectorRegisters,
+                    instruction: out var _))
             {
                 operation = VectorExtended;
             }
 
-            var vectorOperation = default(global::IraRationis.Shaders.Native.Semantics.IntegerVectorOperation);
-            var vectorArity = global::IraRationis.Shaders.Native.Semantics.IntegerVectorOperationInfo.InvalidArity;
+            var vectorOperation = default(IntegerVectorOperation);
+            var vectorArity = IntegerVectorOperationInfo.InvalidArity;
+
             if (operation == VectorExtended
-                && !global::IraRationis.Shaders.Native.Semantics.VectorIntegerInstruction.TryGetOperation(
-                    instruction.Encoding, instruction.Opcode, out vectorOperation, out vectorArity))
+                && !VectorIntegerInstruction.TryGetOperation(
+                    encoding: instruction.Encoding,
+                    opcode: instruction.Opcode,
+                    operation: out vectorOperation,
+                    arity: out vectorArity))
             {
                 throw new InvalidDataException(message: "Unclassified extended vector operation.");
             }
@@ -415,7 +424,8 @@ internal sealed class IntegerWorkgroupProgram(
             (Gfx10Encoding.Vop3, WriteLaneOpcode) => WriteLane,
             (Gfx10Encoding.Vop3, 0x365) => CountLowerLanes,
             (Gfx10Encoding.Vop3, 0x366) => CountUpperLanes,
-            (Gfx10Encoding.Vop3, global::IraRationis.Shaders.Native.Constants.Gfx10IntegerVectorOpcodeConstants.Vop3Or3Opcode or global::IraRationis.Shaders.Native.Constants.Gfx10IntegerVectorOpcodeConstants.Vop3Add3Opcode) => VectorExtended,
+            (Gfx10Encoding.Vop3, Gfx10IntegerVectorOpcodeConstants.Vop3Or3Opcode
+                or Gfx10IntegerVectorOpcodeConstants.Vop3Add3Opcode) => VectorExtended,
             (Gfx10Encoding.Vop3, 0xC1) or (Gfx10Encoding.Vopc, 0xD1) => CompareUnsignedLess,
             (Gfx10Encoding.Vop3, 0xC2) or (Gfx10Encoding.Vopc, 0xC2) or (Gfx10Encoding.Vopc, 0xD2) => CompareEqual,
             (Gfx10Encoding.Vop3, 0xC5) or (Gfx10Encoding.Vopc, 0xC5) or (Gfx10Encoding.Vopc, 0xD5) => CompareNotEqual,

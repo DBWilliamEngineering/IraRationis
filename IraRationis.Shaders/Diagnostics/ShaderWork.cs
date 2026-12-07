@@ -55,7 +55,8 @@ public static partial class ShaderWork
     public static bool IsEnabled
     {
         get;
-    } = Trace || AggregateOnly
+    } = Trace
+        || AggregateOnly
         || Environment.GetEnvironmentVariable(variable: "IRX_STARTUP_STATUS_WINDOW") == "1"
         || Environment.GetEnvironmentVariable(variable: "IRX_PREVIEW_WINDOW") == "1";
 
@@ -177,7 +178,10 @@ public static partial class ShaderWork
                     ? "unknown total"
                     : $"of {_batchTotal}";
 
-                var readiness = _batch is "Native compute PSOs" or "Native pipeline PSOs" ? "native PSOs ready" : "bytecode ready";
+                var readiness = _batch is "Native compute PSOs" or "Native pipeline PSOs"
+                    ? "native PSOs ready"
+                    : "bytecode ready";
+
                 lines.Add(item: $"{_batch}: {_batchDone} processed {total} | {_batchReady} {readiness}");
             }
 

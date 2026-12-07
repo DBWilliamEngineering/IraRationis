@@ -10,7 +10,12 @@ namespace IraRationis.Graphics.Device.Hardware.Models;
 
 public sealed record HostGraphicsCapabilitySnapshot
 {
-    public string PipelineDriverIdentity { get; init; } = "unknown";
+    public string PipelineDriverIdentity
+    {
+        get;
+
+        init;
+    } = "unknown";
 
     public required string AdapterName
     {

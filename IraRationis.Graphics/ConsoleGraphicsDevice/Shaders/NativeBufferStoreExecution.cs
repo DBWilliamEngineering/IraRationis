@@ -86,9 +86,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             // Do not infer an ABI from the scalar register alone. The independently
             // decoded native use and serialized root must agree on the selected slot.
             return RootDescriptorResolver.TryResolve(
-                    blob: root, kind: 1, register: plan.Output.Register, space: 0,
-                    visibility: 0, binding: out var binding)
-                && binding.Parameter == plan.Output.Slot && binding.DescriptorIndex == 0;
+                    blob: root,
+                    kind: 1,
+                    register: plan.Output.Register,
+                    space: 0,
+                    visibility: 0,
+                    binding: out var binding)
+                && binding.Parameter == plan.Output.Slot
+                && binding.DescriptorIndex == 0;
         }
 
         // RTS0 validates the argument slots. The native binding supplies the console table byte offset.
@@ -144,7 +149,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         var count = 0U;
-        if (!plan.RelocatedScalarTable && !TryReadBufferStoreCount(
+
+        if (!plan.RelocatedScalarTable
+            && !TryReadBufferStoreCount(
                 state: state.Compute,
                 indexed: plan.Indexed,
                 count: out count))
@@ -523,29 +530,45 @@ public static unsafe partial class ConsoleGraphicsDevice
             lock (HostResourceGate)
             {
                 var packets = ReadIndirectDispatchBatch(source: source);
+
                 for (var index = 0; index < packets.Length; index += 3)
                 {
-                    var dimensions = packets.AsSpan(index, 3);
-                    if (!dimensions.Contains(0U) && !operation.Plan.TryGetWriteWords(
-                            groupsX: dimensions[0], groupsY: dimensions[1], groupsZ: dimensions[2],
-                            elementCount: operation.InlineScalar, viewWords: operation.WordCount,
+                    var dimensions = packets.AsSpan(
+                        start: index,
+                        length: 3);
+
+                    if (!dimensions.Contains(value: 0U)
+                        && !operation.Plan.TryGetWriteWords(
+                            groupsX: dimensions[index: 0],
+                            groupsY: dimensions[index: 1],
+                            groupsZ: dimensions[index: 2],
+                            elementCount: operation.InlineScalar,
+                            viewWords: operation.WordCount,
                             writeWords: out var _))
                     {
-                        throw new InvalidOperationException(message: "Indirect buffer store batch geometry exceeds its proved view.");
+                        throw new InvalidOperationException(
+                            message: "Indirect buffer store batch geometry exceeds its proved view.");
                     }
                 }
 
                 for (var index = 0; index < packets.Length; index += 3)
                 {
-                    ExecuteNativeBufferStorePacket(queue: queue, operation: operation,
-                        packet: packets.AsSpan(index, 3));
+                    ExecuteNativeBufferStorePacket(
+                        queue: queue,
+                        operation: operation,
+                        packet: packets.AsSpan(
+                            start: index,
+                            length: 3));
                 }
             }
 
             return;
         }
 
-        ExecuteNativeBufferStorePacket(queue: queue, operation: operation, packet: default);
+        ExecuteNativeBufferStorePacket(
+            queue: queue,
+            operation: operation,
+            packet: default(ReadOnlySpan<uint>));
     }
 
     private static void ExecuteNativeBufferStorePacket(
@@ -570,9 +593,12 @@ public static unsafe partial class ConsoleGraphicsDevice
 
                 if (!packet.IsEmpty)
                 {
-                    packet.CopyTo(dimensions);
+                    packet.CopyTo(destination: dimensions);
                 }
-                else if (!TryReadIndirectDispatchPacket(source: source, dimensions: dimensions, reason: out var reason))
+                else if (!TryReadIndirectDispatchPacket(
+                             source: source,
+                             dimensions: dimensions,
+                             reason: out var reason))
                 {
                     throw new InvalidOperationException(message: $"Indirect buffer store packet refused: {reason}.");
                 }
@@ -634,17 +660,26 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
 
             var mappedPublished = false;
+
             if (view.Resource != 0 && backingKind == MappedTransferBacking && CanUseBatchBufferPublication())
             {
                 lock (GpuWritableBackingGate)
                 {
                     var size = (ulong)proofWords * sizeof(uint);
+
                     if (!_gpuWritableBackingHistoryIncomplete
-                        && !HasGpuWritableBackingOverlap(address: view.Address, bytes: size))
+                        && !HasGpuWritableBackingOverlap(
+                            address: view.Address,
+                            bytes: size))
                     {
-                        mappedPublished = TryUseMappedBufferAuthority(address: view.Address, bytes: size,
-                            runs: backing, publish: () => PublishNativeBufferStore(view: view,
-                                operation: operation, mappedLease: true));
+                        mappedPublished = TryUseMappedBufferAuthority(
+                            address: view.Address,
+                            bytes: size,
+                            runs: backing,
+                            publish: () => PublishNativeBufferStore(
+                                view: view,
+                                operation: operation,
+                                mappedLease: true));
                     }
                 }
             }
@@ -721,7 +756,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             foreach (var offset in plan.ScalarStoreOffsets)
             {
-                WriteGuestBufferWords(address: view.Address + offset, words: words[..plan.WordsPerStore]);
+                WriteGuestBufferWords(
+                    address: view.Address + offset,
+                    words: words[..plan.WordsPerStore]);
             }
 
             return;
