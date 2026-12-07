@@ -37,7 +37,16 @@ internal static class IntegerVectorOperationInfo
                 or IntegerVectorOperation.BitSelect
                 or IntegerVectorOperation.Xor3
                 or IntegerVectorOperation.ShiftAdd
-                or IntegerVectorOperation.AddShift => TernaryArity,
+                or IntegerVectorOperation.AddShift
+                or IntegerVectorOperation.Add3
+                or IntegerVectorOperation.SignedMin3
+                or IntegerVectorOperation.SignedMax3
+                or IntegerVectorOperation.SignedMedian3
+                or IntegerVectorOperation.UnsignedMedian3
+                or IntegerVectorOperation.ShiftOr
+                or IntegerVectorOperation.AndOr
+                or IntegerVectorOperation.Or3
+                or IntegerVectorOperation.ExtractUnsigned => TernaryArity,
 
             var _ => InvalidArity
         };

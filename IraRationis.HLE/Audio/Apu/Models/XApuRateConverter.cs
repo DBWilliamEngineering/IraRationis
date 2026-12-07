@@ -18,6 +18,8 @@ internal sealed class XApuRateConverter
 
     private const float MaximumPitch = 8.0f;
 
+    private const int StereoChannels = 2;
+
     private readonly int _channels;
 
     private readonly float _initialPitch;
@@ -158,22 +160,19 @@ internal sealed class XApuRateConverter
             throw new InvalidOperationException(message: "PCM conversion extent or queue capacity exceeded.");
         }
 
-        var frames = samples.Length / _channels;
-
-        for (var index = 0; index < frames; index++)
+        if (planarInput && _channels == StereoChannels)
         {
-            if (planarInput && _channels == 2)
+            var frames = samples.Length / _channels;
+
+            for (var index = 0; index < frames; index++)
             {
-                _input.Push(value: samples[index: index]);
-                _input.Push(value: samples[index: frames + index]);
+                _input.Push(value: samples[index]);
+                _input.Push(value: samples[frames + index]);
             }
-            else
-            {
-                for (var channel = 0; channel < _channels; channel++)
-                {
-                    _input.Push(value: samples[index: index * _channels + channel]);
-                }
-            }
+        }
+        else
+        {
+            _input.Append(samples: samples);
         }
 
         // Copy all input first, even if guest input and output overlap. When a full
@@ -301,26 +300,23 @@ internal sealed class XApuRateConverter
 
     private void DrainOutput(Span<float> destination, int frames, int chunk, bool planar)
     {
+        if (!planar)
+        {
+            _output.Drain(destination: destination[..checked(frames * _channels)]);
+            return;
+        }
+
         for (var frame = 0; frame < frames; frame++)
         {
-            if (planar)
-            {
-                destination[frame] = _output.Pop();
-                destination[chunk + frame] = _output.Pop();
-            }
-            else
-            {
-                for (var channel = 0; channel < _channels; channel++)
-                {
-                    destination[frame * _channels + channel] = _output.Pop();
-                }
-            }
+            destination[frame] = _output.Pop();
+            destination[chunk + frame] = _output.Pop();
         }
     }
 
     internal static void VerifyContracts()
     {
         VerifyOutputCredit();
+        VerifyBulkRing();
         var mono = new XApuRateConverter(
             channels: 1,
             pitch: 1);
@@ -433,6 +429,33 @@ internal sealed class XApuRateConverter
         }
     }
 
+    private static void VerifyBulkRing()
+    {
+        const int capacity = 8;
+        const int firstDrain = 4;
+        var ring = new SampleRing(maximum: capacity);
+        ring.EnsureCapacity(required: capacity);
+        ring.Append(samples: [0, 1, 2, 3, 4, 5]);
+        Span<float> prefix = stackalloc float[firstDrain];
+        ring.Drain(destination: prefix);
+
+        if (!prefix.SequenceEqual([0, 1, 2, 3]))
+        {
+            throw new InvalidOperationException(message: "PCM bulk prefix mismatch.");
+        }
+
+        ring.Append(samples: [6, 7, 8, 9]);
+        ring.Append(samples: []);
+        ring.Drain(destination: []);
+        Span<float> suffix = stackalloc float[6];
+        ring.Drain(destination: suffix);
+
+        if (!suffix.SequenceEqual([4, 5, 6, 7, 8, 9]) || ring.Count != 0)
+        {
+            throw new InvalidOperationException(message: "PCM bulk wrap mismatch.");
+        }
+    }
+
     private static void VerifyOutputCredit()
     {
         var converter = new XApuRateConverter(channels: 1, pitch: 0.125f);
@@ -522,6 +545,49 @@ internal sealed class XApuRateConverter
 
             _data = replacement;
             _head = 0;
+        }
+
+        // Reserved storage only: at most two contiguous copies per packet.
+        internal void Append(ReadOnlySpan<float> samples)
+        {
+            if (samples.Length > _data.Length - Count)
+            {
+                throw new InvalidOperationException(message: "PCM ring write without reservation.");
+            }
+
+            if (samples.IsEmpty)
+            {
+                return;
+            }
+
+            var tail = _head + Count;
+            if (tail >= _data.Length)
+            {
+                tail -= _data.Length;
+            }
+
+            var first = Math.Min(samples.Length, _data.Length - tail);
+            samples[..first].CopyTo(_data.AsSpan(start: tail, length: first));
+            samples[first..].CopyTo(_data.AsSpan(start: 0));
+            Count += samples.Length;
+        }
+
+        internal void Drain(Span<float> destination)
+        {
+            if (destination.Length > Count)
+            {
+                throw new ArgumentOutOfRangeException(paramName: nameof(destination));
+            }
+
+            if (destination.IsEmpty)
+            {
+                return;
+            }
+
+            var first = Math.Min(destination.Length, _data.Length - _head);
+            _data.AsSpan(start: _head, length: first).CopyTo(destination);
+            _data.AsSpan(start: 0, length: destination.Length - first).CopyTo(destination[first..]);
+            Discard(count: destination.Length);
         }
 
         internal void Push(

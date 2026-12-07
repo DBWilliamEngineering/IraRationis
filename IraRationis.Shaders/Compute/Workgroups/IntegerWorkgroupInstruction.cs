@@ -21,4 +21,8 @@ internal readonly record struct IntegerWorkgroupInstruction(
     IntegerWorkgroupOperation Operation,
     Gfx10Instruction Native,
     uint Literal,
-    int Target);
+    int Target)
+{
+    internal global::IraRationis.Shaders.Native.Semantics.IntegerVectorOperation VectorOperation { get; init; }
+    internal byte VectorArity { get; init; }
+}

@@ -159,7 +159,7 @@ internal static class ShaderNextContracts
             vgprs: 1);
 
         if (!vector.Contains(
-                value: "(firstOperand<<(secondOperand&31u))+thirdOperand",
+                value: "vectorRegisters[0]=(((firstOperand)<<((secondOperand)&31u))+(thirdOperand));",
                 comparisonType: StringComparison.Ordinal))
         {
             throw new InvalidOperationException(message: "VOP3 integer lowering contract failed.");

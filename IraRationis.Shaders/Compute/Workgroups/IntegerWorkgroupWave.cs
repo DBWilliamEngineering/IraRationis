@@ -652,16 +652,13 @@ internal ref struct IntegerWorkgroupWave
                 ShiftVectorArithmeticRight => (uint)((int)right >> ((int)left & ShiftMask)),
                 ShiftVectorLeft => right << ((int)left & ShiftMask),
                 AndVector => left & right,
-                VectorExtended => WorkgroupIntegerAlu.Vector(
-                    instruction: native,
-                    left: left,
-                    right: right,
-                    third: wide
-                        ? ReadOperand(
-                            selector: third,
-                            lane: lane,
-                            literal: literal)
-                        : 0),
+                VectorExtended => global::IraRationis.Shaders.Native.Semantics.VectorIntegerInstruction.Evaluate(
+                    operation: instruction.VectorOperation,
+                    a: left,
+                    b: right,
+                    c: instruction.VectorArity == global::IraRationis.Shaders.Native.Semantics.IntegerVectorOperationInfo.TernaryArity
+                        ? ReadOperand(selector: third, lane: lane, literal: literal)
+                        : global::IraRationis.Shaders.Native.Semantics.IntegerWord32.Zero),
                 VectorFloat when native.Encoding == Gfx10Encoding.Vop1 =>
                     WorkgroupFloatAlu.EvaluateApproximation(
                         opcode: native.Opcode,

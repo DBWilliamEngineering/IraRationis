@@ -25,6 +25,10 @@ internal static class ShaderPrecompileCommand
 
     private const int MaximumRecords = 65536;
 
+    private const int ProgressIntervalMask = 63;
+
+    private const int ManifestFlushIntervalMask = 255;
+
     private const int MaximumCorpusWorkItems = 1000000;
 
     private static int Priority(
@@ -113,32 +117,32 @@ internal static class ShaderPrecompileCommand
             value:
             $"[shader-precompile] workers={options.MaxDegreeOfParallelism}; bytecode readiness only, not guest equivalence or PSO validation.");
 
-        int Advance()
+        // Caller holds gate. Publish progress only after the corresponding row
+        // has been written, and never publish an older count after a newer one.
+        void AdvanceUnderGate()
         {
-            var complete = Interlocked.Increment(location: ref processed);
-            if ((complete & 63) == 0 || complete == total)
+            var complete = ++processed;
+            if ((complete & ManifestFlushIntervalMask) == 0 || complete == total)
+            {
+                manifest.Flush();
+            }
+
+            if ((complete & ProgressIntervalMask) == 0 || complete == total)
             {
                 ShaderWork.BatchProgress("Corpus", complete, total, Volatile.Read(ref prepared));
                 report.WriteLine($"[shader-precompile] {complete}/{total}; bytecode-ready={Volatile.Read(ref prepared)}; duplicates={Volatile.Read(ref duplicates)}; refused={Volatile.Read(ref refused)}; failed={Volatile.Read(ref failures)}");
             }
-
-            return complete;
         }
 
         void Record(string identity, string status, string source)
         {
-            var complete = Advance();
             lock (gate)
             {
                 manifest.WriteLine(
                     value:
                     $"{identity}\t{status}\t{source.Replace(oldChar: '\t', newChar: ' ').Replace(oldChar: '\r', newChar: ' ').Replace(oldChar: '\n', newChar: ' ')}");
 
-                // Only new unique containers are recorded; periodic flush avoids per-item fsync.
-                if ((complete & 255) == 0)
-                {
-                    manifest.Flush();
-                }
+                AdvanceUnderGate();
             }
         }
 
@@ -169,8 +173,11 @@ internal static class ShaderPrecompileCommand
                     key: identity,
                     value: 0))
             {
-                Interlocked.Increment(location: ref duplicates);
-                _ = Advance();
+                lock (gate)
+                {
+                    Interlocked.Increment(location: ref duplicates);
+                    AdvanceUnderGate();
+                }
 
                 return;
             }
@@ -223,7 +230,8 @@ internal static class ShaderPrecompileCommand
         }
 
         void ProcessFile(
-            string file)
+            string file,
+            bool beginCorpus = false)
         {
             if (new FileInfo(fileName: file).Length > MaximumArchiveBytes)
             {
@@ -236,6 +244,11 @@ internal static class ShaderPrecompileCommand
                 .AsSpan()
                 .StartsWith(value: "DXBC"u8))
             {
+                if (beginCorpus)
+                {
+                    BeginCorpus(count: 1);
+                }
+
                 Process(
                     source: file,
                     bytes: data);
@@ -249,7 +262,7 @@ internal static class ShaderPrecompileCommand
             foreach (var record in Sgd5.Records(file: data))
             {
                 options.CancellationToken.ThrowIfCancellationRequested();
-                unpacked += record.UnpackedSize;
+                unpacked = checked(unpacked + record.UnpackedSize);
 
                 if (records.Count == MaximumRecords || unpacked > MaximumDecodedBytes)
                 {
@@ -257,6 +270,13 @@ internal static class ShaderPrecompileCommand
                 }
 
                 records.Add(item: record);
+            }
+
+            if (beginCorpus)
+            {
+                // Reuse this immutable archive snapshot for the count and work;
+                // avoid a second full read and structural scan on single-file input.
+                BeginCorpus(count: Math.Max(1, records.Count));
             }
 
             if (records.Count == 0)
@@ -325,8 +345,7 @@ internal static class ShaderPrecompileCommand
             report.WriteLine("[shader-precompile] Discovering archive records before compilation.");
             if (File.Exists(path: input))
             {
-                BeginCorpus(CountFile(input));
-                ProcessFile(file: input);
+                ProcessFile(file: input, beginCorpus: true);
             }
             else
             {

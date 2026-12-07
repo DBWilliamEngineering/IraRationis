@@ -50,6 +50,15 @@ public readonly record struct VectorIntegerInstruction(
             (Gfx10Encoding.Vop3, Vop3Xor3Opcode) => IntegerVectorOperation.Xor3,
             (Gfx10Encoding.Vop3, Vop3ShiftAddOpcode) => IntegerVectorOperation.ShiftAdd,
             (Gfx10Encoding.Vop3, Vop3AddShiftOpcode) => IntegerVectorOperation.AddShift,
+            (Gfx10Encoding.Vop3, Vop3ExtractUnsignedOpcode) => IntegerVectorOperation.ExtractUnsigned,
+            (Gfx10Encoding.Vop3, Vop3SignedMin3Opcode) => IntegerVectorOperation.SignedMin3,
+            (Gfx10Encoding.Vop3, Vop3SignedMax3Opcode) => IntegerVectorOperation.SignedMax3,
+            (Gfx10Encoding.Vop3, Vop3SignedMedian3Opcode) => IntegerVectorOperation.SignedMedian3,
+            (Gfx10Encoding.Vop3, Vop3UnsignedMedian3Opcode) => IntegerVectorOperation.UnsignedMedian3,
+            (Gfx10Encoding.Vop3, Vop3Add3Opcode) => IntegerVectorOperation.Add3,
+            (Gfx10Encoding.Vop3, Vop3ShiftOrOpcode) => IntegerVectorOperation.ShiftOr,
+            (Gfx10Encoding.Vop3, Vop3AndOrOpcode) => IntegerVectorOperation.AndOr,
+            (Gfx10Encoding.Vop3, Vop3Or3Opcode) => IntegerVectorOperation.Or3,
             _ => (IntegerVectorOperation?)null
         };
 

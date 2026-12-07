@@ -38,6 +38,27 @@ internal static class IntegerWord32
         return BinaryPrimitives.ReverseEndianness(value: value);
     }
 
+    internal const uint LowBit = 1U;
+
+    internal static uint ExtractUnsigned(uint value, uint offset, uint width)
+    {
+        // VALU BFE_U32 masks both controls to the low five bits.
+        var bitOffset = (int)(offset & ShiftCountMask);
+        var bitWidth = (int)(width & ShiftCountMask);
+
+        return (value >> bitOffset) & ((LowBit << bitWidth) - LowBit);
+    }
+
+    internal static uint Median(uint first, uint second, uint third)
+    {
+        return Math.Max(Math.Min(first, second), Math.Min(Math.Max(first, second), third));
+    }
+
+    internal static int Median(int first, int second, int third)
+    {
+        return Math.Max(Math.Min(first, second), Math.Min(Math.Max(first, second), third));
+    }
+
     private static uint SwapAdjacentGroups(uint value, uint mask, int width)
     {
         return ((value >> width) & mask) | ((value & mask) << width);

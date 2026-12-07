@@ -126,32 +126,8 @@ internal static class WorkgroupIntegerAlu
             : result;
     }
 
-    internal static uint ReverseBits(
-        uint value)
+    internal static uint ReverseBits(uint value)
     {
-        value = ((value & 0x55555555U) << 1) | ((value >> 1) & 0x55555555U);
-        value = ((value & 0x33333333U) << 2) | ((value >> 2) & 0x33333333U);
-        value = ((value & 0x0F0F0F0FU) << 4) | ((value >> 4) & 0x0F0F0F0FU);
-        value = ((value & 0x00FF00FFU) << 8) | ((value >> 8) & 0x00FF00FFU);
-
-        return (value << 16) | (value >> 16);
-    }
-
-    internal static uint Vector(
-        Gfx10Instruction instruction,
-        uint left,
-        uint right,
-        uint third)
-    {
-        return (instruction.Encoding, instruction.Opcode) switch
-        {
-            (Gfx10Encoding.Vop2, 0x16) => right >> (int)(left & 31),
-            (Gfx10Encoding.Vop2, 0x1c) => left | right,
-            (Gfx10Encoding.Vop2, 0x1d) => left ^ right,
-            (Gfx10Encoding.Vop3, 0x346) => unchecked((left << (int)(right & 31)) + third),
-            (Gfx10Encoding.Vop3, 0x347) => unchecked((left + right) << (int)(third & 31)),
-            (Gfx10Encoding.Vop3, 0x36f) => (left << (int)(right & 31)) | third,
-            var _ => throw new InvalidDataException(message: "Unsupported vector ALU operation.")
-        };
+        return global::IraRationis.Shaders.Native.Semantics.IntegerWord32.ReverseBits(value: value);
     }
 }

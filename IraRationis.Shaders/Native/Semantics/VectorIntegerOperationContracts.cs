@@ -56,7 +56,16 @@ internal static class VectorIntegerOperationContracts
             (IntegerVectorOperation.ShiftLeft, shiftBeyondWord, three, zero, six, IntegerVectorOperationInfo.BinaryArity),
             (IntegerVectorOperation.ArithmeticRight, shiftBeyondWord, signBit, zero, signExtendedHalf, IntegerVectorOperationInfo.BinaryArity),
             (IntegerVectorOperation.ShiftAdd, two, two, two, ten, IntegerVectorOperationInfo.TernaryArity),
-            (IntegerVectorOperation.AddShift, one, two, two, twelve, IntegerVectorOperationInfo.TernaryArity)
+            (IntegerVectorOperation.AddShift, one, two, two, twelve, IntegerVectorOperationInfo.TernaryArity),
+            (IntegerVectorOperation.Add3, allBits, one, seven, seven, IntegerVectorOperationInfo.TernaryArity),
+            (IntegerVectorOperation.SignedMin3, negativeOne, signBit, one, signBit, IntegerVectorOperationInfo.TernaryArity),
+            (IntegerVectorOperation.SignedMax3, negativeOne, signBit, one, one, IntegerVectorOperationInfo.TernaryArity),
+            (IntegerVectorOperation.SignedMedian3, negativeOne, signBit, one, negativeOne, IntegerVectorOperationInfo.TernaryArity),
+            (IntegerVectorOperation.UnsignedMedian3, allBits, signBit, one, signBit, IntegerVectorOperationInfo.TernaryArity),
+            (IntegerVectorOperation.ShiftOr, three, shiftBeyondWord, one, seven, IntegerVectorOperationInfo.TernaryArity),
+            (IntegerVectorOperation.AndOr, three, two, four, six, IntegerVectorOperationInfo.TernaryArity),
+            (IntegerVectorOperation.Or3, one, two, four, seven, IntegerVectorOperationInfo.TernaryArity),
+            (IntegerVectorOperation.ExtractUnsigned, allBits, shiftBeyondWord, three, seven, IntegerVectorOperationInfo.TernaryArity)
         ];
 
         var covered = new HashSet<IntegerVectorOperation>();
@@ -93,6 +102,8 @@ internal static class VectorIntegerOperationContracts
                 new InvalidOperationException(
                     message: "Integer word boundary contract failed.");
         }
+
+        ExtendedVectorContracts.Verify();
 
         // Verify composition and target-specific operations without claiming shader execution.
         if (VectorIntegerHlslEmitter.Emit(operation: IntegerVectorOperation.MultiplyLow, a: "x+y", b: "z") != "((x+y)*(z))"

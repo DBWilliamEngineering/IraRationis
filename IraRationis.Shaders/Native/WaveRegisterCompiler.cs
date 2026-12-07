@@ -350,50 +350,34 @@ public static class WaveRegisterCompiler
         Gfx10Instruction instruction,
         int vgprs)
     {
-        // VOP3A only. No abs, clamp, omod, neg, literal, or VOP3B carry destinations.
-        // Reject these explicitly instead of reinterpreting them as ordinary vector operands.
-        var destinationRegister = (int)(instruction.Word0 & 255U);
-
-        if (instruction.Bytes != 8
-            || destinationRegister >= vgprs
-            || (instruction.Word0 & 0x0000FF00U) != 0
-            || (instruction.Word1 & 0xF8000000U) != 0)
+        if (!Semantics.VectorIntegerInstruction.TryDecode(instruction, vgprs, out var operation))
         {
             throw Unsupported(instruction: instruction);
         }
 
-        var firstOperand = Operand(
-            value: instruction.Word1 & 511U,
-            instruction: instruction,
-            vgprs: vgprs);
+        var first = FormatIntegerOperand(operand: operation.First);
+        var second = FormatIntegerOperand(operand: operation.Second);
+        var third = operation.Arity == Semantics.IntegerVectorOperationInfo.TernaryArity
+            ? FormatIntegerOperand(operand: operation.Third)
+            : Semantics.VectorIntegerHlslEmitter.ZeroLiteral;
+        var expression = Semantics.VectorIntegerInstruction.HlslExpression(
+            operation: operation.Operation, a: "firstOperand", b: "secondOperand", c: "thirdOperand");
 
-        var secondOperand = Operand(
-            value: (instruction.Word1 >> 9) & 511U,
-            instruction: instruction,
-            vgprs: vgprs);
-
-        var expression = instruction.Opcode switch
-        {
-            0x169 or 0x16b => "firstOperand*secondOperand",
-            0x14a => "(firstOperand&secondOperand)|(~firstOperand&thirdOperand)",
-            0x153 => "min(min(firstOperand,secondOperand),thirdOperand)",
-            0x156 => "max(max(firstOperand,secondOperand),thirdOperand)",
-            0x178 => "firstOperand^secondOperand^thirdOperand",
-            0x346 => "(firstOperand<<(secondOperand&31u))+thirdOperand",
-            0x347 => "(firstOperand+secondOperand)<<(thirdOperand&31u)",
-            var _ => throw Unsupported(instruction: instruction)
-        };
-
-        var thirdOperand = instruction.Opcode is 0x169 or 0x16b
-            ? "0u"
-            : Operand(
-                value: (instruction.Word1 >> 18) & 511U,
-                instruction: instruction,
-                vgprs: vgprs);
-
+        // Snapshot sources before the destination is modified.
         source.AppendLine(
             handler:
-            $"if(active) {{ uint firstOperand={firstOperand}; uint secondOperand={secondOperand}; uint thirdOperand={thirdOperand}; vectorRegisters[{destinationRegister}]={expression}; }} pc={instruction.Next}u;");
+            $"if(active) {{ uint firstOperand={first}; uint secondOperand={second}; uint thirdOperand={third}; vectorRegisters[{operation.Destination}]={expression}; }} pc={instruction.Next}u;");
+    }
+
+    private static string FormatIntegerOperand(Semantics.IntegerVectorOperand operand)
+    {
+        return operand.Kind switch
+        {
+            Semantics.IntegerVectorOperandKind.ScalarRegister => $"scalarRegisters[{operand.Value}]",
+            Semantics.IntegerVectorOperandKind.VectorRegister => $"vectorRegisters[{operand.Value}]",
+            Semantics.IntegerVectorOperandKind.Constant => $"0x{operand.Value:X8}u",
+            _ => throw new InvalidDataException(message: "Unsupported typed vector operand.")
+        };
     }
 
     private static string Operand(

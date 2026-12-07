@@ -291,7 +291,7 @@ public static class NativeShaderProbe
                 value: "if(active)",
                 comparisonType: StringComparison.Ordinal)
             || !waveSource.Contains(
-                value: "vectorRegisters[1]=leftOperand+rightOperand",
+                value: "vectorRegisters[1]=((leftOperand)+(rightOperand));",
                 comparisonType: StringComparison.Ordinal))
         {
             throw new InvalidOperationException(message: "GFX10 wave-register lowering contract failed.");

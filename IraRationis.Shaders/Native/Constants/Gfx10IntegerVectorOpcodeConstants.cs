@@ -28,4 +28,15 @@ internal static class Gfx10IntegerVectorOpcodeConstants
     internal const int Vop3Xor3Opcode = 0x178;
     internal const int Vop3ShiftAddOpcode = 0x346;
     internal const int Vop3AddShiftOpcode = 0x347;
+
+    // RDNA2 ISA reference guide, section 12.12, modifier-free VOP3A.
+    internal const int Vop3ExtractUnsignedOpcode = 0x148;
+    internal const int Vop3SignedMin3Opcode = 0x152;
+    internal const int Vop3SignedMax3Opcode = 0x155;
+    internal const int Vop3SignedMedian3Opcode = 0x158;
+    internal const int Vop3UnsignedMedian3Opcode = 0x159;
+    internal const int Vop3Add3Opcode = 0x36D;
+    internal const int Vop3ShiftOrOpcode = 0x36F;
+    internal const int Vop3AndOrOpcode = 0x371;
+    internal const int Vop3Or3Opcode = 0x372;
 }

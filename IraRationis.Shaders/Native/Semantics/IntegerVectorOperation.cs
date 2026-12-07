@@ -25,5 +25,14 @@ public enum IntegerVectorOperation : byte
     Max3,
     Xor3,
     ShiftAdd,
-    AddShift
+    AddShift,
+    Add3,
+    SignedMin3,
+    SignedMax3,
+    SignedMedian3,
+    UnsignedMedian3,
+    ShiftOr,
+    AndOr,
+    Or3,
+    ExtractUnsigned
 }
