@@ -34,14 +34,16 @@ public static unsafe partial class XApuModule
         var converter = voice.Converter!;
         var channels = voice.Channels;
 
-        if (command.Input == 0
+        var drainOnly = command.InputLength == 0 && (command.Id.Options & FlushConversion) != 0;
+
+        if ((!drainOnly && command.Input == 0)
             || command.Output == 0
             || command.InputLength > int.MaxValue
             || command.OutputLength > int.MaxValue
             || (command.OutputLength & 3U) != 0
-            || !connection.Contains(
+            || (!drainOnly && !connection.Contains(
                 address: command.Input,
-                length: command.InputLength)
+                length: command.InputLength))
             || !connection.Contains(
                 address: command.Output,
                 length: command.OutputLength))
@@ -56,7 +58,11 @@ public static unsafe partial class XApuModule
             var planarInput = false;
             ReadOnlySpan<float> samples;
 
-            if (connection.Processing == ConvertPcm)
+            if (drainOnly)
+            {
+                samples = ReadOnlySpan<float>.Empty;
+            }
+            else if (connection.Processing == ConvertPcm)
             {
                 if (command.InputLength % (uint)(sizeof(float) * channels) != 0)
                 {

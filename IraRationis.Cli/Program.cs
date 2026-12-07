@@ -68,6 +68,12 @@ internal static class Program
                     output: Console.Out);
             }
 
+            if (args is ["pipeline-warm"])
+            {
+                Environment.SetEnvironmentVariable("IRX_NATIVE_PSO_CACHE", "1");
+                return ConsoleGraphicsDevice.WarmNativeComputePipelines(Console.Out);
+            }
+
             if (args.Length > 0 && args[0] == "shader-warm")
             {
                 return ShaderWarmCommand.Execute(
@@ -382,6 +388,7 @@ internal static class Program
         writer.WriteLine(value: "       irx shader-dxc <dxc.exe> <trusted.hlsl> <profile> <cache-root> <output.dxil>");
         writer.WriteLine(value: "       irx shader-precompile <archive-or-directory> <cache-root> <report.tsv>");
         writer.WriteLine(value: "       irx shader-warm <cache-directory> [trusted-host-request-directory]");
+        writer.WriteLine(value: "       irx pipeline-warm (local captured native compute recipes)");
         writer.WriteLine(value: "       irx shader-replay <shaders.rpf> <programs.tsv> <report.tsv>");
 
         writer.WriteLine(

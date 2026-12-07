@@ -24,6 +24,18 @@ internal static class ShaderNextContracts
 {
     internal static void Verify()
     {
+        ScalarPairShift.VerifyContracts();
+
+        // Actual GFX10 pair-shift encodings, followed by endpgm.
+        var pairShift = ScalarFlowCompiler.Lower(code: Bytes(words: [
+            0x8f80a002, 0x9080bf02, 0x9180c102, 0xbf810000]));
+        if (!pairShift.Contains("pairShift<32u", StringComparison.Ordinal)
+            || !pairShift.Contains("pairShift-32u", StringComparison.Ordinal)
+            || !pairShift.Contains("asint(pairValue.y)>>31u", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(message: "SALU pair shift lowering contract failed.");
+        }
+
         // s_getpc_b64 s[0:1]; s_add_u32 s0,s0,literal(+20); s_addc_u32 s1,s1,0;
         // s_setpc_b64 s[0:1]; unreachable invalid dword; endpgm at byte 24.
         uint[] words =

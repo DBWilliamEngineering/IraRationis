@@ -22,7 +22,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 {
     private const long CompilerMemoryBudget = 2L << 30;
 
-    private const int MaximumCompilerWorkers = 8;
+    private const int MaximumCompilerWorkers = 16;
 
     private static readonly Lazy<byte[]?> TranslatorFingerprint = new(valueFactory: ReadTranslatorFingerprint);
 
@@ -58,7 +58,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static int ReadShaderCompilerWorkers()
     {
-        var requested = 1;
+        var requested = Math.Clamp(Environment.ProcessorCount / 2, 1, MaximumCompilerWorkers);
 
         if (int.TryParse(
                 s: Environment.GetEnvironmentVariable(variable: "IRX_SHADER_COMPILER_WORKERS"),
@@ -107,6 +107,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         Console.WriteLine(value: $"[shader-cache-test] Compiler admission initialized: workers={workers}.");
         ShaderWorkbenchArtifact.VerifyContracts();
+        ComputePipelineRecipe.Verify();
         HostShaderBytecodeCache.Verify();
 
         return 0;
@@ -281,6 +282,27 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         EnsureShaderWorkbench();
 
+        // Verify the supplied identity before selecting or invoking a translator.
+        if (Convert.ToHexString(SHA256.HashData(bytes)) != identity)
+        {
+            return "binding-or-native-refused";
+        }
+
+        if (identity == DepthDownsampleCompiler.ContainerHash)
+        {
+            return DepthDownsampleCompiler.TryTranslate(container: bytes, source: out var depthSource)
+                && depthSource is not null
+                && CompilePersistentShader(depthSource, "ps_5_1", report, requirePersistence: true) is not null
+                ? "bytecode-ready"
+                : "binding-or-native-refused";
+        }
+
+        if (identity == DepthDownsampleCompiler.VertexContainerHash)
+        {
+            return CompilePersistentShader(DepthDownsampleCompiler.VertexHostSource, "vs_5_1", report,
+                requirePersistence: true) is not null ? "bytecode-ready" : "compile-or-persistence-refused";
+        }
+
         var lightingVertex = identity == LightingLookupCompiler.VertexHash;
 
         var lightingPixel = LightingLookupCompiler.FindPixelProgram(hash: identity)
@@ -297,11 +319,6 @@ public static unsafe partial class ConsoleGraphicsDevice
             && !RegionSampleCompiler.IsSupportedContainer(identity: identity))
         {
             return "no-admitted-stage-translator";
-        }
-
-        if (Convert.ToHexString(inArray: SHA256.HashData(source: bytes)) != identity)
-        {
-            return "binding-or-native-refused";
         }
 
         var profile = lightingVertex
@@ -380,10 +397,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 profile: "cs",
                 workload: checked((long)description->CS.BytecodeLength));
 
-        var result = (int)_host->CreateComputePipelineState(
-            pDesc: description,
-            riid: iid,
-            ppPipelineState: pipeline);
+        var result = CreateCachedWorkbenchComputePipeline(description: description, iid: iid,
+            pipeline: pipeline, hit: out var _);
 
         if (result >= 0 && *pipeline != null)
         {
@@ -443,6 +458,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         if (result >= 0 && *root != null)
         {
+            TagComputeRecipeRoot(root: (nint)(*root), nodes: nodes, bytes: data, size: size);
             operation?.Complete();
         }
 

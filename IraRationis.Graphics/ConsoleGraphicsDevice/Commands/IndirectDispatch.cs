@@ -33,9 +33,10 @@ public static unsafe partial class ConsoleGraphicsDevice
         nint count,
         ulong countOffset)
     {
-        // Single-dispatch execution is admitted for independently proved kernels.
-        // A count buffer can suppress the dispatch but cannot expand it.
-        if (max != 1 || (count == 0 && countOffset != 0) || !IsCommandSignature(value: signature))
+        // A bounded batch is admitted only for the existing proved compute kernels.
+        // The live count and all argument packets are snapshotted after the producer fence.
+        if (max == 0 || max > MaximumIndirectDispatchPackets || (count == 0 && countOffset != 0)
+            || !IsCommandSignature(value: signature))
         {
             return false;
         }
@@ -63,14 +64,20 @@ public static unsafe partial class ConsoleGraphicsDevice
                 value: out pipeline);
         }
 
-        if (pipeline is null
+        var extent = max == 1 ? layout->Stride : (ulong)(max - 1) * layout->Stride + IndirectDispatchSource.Bytes;
+        if (pipeline is null || extent > uint.MaxValue
             || !TryResolveIndirectDispatchSource(
                 value: arguments,
                 offset: offset,
-                bytes: layout->Stride,
+                bytes: (uint)extent,
                 source: out var source))
         {
             return false;
+        }
+
+        if (max > 1)
+        {
+            source = source with { MaximumCount = max, Stride = layout->Stride };
         }
 
         if (count != 0)

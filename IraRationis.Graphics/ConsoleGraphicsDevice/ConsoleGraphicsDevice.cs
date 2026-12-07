@@ -116,25 +116,29 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool IsQueue(
         nint value)
     {
-        return value != 0 && (Table(value: value) == _queueOld || Table(value: value) == _queueNew);
+        return value != 0 && LiveObjects.TryGetValue(key: value, value: out var table)
+            && (table == _queueOld || table == _queueNew);
     }
 
     private static bool IsList(
         nint value)
     {
-        return value != 0 && (Table(value: value) == _listOld || Table(value: value) == _listNew);
+        return value != 0 && LiveObjects.TryGetValue(key: value, value: out var table)
+            && (table == _listOld || table == _listNew);
     }
 
     private static bool IsAllocator(
         nint value)
     {
-        return value != 0 && Table(value: value) == _allocatorTable;
+        return value != 0 && LiveObjects.TryGetValue(key: value, value: out var table)
+            && table == _allocatorTable;
     }
 
     private static bool IsFence(
         nint value)
     {
-        return value != 0 && Table(value: value) == _fenceTable;
+        return value != 0 && LiveObjects.TryGetValue(key: value, value: out var table)
+            && table == _fenceTable;
     }
 
     private static nint Host(
@@ -233,9 +237,18 @@ public static unsafe partial class ConsoleGraphicsDevice
             case 1 when value != _device && !IsDisplayObject(value: value):
 
             {
-                var allocator = IsList(value: value)
-                    ? *(nint*)(value + ListAllocator)
-                    : 0;
+                // Object classification now requires its LiveObjects entry (R02).
+                // Snapshot every handle before unregistering; Host() must never
+                // reclassify the object after removal (fences otherwise use +0x18).
+                var isList = IsList(value: value);
+                var allocator = isList ? *(nint*)(value + ListAllocator) : 0;
+                var enhanced = isList ? *(nint*)(value + ListEnhancedHost) : 0;
+                var host = Host(value: value);
+
+                if (host == 0)
+                {
+                    Environment.FailFast(message: $"[graphics] Final release has no native host: guest=0x{value:X}.");
+                }
 
                 ReleaseCommandState(self: value);
 
@@ -243,17 +256,12 @@ public static unsafe partial class ConsoleGraphicsDevice
                     key: value,
                     value: out var _);
 
-                if (IsList(value: value))
+                if (enhanced != 0)
                 {
-                    var enhanced = *(nint*)(value + ListEnhancedHost);
-
-                    if (enhanced != 0)
-                    {
-                        _ = HostRelease(value: enhanced);
-                    }
+                    _ = HostRelease(value: enhanced);
                 }
 
-                _ = HostRelease(value: Host(value: value));
+                _ = HostRelease(value: host);
 
                 NativeMemory.Free(ptr: (void*)value);
 
@@ -1347,6 +1355,12 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static int CloseList(
         nint self)
     {
+        if (!IsList(value: self) || (CommandStates.TryGetValue(key: self, value: out var state)
+            && state.OpenNativeQueries != 0))
+        {
+            return InvalidArgument;
+        }
+
         var host = Host(value: self);
 
         var resultCode = ((delegate* unmanaged[Stdcall]<nint, int>)Slot(

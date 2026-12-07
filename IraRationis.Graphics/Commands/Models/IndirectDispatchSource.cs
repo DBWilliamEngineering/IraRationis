@@ -26,7 +26,9 @@ internal readonly record struct IndirectDispatchSource(
     long Generation,
     ulong Offset,
     ulong Address,
-    IndirectDispatchCountSource? CountSource = null)
+    IndirectDispatchCountSource? CountSource = null,
+    uint MaximumCount = 1,
+    uint Stride = 0)
 {
     public const int Bytes = 3 * sizeof(uint);
 }

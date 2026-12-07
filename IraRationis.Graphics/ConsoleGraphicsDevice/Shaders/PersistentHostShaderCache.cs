@@ -23,7 +23,7 @@ public static partial class ConsoleGraphicsDevice
 
     private const long MaximumPersistentShaderBytes = 32L << 20; // Per digest shard; 256 shards.
 
-    private const int MaximumPersistentShaderEntries = 256;
+    private const int MaximumPersistentShaderEntries = 512;
 
     private const int PersistentShaderHeaderBytes = 76;
 
@@ -131,33 +131,26 @@ public static partial class ConsoleGraphicsDevice
             return cached;
         }
 
-        var bytes = CompileShaderUncached(
-            source: source,
-            profile: profile,
-            report: report);
-
-        if (bytes is not null && bytes.Length <= MaximumPersistentShaderEntryBytes)
+        // Serialize cold requests in a bounded digest shard. Recheck after
+        // admission so identical production HLSL cannot compile twice concurrently.
+        lock (ShaderCacheShardLocks[key[0]])
         {
-            lock (ShaderCacheShardLocks[key[0]])
+            cached = ReadBytecode(path: path, key: key) ?? ReadBytecode(path: legacyPath, key: key);
+            if (cached is not null)
             {
-                if (StoreBytecode(
-                        directory: directory,
-                        path: path,
-                        key: key,
-                        bytes: bytes))
-                {
-                    TraceGraphicsSuccess(
-                        message: $"[graphics] IRX-R64-DISK: stored; profile={profile}; bytes={bytes.Length}.");
-                }
+                return cached;
             }
-        }
 
-        // A warm job is only successful when the runtime's own cache reader can reopen its artifact.
-        return requirePersistence
-            ? ReadBytecode(
-                path: path,
-                key: key)
-            : bytes;
+            var bytes = CompileShaderUncached(source: source, profile: profile, report: report);
+            if (bytes is not null && bytes.Length <= MaximumPersistentShaderEntryBytes
+                && StoreBytecode(directory: directory, path: path, key: key, bytes: bytes))
+            {
+                TraceGraphicsSuccess(message: $"[graphics] IRX-R64-DISK: stored; profile={profile}; bytes={bytes.Length}.");
+            }
+
+            // Only report a warm success when the runtime's own reader reopens it.
+            return requirePersistence ? ReadBytecode(path: path, key: key) : bytes;
+        }
     }
 
     private static byte[]? ReadCompilerIdentity()

@@ -119,6 +119,19 @@ public static unsafe partial class ConsoleGraphicsDevice
                 throw new InvalidOperationException(message: "Query heap IID validation failed.");
             }
 
+            rejected = 123;
+
+            if (create(
+                    device,
+                    &description,
+                    &iid,
+                    &rejected)
+                != InvalidArgument
+                || rejected != 0)
+            {
+                throw new InvalidOperationException(message: "Zero-count query heap validation failed.");
+            }
+
             var address = heap;
 
             refs = Drop(value: heap);

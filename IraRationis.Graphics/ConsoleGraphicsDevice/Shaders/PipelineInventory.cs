@@ -25,9 +25,9 @@ namespace IraRationis.Graphics.ConsoleGraphicsDevice;
 
 public static partial class ConsoleGraphicsDevice
 {
-    private const int MaximumInventoryShaders = 32768;
+    private const int MaximumInventoryShaders = 131072;
 
-    private const long MaximumInventoryBytes = 512L * 1024 * 1024;
+    private const long MaximumInventoryBytes = 2L * 1024 * 1024 * 1024;
 
     private static readonly Lock PipelineInventoryGate = new();
 
@@ -75,13 +75,6 @@ public static partial class ConsoleGraphicsDevice
 
             try
             {
-                if (InventoriedShaders.Count >= MaximumInventoryShaders)
-                {
-                    StopPipelineInventory(reason: "unique shader-stage budget reached");
-
-                    return;
-                }
-
                 Directory.CreateDirectory(path: PipelineInventoryDirectory);
 
                 var signature = IsRootSignature(value: root)
@@ -94,6 +87,12 @@ public static partial class ConsoleGraphicsDevice
 
                 if (InventoriedShaders.Contains(item: (kind, hash, rootHash)))
                 {
+                    return;
+                }
+
+                if (InventoriedShaders.Count >= MaximumInventoryShaders)
+                {
+                    StopPipelineInventory(reason: "unique shader-stage budget reached");
                     return;
                 }
 

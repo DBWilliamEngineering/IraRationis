@@ -271,6 +271,40 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException(message: "Heap relocation requires a live queue.");
         }
 
+        if (operation.Indirect is { MaximumCount: > 1 } batch)
+        {
+            // Snapshot once. Revalidate all packet geometry before publishing any move.
+            lock (HostResourceGate)
+            {
+                var packets = ReadIndirectDispatchBatch(source: batch);
+                for (var index = 0; index < packets.Length; index += 3)
+                {
+                    var dimensions = packets.AsSpan(index, 3);
+                    if (!dimensions.Contains(0U) && (dimensions[1] != 1 || dimensions[2] != 1
+                        || dimensions[0] > HeapRelocationProgram.MaximumMoves
+                        || dimensions[0] > operation.Moves.Bytes / HeapRelocationProgram.MoveStride))
+                    {
+                        throw new InvalidOperationException(message: "Indirect relocation batch geometry exceeds its proved view.");
+                    }
+                }
+
+                for (var index = 0; index < packets.Length; index += 3)
+                {
+                    var dimensions = packets.AsSpan(index, 3);
+                    if (!dimensions.Contains(0U))
+                    {
+                        ExecuteHeapRelocation(queue: queue, operation: operation with
+                        {
+                            Indirect = null,
+                            DirectGroupCount = dimensions[0]
+                        });
+                    }
+                }
+            }
+
+            return;
+        }
+
         // The argument/count packet has its own generation and CPU-authority checks.
         // A proven empty dispatch has no invocations and cannot access any UAV or CBV.
         var groupCount = ReadRelocationGroupCount(operation: operation);

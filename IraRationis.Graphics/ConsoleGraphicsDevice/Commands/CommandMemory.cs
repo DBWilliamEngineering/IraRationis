@@ -351,6 +351,13 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         using var stageTiming = BeginTiming(stage: GraphicsStage.SealBoundary);
 
+        // Native occlusion queries must begin and end in the same host list.
+        // A segment split would invalidate the result; never silently close it.
+        if (state.OpenNativeQueries != 0)
+        {
+            Environment.FailFast(message: "[graphics] Cannot split a host command list with an open native query.");
+        }
+
         var current = Host(value: self);
 
         var boundary = new MemoryBoundary(

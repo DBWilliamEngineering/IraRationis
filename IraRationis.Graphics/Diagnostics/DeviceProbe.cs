@@ -478,6 +478,8 @@ public static unsafe class DeviceProbe
                     queue: queue,
                     allocator: allocator);
 
+                GraphicsDevice.VerifyNativeQueryExecution(device: device, queue: queue);
+
                 GraphicsDevice.VerifyDepthlessVertexFetchGpu();
                 GraphicsDevice.VerifyIndexedUiGpu(queue: queue);
                 GraphicsDevice.VerifyEntityMaskClearDepthGpu(queue: queue);

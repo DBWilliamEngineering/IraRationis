@@ -21,6 +21,14 @@ internal sealed class RecordedCommandState
 
     public readonly List<nint> HostViews = new();
 
+    internal Dictionary<nint, NativeQueryRecording>? NativeQueries;
+
+    internal uint NativeQueryCapacity;
+
+    internal uint OpenNativeQueries;
+
+    internal ulong NativeQueryReadbackBytes;
+
     public readonly List<MemoryBoundary> MemoryBoundaries = new();
 
     public readonly HashSet<nint> Owned = new();

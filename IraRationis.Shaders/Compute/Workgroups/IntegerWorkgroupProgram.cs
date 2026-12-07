@@ -329,13 +329,20 @@ internal sealed class IntegerWorkgroupProgram(
                 or 0x18
                 or 0x1a
                 or 0x1c
+                or 0x17
+                or 0x19
+                or 0x1b
+                or 0x1d
+                or ScalarPairShift.Left
+                or ScalarPairShift.LogicalRight
+                or ScalarPairShift.ArithmeticRight
                 or 0x20
                 or 0x22
                 or 0x26
                 or 0x27
                 or 0x28) => ScalarExtended,
-            (Gfx10Encoding.Sop1, 0xb or 0x25 or 0x26 or 0x27) => ScalarExtended,
-            (Gfx10Encoding.Sopk, 0 or 15 or 16) => ScalarExtended,
+            (Gfx10Encoding.Sop1, 5 or 6 or 7 or 8 or 0xb or 0x25 or 0x26 or 0x27) => ScalarExtended,
+            (Gfx10Encoding.Sopk, 0 or >= 2 and <= 16) => ScalarExtended,
             (Gfx10Encoding.Sopc, >= 0 and <= 11) => ScalarExtended,
             (Gfx10Encoding.Sopp, 9) => BranchExecNonzero,
             (Gfx10Encoding.Vop2, 0x16 or 0x1c or 0x1d) => VectorExtended,

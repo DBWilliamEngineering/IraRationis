@@ -25,6 +25,11 @@ param(
     [switch]$DetachedLists,
     [switch]$DirectComputeHost,
     [switch]$Build,
+    [switch]$PrecompilePipelines,
+    [string]$ShaderArchive,
+    [string]$PipelineCacheRoot,
+    [ValidateRange(1,16)][int]$PipelineWorkers = 8,
+    [switch]$RequirePipelineWarmup,
     [switch]$LiveOutput,
     [switch]$CaptureEvidence,
     [switch]$TextureAuthorityTrace,
@@ -35,7 +40,8 @@ param(
     [switch]$DisableTextureGeometryCache,
     [switch]$DisableBatchBufferPublication,
     [switch]$DisableCompletedPrefixRetirement,
-    [switch]$UnblockReviewedFixtures
+    [switch]$UnblockReviewedFixtures,
+    [string]$ProcDumpPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -121,6 +127,10 @@ function Set-LaunchVariable([string]$Name, [AllowNull()][string]$Value) {
 
 Push-Location -LiteralPath $root
 try {
+    if ($ProcDumpPath -and $LiveOutput) { throw '-ProcDumpPath requires redirected output (omit -LiveOutput).' }
+    if ($ProcDumpPath) {
+        $ProcDumpPath = Resolve-LocalFile $ProcDumpPath 'trusted local ProcDump executable'
+    }
     $exploring = $Mode -in @('Explore', 'Diagnostic')
     $diagnostic = $Mode -eq 'Diagnostic'
     $capture = $diagnostic -or $CaptureEvidence
@@ -197,6 +207,46 @@ try {
         if ($Mode -eq 'Validate') { return }
     }
     $irx = Resolve-LocalFile $IrxPath 'published irx.exe (run -Mode Validate or -Build first)'
+    if ($RequirePipelineWarmup -and !$PrecompilePipelines) {
+        throw '-RequirePipelineWarmup requires -PrecompilePipelines.'
+    }
+    if ($ShaderArchive -and !$PrecompilePipelines) {
+        throw '-ShaderArchive requires -PrecompilePipelines.'
+    }
+    if ($PrecompilePipelines) {
+        if (!$PipelineCacheRoot) {
+            $PipelineCacheRoot = Join-Path $env:LOCALAPPDATA 'IraRationis/cache'
+        }
+        $PipelineCacheRoot = [IO.Path]::GetFullPath($PipelineCacheRoot)
+        New-Item -ItemType Directory -Path $PipelineCacheRoot -Force | Out-Null
+        Set-LaunchVariable 'IRX_SHADER_WORK_CACHE_ROOT' $PipelineCacheRoot
+        Set-LaunchVariable 'IRX_HOST_SHADER_CACHE_DIR' (Join-Path $PipelineCacheRoot 'host-shaders-v1')
+        Set-LaunchVariable 'IRX_HOST_SHADER_DISK_CACHE' '1'
+        Set-LaunchVariable 'IRX_NATIVE_PSO_CACHE' '1'
+        Set-LaunchVariable 'IRX_SHADER_COMPILER_WORKERS' ([string]$PipelineWorkers)
+        Set-LaunchVariable 'IRX_SHADER_WORK_TRACE' '1'
+        Set-LaunchVariable 'IRX_STARTUP_STATUS_WINDOW' '1'
+        if ($ShaderArchive) {
+            $archive = (Resolve-Path -LiteralPath $ShaderArchive -ErrorAction Stop).Path
+            $report = Join-Path $PipelineCacheRoot ('shader-precompile-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff') + '.tsv')
+            Write-Host 'IRX: discovering and preparing guest shader corpus before title launch.'
+            & $irx shader-precompile $archive $PipelineCacheRoot $report
+            $shaderCode = $LASTEXITCODE
+            if ($shaderCode -eq 130) { throw 'Shader precompilation cancelled.' }
+            if ($shaderCode -ne 0) {
+                if ($RequirePipelineWarmup) { throw "Shader preparation failed: $shaderCode" }
+                Write-Warning "Shader preparation incomplete: $shaderCode. See $report."
+            }
+        }
+        Write-Host 'IRX: warming previously captured native compute PSOs before title launch.'
+        & $irx pipeline-warm
+        $warmCode = $LASTEXITCODE
+        if ($warmCode -eq 130) { throw 'Pipeline warm-up cancelled.' }
+        if ($warmCode -ne 0) {
+            if ($RequirePipelineWarmup) { throw "Native pipeline warm-up failed or has no inventory: $warmCode" }
+            Write-Warning "Native warm-up incomplete ($warmCode). Title launch will capture additional locally admitted recipes."
+        }
+    }
     $native = Resolve-LocalFile (Join-Path (Split-Path -Parent $irx) 'irx-native.dll') 'native IRX support DLL'
 
     $run = Join-Path $root ('artifacts/validation/launch-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + "-$PID")
@@ -300,11 +350,62 @@ try {
         # Direct OS stream redirection: no per-line PowerShell objects or console rendering.
         # Windows paths cannot contain a double quote; a file path is not a shell command.
         $argumentLine = ($arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
-        $process = Start-Process -FilePath $irx -ArgumentList $argumentLine -WorkingDirectory $root `
-            -NoNewWindow -PassThru -Wait -RedirectStandardOutput (Join-Path $run 'stdout.log') `
-            -RedirectStandardError (Join-Path $run 'stderr.log')
-        $code = $process.ExitCode
-        $process.Dispose()
+        if (!$ProcDumpPath) {
+            $process = Start-Process -FilePath $irx -ArgumentList $argumentLine -WorkingDirectory $root `
+                -NoNewWindow -PassThru -Wait -RedirectStandardOutput (Join-Path $run 'stdout.log') `
+                -RedirectStandardError (Join-Path $run 'stderr.log')
+            $code = $process.ExitCode
+            $process.Dispose()
+        }
+        else {
+            $process = Start-Process -FilePath $irx -ArgumentList $argumentLine -WorkingDirectory $root `
+                -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $run 'stdout.log') `
+                -RedirectStandardError (Join-Path $run 'stderr.log')
+            $monitor = $null
+            try {
+                $manifest['processId'] = $process.Id
+                $manifest['crashMonitorRequested'] = [bool]$ProcDumpPath
+                if ($ProcDumpPath) {
+                    $dumpDirectory = Join-Path $run 'crash-dumps'
+                    New-Item -ItemType Directory -Path $dumpDirectory -ErrorAction Stop | Out-Null
+                    try {
+                        if ($process.HasExited) { throw 'Target exited before ProcDump attachment.' }
+                        # Exact title PID; never monitor a component-check executable by name.
+                        $monitorArgs = '-accepteula -ma -e {0} "{1}"' -f $process.Id, $dumpDirectory
+                        $monitor = Start-Process -FilePath $ProcDumpPath -ArgumentList $monitorArgs `
+                            -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $run 'procdump.stdout.log') `
+                            -RedirectStandardError (Join-Path $run 'procdump.stderr.log')
+                        $manifest['crashMonitorPid'] = $monitor.Id
+                        $manifest['crashMonitorStatus'] = 'started; attachment not yet verified'
+                    }
+                    catch {
+                        $manifest['crashMonitorStatus'] = $_.Exception.Message
+                        Write-Warning "Crash monitor unavailable: $_"
+                    }
+                }
+                $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding utf8
+                $process.WaitForExit()
+                $code = $process.ExitCode
+                if ($monitor) {
+                    if ($monitor.WaitForExit(120000)) {
+                        $manifest['crashMonitorExitCode'] = $monitor.ExitCode
+                        $manifest['crashMonitorStatus'] = 'exited; inspect monitor logs and dump inventory'
+                    }
+                    else {
+                        $manifest['crashMonitorStatus'] = 'still running after target exit; inspect monitor logs'
+                        Write-Warning 'ProcDump is still running; it has not been terminated.'
+                    }
+                }
+                if ($ProcDumpPath) {
+                    $manifest['crashDumps'] = @(Get-ChildItem -LiteralPath $dumpDirectory -Filter '*.dmp' -File |
+                        ForEach-Object { @{ name = $_.Name; bytes = $_.Length } })
+                }
+            }
+            finally {
+                if ($monitor) { $monitor.Dispose() }
+                $process.Dispose()
+            }
+        }
     }
     $manifest['endedUtc'] = [DateTime]::UtcNow.ToString('o')
     $manifest['exitCode'] = $code

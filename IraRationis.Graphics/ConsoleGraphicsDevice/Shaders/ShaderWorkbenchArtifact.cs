@@ -84,7 +84,8 @@ internal static class ShaderWorkbenchArtifact
         ReadOnlySpan<byte> magic,
         byte[] payload,
         int limit,
-        long byteLimit = ByteLimit)
+        long byteLimit = ByteLimit,
+        int entryLimit = EntryLimit)
     {
         if (payload.Length == 0 || payload.Length > limit || key.Length != 32 || magic.Length != 8)
         {
@@ -132,7 +133,7 @@ internal static class ShaderWorkbenchArtifact
 
             foreach (var file in files)
             {
-                if (count < EntryLimit && bytes <= byteLimit - HeaderBytes - payload.Length)
+                if (count < entryLimit && bytes <= byteLimit - HeaderBytes - payload.Length)
                 {
                     break;
                 }
@@ -143,7 +144,7 @@ internal static class ShaderWorkbenchArtifact
                 bytes -= size;
             }
 
-            if (count >= EntryLimit || bytes > byteLimit - HeaderBytes - payload.Length)
+            if (count >= entryLimit || bytes > byteLimit - HeaderBytes - payload.Length)
             {
                 return;
             }

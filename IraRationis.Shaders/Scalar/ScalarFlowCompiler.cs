@@ -25,7 +25,7 @@ namespace IraRationis.Shaders.Scalar;
 /// </summary>
 public static class ScalarFlowCompiler
 {
-    public const int TranslatorVersion = 5;
+    public const int TranslatorVersion = 6;
 
     public const int Registers = 102;
 
@@ -401,6 +401,24 @@ public static class ScalarFlowCompiler
                     source.AppendLine(value: "scc=(result.x|result.y)!=0u?1u:0u;");
                 }
 
+                break;
+            }
+
+            case Gfx10Encoding.Sop2 when instruction.Opcode is ScalarPairShift.Left
+                or ScalarPairShift.LogicalRight or ScalarPairShift.ArithmeticRight:
+            {
+                if (!IsRegisterPair(firstRegister: (uint)destinationRegister))
+                {
+                    throw Unsupported(instruction: instruction);
+                }
+
+                var pair = RegisterPairExpression(firstRegister: instructionWord & OperandSelectorMask,
+                    instruction: instruction);
+                var count = Operand(value: (instructionWord >> SecondOperandShift) & OperandSelectorMask,
+                    instruction: instruction);
+                ScalarPairShift.Emit(source: source, opcode: instruction.Opcode, pair: pair, count: count);
+                source.AppendLine(handler: $"scalarRegisters[{destinationRegister}]=result.x;");
+                source.AppendLine(handler: $"scalarRegisters[{destinationRegister + 1}]=result.y;");
                 break;
             }
 

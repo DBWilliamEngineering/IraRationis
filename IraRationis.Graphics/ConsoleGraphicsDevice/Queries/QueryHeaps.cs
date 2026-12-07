@@ -80,6 +80,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             return NoInterface;
         }
 
+        if (description->Count == 0)
+        {
+            return InvalidArgument;
+        }
+
         if (output == null)
         {
             return 1;

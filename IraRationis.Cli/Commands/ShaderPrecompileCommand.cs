@@ -25,6 +25,8 @@ internal static class ShaderPrecompileCommand
 
     private const int MaximumRecords = 65536;
 
+    private const int MaximumCorpusWorkItems = 1000000;
+
     private static int Priority(
         string identity)
     {
@@ -90,6 +92,7 @@ internal static class ShaderPrecompileCommand
         var failures = 0;
         var processed = 0;
         var unique = 0;
+        var total = 0;
         using var cancellation = new CancellationTokenSource();
 
         ConsoleCancelEventHandler handler = (_, eventArgs) =>
@@ -110,22 +113,21 @@ internal static class ShaderPrecompileCommand
             value:
             $"[shader-precompile] workers={options.MaxDegreeOfParallelism}; bytecode readiness only, not guest equivalence or PSO validation.");
 
-        void Record(
-            string identity,
-            string status,
-            string source)
+        int Advance()
         {
             var complete = Interlocked.Increment(location: ref processed);
-
-            if ((complete & 127) == 0 || status == "bytecode-ready")
+            if ((complete & 63) == 0 || complete == total)
             {
-                ShaderWork.BatchProgress(
-                    batch: "Corpus",
-                    done: complete,
-                    total: 0,
-                    ready: Volatile.Read(location: ref prepared));
+                ShaderWork.BatchProgress("Corpus", complete, total, Volatile.Read(ref prepared));
+                report.WriteLine($"[shader-precompile] {complete}/{total}; bytecode-ready={Volatile.Read(ref prepared)}; duplicates={Volatile.Read(ref duplicates)}; refused={Volatile.Read(ref refused)}; failed={Volatile.Read(ref failures)}");
             }
 
+            return complete;
+        }
+
+        void Record(string identity, string status, string source)
+        {
+            var complete = Advance();
             lock (gate)
             {
                 manifest.WriteLine(
@@ -133,7 +135,7 @@ internal static class ShaderPrecompileCommand
                     $"{identity}\t{status}\t{source.Replace(oldChar: '\t', newChar: ' ').Replace(oldChar: '\r', newChar: ' ').Replace(oldChar: '\n', newChar: ' ')}");
 
                 // Only new unique containers are recorded; periodic flush avoids per-item fsync.
-                if ((complete & 255) == 0 || status == "bytecode-ready")
+                if ((complete & 255) == 0)
                 {
                     manifest.Flush();
                 }
@@ -168,6 +170,7 @@ internal static class ShaderPrecompileCommand
                     value: 0))
             {
                 Interlocked.Increment(location: ref duplicates);
+                _ = Advance();
 
                 return;
             }
@@ -274,10 +277,55 @@ internal static class ShaderPrecompileCommand
                     bytes: record.Unpack()));
         }
 
+        // Count archive entries before compilation. The denominator is work items,
+        // not unique shaders or pipeline objects. Discovery uses one archive at a time.
+        int CountFile(string file)
+        {
+            options.CancellationToken.ThrowIfCancellationRequested();
+            if (new FileInfo(file).Length > MaximumArchiveBytes)
+            {
+                throw new InvalidDataException($"Input exceeds archive budget: {file}");
+            }
+
+            var data = File.ReadAllBytes(file);
+            if (data.AsSpan().StartsWith("DXBC"u8))
+            {
+                return 1;
+            }
+
+            var count = 0;
+            long unpacked = 0;
+            foreach (var record in Sgd5.Records(file: data))
+            {
+                options.CancellationToken.ThrowIfCancellationRequested();
+                unpacked = checked(unpacked + record.UnpackedSize);
+                if (++count > MaximumRecords || unpacked > MaximumDecodedBytes)
+                {
+                    throw new InvalidDataException("Archive discovery budget exceeded.");
+                }
+            }
+
+            return Math.Max(1, count);
+        }
+
+        void BeginCorpus(int count)
+        {
+            if (count <= 0 || count > MaximumCorpusWorkItems)
+            {
+                throw new InvalidDataException("Corpus work-item budget exceeded.");
+            }
+
+            total = count;
+            ShaderWork.BatchProgress("Corpus", 0, total, 0);
+            report.WriteLine($"[shader-precompile] discovered-work-items={total}; unique identities determined during processing.");
+        }
+
         try
         {
+            report.WriteLine("[shader-precompile] Discovering archive records before compilation.");
             if (File.Exists(path: input))
             {
+                BeginCorpus(CountFile(input));
                 ProcessFile(file: input);
             }
             else
@@ -310,6 +358,19 @@ internal static class ShaderPrecompileCommand
                     throw new InvalidDataException(message: "Invalid corpus file count.");
                 }
 
+                var archives = files.Where(file => Path.GetExtension(file).ToLowerInvariant() is ".sgd" or ".sgd5").ToArray();
+                var discovered = files.Length - archives.Length;
+                foreach (var archive in archives)
+                {
+                    discovered = checked(discovered + CountFile(archive));
+                    if (discovered > MaximumCorpusWorkItems)
+                    {
+                        throw new InvalidDataException("Corpus work-item budget exceeded.");
+                    }
+                }
+
+                BeginCorpus(discovered);
+
                 // Archive processing owns its own parallelism; do not nest worker pools.
                 var direct = files.Where(
                     predicate: static file =>
@@ -340,27 +401,25 @@ internal static class ShaderPrecompileCommand
                             bytes: File.ReadAllBytes(path: file));
                     });
 
-                foreach (var file in files.Where(
-                             predicate: static file =>
-                                 Path
-                                     .GetExtension(path: file)
-                                     .ToLowerInvariant() is ".sgd" or ".sgd5"))
+                foreach (var file in archives)
                 {
                     ProcessFile(file: file);
                 }
             }
 
-            ShaderWork.BatchProgress(
-                batch: "Corpus complete",
-                done: processed,
-                total: processed,
-                ready: prepared);
+            if (processed != total)
+            {
+                throw new InvalidDataException($"Corpus changed during preparation: expected {total}, processed {processed}.");
+            }
+
+            ShaderWork.BatchProgress("Corpus complete", processed, total, prepared);
+            manifest.Flush();
 
             report.WriteLine(
                 value:
                 $"[shader-precompile] unique={unique}; duplicate={duplicates}; bytecode-ready={prepared}; no-admitted-translator={refused}; failed={failures}; GPU-executed=not-measured");
 
-            return failures == 0 && prepared > 0
+            return failures == 0 && refused == 0 && prepared > 0
                 ? 0
                 : 1;
         }

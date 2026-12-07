@@ -516,6 +516,43 @@ public static unsafe partial class ConsoleGraphicsDevice
         nint queue,
         NativeBufferStoreBoundary operation)
     {
+        if (operation.Indirect is { MaximumCount: > 1 } source)
+        {
+            // All packets are captured before any UAV publication. Invalid geometry
+            // cannot partially execute a batch. Each packet revalidates target backing.
+            lock (HostResourceGate)
+            {
+                var packets = ReadIndirectDispatchBatch(source: source);
+                for (var index = 0; index < packets.Length; index += 3)
+                {
+                    var dimensions = packets.AsSpan(index, 3);
+                    if (!dimensions.Contains(0U) && !operation.Plan.TryGetWriteWords(
+                            groupsX: dimensions[0], groupsY: dimensions[1], groupsZ: dimensions[2],
+                            elementCount: operation.InlineScalar, viewWords: operation.WordCount,
+                            writeWords: out var _))
+                    {
+                        throw new InvalidOperationException(message: "Indirect buffer store batch geometry exceeds its proved view.");
+                    }
+                }
+
+                for (var index = 0; index < packets.Length; index += 3)
+                {
+                    ExecuteNativeBufferStorePacket(queue: queue, operation: operation,
+                        packet: packets.AsSpan(index, 3));
+                }
+            }
+
+            return;
+        }
+
+        ExecuteNativeBufferStorePacket(queue: queue, operation: operation, packet: default);
+    }
+
+    private static void ExecuteNativeBufferStorePacket(
+        nint queue,
+        NativeBufferStoreBoundary operation,
+        ReadOnlySpan<uint> packet)
+    {
         lock (HostResourceGate)
         {
             if (queue == 0)
@@ -531,10 +568,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 Span<uint> dimensions = stackalloc uint[IndirectDispatchSource.Bytes / sizeof(uint)];
 
-                if (!TryReadIndirectDispatchPacket(
-                        source: source,
-                        dimensions: dimensions,
-                        reason: out var reason))
+                if (!packet.IsEmpty)
+                {
+                    packet.CopyTo(dimensions);
+                }
+                else if (!TryReadIndirectDispatchPacket(source: source, dimensions: dimensions, reason: out var reason))
                 {
                     throw new InvalidOperationException(message: $"Indirect buffer store packet refused: {reason}.");
                 }

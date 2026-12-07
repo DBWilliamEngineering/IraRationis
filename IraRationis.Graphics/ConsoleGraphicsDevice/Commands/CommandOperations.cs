@@ -735,6 +735,21 @@ public static unsafe partial class ConsoleGraphicsDevice
         DeferredCopy copy,
         nint queue = 0)
     {
+        if (copy.QueryReadback is { } queryReadback)
+        {
+            try
+            {
+                ExecuteNativeQueryReadback(queue: queue, operation: queryReadback);
+            }
+            catch (Exception exception)
+            {
+                Environment.FailFast(message: $"[graphics] Native query publication failed: {exception.Message}",
+                    exception: exception);
+            }
+
+            return;
+        }
+
         if (copy.ColorReadback is { } readback)
         {
             try
@@ -1568,10 +1583,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         uint kind,
         uint index)
     {
-        IncompleteOperation(
-            self: self,
-            operation: "BeginQuery",
-            reason: "native query heap recording");
+        if (!TryRecordNativeQuery(self: self, heap: heap, kind: kind, index: index, begin: true))
+        {
+            IncompleteOperation(self: self, operation: "BeginQuery",
+                reason: "supported native query kind, live recording and complete query semantics");
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -1581,10 +1597,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         uint kind,
         uint index)
     {
-        IncompleteOperation(
-            self: self,
-            operation: "EndQuery",
-            reason: "native query heap recording");
+        if (!TryRecordNativeQuery(self: self, heap: heap, kind: kind, index: index, begin: false))
+        {
+            IncompleteOperation(self: self, operation: "EndQuery",
+                reason: "supported native query kind, live recording and complete query semantics");
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -1597,10 +1614,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         nint buffer,
         ulong offset)
     {
-        IncompleteOperation(
-            self: self,
-            operation: "ResolveQueryData",
-            reason: "native query results and GPU-to-CPU coherence");
+        if (!TryRecordNativeQueryResolve(self: self, heap: heap, kind: kind,
+                first: first, count: count, buffer: buffer, offset: offset))
+        {
+            IncompleteOperation(self: self, operation: "ResolveQueryData",
+                reason: "initialized native query slots and authoritative private CPU destination");
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

@@ -170,7 +170,8 @@ public static partial class ShaderWork
                     ? "unknown total"
                     : $"of {_batchTotal}";
 
-                lines.Add(item: $"{_batch}: {_batchDone} processed {total} | {_batchReady} bytecode ready");
+                var readiness = _batch == "Native compute PSOs" ? "native PSOs ready" : "bytecode ready";
+                lines.Add(item: $"{_batch}: {_batchDone} processed {total} | {_batchReady} {readiness}");
             }
 
             var now = Stopwatch.GetTimestamp();

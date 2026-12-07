@@ -1079,6 +1079,19 @@ internal ref struct IntegerWorkgroupWave
                     register: destination,
                     value: immediate);
             }
+            else if (opcode == 2)
+            {
+                if (_scalarCondition)
+                {
+                    WriteScalar(register: destination, value: immediate);
+                }
+            }
+            else if (opcode is >= 3 and <= 14)
+            {
+                _scalarCondition = WorkgroupIntegerAlu.Compare(opcode: opcode - 3,
+                    left: ReadScalar(selector: destination, literal: literal),
+                    right: opcode < 9 ? immediate : (ushort)native.Word0);
+            }
             else if (opcode == 15)
             {
                 var sum = (long)(int)ReadScalar(
@@ -1107,6 +1120,39 @@ internal ref struct IntegerWorkgroupWave
 
         if (native.Encoding == Gfx10Encoding.Sop1)
         {
+            if (opcode is 5 or 6)
+            {
+                if (_scalarCondition)
+                {
+                    if (opcode == 5)
+                    {
+                        WriteScalar(register: destination, value: ReadScalar(selector: first, literal: literal));
+                    }
+                    else
+                    {
+                        WritePair(register: destination, value: ReadPair(selector: first));
+                    }
+                }
+
+                return;
+            }
+
+            if (opcode == 7)
+            {
+                var complement = ~ReadScalar(selector: first, literal: literal);
+                WriteScalar(register: destination, value: complement);
+                _scalarCondition = complement != 0;
+                return;
+            }
+
+            if (opcode == 8)
+            {
+                var complement = ~ReadPair(selector: first);
+                WritePair(register: destination, value: complement);
+                _scalarCondition = complement != 0;
+                return;
+            }
+
             if (opcode == 0xb)
             {
                 WriteScalar(
@@ -1172,6 +1218,31 @@ internal ref struct IntegerWorkgroupWave
                 register: destination,
                 value: result);
 
+            return;
+        }
+
+        if (opcode is ScalarPairShift.Left or ScalarPairShift.LogicalRight or ScalarPairShift.ArithmeticRight)
+        {
+            var shifted = ScalarPairShift.Apply(opcode: opcode, value: ReadPair(selector: first),
+                count: ReadScalar(selector: second, literal: literal));
+            WritePair(register: destination, value: shifted);
+            _scalarCondition = shifted != 0;
+            return;
+        }
+
+        if (opcode is 0x17 or 0x19 or 0x1b or 0x1d)
+        {
+            var leftPair = ReadPair(selector: first);
+            var rightPair = ReadPair(selector: second);
+            var result = opcode switch
+            {
+                0x17 => leftPair | ~rightPair,
+                0x19 => ~(leftPair & rightPair),
+                0x1b => ~(leftPair | rightPair),
+                var _ => ~(leftPair ^ rightPair)
+            };
+            WritePair(register: destination, value: result);
+            _scalarCondition = result != 0;
             return;
         }
 
