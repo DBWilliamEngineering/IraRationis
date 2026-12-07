@@ -191,6 +191,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         hit = false;
         if (!NativePsoCacheEnabled || iid == null || *iid != PipelineId || pipeline == null)
         {
+            RequireWarmRecipe("compute", null, null);
             return (int)_host->CreateComputePipelineState(description, iid, pipeline);
         }
 
@@ -221,6 +222,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             recipe = null;
         }
 
+        RequireWarmRecipe("compute", recipe is null ? null : key, cached);
         int result;
         if (recipe is not null && cached is not null)
         {
@@ -270,6 +272,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
 
+        RequireAcceptedCachedPipeline("compute");
         result = (int)_host->CreateComputePipelineState(description, iid, pipeline);
 
         if (recipe is null || key is null || result < 0 || *pipeline == null)

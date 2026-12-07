@@ -56,6 +56,10 @@ public static partial class ConsoleGraphicsDevice
             || source.Length > 1024 * 1024
             || HostShaderCompilerIdentity.Value is not { } compiler)
         {
+            if (IsNativeWarmupRequired)
+            {
+                Environment.FailFast("[graphics] IRX-PRELAUNCH: persistent host shader cache unavailable in strict mode.");
+            }
             return requirePersistence
                 ? null
                 : CompileShaderUncached(
@@ -141,6 +145,10 @@ public static partial class ConsoleGraphicsDevice
                 return cached;
             }
 
+            if (IsNativeWarmupRequired)
+            {
+                Environment.FailFast($"[graphics] IRX-PRELAUNCH: cold host shader refused: {digest}; profile={profile}.");
+            }
             var bytes = CompileShaderUncached(source: source, profile: profile, report: report);
             if (bytes is not null && bytes.Length <= MaximumPersistentShaderEntryBytes
                 && StoreBytecode(directory: directory, path: path, key: key, bytes: bytes))

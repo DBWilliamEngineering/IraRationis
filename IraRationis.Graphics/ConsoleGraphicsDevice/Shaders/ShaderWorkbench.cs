@@ -108,6 +108,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         Console.WriteLine(value: $"[shader-cache-test] Compiler admission initialized: workers={workers}.");
         ShaderWorkbenchArtifact.VerifyContracts();
         ComputePipelineRecipe.Verify();
+        NativeRasterRecipe.Verify();
         HostShaderBytecodeCache.Verify();
 
         return 0;
@@ -288,6 +289,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             return "binding-or-native-refused";
         }
 
+        if (FindExistingCorpusStage(identity) is { } existing)
+        {
+            return PrepareExistingCorpusStage(bytes, existing.Profile, existing.Source, report);
+        }
+
         if (identity == DepthDownsampleCompiler.ContainerHash)
         {
             return DepthDownsampleCompiler.TryTranslate(container: bytes, source: out var depthSource)
@@ -305,10 +311,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var lightingVertex = identity == LightingLookupCompiler.VertexHash;
 
-        var lightingPixel = LightingLookupCompiler.FindPixelProgram(hash: identity)
-            ?? NativeStraightLinePixelCompiler.FindOrTranslate(
-                identity: identity,
-                containerBytes: bytes);
+        // Experimental pixel lowering is not a production readiness certificate.
+        var lightingPixel = LightingLookupCompiler.FindPixelProgram(hash: identity);
 
         var lightingStage = lightingVertex || lightingPixel is not null;
 
@@ -326,6 +330,11 @@ public static unsafe partial class ConsoleGraphicsDevice
             : lightingStage
                 ? "ps_5_1"
                 : "cs_5_1";
+
+        if (!HasSingleCorpusStage(bytes, profile))
+        {
+            return "binding-or-native-refused";
+        }
 
         using var preparation = ShaderWork.Begin(
             operation: "guest-stage-preparation",
@@ -421,10 +430,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             profile: "graphics",
             workload: checked((long)description->VS.BytecodeLength + (long)description->PS.BytecodeLength));
 
-        var result = (int)_host->CreateGraphicsPipelineState(
-            pDesc: description,
-            riid: iid,
-            ppPipelineState: pipeline);
+        var result = CreateCachedWorkbenchRasterPipeline(description: description, iid: iid, pipeline: pipeline);
 
         if (result >= 0 && *pipeline != null)
         {
@@ -490,7 +496,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         ID3D12Device2* device,
         D3D12_PIPELINE_STATE_STREAM_DESC* description,
         Guid* iid,
-        void** pipeline)
+        void** pipeline,
+        bool diagnostic = false)
     {
         EnsureShaderWorkbench();
 
@@ -501,10 +508,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 profile: "stream",
                 workload: checked((long)description->SizeInBytes));
 
-        var result = (int)device->CreatePipelineState(
-            pDesc: description,
-            riid: iid,
-            ppPipelineState: pipeline);
+        var result = CreateCachedWorkbenchRasterStream(device: device, description: description,
+            iid: iid, pipeline: pipeline, diagnostic: diagnostic);
 
         if (result >= 0 && *pipeline != null)
         {

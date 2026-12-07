@@ -68,10 +68,22 @@ internal static class Program
                     output: Console.Out);
             }
 
-            if (args is ["pipeline-warm"])
+            if ((args.Length is 1 or 2) && args[0] == "pipeline-warm")
             {
                 Environment.SetEnvironmentVariable("IRX_NATIVE_PSO_CACHE", "1");
-                return ConsoleGraphicsDevice.WarmNativeComputePipelines(Console.Out);
+                return ConsoleGraphicsDevice.WarmAllNativePipelines(Console.Out,
+                    requiredManifest: args.Length == 2 ? Path.GetFullPath(args[1]) : null);
+            }
+
+            if (args is ["pipeline-warm-diagnostics"])
+            {
+                Environment.SetEnvironmentVariable("IRX_NATIVE_PSO_CACHE", "1");
+                return ConsoleGraphicsDevice.WarmAllNativePipelines(Console.Out, diagnostics: true);
+            }
+
+            if (args is ["pipeline-inventory"])
+            {
+                return ConsoleGraphicsDevice.WriteNativePipelineInventory(Console.Out);
             }
 
             if (args.Length > 0 && args[0] == "shader-warm")
@@ -388,7 +400,8 @@ internal static class Program
         writer.WriteLine(value: "       irx shader-dxc <dxc.exe> <trusted.hlsl> <profile> <cache-root> <output.dxil>");
         writer.WriteLine(value: "       irx shader-precompile <archive-or-directory> <cache-root> <report.tsv>");
         writer.WriteLine(value: "       irx shader-warm <cache-directory> [trusted-host-request-directory]");
-        writer.WriteLine(value: "       irx pipeline-warm (local captured native compute recipes)");
+        writer.WriteLine(value: "       irx pipeline-warm [required-host-pipelines.tsv]");
+        writer.WriteLine(value: "       irx pipeline-warm-diagnostics | irx pipeline-inventory");
         writer.WriteLine(value: "       irx shader-replay <shaders.rpf> <programs.tsv> <report.tsv>");
 
         writer.WriteLine(

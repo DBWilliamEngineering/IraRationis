@@ -170,7 +170,7 @@ public static partial class ShaderWork
                     ? "unknown total"
                     : $"of {_batchTotal}";
 
-                var readiness = _batch == "Native compute PSOs" ? "native PSOs ready" : "bytecode ready";
+                var readiness = _batch is "Native compute PSOs" or "Native pipeline PSOs" ? "native PSOs ready" : "bytecode ready";
                 lines.Add(item: $"{_batch}: {_batchDone} processed {total} | {_batchReady} {readiness}");
             }
 

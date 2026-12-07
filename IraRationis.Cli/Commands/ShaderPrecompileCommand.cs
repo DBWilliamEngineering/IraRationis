@@ -419,7 +419,7 @@ internal static class ShaderPrecompileCommand
                 value:
                 $"[shader-precompile] unique={unique}; duplicate={duplicates}; bytecode-ready={prepared}; no-admitted-translator={refused}; failed={failures}; GPU-executed=not-measured");
 
-            return failures == 0 && refused == 0 && prepared > 0
+            return failures == 0 && refused == 0 && prepared > 0 && prepared == unique && processed == total && unique + duplicates == total
                 ? 0
                 : 1;
         }

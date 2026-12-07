@@ -6,7 +6,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Explore', 'Diagnostic', 'Strict', 'Validate')]
-    [string]$Mode = 'Explore',
+    [string]$Mode = 'Strict',
     [string]$TitlePath,
     [string]$IrxPath,
     [ValidateSet('series-x', 'series-s')]
@@ -30,6 +30,8 @@ param(
     [string]$PipelineCacheRoot,
     [ValidateRange(1,16)][int]$PipelineWorkers = 8,
     [switch]$RequirePipelineWarmup,
+    [switch]$AllowIncompletePipelineDiscovery,
+    [string]$RequiredPipelineManifest,
     [switch]$LiveOutput,
     [switch]$CaptureEvidence,
     [switch]$TextureAuthorityTrace,
@@ -201,17 +203,34 @@ try {
         'IRX_MOVIE_AUDIO_TRACE','IRX_MOVIE_FRAME_TRACE','IRX_MOVIE_ENDPOINT_TRACE','IRX_AUDIO_TRACE')) {
         Set-LaunchVariable $name '0'
     }
+    Set-LaunchVariable 'IRX_REQUIRED_PSO_MANIFEST' $null
+    Set-LaunchVariable 'IRX_REQUIRED_PSO_MANIFEST_SHA256' $null
     if ($Build -or $Mode -eq 'Validate') {
         $validate = Resolve-LocalFile 'scripts/Invoke-Validation.ps1' 'validation runner'
         & $validate -UnblockReviewedFixtures:$UnblockReviewedFixtures
         if ($Mode -eq 'Validate') { return }
     }
     $irx = Resolve-LocalFile $IrxPath 'published irx.exe (run -Mode Validate or -Build first)'
-    if ($RequirePipelineWarmup -and !$PrecompilePipelines) {
-        throw '-RequirePipelineWarmup requires -PrecompilePipelines.'
+    # Normal launches are fail-closed. Discovery is an explicit development mode,
+    # not a production readiness assertion. Validate already returned above.
+    if ($AllowIncompletePipelineDiscovery -and ($Mode -eq 'Strict' -or $RequirePipelineWarmup)) {
+        throw 'Incomplete pipeline discovery is allowed only in Explore or Diagnostic mode, without -RequirePipelineWarmup.'
     }
-    if ($ShaderArchive -and !$PrecompilePipelines) {
-        throw '-ShaderArchive requires -PrecompilePipelines.'
+    if (!$AllowIncompletePipelineDiscovery -and $Mode -ne 'Strict') {
+        throw 'Explore/Diagnostic permit omitted rendering. Select -Mode Strict for gameplay or explicitly use -AllowIncompletePipelineDiscovery.'
+    }
+    $PrecompilePipelines = $true
+    $RequirePipelineWarmup = !$AllowIncompletePipelineDiscovery
+    if (!$ShaderArchive -and $TitlePath) {
+        $candidate = Join-Path (Split-Path -Parent $TitlePath) 'shaders.rpf'
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { $ShaderArchive = $candidate }
+    }
+    if ($RequirePipelineWarmup -and !$ShaderArchive) {
+        throw 'Strict startup requires -ShaderArchive or an adjacent shaders.rpf beside -TitlePath.'
+    }
+    if ($RequiredPipelineManifest) {
+        $RequiredPipelineManifest = Resolve-LocalFile $RequiredPipelineManifest 'required host PSO manifest'
+        $manifestDigest = (Get-FileHash -LiteralPath $RequiredPipelineManifest -Algorithm SHA256).Hash
     }
     if ($PrecompilePipelines) {
         if (!$PipelineCacheRoot) {
@@ -226,10 +245,19 @@ try {
         Set-LaunchVariable 'IRX_SHADER_COMPILER_WORKERS' ([string]$PipelineWorkers)
         Set-LaunchVariable 'IRX_SHADER_WORK_TRACE' '1'
         Set-LaunchVariable 'IRX_STARTUP_STATUS_WINDOW' '1'
+        # Prewarm existing host shader variants (including state-dependent ones).
+        Write-Host 'IRX phase 1/3: preparing built-in production host shader sources.'
+        & $irx shader-warm (Join-Path $PipelineCacheRoot 'host-shaders-v1')
+        $hostShaderCode = $LASTEXITCODE
+        if ($hostShaderCode -eq 130) { throw 'Host shader warm-up cancelled.' }
+        if ($hostShaderCode -ne 0) {
+            if ($RequirePipelineWarmup) { throw "Host shader preparation failed: $hostShaderCode" }
+            Write-Warning "Host shader preparation incomplete: $hostShaderCode"
+        }
         if ($ShaderArchive) {
             $archive = (Resolve-Path -LiteralPath $ShaderArchive -ErrorAction Stop).Path
             $report = Join-Path $PipelineCacheRoot ('shader-precompile-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff') + '.tsv')
-            Write-Host 'IRX: discovering and preparing guest shader corpus before title launch.'
+            Write-Host 'IRX phase 2/3: discovering and preparing guest shader corpus.'
             & $irx shader-precompile $archive $PipelineCacheRoot $report
             $shaderCode = $LASTEXITCODE
             if ($shaderCode -eq 130) { throw 'Shader precompilation cancelled.' }
@@ -238,13 +266,28 @@ try {
                 Write-Warning "Shader preparation incomplete: $shaderCode. See $report."
             }
         }
-        Write-Host 'IRX: warming previously captured native compute PSOs before title launch.'
-        & $irx pipeline-warm
+        if ($RequirePipelineWarmup -and !$RequiredPipelineManifest) {
+            throw 'Strict startup requires -RequiredPipelineManifest <authoritative required host PSO set>. Observed recipes alone do not prove complete title coverage.'
+        }
+        Write-Host 'IRX phase 3/3: creating native compute, graphics and mesh PSOs.'
+        if ($RequiredPipelineManifest) { & $irx pipeline-warm $RequiredPipelineManifest }
+        else { & $irx pipeline-warm }
         $warmCode = $LASTEXITCODE
         if ($warmCode -eq 130) { throw 'Pipeline warm-up cancelled.' }
         if ($warmCode -ne 0) {
             if ($RequirePipelineWarmup) { throw "Native pipeline warm-up failed or has no inventory: $warmCode" }
             Write-Warning "Native warm-up incomplete ($warmCode). Title launch will capture additional locally admitted recipes."
+        }
+        if ($RequirePipelineWarmup) {
+            if ((Get-FileHash -LiteralPath $RequiredPipelineManifest -Algorithm SHA256).Hash -ne $manifestDigest) {
+                throw 'Required pipeline manifest changed during warm-up.'
+            }
+            Set-LaunchVariable 'IRX_REQUIRED_PSO_MANIFEST' $RequiredPipelineManifest
+            Set-LaunchVariable 'IRX_REQUIRED_PSO_MANIFEST_SHA256' $manifestDigest
+            Write-Host 'IRX: supplied corpus and required native PSO set passed. GPU semantic correctness is not asserted.'
+        }
+        else {
+            Write-Warning 'IRX: DISCOVERY ONLY. Native execution can encounter unknown pipelines; gameplay readiness has not been established.'
         }
     }
     $native = Resolve-LocalFile (Join-Path (Split-Path -Parent $irx) 'irx-native.dll') 'native IRX support DLL'

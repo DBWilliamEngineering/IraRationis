@@ -1655,7 +1655,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                         device: (ID3D12Device2*)device2,
                         description: &desc,
                         iid: &id,
-                        pipeline: &pipeline);
+                        pipeline: &pipeline,
+                        diagnostic: true);
                 }
             }
 
