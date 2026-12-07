@@ -50,12 +50,6 @@ public static partial class NativeBufferStoreCompiler
             return false;
         }
 
-        // The old canonical arrangement remains on its existing execution path.
-        if (output.UserData == TableUserDataRegister && output.Slot == TableRootSlot)
-        {
-            return false;
-        }
-
         var low = instructions[index: 0];
         var high = instructions[index: 1];
         var tableBase = (low.Word0 >> ScalarMoveDestinationShift) & ScalarRegisterMask;
@@ -82,10 +76,7 @@ public static partial class NativeBufferStoreCompiler
         var vectorKnown = 0U;
         var descriptor = uint.MaxValue;
         var descriptorReady = false;
-        var writes = ImmutableArray.CreateBuilder<uint>();
-        Span<uint> pattern = stackalloc uint[DescriptorRegisterWords];
-        pattern.Clear();
-        var words = 0;
+        var writes = ImmutableArray.CreateBuilder<NativeScalarStore>();
         var greatestEnd = 0U;
 
         foreach (var instruction in instructions[2..^1])
@@ -106,8 +97,7 @@ public static partial class NativeBufferStoreCompiler
                     || destination == tableBase + 1
                     || (descriptor != uint.MaxValue
                         && destination >= descriptor
-                        && destination - descriptor < DescriptorRegisterWords)
-                    || writes.Count != 0)
+                        && destination - descriptor < DescriptorRegisterWords))
                 {
                     return false;
                 }
@@ -163,8 +153,7 @@ public static partial class NativeBufferStoreCompiler
                     vgprs: vector.Length,
                     instruction: out var operation))
             {
-                if (writes.Count != 0
-                    || !operation.TryFold(
+                if (!operation.TryFold(
                         registers: vector,
                         initialized: vectorKnown,
                         scalar: scalar,
@@ -185,7 +174,7 @@ public static partial class NativeBufferStoreCompiler
                 var destination = (instruction.Word0 >> 17) & VectorRegisterMask;
                 var source = instruction.Word0 & VectorSourceMask;
 
-                if (destination >= program.VectorRegisters || writes.Count != 0)
+                if (destination >= program.VectorRegisters)
                 {
                     return false;
                 }
@@ -244,19 +233,22 @@ public static partial class NativeBufferStoreCompiler
                 start: first,
                 length: width);
 
-            if (writes.Count == 0)
+            if (offset < greatestEnd)
             {
-                words = width;
-                values.CopyTo(destination: pattern);
-            }
-            else if (width != words || !values.SequenceEqual(other: pattern[..words]) || offset < greatestEnd)
-            {
-                // Only monotonic, disjoint stores of the same proved data are represented.
                 return false;
             }
 
-            writes.Add(item: offset);
-            greatestEnd = offset + (uint)width * sizeof(uint);
+            // Snapshot each proved effect at its own instruction. Later ALU may
+            // change the source registers without changing already recorded writes.
+            var store = NativeScalarStore.FromWords(offset: offset, words: values);
+
+            if (!store.TryGetEnd(out var end))
+            {
+                return false;
+            }
+
+            writes.Add(item: store);
+            greatestEnd = end;
         }
 
         if (writes.Count == 0)
@@ -264,19 +256,28 @@ public static partial class NativeBufferStoreCompiler
             return false;
         }
 
+        var firstStore = writes[index: 0];
+        var offsets = ImmutableArray.CreateBuilder<uint>(initialCapacity: writes.Count);
+
+        foreach (var store in writes)
+        {
+            offsets.Add(item: store.Offset);
+        }
+
         plan = new NativeBufferStorePlan(
             Output: output,
             Indexed: false,
             Typed: false,
-            WordsPerStore: words,
-            First: pattern[index: 0],
-            Second: pattern[index: 1],
-            Third: pattern[index: 2],
-            Fourth: pattern[index: 3])
+            WordsPerStore: firstStore.Width,
+            First: firstStore.First,
+            Second: firstStore.Second,
+            Third: firstStore.Third,
+            Fourth: firstStore.Fourth)
         {
-            ByteOffset = writes[index: 0],
+            ByteOffset = firstStore.Offset,
             RelocatedScalarTable = true,
-            ScalarStoreOffsets = writes.ToImmutable()
+            ScalarStoreOffsets = offsets.MoveToImmutable(),
+            ScalarStores = writes.ToImmutable()
         };
 
         return true;

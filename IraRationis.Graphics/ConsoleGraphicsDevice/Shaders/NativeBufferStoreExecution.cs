@@ -81,6 +81,22 @@ public static unsafe partial class ConsoleGraphicsDevice
         NativeBufferStorePlan plan,
         ReadOnlySpan<byte> root)
     {
+        if (plan.FixedIndexedGroupWidth != 0)
+        {
+            // The captured table coordinate is in DWORDs; an ordinary guest CBV/SRV/UAV
+            // heap uses 32-byte descriptor tokens. Independently prove both coordinates.
+            return plan.Output.TableDword % 8 == 0
+                && RootDescriptorResolver.TryResolve(
+                    blob: root,
+                    kind: 1,
+                    register: plan.Output.Register,
+                    space: 0,
+                    visibility: 0,
+                    binding: out var fixedBinding)
+                && fixedBinding.Parameter == plan.Output.Slot
+                && fixedBinding.DescriptorIndex == plan.Output.TableDword / 8;
+        }
+
         if (plan.RelocatedScalarTable)
         {
             // Do not infer an ABI from the scalar register alone. The independently
@@ -139,7 +155,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         if (state.Compute.Signature != pipeline.Root
-            || (!plan.RelocatedScalarTable && (state.Compute.Views.Count != 0 || state.Compute.Tables.Count != 1))
+            || (!plan.RelocatedScalarTable && plan.FixedIndexedGroupWidth == 0
+                && (state.Compute.Views.Count != 0 || state.Compute.Tables.Count != 1))
             || state.MemoryBoundaries.Count >= MaximumMemoryOperations
             || !state.Compute.Tables.TryGetValue(
                 key: plan.Output.Slot,
@@ -150,7 +167,11 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var count = 0U;
 
-        if (!plan.RelocatedScalarTable
+        if (plan.FixedIndexedGroupWidth != 0)
+        {
+            count = plan.Output.ShapeOrStride;
+        }
+        else if (!plan.RelocatedScalarTable
             && !TryReadBufferStoreCount(
                 state: state.Compute,
                 indexed: plan.Indexed,
@@ -243,7 +264,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             BackingKind: backingKind,
             Backing: backing,
             StoreCount: plan.Strided
-                ? groupsX * NativeBufferStorePlan.IndexedGroupWidth
+                ? groupsX * plan.StoreGroupWidth
                 : 0,
             StrideWords: plan.Strided
                 ? count / sizeof(uint)
@@ -299,7 +320,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var scalarRaw = !plan.Typed && !plan.Indexed && !plan.Strided;
 
-        var structureStride = scalarRaw && plan.Output.ShapeOrStride != 1
+        var structureStride = (scalarRaw || plan.FixedIndexedGroupWidth != 0) && plan.Output.ShapeOrStride != 1
             ? plan.Output.ShapeOrStride
             : 0U;
 
@@ -635,7 +656,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     WordCount = words,
                     StoreCount = plan.Strided
-                        ? dimensions[index: 0] * NativeBufferStorePlan.IndexedGroupWidth
+                        ? dimensions[index: 0] * plan.StoreGroupWidth
                         : 0
                 };
             }
@@ -751,6 +772,22 @@ public static unsafe partial class ConsoleGraphicsDevice
     {
         var plan = operation.Plan;
         ReadOnlySpan<uint> words = [plan.First, plan.Second, plan.Third, plan.Fourth];
+
+        if (!plan.ScalarStores.IsDefault)
+        {
+            Span<uint> scratch = stackalloc uint[4];
+
+            foreach (var store in plan.ScalarStores)
+            {
+                store.CopyWords(destination: scratch);
+
+                WriteGuestBufferWords(
+                    address: view.Address + store.Offset,
+                    words: scratch[..store.Width]);
+            }
+
+            return;
+        }
 
         if (plan.RelocatedScalarTable)
         {

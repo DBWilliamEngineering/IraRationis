@@ -66,6 +66,15 @@ internal static class Program
                     : 2;
             }
 
+            if (args is ["shader-store-precompile", var storeInventory, var storeCache, var storeReport])
+            {
+                return ConsoleGraphicsDevice.PrepareNativeStoreKernels(
+                    inventory: storeInventory,
+                    cache: storeCache,
+                    reportPath: storeReport,
+                    output: Console.Out);
+            }
+
             if (args.Length > 0 && args[0] == "shader-precompile")
             {
                 return ShaderPrecompileCommand.Execute(
@@ -434,6 +443,7 @@ internal static class Program
         writer.WriteLine(value: "       irx instruction-profile <title-log> <report-directory>");
         writer.WriteLine(value: "       irx shader-dxc <dxc.exe> <trusted.hlsl> <profile> <cache-root> <output.dxil>");
         writer.WriteLine(value: "       irx shader-precompile <archive-or-directory> <cache-root> <report.tsv> [additional-input ...]");
+        writer.WriteLine(value: "       irx shader-store-precompile <capture-directory> <cache-root> <new-report.tsv>");
         writer.WriteLine(value: "       irx shader-warm <cache-directory> [trusted-host-request-directory]");
         writer.WriteLine(value: "       irx pipeline-warm [required-host-pipelines.tsv]");
         writer.WriteLine(value: "       irx pipeline-warm-diagnostics | irx pipeline-inventory");

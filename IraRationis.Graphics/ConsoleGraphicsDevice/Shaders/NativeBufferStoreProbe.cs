@@ -408,6 +408,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException(message: "SALU table alias accepted.");
         }
 
+        VerifyHeterogeneousStoreKernel(program: program);
+
         code[11] = 0xE07C0004;
 
         if (NativeBufferStoreCompiler.TryDecode(

@@ -409,6 +409,7 @@ public static class NativeProgramReader
         {
             NativeShaderStage.Vertex => FssmVertexMetadataBytes,
             NativeShaderStage.Pixel => FssmPixelMetadataBytes,
+            NativeShaderStage.Compute => FssmComputeMetadataBytes,
             var _ => 0
         };
 

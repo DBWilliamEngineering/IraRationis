@@ -152,6 +152,26 @@ public static partial class NativeBufferStoreCompiler
     {
         plan = default(NativeBufferStorePlan);
 
+        // Try the stage-metadata-driven structured indexed family before the older
+        // fixed-register, count-guarded and inline-stride admission paths.
+        if (program.Stage == NativeShaderStage.Compute && program.Threads is [32 or 64, 1, 1])
+        {
+            try
+            {
+                if (TryReadFixedIndexedStore(program: program, plan: out plan))
+                {
+                    return true;
+                }
+            }
+            catch (Exception exception) when (exception is InvalidDataException
+                                                  or NotSupportedException
+                                                  or ArgumentException
+                                                  or OverflowException)
+            {
+                plan = default;
+            }
+        }
+
         if (program.Stage != NativeShaderStage.Compute
             || program.LocalBytes != 0
             || program.Threads is not [1 or NativeBufferStorePlan.IndexedGroupWidth, 1, 1]

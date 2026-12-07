@@ -52,12 +52,35 @@ public readonly record struct NativeBufferStorePlan(
         init;
     }
 
+    public ImmutableArray<NativeScalarStore> ScalarStores
+    {
+        get;
+
+        init;
+    }
+
     // Indexed typed fills use a count guard. Raw strided stores instead use the inline scalar as a byte stride.
     public bool Strided
     {
         get;
 
         init;
+    }
+
+    // A descriptor-indexed structured store has a fixed, proved thread-group width
+    // and uses the native descriptor stride, not a guest inline count/stride argument.
+    public uint FixedIndexedGroupWidth
+    {
+        get;
+        init;
+    }
+
+    public uint StoreGroupWidth
+    {
+        get
+        {
+            return FixedIndexedGroupWidth == 0 ? IndexedGroupWidth : FixedIndexedGroupWidth;
+        }
     }
 
     // Fixed displacement for a single unformatted store. The extent includes the offset;
@@ -92,6 +115,43 @@ public readonly record struct NativeBufferStorePlan(
             return false;
         }
 
+        if (FixedIndexedGroupWidth != 0)
+        {
+            if (FixedIndexedGroupWidth is not (32 or 64)
+                || !Indexed || !Strided || Typed || RelocatedScalarTable
+                || !ScalarStores.IsDefaultOrEmpty || !ScalarStoreOffsets.IsDefaultOrEmpty
+                || Output.ShapeOrStride is < sizeof(uint) or > 2048
+                || Output.ShapeOrStride % sizeof(uint) != 0
+                || elementCount != Output.ShapeOrStride
+                || elementCount < (uint)WordsPerStore * sizeof(uint))
+            {
+                return false;
+            }
+        }
+
+        if (!ScalarStores.IsDefault)
+        {
+            if (!RelocatedScalarTable
+                || Indexed
+                || Typed
+                || Strided
+                || Output.ShapeOrStride != 1
+                || !NativeScalarStore.TryGetSequenceExtent(
+                    stores: ScalarStores.AsSpan(),
+                    offsets: ScalarStoreOffsets.AsSpan(),
+                    end: out var sequenceEnd)
+                || ScalarStores[0] != new NativeScalarStore(
+                    ByteOffset, WordsPerStore, First, Second, Third, Fourth)
+                || sequenceEnd / sizeof(uint) > viewWords)
+            {
+                return false;
+            }
+
+            writeWords = groupsX == 0 ? 0 : (int)(sequenceEnd / sizeof(uint));
+
+            return true;
+        }
+
         if (groupsX == 0)
         {
             return true;
@@ -109,7 +169,7 @@ public readonly record struct NativeBufferStorePlan(
             }
 
             // Reject wraparound, overlapping stores and any out-of-view lane before the first write.
-            var lanes = (ulong)groupsX * IndexedGroupWidth;
+            var lanes = (ulong)groupsX * StoreGroupWidth;
             var extent = (lanes - 1) * elementCount + (uint)WordsPerStore * sizeof(uint);
 
             if (extent > uint.MaxValue || extent > (ulong)viewWords * sizeof(uint))
