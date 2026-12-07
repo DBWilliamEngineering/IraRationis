@@ -86,6 +86,11 @@ internal static class Program
                 return ConsoleGraphicsDevice.WriteNativePipelineInventory(Console.Out);
             }
 
+            if (args is ["guest-pipeline-link", var inventory, var preparationReport])
+            {
+                return GuestPipelineLinkCommand.Execute(inventory, preparationReport, Console.Out);
+            }
+
             if (args.Length > 0 && args[0] == "shader-warm")
             {
                 return ShaderWarmCommand.Execute(
@@ -402,6 +407,7 @@ internal static class Program
         writer.WriteLine(value: "       irx shader-warm <cache-directory> [trusted-host-request-directory]");
         writer.WriteLine(value: "       irx pipeline-warm [required-host-pipelines.tsv]");
         writer.WriteLine(value: "       irx pipeline-warm-diagnostics | irx pipeline-inventory");
+        writer.WriteLine(value: "       irx guest-pipeline-link <inventory-directory> <shader-precompile.tsv>");
         writer.WriteLine(value: "       irx shader-replay <shaders.rpf> <programs.tsv> <report.tsv>");
 
         writer.WriteLine(

@@ -511,6 +511,20 @@ public static partial class NativeBufferStoreCompiler
                 continue;
             }
 
+            if (IraRationis.Shaders.Native.Semantics.VectorIntegerInstruction.TryDecode(
+                    instruction, registers.Length, out var operation))
+            {
+                var destination = (uint)operation.Destination;
+                if (destination == offsetRegister || (offsetRegister == uint.MaxValue && destination == indexRegister)
+                    || !operation.TryFold(registers, initialized, out var constant))
+                {
+                    return false;
+                }
+                registers[operation.Destination] = constant;
+                initialized |= 1U << operation.Destination;
+                continue;
+            }
+
             var register = (instruction.Word0 >> 17) & VectorRegisterMask;
 
             if (instruction is not { Encoding: Gfx10Encoding.Vop1, Opcode: 1 }
@@ -609,6 +623,20 @@ public static partial class NativeBufferStoreCompiler
 
         foreach (var instruction in instructions[..^1])
         {
+            if (IraRationis.Shaders.Native.Semantics.VectorIntegerInstruction.TryDecode(
+                    instruction, registers.Length, out var operation))
+            {
+                if ((indexed && (uint)operation.Destination == indexRegister)
+                    || !operation.TryFold(registers, initializedRegisters, out var constant))
+                {
+                    return false;
+                }
+
+                registers[operation.Destination] = constant;
+                initializedRegisters |= 1U << operation.Destination;
+                continue;
+            }
+
             switch (instruction)
             {
                 case { Word0: MoveTableHighZero, Bytes: 4 } when !tableReady:

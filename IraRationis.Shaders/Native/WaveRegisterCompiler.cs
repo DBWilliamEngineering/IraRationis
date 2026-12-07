@@ -254,25 +254,13 @@ public static class WaveRegisterCompiler
             }
             else
             {
-                var expression = instruction.Opcode switch
+                if (!Semantics.VectorIntegerInstruction.TryDecode(instruction, vgprs, out var operation))
                 {
-                    0x11 => "asuint(min(asint(leftOperand),asint(rightOperand)))",
-                    0x12 => "asuint(max(asint(leftOperand),asint(rightOperand)))",
-                    0x13 => "min(leftOperand,rightOperand)",
-                    0x14 => "max(leftOperand,rightOperand)",
-                    0x16 => "rightOperand>>(leftOperand&31u)",
-                    0x18 => "asuint(asint(rightOperand)>>(leftOperand&31u))",
-                    0x1a => "rightOperand<<(leftOperand&31u)",
-                    0x1b => "leftOperand&rightOperand",
-                    0x1c => "leftOperand|rightOperand",
-                    0x1d => "leftOperand^rightOperand",
-                    0x1e => "~(leftOperand^rightOperand)",
-                    0x25 => "leftOperand+rightOperand",
-                    0x26 => "leftOperand-rightOperand",
-                    0x27 => "rightOperand-leftOperand",
-                    var _ => throw Unsupported(instruction: instruction)
-                };
+                    throw Unsupported(instruction: instruction);
+                }
 
+                var expression = Semantics.VectorIntegerInstruction.HlslExpression(operation.Operation,
+                    "leftOperand", "rightOperand");
                 source.AppendLine(handler: $"vectorRegisters[{destinationRegister}]={expression};");
             }
         }

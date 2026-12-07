@@ -28,6 +28,8 @@ public static partial class ShaderWork
 
     private static readonly bool TraceEveryScope = TraceMode == "full";
 
+    private static readonly bool AggregateOnly = TraceMode == "aggregate";
+
     private static long _next;
 
     private static long _completed;
@@ -53,7 +55,7 @@ public static partial class ShaderWork
     public static bool IsEnabled
     {
         get;
-    } = Trace
+    } = Trace || AggregateOnly
         || Environment.GetEnvironmentVariable(variable: "IRX_STARTUP_STATUS_WINDOW") == "1"
         || Environment.GetEnvironmentVariable(variable: "IRX_PREVIEW_WINDOW") == "1";
 
@@ -108,9 +110,14 @@ public static partial class ShaderWork
         string profile = "",
         long workload = 0)
     {
-        if (!IsEnabled)
+        if (!IsEnabled || (AggregateOnly && !IsAggregateOperation(operation: operation)))
         {
             return null;
+        }
+
+        if (AggregateOnly)
+        {
+            _ = AggregateTimer.Value;
         }
 
         Scope scope;

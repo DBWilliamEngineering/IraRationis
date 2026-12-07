@@ -26,6 +26,16 @@ param(
     [switch]$DirectComputeHost,
     [switch]$Build,
     [switch]$PrecompilePipelines,
+    [switch]$SkipPreparationForComparison,
+    [switch]$DisableRuntimeShaderTelemetry,
+    [switch]$RuntimeShaderTrace,
+    [switch]$DisableNativePipelineCache,
+    [switch]$NoStatusWindow,
+    [switch]$CapturePipelineInventory,
+    [switch]$ProfileGuestInstructions,
+    [switch]$EnableClzeroBatching,
+    [switch]$LocalAccount,
+    [switch]$TestRuntimeAbi9681,
     [string]$ShaderArchive,
     [string]$PipelineCacheRoot,
     [ValidateRange(1,16)][int]$PipelineWorkers = 8,
@@ -48,6 +58,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+Write-Host '[IRX-R07-LAUNCHER] source parameters active.'
 if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64') {
     throw 'Run this launcher using Windows x64 PowerShell 7.'
 }
@@ -127,6 +138,65 @@ function Set-LaunchVariable([string]$Name, [AllowNull()][string]$Value) {
     }
 }
 
+# R06: one independent UI for all preparation children and the title. The launcher
+# owns phase timing; all I/O is outside the guest process.
+$statusRun = $null
+$statusStart = [DateTimeOffset]::UtcNow
+$statusTimings = [ordered]@{}
+$statusResults = [ordered]@{}
+$statusTerminal = 'Launcher stopped before title completion.'
+
+function Publish-StartupStatus([string]$Kind, [string]$Phase, [string]$Detail,
+    [string]$Stdout = '', [string]$Stderr = '') {
+    if (!$statusRun) { return }
+    $state = [ordered]@{
+        kind = $Kind; phase = $Phase; detail = $Detail
+        startedUtc = $statusStart.ToString('o'); mode = $Mode
+        stdout = $Stdout; stderr = $Stderr
+        results = $statusResults
+        timings = (($statusTimings.GetEnumerator() | ForEach-Object { '{0} {1:F2}s' -f $_.Key,$_.Value }) -join ' | ')
+    }
+    $target = Join-Path $statusRun 'startup-status.json'
+    $temporary = "$target.$PID.tmp"
+    try {
+        [IO.File]::WriteAllText($temporary, ($state | ConvertTo-Json -Depth 4 -Compress))
+        [IO.File]::Move($temporary,$target,$true)
+    }
+    catch { Write-Warning "Startup status unavailable: $_" }
+    finally { Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue }
+}
+
+function Invoke-IRXPreparation([string]$Kind, [string]$Phase, [string[]]$Arguments) {
+    $stdout = Join-Path $statusRun "$Kind.stdout.log"
+    $stderr = Join-Path $statusRun "$Kind.stderr.log"
+    Publish-StartupStatus $Kind $Phase 'Preparing only the observed or supplied inventory.' $stdout $stderr
+    Write-Host "$Phase | logs: $stdout"
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $argumentLine = ($Arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
+    $child = $null
+    try {
+        $child = Start-Process -FilePath $irx -ArgumentList $argumentLine -WorkingDirectory $root `
+            -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $child.WaitForExit()
+        $exit = $child.ExitCode
+    }
+    finally {
+        if ($child) { $child.Dispose() }
+        $watch.Stop()
+        $statusTimings[$Kind] = $watch.Elapsed.TotalSeconds
+    }
+    $tail = @(Get-Content -LiteralPath $stdout -Tail 16 -ErrorAction SilentlyContinue)
+    $statusResults[$Kind] = (($tail | Where-Object {
+        $_ -match '^\[shader-warm\] prepared=' -or $_ -match '^\[shader-precompile\] unique=' -or $_ -match '^\[pipeline-warm\] processed='
+    } | Select-Object -Last 1) -join '')
+    $tail | Select-Object -Last 6 | ForEach-Object { Write-Host $_ }
+    if ($exit -ne 0) {
+        Get-Content -LiteralPath $stderr -Tail 6 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+    }
+    Write-Host ('[IRX-PHASE-TIMING] phase={0}; wallMs={1:F0}; exit={2}' -f $Kind,$watch.Elapsed.TotalMilliseconds,$exit)
+    return $exit
+}
+
 Push-Location -LiteralPath $root
 try {
     if ($ProcDumpPath -and $LiveOutput) { throw '-ProcDumpPath requires redirected output (omit -LiveOutput).' }
@@ -136,6 +206,21 @@ try {
     $exploring = $Mode -in @('Explore', 'Diagnostic')
     $diagnostic = $Mode -eq 'Diagnostic'
     $capture = $diagnostic -or $CaptureEvidence
+    if ($DisableRuntimeShaderTelemetry -and $RuntimeShaderTrace) {
+        throw 'Choose either disabled or detailed runtime shader telemetry.'
+    }
+    if (($SkipPreparationForComparison -or $DisableNativePipelineCache -or $EnableClzeroBatching) -and !$exploring) {
+        throw 'Comparison and experimental CLZERO options require Explore or Diagnostic mode.'
+    }
+    if ($LocalAccount) { Set-LaunchVariable 'IRX_RUNTIME_LOCAL_SERVICES' '1' }
+    else { Set-LaunchVariable 'IRX_RUNTIME_LOCAL_SERVICES' $env:IRX_RUNTIME_LOCAL_SERVICES }
+    if ($TestRuntimeAbi9681) { Set-LaunchVariable 'IRX_RUNTIME_TEST_ABI_9681' '1' }
+    else { Set-LaunchVariable 'IRX_RUNTIME_TEST_ABI_9681' $env:IRX_RUNTIME_TEST_ABI_9681 }
+    if ($TestRuntimeAbi9681 -and $env:IRX_RUNTIME_LOCAL_SERVICES -ne '1') {
+        throw '-TestRuntimeAbi9681 requires local account services.'
+    }
+    Set-LaunchVariable 'IRX_VEH_PROFILE' $(if ($ProfileGuestInstructions) { '1' } else { '0' })
+    Set-LaunchVariable 'IRX_VEH_BATCH_CLZERO' $(if ($EnableClzeroBatching) { '1' } else { '0' })
     $mesh = $Mode -ne 'Strict' -and !$NoMeshDiagnostics
     $defaultIrx = Join-Path $root 'artifacts/validation/component-checks/host/irx.exe'
     if (!$IrxPath) { $IrxPath = $defaultIrx }
@@ -219,8 +304,14 @@ try {
     if (!$AllowIncompletePipelineDiscovery -and $Mode -ne 'Strict') {
         throw 'Explore/Diagnostic permit omitted rendering. Select -Mode Strict for gameplay or explicitly use -AllowIncompletePipelineDiscovery.'
     }
-    $PrecompilePipelines = $true
     $RequirePipelineWarmup = !$AllowIncompletePipelineDiscovery
+    if ($SkipPreparationForComparison -and ($RequirePipelineWarmup -or $RequiredPipelineManifest)) {
+        throw 'Cannot skip preparation with a required pipeline manifest or strict readiness barrier.'
+    }
+    if ($DisableNativePipelineCache -and $RequirePipelineWarmup) {
+        throw 'Cannot disable the native cache with strict readiness.'
+    }
+    $PrecompilePipelines = !$SkipPreparationForComparison
     if (!$ShaderArchive -and $TitlePath) {
         $candidate = Join-Path (Split-Path -Parent $TitlePath) 'shaders.rpf'
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { $ShaderArchive = $candidate }
@@ -232,23 +323,39 @@ try {
         $RequiredPipelineManifest = Resolve-LocalFile $RequiredPipelineManifest 'required host PSO manifest'
         $manifestDigest = (Get-FileHash -LiteralPath $RequiredPipelineManifest -Algorithm SHA256).Hash
     }
-    if ($PrecompilePipelines) {
-        if (!$PipelineCacheRoot) {
-            $PipelineCacheRoot = Join-Path $env:LOCALAPPDATA 'IraRationis/cache'
+    $run = Join-Path $root ('artifacts/validation/launch-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + "-$PID")
+    New-Item -ItemType Directory -Path $run -ErrorAction Stop | Out-Null
+    $statusRun = $run
+    $statusStart = [DateTimeOffset]::UtcNow
+    Publish-StartupStatus 'starting' 'IRX startup' 'Initializing preparation.'
+    if (!$NoStatusWindow) {
+        try {
+            $statusScript = Resolve-LocalFile 'scripts/IRX-StartupStatus.ps1' 'startup status workbench'
+            $statusArguments = '-NoProfile -STA -File "{0}" -SessionDirectory "{1}" -ParentPid {2}' -f $statusScript,$run,$PID
+            $statusProcess = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $statusArguments `
+                -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $run 'status.stdout.log') `
+                -RedirectStandardError (Join-Path $run 'status.stderr.log')
+            $statusProcess.Dispose()
         }
-        $PipelineCacheRoot = [IO.Path]::GetFullPath($PipelineCacheRoot)
-        New-Item -ItemType Directory -Path $PipelineCacheRoot -Force | Out-Null
-        Set-LaunchVariable 'IRX_SHADER_WORK_CACHE_ROOT' $PipelineCacheRoot
-        Set-LaunchVariable 'IRX_HOST_SHADER_CACHE_DIR' (Join-Path $PipelineCacheRoot 'host-shaders-v1')
-        Set-LaunchVariable 'IRX_HOST_SHADER_DISK_CACHE' '1'
-        Set-LaunchVariable 'IRX_NATIVE_PSO_CACHE' '1'
-        Set-LaunchVariable 'IRX_SHADER_COMPILER_WORKERS' ([string]$PipelineWorkers)
-        Set-LaunchVariable 'IRX_SHADER_WORK_TRACE' '1'
-        Set-LaunchVariable 'IRX_STARTUP_STATUS_WINDOW' '1'
+        catch { Write-Warning "Independent status workbench unavailable: $_" }
+    }
+    if (!$PipelineCacheRoot) {
+        $PipelineCacheRoot = Join-Path $env:LOCALAPPDATA 'IraRationis/cache'
+    }
+    $PipelineCacheRoot = [IO.Path]::GetFullPath($PipelineCacheRoot)
+    New-Item -ItemType Directory -Path $PipelineCacheRoot -Force | Out-Null
+    Set-LaunchVariable 'IRX_SHADER_WORK_CACHE_ROOT' $PipelineCacheRoot
+    Set-LaunchVariable 'IRX_HOST_SHADER_CACHE_DIR' (Join-Path $PipelineCacheRoot 'host-shaders-v1')
+    Set-LaunchVariable 'IRX_HOST_SHADER_DISK_CACHE' '1'
+    Set-LaunchVariable 'IRX_NATIVE_PSO_CACHE' '1'
+    Set-LaunchVariable 'IRX_SHADER_COMPILER_WORKERS' ([string]$PipelineWorkers)
+    # Preparation progress is already emitted by batch counters. No per-parser scopes.
+    Set-LaunchVariable 'IRX_SHADER_WORK_TRACE' '0'
+    Set-LaunchVariable 'IRX_STARTUP_STATUS_WINDOW' '0'
+    if ($PrecompilePipelines) {
         # Prewarm existing host shader variants (including state-dependent ones).
         Write-Host 'IRX phase 1/3: preparing built-in production host shader sources.'
-        & $irx shader-warm (Join-Path $PipelineCacheRoot 'host-shaders-v1')
-        $hostShaderCode = $LASTEXITCODE
+        $hostShaderCode = Invoke-IRXPreparation 'host' 'Phase 1/3: Host shader preparation' @('shader-warm',(Join-Path $PipelineCacheRoot 'host-shaders-v1'))
         if ($hostShaderCode -eq 130) { throw 'Host shader warm-up cancelled.' }
         if ($hostShaderCode -ne 0) {
             if ($RequirePipelineWarmup) { throw "Host shader preparation failed: $hostShaderCode" }
@@ -258,8 +365,7 @@ try {
             $archive = (Resolve-Path -LiteralPath $ShaderArchive -ErrorAction Stop).Path
             $report = Join-Path $PipelineCacheRoot ('shader-precompile-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff') + '.tsv')
             Write-Host 'IRX phase 2/3: discovering and preparing guest shader corpus.'
-            & $irx shader-precompile $archive $PipelineCacheRoot $report
-            $shaderCode = $LASTEXITCODE
+            $shaderCode = Invoke-IRXPreparation 'corpus' 'Phase 2/3: Guest shader translation' @('shader-precompile',$archive,$PipelineCacheRoot,$report)
             if ($shaderCode -eq 130) { throw 'Shader precompilation cancelled.' }
             if ($shaderCode -ne 0) {
                 if ($RequirePipelineWarmup) { throw "Shader preparation failed: $shaderCode" }
@@ -270,9 +376,9 @@ try {
             throw 'Strict startup requires -RequiredPipelineManifest <authoritative required host PSO set>. Observed recipes alone do not prove complete title coverage.'
         }
         Write-Host 'IRX phase 3/3: creating native compute, graphics and mesh PSOs.'
-        if ($RequiredPipelineManifest) { & $irx pipeline-warm $RequiredPipelineManifest }
-        else { & $irx pipeline-warm }
-        $warmCode = $LASTEXITCODE
+        $warmArguments = @('pipeline-warm')
+        if ($RequiredPipelineManifest) { $warmArguments += $RequiredPipelineManifest }
+        $warmCode = Invoke-IRXPreparation 'pso' 'Phase 3/3: Native pipeline preparation' $warmArguments
         if ($warmCode -eq 130) { throw 'Pipeline warm-up cancelled.' }
         if ($warmCode -ne 0) {
             if ($RequirePipelineWarmup) { throw "Native pipeline warm-up failed or has no inventory: $warmCode" }
@@ -292,8 +398,9 @@ try {
     }
     $native = Resolve-LocalFile (Join-Path (Split-Path -Parent $irx) 'irx-native.dll') 'native IRX support DLL'
 
-    $run = Join-Path $root ('artifacts/validation/launch-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + "-$PID")
-    New-Item -ItemType Directory -Path $run -ErrorAction Stop | Out-Null
+    if ($SkipPreparationForComparison) {
+        Write-Warning 'DISCOVERY ONLY: preparation omitted for controlled performance comparison.'
+    }
     Set-LaunchVariable 'IRX_ALLOW_INCOMPLETE_RENDERING' $(if ($exploring) { '1' } else { '0' })
     foreach ($name in @('IRX_PROBE_MESH_STENCIL','IRX_PROBE_MESH_COLOR','IRX_DECORATION_DIAGNOSTICS')) {
         Set-LaunchVariable $name $(if ($mesh) { '1' } else { '0' })
@@ -354,6 +461,15 @@ try {
             Set-LaunchVariable $pair[0] $directory
         }
     }
+    # Runtime aggregate reporting is separate from offline batch progress.
+    Set-LaunchVariable 'IRX_STARTUP_STATUS_WINDOW' '0'
+    Set-LaunchVariable 'IRX_SHADER_WORK_TRACE' $(if ($DisableRuntimeShaderTelemetry) { '0' } elseif ($RuntimeShaderTrace -or $diagnostic) { '1' } else { 'aggregate' })
+    if ($DisableNativePipelineCache) { Set-LaunchVariable 'IRX_NATIVE_PSO_CACHE' '0' }
+    if ($CapturePipelineInventory -and !$capture) {
+        $directory = Join-Path $run 'pipeline-inventory'
+        New-Item -ItemType Directory -Path $directory -ErrorAction Stop | Out-Null
+        Set-LaunchVariable 'IRX_PIPELINE_INVENTORY_DIR' $directory
+    }
     $arguments = @('run','--console',$Console,'--unimplemented','trap')
     if ($TitlePath) { $arguments += $TitlePath }
     $revision = $null
@@ -368,6 +484,11 @@ try {
         nativeDllSha256 = (Get-FileHash -LiteralPath $native -Algorithm SHA256).Hash
         executableLastWriteUtc = (Get-Item -LiteralPath $irx).LastWriteTimeUtc.ToString('o')
         arguments = $arguments; settings = $settings; liveOutput = [bool]$LiveOutput
+        preparationWallSeconds = $statusTimings
+        preparationResults = $statusResults
+        launcherVersion = 'R07'
+        skipPreparationForComparison = [bool]$SkipPreparationForComparison
+        runtimeShaderTelemetry = $env:IRX_SHADER_WORK_TRACE
         note = 'Revision identifies the working tree, not proof that the executable was built from it. Unmanaged IRX settings not listed here are inherited.'
     }
     $manifestPath = Join-Path $run 'launch.json'
@@ -379,6 +500,10 @@ try {
     if ($exploring) { Write-Warning 'Exploratory mode permits explicitly omitted graphics work; rendered output may be incomplete.' }
     if (!$Build) { Write-Host 'Using existing published binaries. Use -Build to rebuild and validate before launch.' }
 
+    $runtimeStdout = if ($LiveOutput) { Join-Path $run 'title.log' } else { Join-Path $run 'stdout.log' }
+    $runtimeStderr = if ($LiveOutput) { '' } else { Join-Path $run 'stderr.log' }
+    Publish-StartupStatus 'runtime' 'Title execution' 'Runtime compilation and synchronization are measured separately.' $runtimeStdout $runtimeStderr
+    $runtimeWatch = [Diagnostics.Stopwatch]::StartNew()
     if ($LiveOutput) {
         $log = Join-Path $run 'title.log'
         $savedPreference = $ErrorActionPreference
@@ -450,6 +575,9 @@ try {
             }
         }
     }
+    $runtimeWatch.Stop()
+    $manifest['runtimeWallSeconds'] = $runtimeWatch.Elapsed.TotalSeconds
+    $statusTerminal = ('Title exited: {0} (0x{1:X8})' -f $code, ([int]$code))
     $manifest['endedUtc'] = [DateTime]::UtcNow.ToString('o')
     $manifest['exitCode'] = $code
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding utf8
@@ -457,6 +585,7 @@ try {
     if ($code -ne 0) { throw "IRX exited with code $code. Review $run." }
 }
 finally {
+    if ($statusRun) { Publish-StartupStatus 'done' 'Session ended' $statusTerminal }
     foreach ($name in $previous.Keys) {
         [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
     }

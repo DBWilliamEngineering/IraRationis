@@ -245,6 +245,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 hash: hash,
                 bytes: shader.Bytes,
                 root: root);
+            CaptureGuestComputeDefinition(root, hash, extensionCount);
 
             var created = Interlocked.Increment(location: ref _computeCreated);
 

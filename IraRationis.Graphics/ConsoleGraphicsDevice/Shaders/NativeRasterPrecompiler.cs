@@ -68,7 +68,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static string? RasterBlobDirectory(string kind)
     {
         var adapter = HostGraphicsCapabilities.Current;
-        return adapter is null ? null : WorkbenchCacheDirectory(layer: $"native-{kind}-blobs-v1/{adapter.VendorId:X4}-{adapter.DeviceId:X4}");
+        return adapter is null ? null : WorkbenchCacheDirectory(layer:
+            $"native-{kind}-blobs-v2/{adapter.VendorId:X4}-{adapter.DeviceId:X4}/{adapter.PipelineDriverIdentity}");
     }
 
     private static string RasterKind(int mode, NativeRasterRecipe.Part[] parts)

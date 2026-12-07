@@ -40,6 +40,17 @@ internal static class LogicalExecLowering
         int lanes,
         int vgprs)
     {
+        if (Semantics.ScalarMaskInstruction.IsOpcode(instruction))
+        {
+            if (!Semantics.ScalarMaskInstruction.TryDecode(instruction, out var mask)
+                || !mask.TryEmit(source, logicalWave: true, lanes: lanes))
+            {
+                throw Unsupported(instruction: instruction);
+            }
+
+            return true;
+        }
+
         var word = instruction.Word0;
         var op = instruction.Opcode;
         var d = (word >> 16) & 127U;

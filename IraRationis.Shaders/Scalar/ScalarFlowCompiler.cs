@@ -157,6 +157,17 @@ public static class ScalarFlowCompiler
         Gfx10Instruction instruction,
         bool provenPcRead = false)
     {
+        if (IraRationis.Shaders.Native.Semantics.ScalarMaskInstruction.IsOpcode(instruction))
+        {
+            if (!IraRationis.Shaders.Native.Semantics.ScalarMaskInstruction.TryDecode(instruction, out var mask)
+                || !mask.TryEmit(source, logicalWave: false, lanes: 64))
+            {
+                throw Unsupported(instruction: instruction);
+            }
+
+            return;
+        }
+
         var instructionWord = instruction.Word0;
 
         if (instruction.Encoding == Gfx10Encoding.Sop1 && instruction.Opcode == 0x1f)

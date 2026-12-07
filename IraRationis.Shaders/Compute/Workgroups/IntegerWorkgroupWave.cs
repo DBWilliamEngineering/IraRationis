@@ -1118,6 +1118,28 @@ internal ref struct IntegerWorkgroupWave
             return;
         }
 
+        if (IraRationis.Shaders.Native.Semantics.ScalarMaskInstruction.IsOpcode(native))
+        {
+            if (!IraRationis.Shaders.Native.Semantics.ScalarMaskInstruction.TryDecode(native, out var mask))
+            {
+                throw new InvalidDataException(message: "Unsupported whole-quad mask operands or wave width.");
+            }
+
+            var operand = mask.IsPair ? ReadPair(selector: first) : ReadScalar(selector: first, literal: literal);
+            var expanded = mask.Evaluate(operand);
+            if (mask.IsPair)
+            {
+                WritePair(register: destination, value: expanded);
+            }
+            else
+            {
+                WriteScalar(register: destination, value: (uint)expanded);
+            }
+
+            _scalarCondition = expanded != 0;
+            return;
+        }
+
         if (native.Encoding == Gfx10Encoding.Sop1)
         {
             if (opcode is 5 or 6)

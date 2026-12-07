@@ -341,7 +341,7 @@ internal sealed class IntegerWorkgroupProgram(
                 or 0x26
                 or 0x27
                 or 0x28) => ScalarExtended,
-            (Gfx10Encoding.Sop1, 5 or 6 or 7 or 8 or 0xb or 0x25 or 0x26 or 0x27) => ScalarExtended,
+            (Gfx10Encoding.Sop1, 5 or 6 or 7 or 8 or 9 or 10 or 0xb or 0x25 or 0x26 or 0x27) => ScalarExtended,
             (Gfx10Encoding.Sopk, 0 or >= 2 and <= 16) => ScalarExtended,
             (Gfx10Encoding.Sopc, >= 0 and <= 11) => ScalarExtended,
             (Gfx10Encoding.Sopp, 9) => BranchExecNonzero,

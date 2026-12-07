@@ -103,10 +103,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         return adapter is null
             ? null
-
-            // DXGI adapter class separates typical GPU configurations. D3D12 itself is
-            // authoritative for driver/machine compatibility and may reject any stale blob.
-            : WorkbenchCacheDirectory($"native-compute-blobs-v1/{adapter.VendorId:X4}-{adapter.DeviceId:X4}");
+            : WorkbenchCacheDirectory($"native-compute-blobs-v2/{adapter.VendorId:X4}-{adapter.DeviceId:X4}/{adapter.PipelineDriverIdentity}");
     }
 
     private static string NativePsoPath(string root, string digest, string extension)

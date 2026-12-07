@@ -73,25 +73,21 @@ public static partial class NativeBufferStoreCompiler
 
         foreach (var instruction in instructions[2..^1])
         {
-            // Only constant scalar moves, never overwriting the table or loaded descriptor.
-            if (instruction is { Encoding: Gfx10Encoding.Sop1, Bytes: 4 }
-                && (instruction.Word0 & ScalarMoveMask) == ScalarMoveOpcode)
+            // The remainder of this path admits only unconditional, constant-data
+            // stores and plain VALU; SCC has no observable consumer here. Refuse
+            // unknown values and all descriptor/table writes, including aliases.
+            if (IraRationis.Shaders.Native.Semantics.ScalarConstantInstruction.IsSupported(instruction))
             {
-                var destination = (instruction.Word0 >> ScalarMoveDestinationShift) & ScalarRegisterMask;
-                var source = instruction.Word0 & ScalarMoveOperandMask;
-
-                if (destination > MaximumOrdinaryScalarRegister || destination >= program.ScalarRegisters
-                    || destination == tableBase || destination == tableBase + 1
+                if (!IraRationis.Shaders.Native.Semantics.ScalarConstantInstruction.TryFold(
+                        instruction, scalar, scalarKnown, out var destination, out var constant)
+                    || destination >= program.ScalarRegisters || destination == tableBase || destination == tableBase + 1
                     || (descriptor != uint.MaxValue && destination >= descriptor
                         && destination - descriptor < DescriptorRegisterWords)
-                    || source is < InlineZero or > InlineNegativeLimit || writes.Count != 0)
+                    || writes.Count != 0)
                 {
                     return false;
                 }
-
-                scalar[(int)destination] = source <= InlinePositiveLimit
-                    ? source - InlineZero
-                    : unchecked(InlinePositiveLimit - source);
+                scalar[(int)destination] = constant;
                 scalarKnown[(int)destination] = true;
                 continue;
             }
@@ -124,6 +120,18 @@ public static partial class NativeBufferStoreCompiler
                 }
 
                 descriptorReady = true;
+                continue;
+            }
+
+            if (IraRationis.Shaders.Native.Semantics.VectorIntegerInstruction.TryDecode(
+                    instruction, vector.Length, out var operation))
+            {
+                if (writes.Count != 0 || !operation.TryFold(vector, vectorKnown, scalar, scalarKnown, out var constant))
+                {
+                    return false;
+                }
+                vector[operation.Destination] = constant;
+                vectorKnown |= 1U << operation.Destination;
                 continue;
             }
 

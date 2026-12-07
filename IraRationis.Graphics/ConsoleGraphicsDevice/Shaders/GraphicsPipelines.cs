@@ -454,6 +454,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                         bytes: reference.Container.Bytes,
                         root: root);
                 }
+                CaptureGuestGraphicsDefinition(root, retained, records, stream, complete, inputLayout);
             }
 
             var created = Interlocked.Increment(location: ref _graphicsCreated);

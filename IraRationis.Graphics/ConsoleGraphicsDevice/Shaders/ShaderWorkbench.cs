@@ -109,6 +109,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         ShaderWorkbenchArtifact.VerifyContracts();
         ComputePipelineRecipe.Verify();
         NativeRasterRecipe.Verify();
+        IraRationis.Graphics.Shaders.Models.GuestPipelineDefinition.VerifyContracts();
         HostShaderBytecodeCache.Verify();
 
         return 0;

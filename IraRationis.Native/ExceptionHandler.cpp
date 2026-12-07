@@ -13,6 +13,7 @@
 #include <cstring>
 #include <atomic>
 #include "InstructionDecoder.h"
+#include "HandlerThreadGate.h"
 #include "ClzeroBatch.h"
 #include "AdjacentClzeroBatch.h"
 #include "ImageRangeIndex.h"
@@ -43,21 +44,31 @@ namespace
     auto profileInstructions = false;
     auto useResidentPageQueries = false;
     ULONG_PTR systemPageSize = 0;
-    __declspec(thread) auto handling = false;
+    // R07: the guest thread can have a null compiler TLS vector (GS:[58]).
+    // Never access static TLS from the process-wide exception callback.
+    irx::HandlerThreadGate<> handlerGate;
     constexpr auto kindCount = static_cast<unsigned>(irx::Kind::Ud2) + 1;
-    __declspec(thread) ULONG64 instructionCounts[kindCount]{};
-    __declspec(thread) ULONG64 zeroedLines = 0;
-    __declspec(thread) irx::MemoryAccessStatistics memoryAccessStatistics{};
-    __declspec(thread) ULONG64 batchRuns = 0;
-    __declspec(thread) ULONG64 batchedLines = 0;
-    __declspec(thread) ULONG64 adjacentBatchRuns = 0;
+    static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
+    struct InstructionProfile
+    {
+        std::atomic<std::uint64_t> count{};
+        std::atomic<std::uint64_t> zeroedLines{};
+        std::atomic<std::uint64_t> instructionQueries{};
+        std::atomic<std::uint64_t> destinationQueries{};
+        std::atomic<std::uint64_t> residentQueries{};
+        std::atomic<std::uint64_t> residentHits{};
+        std::atomic<std::uint64_t> batchRuns{};
+        std::atomic<std::uint64_t> batchedLines{};
+        std::atomic<std::uint64_t> adjacentBatchRuns{};
+    };
+    InstructionProfile instructionProfiles[kindCount]{};
+    volatile LONG refusedReports = 0;
+    volatile LONG guardReports = 0;
 
-    ULONG_PTR QueryInstructionRegionEnd(ULONG_PTR address) noexcept
+    ULONG_PTR QueryInstructionRegionEnd(ULONG_PTR address, irx::MemoryAccessStatistics* stats) noexcept
     {
         return irx::QueryAccessibleRegionEnd(address, false, nullptr,
-                                             profileInstructions
-                                                 ? &memoryAccessStatistics.instructionRegionQueries
-                                                 : nullptr);
+                                             stats ? &stats->instructionRegionQueries : nullptr);
     }
 
     void AppendText(char*& cursor, const char* value) noexcept
@@ -107,15 +118,31 @@ namespace
         }
     }
 
-    void ReportInstruction(irx::Kind kind, ULONG_PTR rip, ULONG64 lines = 0) noexcept
+    void ReportInstruction(irx::Kind kind, ULONG_PTR rip, const irx::MemoryAccessStatistics& stats,
+                           ULONG64 lines = 0, bool batched = false, bool adjacent = false) noexcept
     {
         if (!profileInstructions)
         {
             return;
         }
-        zeroedLines += lines;
-        const auto count = ++instructionCounts[static_cast<unsigned>(kind)];
-        // First occurrence and powers of two from 1024 onward, per thread and opcode.
+        auto& profile = instructionProfiles[static_cast<unsigned>(kind)];
+        constexpr auto order = std::memory_order_relaxed;
+        profile.zeroedLines.fetch_add(lines, order);
+        profile.instructionQueries.fetch_add(stats.instructionRegionQueries, order);
+        profile.destinationQueries.fetch_add(stats.destinationRegionQueries, order);
+        profile.residentQueries.fetch_add(stats.residentPageQueries, order);
+        profile.residentHits.fetch_add(stats.residentPageHits, order);
+        if (batched)
+        {
+            profile.batchRuns.fetch_add(1, order);
+            profile.batchedLines.fetch_add(lines, order);
+            if (adjacent)
+            {
+                profile.adjacentBatchRuns.fetch_add(1, order);
+            }
+        }
+        const auto count = profile.count.fetch_add(1, order) + 1;
+        // Process-wide per-opcode counters; sampled, approximate concurrent snapshot.
         if (count != 1 && (count < 1024 || (count & count - 1) != 0))
         {
             return;
@@ -129,24 +156,24 @@ namespace
         AppendText(cursor, " handled=");
         AppendHex(cursor, count);
         AppendText(cursor, " zeroedLines=");
-        AppendHex(cursor, zeroedLines);
+        AppendHex(cursor, profile.zeroedLines.load(order));
         AppendText(cursor, " regionQueries=");
-        AppendHex(cursor, memoryAccessStatistics.instructionRegionQueries +
-                  memoryAccessStatistics.destinationRegionQueries);
+        AppendHex(cursor, profile.instructionQueries.load(order) +
+                  profile.destinationQueries.load(order));
         AppendText(cursor, " instructionQueries=");
-        AppendHex(cursor, memoryAccessStatistics.instructionRegionQueries);
+        AppendHex(cursor, profile.instructionQueries.load(order));
         AppendText(cursor, " destinationQueries=");
-        AppendHex(cursor, memoryAccessStatistics.destinationRegionQueries);
+        AppendHex(cursor, profile.destinationQueries.load(order));
         AppendText(cursor, " residentQueries=");
-        AppendHex(cursor, memoryAccessStatistics.residentPageQueries);
+        AppendHex(cursor, profile.residentQueries.load(order));
         AppendText(cursor, " residentHits=");
-        AppendHex(cursor, memoryAccessStatistics.residentPageHits);
+        AppendHex(cursor, profile.residentHits.load(order));
         AppendText(cursor, " batchRuns=");
-        AppendHex(cursor, batchRuns);
+        AppendHex(cursor, profile.batchRuns.load(order));
         AppendText(cursor, " batchedLines=");
-        AppendHex(cursor, batchedLines);
+        AppendHex(cursor, profile.batchedLines.load(order));
         AppendText(cursor, " adjacentBatchRuns=");
-        AppendHex(cursor, adjacentBatchRuns);
+        AppendHex(cursor, profile.adjacentBatchRuns.load(order));
         AppendText(cursor, " rip=");
         AppendHex(cursor, rip);
         for (unsigned i = 0; i < rangeCount; ++i)
@@ -158,7 +185,7 @@ namespace
                 break;
             }
         }
-        AppendText(cursor, "\r\n");
+        AppendText(cursor, " scope=process\r\n");
         WriteDiagnostic(message, static_cast<DWORD>(cursor - message));
     }
 
@@ -175,7 +202,11 @@ namespace
         {
             return EXCEPTION_CONTINUE_SEARCH;
         }
-        const auto end = QueryInstructionRegionEnd(rip);
+        // Local counters never require a compiler TLS access. Permission checks
+        // remain fresh for every emulated memory access.
+        irx::MemoryAccessStatistics stats{};
+        auto* profile = profileInstructions ? &stats : nullptr;
+        const auto end = QueryInstructionRegionEnd(rip, profile);
         if (end <= rip)
         {
             return EXCEPTION_CONTINUE_SEARCH;
@@ -216,9 +247,7 @@ namespace
                 const auto writableEnd = irx::QueryWritableCacheLine(line, systemPageSize,
                                                                      useResidentPageQueries && !batchCandidate,
                                                                      &ordinaryPrivate,
-                                                                     profileInstructions
-                                                                         ? &memoryAccessStatistics
-                                                                         : nullptr);
+                                                                     profile);
                 if (writableEnd < line + 64)
                 {
                     return EXCEPTION_CONTINUE_SEARCH;
@@ -274,16 +303,11 @@ namespace
                         }
                     }
 
-                    if (profileInstructions)
-                    {
-                        ++batchRuns;
-                        batchedLines += lines;
-                        adjacentBatchRuns += adjacent.lastLoopOffset != 0;
-                    }
                 }
                 ctx.Rip += adjacent.lastLoopOffset +
                     (instruction.kind == irx::Kind::ClzeroLoop ? instruction.length - 9 : instruction.length);
-                ReportInstruction(instruction.kind, rip, lines);
+                ReportInstruction(instruction.kind, rip, stats, lines, lines > 1,
+                                  adjacent.lastLoopOffset != 0);
                 return EXCEPTION_CONTINUE_EXECUTION;
             }
         case irx::Kind::Rdpru:
@@ -332,7 +356,7 @@ namespace
             return EXCEPTION_CONTINUE_SEARCH;
         }
         ctx.Rip += instruction.length;
-        ReportInstruction(instruction.kind, rip);
+        ReportInstruction(instruction.kind, rip, stats);
         return EXCEPTION_CONTINUE_EXECUTION;
     }
 
@@ -448,12 +472,31 @@ namespace
         {
             return EXCEPTION_CONTINUE_SEARCH;
         }
-        if (handling || !active.load(std::memory_order_acquire))
+        if (!active.load(std::memory_order_acquire))
+        {
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+        const auto rip = static_cast<ULONG_PTR>(exception->ContextRecord->Rip);
+        const auto faultAddress = reinterpret_cast<ULONG_PTR>(exception->ExceptionRecord->ExceptionAddress);
+        if (!imageIndex.Contains(code == EXCEPTION_BREAKPOINT ? faultAddress : rip))
         {
             return EXCEPTION_CONTINUE_SEARCH;
         }
         const auto previousError = GetLastError();
-        handling = true;
+        const auto entry = handlerGate.TryEnter(GetCurrentThreadId());
+        if (!entry.slot)
+        {
+            // Never consume a guest exception merely because the guard is full
+            // or the same thread is already emulating another instruction.
+            // Do not perform potentially recursive I/O on a reentrant path.
+            if (!entry.reentrant && InterlockedIncrement(&guardReports) <= 8)
+            {
+                constexpr char message[] = "[veh] IRX-R07-VEH guard capacity/contended; exception not handled.\r\n";
+                WriteDiagnostic(message, sizeof(message) - 1);
+            }
+            SetLastError(previousError);
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
         LONG result = EXCEPTION_CONTINUE_SEARCH;
         __try
         {
@@ -468,6 +511,17 @@ namespace
             else
             {
                 result = Emulate(*exception->ContextRecord);
+                if (result == EXCEPTION_CONTINUE_SEARCH && InterlockedIncrement(&refusedReports) <= 16)
+                {
+                    char message[192]{};
+                    char* cursor = message;
+                    AppendText(cursor, "[veh] IRX-R07-VEH refused illegal instruction rip=");
+                    AppendHex(cursor, rip);
+                    AppendText(cursor, " tid=");
+                    AppendHex(cursor, GetCurrentThreadId());
+                    AppendText(cursor, " (not handled)\r\n");
+                    WriteDiagnostic(message, static_cast<DWORD>(cursor - message));
+                }
             }
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
@@ -475,7 +529,7 @@ namespace
             // A mapping can change between VirtualQuery and the actual access.
             result = EXCEPTION_CONTINUE_SEARCH;
         }
-        handling = false;
+        handlerGate.Leave(entry);
         SetLastError(previousError);
         return result;
     }
@@ -517,6 +571,8 @@ static DWORD InstallHandlerCore(const ImageRange* input, unsigned count, const I
         return error ? error : ERROR_GEN_FAILURE;
     }
     active.store(true, std::memory_order_release);
+    constexpr char version[] = "[performance] IRX-R07-VEH active: process-owned guard; guest-only dispatch; no static TLS.\r\n";
+    WriteDiagnostic(version, sizeof(version) - 1);
     const char* message = batchClzero
                               ? "[performance] IRX-R28-VEH: CLZERO batching enabled (experimental).\r\n"
                               : "[performance] IRX-R28-VEH: CLZERO batching disabled.\r\n";

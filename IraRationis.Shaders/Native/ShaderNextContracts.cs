@@ -24,6 +24,8 @@ internal static class ShaderNextContracts
 {
     internal static void Verify()
     {
+        Semantics.ScalarMaskInstruction.VerifyContracts();
+        Semantics.VectorIntegerInstruction.VerifyContracts();
         ScalarPairShift.VerifyContracts();
 
         // Actual GFX10 pair-shift encodings, followed by endpgm.
