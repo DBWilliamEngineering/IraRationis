@@ -404,6 +404,8 @@ public static partial class ConsoleGraphicsDevice
             LogPerformance(message: report.ToString());
 
             ReportCpuSamples();
+            ReportBufferPublicationMetrics();
+            ReportCompletedQueueRetirement();
 
             // Detailed OS-thread and resource enumeration has a separate
             // cadence. Preserve the ordinary stage counters at their original rate.

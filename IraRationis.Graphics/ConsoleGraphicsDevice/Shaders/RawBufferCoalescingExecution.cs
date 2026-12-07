@@ -470,7 +470,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
 
                 PublishCoalescedRecordRanges(
-                    address: records.Address,
+                    view: records,
                     words: recordWords,
                     writes: writes);
 
@@ -497,10 +497,16 @@ public static unsafe partial class ConsoleGraphicsDevice
     }
 
     private static void PublishCoalescedRecordRanges(
-        ulong address,
+        in CpuBufferView view,
         ReadOnlySpan<uint> words,
         ReadOnlySpan<ulong> writes)
     {
+        if (TryPublishOwnedBufferMask(view: view, words: words, masks: writes))
+        {
+            return;
+        }
+
+        var address = view.Address;
         var start = 0;
         var end = 0;
 
@@ -546,6 +552,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         fixed (byte* source = bytes)
         {
             nuint written = 0;
+            _ = Interlocked.Increment(location: ref _bufferPublicationLegacyCalls);
 
             if (WriteProcessMemory(
                     process: -1,

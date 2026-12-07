@@ -316,17 +316,17 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
 
                 PublishCoalescedRecordRanges(
-                    address: heap.Address,
+                    view: heap,
                     words: heapWords,
                     writes: masks[..(layout.StatusStart / WriteMaskWordBits)]);
 
                 PublishCoalescedRecordRanges(
-                    address: status.Address,
+                    view: status,
                     words: statusWords,
                     writes: masks[(layout.StatusStart / WriteMaskWordBits)..(layout.MoveStart / WriteMaskWordBits)]);
 
                 PublishCoalescedRecordRanges(
-                    address: moves.Address,
+                    view: moves,
                     words: moveWords,
                     writes: masks[(layout.MoveStart / WriteMaskWordBits)..]);
             }

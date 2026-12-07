@@ -611,7 +611,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                                 runs: backing,
                                 publish: () => PublishNativeBufferStore(
                                     view: view,
-                                    operation: operation)))
+                                    operation: operation,
+                                    mappedLease: true)))
                         {
                             throw new InvalidOperationException(
                                 message: "Placed buffer store physical authority changed.");
@@ -642,7 +643,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void PublishNativeBufferStore(
         in CpuBufferView view,
-        NativeBufferStoreBoundary operation)
+        NativeBufferStoreBoundary operation,
+        bool mappedLease = false)
     {
         var plan = operation.Plan;
         ReadOnlySpan<uint> words = [plan.First, plan.Second, plan.Third, plan.Fourth];
@@ -651,9 +653,17 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             if (plan.Indexed)
             {
-                PublishNativeBufferZeroes(
-                    address: view.Address,
-                    wordCount: operation.WordCount);
+                if (!TryPublishBufferPattern(
+                        view: view with { Bytes = checked(operation.WordCount * sizeof(uint)) },
+                        pattern: [0U],
+                        count: (uint)operation.WordCount,
+                        strideWords: 1,
+                        mappedLease: mappedLease))
+                {
+                    PublishNativeBufferZeroes(
+                        address: view.Address,
+                        wordCount: operation.WordCount);
+                }
             }
             else
             {
@@ -669,6 +679,16 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         var pattern = words[..plan.WordsPerStore];
         var stride = operation.StrideWords;
+
+        if (TryPublishBufferPattern(
+                view: view with { Bytes = checked(operation.WordCount * sizeof(uint)) },
+                pattern: pattern,
+                count: operation.StoreCount,
+                strideWords: stride,
+                mappedLease: mappedLease))
+        {
+            return;
+        }
 
         if (stride == (uint)pattern.Length)
         {

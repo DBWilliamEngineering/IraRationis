@@ -284,6 +284,22 @@ public static unsafe partial class ConsoleGraphicsDevice
             ? stackalloc nint[recordings.Length]
             : new nint[recordings.Length];
 
+        var retired = 0;
+
+        void RetirePrefix(int end)
+        {
+            if (end <= retired)
+            {
+                return;
+            }
+
+            RetireDetachedPrefix(queue: queue, recordings: recordings, start: retired, end: end);
+            retired = end;
+        }
+
+        var retireCompletedPrefix = CompletedPrefixRetirementEnabled && recordings.Length > 1
+            ? new Action<int>(RetirePrefix)
+            : null;
         var index = 0;
         var completed = false;
 
@@ -297,9 +313,16 @@ public static unsafe partial class ConsoleGraphicsDevice
                     queue: queue,
                     list: recording.List,
                     hostList: recording.Host,
-                    state: state);
+                    state: state,
+                    retireCompletedPrefix: retireCompletedPrefix,
+                    priorListCount: index);
 
                 index++;
+
+                if (completed)
+                {
+                    retireCompletedPrefix?.Invoke(index);
+                }
 
                 continue;
             }
@@ -353,6 +376,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                     segmentIndex: 0,
                     nextAttachmentWrite: ref nextWrite);
             }
+
+            if (completed)
+            {
+                retireCompletedPrefix?.Invoke(index);
+            }
         }
 
         if (!completed)
@@ -360,54 +388,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             WaitForHostCompletion(queue: queue);
         }
 
-        lock (QueueScheduleGate)
-        {
-            foreach (var recording in recordings)
-            {
-                if (!QueuedRecordings.Remove(key: recording.Host))
-                {
-                    Environment.FailFast(message: "[graphics] Detached recording retirement lost ownership.");
-                }
-
-                TraceCommandDependency(
-                    kind: CommandDependencyEvent.ListRetired,
-                    queue: queue,
-                    list: recording.List,
-                    segment: -1,
-                    address: 0,
-                    value: 0,
-                    bytes: 0,
-                    flags: 0);
-
-                RemoveQueueLease(value: recording.List);
-                RemoveQueueLease(value: recording.Allocator);
-            }
-
-            _queuedLists -= recordings.Length;
-
-            Monitor.PulseAll(obj: QueueScheduleGate);
-        }
-
-        // Removal and reset share the gate. If reset transferred ownership, no
-        // guest object references these old host views or state. Otherwise the
-        // guest retains its closed recording for a later reset or submission.
-        foreach (var recording in recordings)
-        {
-            if (recording.OwnsRecording)
-            {
-                if (recording.State is { } state)
-                {
-                    ReleaseRecordedCommandState(
-                        state: state,
-                        recycleRectangleUploads: true);
-                }
-
-                _ = HostRelease(value: recording.Host);
-            }
-
-            _ = Drop(value: recording.Allocator);
-            _ = Drop(value: recording.List);
-        }
+        RetirePrefix(recordings.Length);
     }
 
     private sealed class QueuedRecording(

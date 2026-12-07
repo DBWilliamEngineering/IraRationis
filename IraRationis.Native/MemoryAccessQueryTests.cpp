@@ -8,6 +8,7 @@
 
 #include "Memory/CacheLineAccess.h"
 #include "Memory/GuardedPublication.h"
+#include "Memory/GuardedBufferPublicationContracts.h"
 #include "Memory/WritableCacheLineProbeResult.h"
 #include "InstructionHandlerOptions.h"
 #include <cstddef>
@@ -140,6 +141,12 @@ int main()
     std::printf("Guarded publication width and protection contracts passed (resident writes: %u/%u).\n", low ? 1U : 0U,
                 wide ? 1U : 0U);
     std::puts("Cache-line geometry, resident protection, and managed ABI compile-time contracts passed.");
+
+    if (!irx::VerifyGuardedBufferPublication())
+    {
+        return 3;
+    }
+    std::puts("IRX guarded buffer publication: sparse gaps, mask bounds, mapping and protected page contracts passed.");
 
     return 0;
 }

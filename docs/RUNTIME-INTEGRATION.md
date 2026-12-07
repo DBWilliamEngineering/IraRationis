@@ -12,6 +12,8 @@ See [DIRECT-capable compute execution](DIRECT-COMPUTE-EXECUTION.md) for the opt-
 
 See [output execution and completion boundaries](OUTPUT-EXECUTION.md) for default async queue admission, final-batch completion proof, presentation buffer rebuilds and exact planar PCM conversion. Synchronous launches are comparison runs only.
 
+See [buffer publication and queue retirement](BUFFER-PUBLICATION-AND-QUEUE-RETIREMENT.md) for guarded bulk CPU publication, fence-covered prefix retirement, backing invariants, regression probes and A/B controls.
+
 ## Sampled texture authority
 
 See [texture authority and producer coverage](TEXTURE-AUTHORITY.md) for clear-union coverage, physical backing comparison, strict failure snapshots, optional producer tracing and the limits of current resource authority. See [producer execution and progression](PRODUCER-EXECUTION.md) for explicit CPU-origin texture copies, array subresource copies, whole-image admission and matched visual regression testing.

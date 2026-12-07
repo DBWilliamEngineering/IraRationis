@@ -1487,7 +1487,8 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool SubmitCore(
         nint self,
         uint count,
-        nint* lists)
+        nint* lists,
+        Action<int>? retireCompletedPrefix = null)
     {
         if (count == 0)
         {
@@ -1549,9 +1550,16 @@ public static unsafe partial class ConsoleGraphicsDevice
                     completed = SubmitWithCommandMemory(
                         queue: host,
                         list: lists[index],
-                        hostList: hosts[index: index]);
+                        hostList: hosts[index: index],
+                        retireCompletedPrefix: retireCompletedPrefix,
+                        priorListCount: index);
 
                     index++;
+
+                    if (completed)
+                    {
+                        retireCompletedPrefix?.Invoke(index);
+                    }
 
                     continue;
                 }
@@ -1577,6 +1585,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                         start: first,
                         length: index - first),
                     hasAttachmentWrites: hasAttachmentWrites);
+
+                if (completed)
+                {
+                    retireCompletedPrefix?.Invoke(index);
+                }
             }
 
             return completed;

@@ -20,6 +20,7 @@
 #include "Memory/CacheLineMemoryQuery.h"
 #include "Memory/WritableCacheLineProbeResult.h"
 #include "Memory/GuardedPublication.h"
+#include "Memory/GuardedBufferPublication.h"
 
 namespace
 {
@@ -653,4 +654,19 @@ extern "C" __declspec(dllexport) BOOL WINAPI IrxTryStoreValidatedScalar(
     ULONG_PTR address, ULONG64 value, const unsigned bytes) noexcept
 {
     return irx::TryStoreValidatedScalar(address, value, bytes) ? TRUE : FALSE;
+}
+
+extern "C" __declspec(dllexport) int WINAPI IrxTryPublishBufferPattern(
+    ULONG_PTR address, SIZE_T capacity, const std::uint32_t* pattern, SIZE_T patternWords,
+    SIZE_T count, SIZE_T strideWords) noexcept
+{
+    return static_cast<int>(irx::TryPublishBufferPattern(address, capacity, pattern,
+        patternWords, count, strideWords));
+}
+
+extern "C" __declspec(dllexport) int WINAPI IrxTryPublishMaskedBuffer(
+    ULONG_PTR address, SIZE_T capacity, const std::uint32_t* source, SIZE_T words,
+    const std::uint64_t* masks, SIZE_T maskCount) noexcept
+{
+    return static_cast<int>(irx::TryPublishMaskedBuffer(address, capacity, source, words, masks, maskCount));
 }

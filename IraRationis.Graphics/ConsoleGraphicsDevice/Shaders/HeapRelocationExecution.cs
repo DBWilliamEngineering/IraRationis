@@ -398,17 +398,17 @@ public static unsafe partial class ConsoleGraphicsDevice
                 }
 
                 PublishCoalescedRecordRanges(
-                    address: operation.Heap.Address,
+                    view: operation.Heap,
                     words: heap,
                     writes: heapWrites);
 
                 PublishCoalescedRecordRanges(
-                    address: operation.Bins.Address,
+                    view: operation.Bins,
                     words: bins,
                     writes: binWrites);
 
                 PublishCoalescedRecordRanges(
-                    address: operation.Locations.Address,
+                    view: operation.Locations,
                     words: locations,
                     writes: locationWrites);
             }

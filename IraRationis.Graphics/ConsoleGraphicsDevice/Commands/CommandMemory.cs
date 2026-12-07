@@ -819,7 +819,9 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static bool SubmitWithCommandMemory(
         nint queue,
         nint list,
-        nint hostList)
+        nint hostList,
+        Action<int>? retireCompletedPrefix = null,
+        int priorListCount = 0)
     {
         _ = CommandStates.TryGetValue(
             key: list,
@@ -829,14 +831,18 @@ public static unsafe partial class ConsoleGraphicsDevice
             queue: queue,
             list: list,
             hostList: hostList,
-            state: state);
+            state: state,
+            retireCompletedPrefix: retireCompletedPrefix,
+            priorListCount: priorListCount);
     }
 
     private static bool SubmitCapturedCommandMemory(
         nint queue,
         nint list,
         nint hostList,
-        RecordedCommandState? state)
+        RecordedCommandState? state,
+        Action<int>? retireCompletedPrefix = null,
+        int priorListCount = 0)
     {
         using var stageTiming = BeginTiming(stage: GraphicsStage.SegmentedSubmit);
 
@@ -960,6 +966,14 @@ public static unsafe partial class ConsoleGraphicsDevice
                     nextAttachmentWrite: ref nextAttachmentWrite);
 
                 ordered?.CompleteAfterFence();
+
+                // The first real fence of this list also covers every preceding
+                // list on this lane. Retire that prefix before a guest wait can
+                // block the current list. Its own recording remains leased.
+                if (segmentIndex == 1 && priorListCount != 0 && !reuseCompletedFence)
+                {
+                    retireCompletedPrefix?.Invoke(priorListCount);
+                }
 
                 if (boundary.Write is { } write)
                 {
