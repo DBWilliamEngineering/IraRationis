@@ -397,10 +397,13 @@ internal static class ShaderPrecompileCommand
                             .GetExtension(path: file)
                             .ToLowerInvariant() is ".cdxil" or ".dxbc" or ".dxil");
 
-                // Names are scheduling hints only; content digests always determine identity.
+                // Observed complete definitions provide dependency fan-out hints.
+                // Scheduling never establishes stage validity or native PSO readiness.
+                var demand = CapturedPipelineDemand.Read(inventory: input, report: report, cancellationToken: options.CancellationToken);
                 var prioritized = direct
                     .OrderBy(
                         keySelector: static file => Priority(identity: Path.GetFileNameWithoutExtension(path: file)))
+                    .ThenByDescending(keySelector: file => demand.GetPriority(identity: Path.GetFileNameWithoutExtension(path: file)))
                     .ThenBy(
                         keySelector: static file => file,
                         comparer: StringComparer.Ordinal);

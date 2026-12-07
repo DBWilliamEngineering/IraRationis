@@ -34,6 +34,7 @@ param(
     [switch]$CapturePipelineInventory,
     [switch]$ProfileGuestInstructions,
     [switch]$EnableClzeroBatching,
+    [switch]$EnableResidentPageQueries,
     [switch]$LocalAccount,
     [switch]$TestRuntimeAbi9681,
     [string]$ShaderArchive,
@@ -221,6 +222,10 @@ try {
     }
     Set-LaunchVariable 'IRX_VEH_PROFILE' $(if ($ProfileGuestInstructions) { '1' } else { '0' })
     Set-LaunchVariable 'IRX_VEH_BATCH_CLZERO' $(if ($EnableClzeroBatching) { '1' } else { '0' })
+    if ($EnableResidentPageQueries -and !$exploring) {
+        throw 'Experimental resident-page queries require Explore or Diagnostic mode.'
+    }
+    Set-LaunchVariable 'IRX_VEH_RESIDENT_PAGE_QUERY' $(if ($EnableResidentPageQueries) { '1' } else { '0' })
     $mesh = $Mode -ne 'Strict' -and !$NoMeshDiagnostics
     $defaultIrx = Join-Path $root 'artifacts/validation/component-checks/host/irx.exe'
     if (!$IrxPath) { $IrxPath = $defaultIrx }

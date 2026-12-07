@@ -13,6 +13,7 @@
 #include <cstring>
 #include <atomic>
 #include "InstructionDecoder.h"
+#include "InstructionFetchWindow.h"
 #include "HandlerThreadGate.h"
 #include "ClzeroBatch.h"
 #include "AdjacentClzeroBatch.h"
@@ -67,6 +68,30 @@ namespace
 
     ULONG_PTR QueryInstructionRegionEnd(ULONG_PTR address, irx::MemoryAccessStatistics* stats) noexcept
     {
+        // Opt-in only. A fresh resident-page query authorizes one decode window,
+        // never a region or a cached permission. Preserve region-sized lookahead
+        // when CLZERO adjacent-loop batching is requested.
+        if (useResidentPageQueries && !batchClzero && irx::FitsInstructionFetchWindow(address, systemPageSize))
+        {
+            PSAPI_WORKING_SET_EX_INFORMATION information{};
+            information.VirtualAddress = reinterpret_cast<void*>(address);
+            if (stats)
+            {
+                ++stats->residentPageQueries;
+            }
+            const auto succeeded = K32QueryWorkingSetEx(GetCurrentProcess(), &information,
+                static_cast<DWORD>(sizeof(information))) != FALSE;
+            const auto attributes = information.VirtualAttributes;
+            if (succeeded && attributes.Valid && irx::CanUseResidentInstructionPage(
+                attributes.Bad != 0, static_cast<std::uint32_t>(attributes.Win32Protection)))
+            {
+                if (stats)
+                {
+                    ++stats->residentPageHits;
+                }
+                return address + irx::InstructionFetchBytes;
+            }
+        }
         return irx::QueryAccessibleRegionEnd(address, false, nullptr,
                                              stats ? &stats->instructionRegionQueries : nullptr);
     }
@@ -127,11 +152,20 @@ namespace
         }
         auto& profile = instructionProfiles[static_cast<unsigned>(kind)];
         constexpr auto order = std::memory_order_relaxed;
-        profile.zeroedLines.fetch_add(lines, order);
-        profile.instructionQueries.fetch_add(stats.instructionRegionQueries, order);
-        profile.destinationQueries.fetch_add(stats.destinationRegionQueries, order);
-        profile.residentQueries.fetch_add(stats.residentPageQueries, order);
-        profile.residentHits.fetch_add(stats.residentPageHits, order);
+        // Avoid locked read-modify-write operations for counters this opcode
+        // did not change. Process-wide counters remain approximate snapshots.
+        const auto accumulate = [](std::atomic<std::uint64_t>& counter, std::uint64_t value) noexcept
+        {
+            if (value != 0)
+            {
+                counter.fetch_add(value, std::memory_order_relaxed);
+            }
+        };
+        accumulate(profile.zeroedLines, lines);
+        accumulate(profile.instructionQueries, stats.instructionRegionQueries);
+        accumulate(profile.destinationQueries, stats.destinationRegionQueries);
+        accumulate(profile.residentQueries, stats.residentPageQueries);
+        accumulate(profile.residentHits, stats.residentPageHits);
         if (batched)
         {
             profile.batchRuns.fetch_add(1, order);
@@ -197,11 +231,9 @@ namespace
 
     LONG Emulate(CONTEXT& ctx) noexcept
     {
+        // Handle is the only caller and has already admitted this exact RIP
+        // against the immutable guest image index before entering the guard.
         const auto rip = static_cast<ULONG_PTR>(ctx.Rip);
-        if (!imageIndex.Contains(rip))
-        {
-            return EXCEPTION_CONTINUE_SEARCH;
-        }
         // Local counters never require a compiler TLS access. Permission checks
         // remain fresh for every emulated memory access.
         irx::MemoryAccessStatistics stats{};
@@ -211,7 +243,7 @@ namespace
         {
             return EXCEPTION_CONTINUE_SEARCH;
         }
-        const auto size = end - rip < 16 ? end - rip : 16;
+        const auto size = end - rip < irx::InstructionFetchBytes ? end - rip : irx::InstructionFetchBytes;
         const auto code = reinterpret_cast<const std::uint8_t*>(rip);
         const auto instruction = irx::Decode(code, size);
         if (instruction.kind == irx::Kind::Unknown || instruction.kind == irx::Kind::Ud2)
@@ -571,7 +603,7 @@ static DWORD InstallHandlerCore(const ImageRange* input, unsigned count, const I
         return error ? error : ERROR_GEN_FAILURE;
     }
     active.store(true, std::memory_order_release);
-    constexpr char version[] = "[performance] IRX-R07-VEH active: process-owned guard; guest-only dispatch; no static TLS.\r\n";
+    constexpr char version[] = "[performance] IRX-R09-VEH active: process-owned guard; guest-only dispatch; no static TLS.\r\n";
     WriteDiagnostic(version, sizeof(version) - 1);
     const char* message = batchClzero
                               ? "[performance] IRX-R28-VEH: CLZERO batching enabled (experimental).\r\n"
@@ -581,6 +613,10 @@ static DWORD InstallHandlerCore(const ImageRange* input, unsigned count, const I
                                    ? "[performance] Resident-page CLZERO validation enabled; fresh exact-RW page query with region fallback.\r\n"
                                    : "[performance] Resident-page CLZERO validation disabled; region validation active.\r\n";
     WriteDiagnostic(queryMessage, static_cast<DWORD>(std::strlen(queryMessage)));
+    const char* fetchMessage = useResidentPageQueries && !batchClzero
+        ? "[performance] IRX-R09-FETCH: fresh resident executable-page window; region fallback; resident counters include fetches.\r\n"
+        : "[performance] IRX-R09-FETCH: region validation active.\r\n";
+    WriteDiagnostic(fetchMessage, static_cast<DWORD>(std::strlen(fetchMessage)));
     return ERROR_SUCCESS;
 }
 

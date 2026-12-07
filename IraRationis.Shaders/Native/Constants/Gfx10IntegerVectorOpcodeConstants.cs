@@ -35,6 +35,9 @@ internal static class Gfx10IntegerVectorOpcodeConstants
     internal const int Vop3SignedMax3Opcode = 0x155;
     internal const int Vop3SignedMedian3Opcode = 0x158;
     internal const int Vop3UnsignedMedian3Opcode = 0x159;
+    internal const int Vop3BitCountAddOpcode = 0x364;
+    internal const int Vop3MaskBitCountLowOpcode = 0x365;
+    internal const int Vop3MaskBitCountHighOpcode = 0x366;
     internal const int Vop3Add3Opcode = 0x36D;
     internal const int Vop3ShiftOrOpcode = 0x36F;
     internal const int Vop3AndOrOpcode = 0x371;

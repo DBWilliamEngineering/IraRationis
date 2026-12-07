@@ -685,20 +685,12 @@ internal ref struct IntegerWorkgroupWave
                         selector: third,
                         lane: lane,
                         literal: literal),
-                CountLowerLanes => (uint)BitOperations.PopCount(
-                        value: left
-                        & LowerLanes(
-                            count: Math.Min(
-                                val1: lane,
-                                val2: 32)))
-                    + right,
-                CountUpperLanes => (uint)BitOperations.PopCount(
-                        value: left
-                        & LowerLanes(
-                            count: Math.Max(
-                                val1: lane - 32,
-                                val2: 0)))
-                    + right,
+                CountLowerLanes => global::IraRationis.Shaders.Native.Semantics.WaveBitCountOperations.Evaluate(
+                    operation: global::IraRationis.Shaders.Native.Semantics.WaveBitCountOperation.LowerLaneCountAdd,
+                    mask: left, addend: right, lane: lane),
+                CountUpperLanes => global::IraRationis.Shaders.Native.Semantics.WaveBitCountOperations.Evaluate(
+                    operation: global::IraRationis.Shaders.Native.Semantics.WaveBitCountOperation.UpperLaneCountAdd,
+                    mask: left, addend: right, lane: lane),
                 var _ => throw new InvalidDataException(message: "Uncompiled GFX10 vector operation.")
             };
 

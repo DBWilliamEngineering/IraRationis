@@ -40,6 +40,20 @@ internal static class LogicalExecLowering
         int lanes,
         int vgprs)
     {
+        if (Semantics.WaveBitCountInstruction.IsOpcode(instruction: instruction))
+        {
+            if (!Semantics.WaveBitCountInstruction.TryDecode(
+                    instruction: instruction, vgprs: vgprs, lanes: lanes, decoded: out var count))
+            {
+                throw Unsupported(instruction: instruction);
+            }
+            // Resolve both operands before emitting anything. The existing logical
+            // selector resolver handles ordinary VGPR/SGPR, inline values and EXEC/VCC.
+            var mask = VectorOperand(selector: count.MaskSelector, instruction: instruction, lanes: lanes, vgprs: vgprs);
+            var addend = VectorOperand(selector: count.AddendSelector, instruction: instruction, lanes: lanes, vgprs: vgprs);
+            Semantics.WaveBitCountOperations.Emit(source: source, instruction: count, mask: mask, addend: addend, next: instruction.Next);
+            return true;
+        }
         if (Semantics.ScalarMaskInstruction.IsOpcode(instruction))
         {
             if (!Semantics.ScalarMaskInstruction.TryDecode(instruction, out var mask)

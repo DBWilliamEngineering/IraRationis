@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using IraRationis.Graphics.Drawing.Models;
 using IraRationis.Graphics.Shaders.Models;
 
@@ -9,12 +10,17 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static readonly HashSet<string> ObservedGuestPipelines = new(StringComparer.Ordinal);
     private const int MaximumPendingGuestDefinitions = 2048;
     private const long MaximumPendingGuestBytes = 8L * 1024 * 1024;
-    private static readonly Lock GuestDefinitionGate = new();
+    // An explicit discovery operation may wait briefly, never indefinitely.
+    private static readonly TimeSpan GuestCaptureWaitBudget = TimeSpan.FromMilliseconds(100);
+    // Monitor.Wait releases this monitor while the independent writer drains.
+    private static readonly object GuestDefinitionGate = new();
     private static readonly BlockingCollection<(string Identity, byte[] Bytes)> GuestDefinitions = new(MaximumPendingGuestDefinitions);
     private static long _guestPipelineBytes;
     private static long _guestPendingBytes;
     private static long _guestPersisted;
     private static long _guestFailed;
+    private static long _guestPressureRefusals;
+    private static long _guestPressureWaits;
     private static bool _guestPipelineCaptureStopped;
     private static bool _guestWriterFailed;
     private static Thread? _guestDefinitionWriter;
@@ -86,16 +92,40 @@ public static unsafe partial class ConsoleGraphicsDevice
         var identity = GuestPipelineDefinition.Identity(bytes);
         lock (GuestDefinitionGate)
         {
-            if (_guestPipelineCaptureStopped || ObservedGuestPipelines.Contains(identity))
+            var waitStarted = Stopwatch.GetTimestamp();
+            var waited = false;
+            while (true)
             {
-                return;
-            }
-            if (ObservedGuestPipelines.Count >= GuestPipelineDefinition.MaximumDefinitions
-                || bytes.LongLength > MaximumInventoryBytes - _guestPipelineBytes
-                || bytes.LongLength > MaximumPendingGuestBytes - _guestPendingBytes)
-            {
-                StopGuestDefinitionCapture("observed PSO capture budget exhausted; inventory incomplete");
-                return;
+                if (_guestPipelineCaptureStopped || ObservedGuestPipelines.Contains(identity))
+                {
+                    return;
+                }
+                if (ObservedGuestPipelines.Count >= GuestPipelineDefinition.MaximumDefinitions
+                    || bytes.LongLength > MaximumInventoryBytes - _guestPipelineBytes)
+                {
+                    StopGuestDefinitionCapture("observed PSO capture budget exhausted; inventory incomplete");
+                    return;
+                }
+                if (GuestDefinitions.Count < MaximumPendingGuestDefinitions
+                    && bytes.LongLength <= MaximumPendingGuestBytes - _guestPendingBytes)
+                {
+                    break;
+                }
+
+                if (!waited)
+                {
+                    _guestPressureWaits++;
+                    waited = true;
+                }
+                var remaining = GuestCaptureWaitBudget - Stopwatch.GetElapsedTime(startingTimestamp: waitStarted);
+                if (remaining <= TimeSpan.Zero)
+                {
+                    // Transient pressure is not terminal. Do not mark this identity
+                    // observed: a later creation can retry. Report incomplete coverage.
+                    _guestPressureRefusals++;
+                    return;
+                }
+                Monitor.Wait(obj: GuestDefinitionGate, timeout: remaining);
             }
             if (_guestDefinitionWriter is null)
             {
@@ -108,7 +138,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 writer.Start();
                 _guestDefinitionWriter = writer;
             }
-            // No blocking, filesystem operations or guest-resource retention under this gate.
+            // The gate owns admission and credit accounting. The writer performs
+            // all filesystem operations without this gate or guest pointers.
             ObservedGuestPipelines.Add(identity);
             _guestPipelineBytes += bytes.Length;
             _guestPendingBytes += bytes.Length;
@@ -117,7 +148,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 ObservedGuestPipelines.Remove(identity);
                 _guestPipelineBytes -= bytes.Length;
                 _guestPendingBytes -= bytes.Length;
-                StopGuestDefinitionCapture("guest PSO capture queue full; inventory incomplete");
+                _guestPressureRefusals++;
             }
         }
     }
@@ -149,6 +180,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                 lock (GuestDefinitionGate)
                 {
                     _guestPendingBytes -= item.Bytes.Length;
+                    Monitor.PulseAll(obj: GuestDefinitionGate);
                 }
             }
         }
@@ -188,6 +220,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             }
             Volatile.Write(ref _guestPipelineCaptureStopped, true);
             GuestDefinitions.CompleteAdding();
+            Monitor.PulseAll(obj: GuestDefinitionGate);
         }
         Console.Error.WriteLine($"[graphics] IRX-GUEST-PSO capture stopped: {reason}");
     }
@@ -197,6 +230,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         Thread? writer;
         bool previouslyStopped;
         long accepted;
+        long pressureRefusals;
+        long pressureWaits;
         lock (GuestDefinitionGate)
         {
             previouslyStopped = _guestPipelineCaptureStopped;
@@ -205,13 +240,17 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 GuestDefinitions.CompleteAdding();
             }
+            Monitor.PulseAll(obj: GuestDefinitionGate);
             writer = _guestDefinitionWriter;
             accepted = ObservedGuestPipelines.Count;
+            pressureRefusals = _guestPressureRefusals;
+            pressureWaits = _guestPressureWaits;
         }
         // Graceful shutdown only. FailFast and crashes may lose queued observations.
         var drained = writer is null || writer.Join(3000);
         var persisted = Interlocked.Read(ref _guestPersisted);
         var failed = Interlocked.Read(ref _guestFailed);
-        Console.Error.WriteLine($"[graphics] IRX-GUEST-PSO capture summary: accepted={accepted}; persisted={persisted}; failed={failed}; drained={drained}; captureCompleteForAcceptedObservations={drained && !previouslyStopped && failed == 0 && persisted == accepted}; titleCoverage=unknown.");
+        var acceptedComplete = drained && !previouslyStopped && failed == 0 && persisted == accepted;
+        Console.Error.WriteLine($"[graphics] IRX-GUEST-PSO capture summary: accepted={accepted}; persisted={persisted}; failed={failed}; drained={drained}; pressureWaits={pressureWaits}; pressureRefusals={pressureRefusals}; captureCompleteForAcceptedObservations={acceptedComplete}; observationLossPossible={pressureRefusals != 0 || !acceptedComplete}; titleCoverage=unknown.");
     }
 }
