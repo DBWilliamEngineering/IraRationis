@@ -34,13 +34,17 @@ param(
     [switch]$EnableGuardedPublication,
     [switch]$TraceMovieEndpoint,
     [switch]$PrepareOnly,
-    [string]$PreviousPipelineInventory,
+    [string[]]$PreviousPipelineInventory,
     [switch]$PreciseMovieMixerWait,
     [switch]$CompileExperimentalPixelStages,
     [switch]$CapturePipelineInventory,
     [switch]$ProfileGuestInstructions,
     [switch]$EnableClzeroBatching,
     [switch]$EnableResidentPageQueries,
+    [switch]$DisableClzeroBatching,
+    [switch]$DisableResidentPageQueries,
+    [switch]$TraceMovieFrames,
+    [switch]$AuditMovieMixerWait,
     [switch]$LocalAccount,
     [switch]$TestRuntimeAbi9681,
     [string]$ShaderArchive,
@@ -220,10 +224,13 @@ try {
         throw '-PrepareOnly requires an offline preparation phase.'
     }
     if ($PreviousPipelineInventory) {
-        $PreviousPipelineInventory = (Resolve-Path -LiteralPath $PreviousPipelineInventory).Path
-        if (!(Test-Path -LiteralPath (Join-Path $PreviousPipelineInventory 'guest-pipelines') -PathType Container)) {
-            throw '-PreviousPipelineInventory must contain guest-pipelines.'
-        }
+        $PreviousPipelineInventory = @(foreach ($source in $PreviousPipelineInventory) {
+            $resolved = (Resolve-Path -LiteralPath $source).Path
+            if (!(Test-Path -LiteralPath (Join-Path $resolved 'guest-pipelines') -PathType Container)) {
+                throw "-PreviousPipelineInventory must contain guest-pipelines: $resolved"
+            }
+            $resolved
+        })
         if ($SkipPreparationForComparison) { throw 'Inventory preparation cannot be skipped.' }
     }
     if ($ProcDumpPath -and $LiveOutput) { throw '-ProcDumpPath requires redirected output (omit -LiveOutput).' }
@@ -246,6 +253,20 @@ try {
     if ($TestRuntimeAbi9681 -and $env:IRX_RUNTIME_LOCAL_SERVICES -ne '1') {
         throw '-TestRuntimeAbi9681 requires local account services.'
     }
+    if (($EnableClzeroBatching -and $DisableClzeroBatching) -or
+        ($EnableResidentPageQueries -and $DisableResidentPageQueries)) {
+        throw 'Conflicting guest instruction optimization switches.'
+    }
+    # Preserve the measured fast path in exploratory runs. Strict remains opt-in prohibited.
+    if ($exploring) {
+        if (!$PSBoundParameters.ContainsKey('EnableClzeroBatching')) {
+            $EnableClzeroBatching = !$DisableClzeroBatching
+        }
+        if (!$PSBoundParameters.ContainsKey('EnableResidentPageQueries')) {
+            $EnableResidentPageQueries = !$DisableResidentPageQueries
+        }
+    }
+    Write-Host "[IRX-EXECUTION] clzeroBatching=$EnableClzeroBatching; residentPageQueries=$EnableResidentPageQueries; instructionProfile=$ProfileGuestInstructions"
     Set-LaunchVariable 'IRX_VEH_PROFILE' $(if ($ProfileGuestInstructions) { '1' } else { '0' })
     Set-LaunchVariable 'IRX_VEH_BATCH_CLZERO' $(if ($EnableClzeroBatching) { '1' } else { '0' })
     if ($EnableResidentPageQueries -and !$exploring) {
@@ -407,25 +428,42 @@ try {
             if ($RequirePipelineWarmup) { throw "Host shader preparation failed: $hostShaderCode" }
             Write-Warning "Host shader preparation incomplete: $hostShaderCode"
         }
+        $corpusInputs = @()
         if ($ShaderArchive) {
-            $archive = (Resolve-Path -LiteralPath $ShaderArchive -ErrorAction Stop).Path
-            $report = Join-Path $PipelineCacheRoot ('shader-precompile-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff') + '.tsv')
-            Write-Host 'IRX phase 2/3: discovering and preparing guest shader corpus.'
-            $shaderCode = Invoke-IRXPreparation 'corpus' 'Phase 2/3: Guest shader translation' @('shader-precompile',$archive,$PipelineCacheRoot,$report)
+            $corpusInputs += (Resolve-Path -LiteralPath $ShaderArchive -ErrorAction Stop).Path
+        }
+        $replayInventory = $null
+        if ($PreviousPipelineInventory) {
+            $replayInventory = $PreviousPipelineInventory[0]
+            if ($PreviousPipelineInventory.Count -gt 1) {
+                $replayInventory = Join-Path $run 'merged-pipeline-inventory'
+                $mergeArguments = @('pipeline-corpus-merge', $replayInventory) + $PreviousPipelineInventory
+                $mergeCode = Invoke-IRXPreparation 'merge' 'Merging verified guest replay corpus' $mergeArguments
+                if ($mergeCode -eq 130) { throw 'Pipeline corpus merge cancelled.' }
+                if ($mergeCode -ne 0) { throw "Pipeline corpus merge failed: $mergeCode" }
+            }
+            $corpusInputs += $replayInventory
+        }
+        if ($corpusInputs.Count -gt 0) {
+            $report = Join-Path $run 'shader-precompile.tsv'
+            $corpusArguments = @('shader-precompile', $corpusInputs[0], $PipelineCacheRoot, $report)
+            if ($corpusInputs.Count -gt 1) {
+                $corpusArguments += @($corpusInputs | Select-Object -Skip 1)
+            }
+            Write-Host 'IRX phase 2/3: preparing deduplicated archive and captured shader corpus.'
+            $shaderCode = Invoke-IRXPreparation 'corpus' 'Phase 2/3: Guest shader translation' $corpusArguments
             if ($shaderCode -eq 130) { throw 'Shader precompilation cancelled.' }
+            if ($replayInventory) {
+                $linkCode = Invoke-IRXPreparation 'link' 'Guest pipeline dependency verification' @('guest-pipeline-link', $replayInventory, $report)
+                if ($linkCode -eq 130) { throw 'Guest pipeline dependency verification cancelled.' }
+                if ($linkCode -ne 0) {
+                    Write-Warning "Captured pipeline dependencies incomplete: $linkCode. See $run."
+                    if ($RequirePipelineWarmup) { throw 'Required captured inventory did not pass dependency preparation.' }
+                }
+            }
             if ($shaderCode -ne 0) {
                 if ($RequirePipelineWarmup) { throw "Shader preparation failed: $shaderCode" }
                 Write-Warning "Shader preparation incomplete: $shaderCode. See $report."
-            }
-        }
-        if ($PreviousPipelineInventory) {
-            $inventoryReport = Join-Path $run 'inventory-precompile.tsv'
-            $inventoryCode = Invoke-IRXPreparation 'inventory' 'Captured shader dependency preparation' @('shader-precompile',$PreviousPipelineInventory,$PipelineCacheRoot,$inventoryReport)
-            if ($inventoryCode -eq 130) { throw 'Inventory preparation cancelled.' }
-            $linkCode = Invoke-IRXPreparation 'link' 'Guest pipeline dependency verification' @('guest-pipeline-link',$PreviousPipelineInventory,$inventoryReport)
-            if ($linkCode -ne 0 -or $inventoryCode -ne 0) {
-                Write-Warning "Captured inventory remains incomplete (shader=$inventoryCode; link=$linkCode). See $run."
-                if ($RequirePipelineWarmup) { throw 'Required captured inventory did not pass dependency preparation.' }
             }
         }
         if ($RequirePipelineWarmup -and !$RequiredPipelineManifest) {
@@ -537,6 +575,15 @@ try {
     # Select the existing resident-store path explicitly; retain checked kernel fallback.
     Set-LaunchVariable 'IRX_GUARDED_MEMORY_PUBLICATION' $(if ($EnableGuardedPublication) { '1' } else { '0' })
     Set-LaunchVariable 'IRX_MANAGED_PUBLICATION' '0'
+    if ($TraceMovieFrames) {
+        Set-LaunchVariable 'IRX_MOVIE_AUDIO_TRACE' '1'
+        Set-LaunchVariable 'IRX_MOVIE_FRAME_TRACE' '1'
+    }
+    if ($AuditMovieMixerWait) {
+        if (!$exploring) { throw 'Movie mixer wait audit requires Explore or Diagnostic mode.' }
+        Set-LaunchVariable 'IRX_MOVIE_MIXER_WAIT_AUDIT' '1'
+        Set-LaunchVariable 'IRX_MOVIE_AUDIO_TRACE' '1'
+    }
     if ($TraceMovieEndpoint) {
         Set-LaunchVariable 'IRX_MOVIE_AUDIO_TRACE' '1'
         Set-LaunchVariable 'IRX_MOVIE_ENDPOINT_TRACE' '1'

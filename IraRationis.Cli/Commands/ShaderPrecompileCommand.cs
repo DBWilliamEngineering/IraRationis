@@ -46,24 +46,21 @@ internal static class ShaderPrecompileCommand
         string[] args,
         TextWriter output)
     {
-        if (args.Length != 3)
+        if (args.Length < 3)
         {
-            output.WriteLine(value: "Usage: irx shader-precompile <archive-or-directory> <cache-root> <report.tsv>");
+            output.WriteLine(value: "Usage: irx shader-precompile <archive-or-directory> <cache-root> <report.tsv> [additional-input ...]");
 
             return 2;
         }
 
-        var input = Path.GetFullPath(path: args[0]);
+        var inputs = new string[args.Length - 2];
+        inputs[0] = args[0];
+        Array.Copy(sourceArray: args, sourceIndex: 3, destinationArray: inputs, destinationIndex: 1, length: args.Length - 3);
         var cache = Path.GetFullPath(path: args[1]);
         var reportPath = Path.GetFullPath(path: args[2]);
-
-        if (string.Equals(
-                a: input,
-                b: reportPath,
-                comparisonType: StringComparison.OrdinalIgnoreCase))
-        {
-            throw new ArgumentException(message: "Corpus input and report must be distinct.");
-        }
+        // Discover before creating the manifest so an input cannot be truncated by the output path.
+        var plan = ShaderCorpusInputPlan.Discover(inputs: inputs, reportPath: reportPath,
+            maximumFiles: MaximumFiles, cancellationToken: CancellationToken.None);
 
         Environment.SetEnvironmentVariable(
             variable: "IRX_HOST_SHADER_DISK_CACHE",
@@ -381,82 +378,21 @@ internal static class ShaderPrecompileCommand
         {
             report.WriteLine(value: "[shader-precompile] Discovering archive records before compilation.");
 
-            if (File.Exists(path: input))
+            if (plan.Direct.Length == 0 && plan.Archives.Length == 1)
             {
-                ProcessFile(
-                    file: input,
-                    beginCorpus: true);
+                ProcessFile(file: plan.Archives[0], beginCorpus: true);
             }
             else
             {
-                var files = Directory
-                    .EnumerateFiles(
-                        path: input,
-                        searchPattern: "*",
-                        enumerationOptions: new EnumerationOptions
-                        {
-                            RecurseSubdirectories = true,
-                            AttributesToSkip = FileAttributes.ReparsePoint,
-                            IgnoreInaccessible = false
-                        })
-                    .Where(
-                        predicate: static file =>
-                            Path
-                                    .GetExtension(path: file)
-                                    .ToLowerInvariant() is ".cdxil"
-                                or ".dxbc"
-                                or ".dxil"
-                                or ".sgd"
-                                or ".sgd5")
-                    .Take(count: MaximumFiles + 1)
-                    .Order(comparer: StringComparer.Ordinal)
-                    .ToArray();
-
-                if (files.Length == 0 || files.Length > MaximumFiles)
-                {
-                    throw new InvalidDataException(message: "Invalid corpus file count.");
-                }
-
-                var archives = files
-                    .Where(
-                        predicate: file => Path
-                            .GetExtension(path: file)
-                            .ToLowerInvariant() is ".sgd" or ".sgd5")
-                    .ToArray();
-
-                var discovered = files.Length - archives.Length;
-
-                foreach (var archive in archives)
-                {
-                    discovered = checked(discovered + CountFile(file: archive));
-
-                    if (discovered > MaximumCorpusWorkItems)
-                    {
-                        throw new InvalidDataException(message: "Corpus work-item budget exceeded.");
-                    }
-                }
-
+                var discovered = plan.CountWorkItems(countArchive: CountFile,
+                    maximumWorkItems: MaximumCorpusWorkItems, cancellationToken: options.CancellationToken);
                 BeginCorpus(count: discovered);
-
-                // Archive processing owns its own parallelism; do not nest worker pools.
-                var direct = files.Where(
-                    predicate: static file =>
-                        Path
-                            .GetExtension(path: file)
-                            .ToLowerInvariant() is ".cdxil" or ".dxbc" or ".dxil");
-
-                // Observed complete definitions provide dependency fan-out hints.
-                // Scheduling never establishes stage validity or native PSO readiness.
-                var demand = CapturedPipelineDemand.Read(
-                    inventory: input,
-                    report: report,
-                    cancellationToken: options.CancellationToken);
-
-                var prioritized = direct
+                var demand = plan.ReadPriority(report: report, cancellationToken: options.CancellationToken);
+                var prioritized = plan.Direct
                     .OrderBy(
                         keySelector: static file => Priority(identity: Path.GetFileNameWithoutExtension(path: file)))
                     .ThenByDescending(
-                        keySelector: file => demand.GetPriority(identity: Path.GetFileNameWithoutExtension(path: file)))
+                        keySelector: file => demand(Path.GetFileNameWithoutExtension(path: file)))
                     .ThenBy(
                         keySelector: static file => file,
                         comparer: StringComparer.Ordinal);
@@ -471,12 +407,10 @@ internal static class ShaderPrecompileCommand
                             throw new InvalidDataException(message: $"Container exceeds size budget: {file}");
                         }
 
-                        Process(
-                            source: file,
-                            bytes: File.ReadAllBytes(path: file));
+                        Process(source: file, bytes: File.ReadAllBytes(path: file));
                     });
 
-                foreach (var file in archives)
+                foreach (var file in plan.Archives)
                 {
                     ProcessFile(file: file);
                 }

@@ -25,6 +25,15 @@ internal sealed class CapturedPipelineDemand
             : 0;
     }
 
+    internal void AccumulateInto(Dictionary<string, int> destination)
+    {
+        foreach (var entry in _fanOut)
+        {
+            destination.TryGetValue(key: entry.Key, value: out var previous);
+            destination[entry.Key] = checked(previous + entry.Value);
+        }
+    }
+
     internal static CapturedPipelineDemand Read(
         string inventory,
         TextWriter report,

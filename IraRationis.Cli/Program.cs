@@ -44,6 +44,11 @@ internal static class Program
 
         try
         {
+            if (args is ["shader-corpus-input-test"])
+            {
+                return ShaderCorpusInputContracts.Execute(report: Console.Out);
+            }
+
             if (args is ["shader-cache-test"])
             {
                 return ConsoleGraphicsDevice.VerifyShaderWorkbenchContracts();
@@ -67,6 +72,17 @@ internal static class Program
                     args: args[1..],
                     output: Console.Out);
             }
+
+            if (args.Length > 0 && args[0] == "pipeline-corpus-merge")
+            {
+                return PipelineCorpusMergeCommand.Execute(args: args[1..], output: Console.Out);
+            }
+
+            if (args is ["pipeline-corpus-merge-test"])
+            {
+                return PipelineCorpusMergeContracts.Verify(output: Console.Out);
+            }
+
 
             if (args.Length is 1 or 2 && args[0] == "pipeline-warm")
             {
@@ -417,11 +433,13 @@ internal static class Program
         writer.WriteLine(value: "       irx shader-cache-test");
         writer.WriteLine(value: "       irx instruction-profile <title-log> <report-directory>");
         writer.WriteLine(value: "       irx shader-dxc <dxc.exe> <trusted.hlsl> <profile> <cache-root> <output.dxil>");
-        writer.WriteLine(value: "       irx shader-precompile <archive-or-directory> <cache-root> <report.tsv>");
+        writer.WriteLine(value: "       irx shader-precompile <archive-or-directory> <cache-root> <report.tsv> [additional-input ...]");
         writer.WriteLine(value: "       irx shader-warm <cache-directory> [trusted-host-request-directory]");
         writer.WriteLine(value: "       irx pipeline-warm [required-host-pipelines.tsv]");
         writer.WriteLine(value: "       irx pipeline-warm-diagnostics | irx pipeline-inventory");
         writer.WriteLine(value: "       irx guest-pipeline-link <inventory-directory> <shader-precompile.tsv>");
+        writer.WriteLine(value: "       irx pipeline-corpus-merge <new-directory> <capture-directory> [...]");
+        writer.WriteLine(value: "       irx pipeline-corpus-merge-test");
         writer.WriteLine(value: "       irx shader-replay <shaders.rpf> <programs.tsv> <report.tsv>");
 
         writer.WriteLine(
