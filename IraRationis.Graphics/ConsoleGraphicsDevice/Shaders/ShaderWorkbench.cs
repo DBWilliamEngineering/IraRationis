@@ -342,6 +342,14 @@ public static unsafe partial class ConsoleGraphicsDevice
             && identity != Bc7BlockEncoderCompiler.ContainerHash
             && !RegionSampleCompiler.IsSupportedContainer(identity: identity))
         {
+            if (GuestStoreGpuEnabled
+                && NativeBufferStoreCompiler.Translate(bytes) is { } storePlan
+                && NativeStoreKernelCompiler.TryLower(storePlan, out var storeKernel))
+            {
+                return CompileGuestStoreBytecode(storeKernel, report, requirePersistence: true) is not null
+                    ? "bytecode-ready" : "compile-or-persistence-refused";
+            }
+
             // Diagnostic artifacts cannot satisfy a production pipeline dependency.
             if (Environment.GetEnvironmentVariable(variable: "IRX_OFFLINE_PIXEL_DIAGNOSTICS") == "1"
                 && NativeStraightLinePixelCompiler.FindOrTranslate(

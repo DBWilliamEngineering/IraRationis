@@ -62,6 +62,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         VerifyRelocatedScalarStoreContracts();
         VerifyStridedBufferStoreContracts();
         VerifyPlacedBufferStoreDescriptorContract();
+        VerifyGuestStoreGpuContracts(queue);
 
         var fixtureDirectory = Environment.GetEnvironmentVariable(variable: "IRX_BUFFER_STORE_PROBE_DIR");
 

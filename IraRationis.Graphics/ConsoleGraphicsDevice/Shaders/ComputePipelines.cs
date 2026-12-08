@@ -231,7 +231,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                     value: new ComputePipelineState(
                         Root: root,
                         Hash: hash,
-                        Shader: shader));
+                        Shader: shader,
+                        Extensions: extensionCount));
 
                 LiveObjects[key: (nint)pipeline] = _pipelineTable;
 

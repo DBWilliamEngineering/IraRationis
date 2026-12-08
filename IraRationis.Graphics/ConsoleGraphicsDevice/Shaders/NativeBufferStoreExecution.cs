@@ -270,7 +270,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                 ? count / sizeof(uint)
                 : 0,
             Indirect: indirect,
-            InlineScalar: count);
+            InlineScalar: count,
+            GroupsX: groupsX,
+            GpuCandidate: pipeline.Extensions == 0 && CanExecuteDirectCompute(list));
 
         SealMemoryBoundary(
             self: list,
@@ -655,11 +657,14 @@ public static unsafe partial class ConsoleGraphicsDevice
                 operation = operation with
                 {
                     WordCount = words,
+                    GroupsX = dimensions[0],
                     StoreCount = plan.Strided
                         ? dimensions[index: 0] * plan.StoreGroupWidth
                         : 0
                 };
             }
+
+            var gpuResult = TryExecuteGuestStoreGpu(queue, operation);
 
             if (!TryResolveNativeBufferStoreTarget(
                     handle: operation.Target.Handle,
@@ -700,7 +705,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                             publish: () => PublishNativeBufferStore(
                                 view: view,
                                 operation: operation,
-                                mappedLease: true));
+                                mappedLease: true,
+                                gpuResult: gpuResult));
                     }
                 }
             }
@@ -736,7 +742,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                                 publish: () => PublishNativeBufferStore(
                                     view: view,
                                     operation: operation,
-                                    mappedLease: true)))
+                                    mappedLease: true,
+                                    gpuResult: gpuResult)))
                         {
                             throw new InvalidOperationException(
                                 message: "Placed buffer store physical authority changed.");
@@ -746,7 +753,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                     {
                         PublishNativeBufferStore(
                             view: view,
-                            operation: operation);
+                            operation: operation,
+                            gpuResult: gpuResult);
                     }
                 }
             }
@@ -754,7 +762,8 @@ public static unsafe partial class ConsoleGraphicsDevice
             {
                 PublishNativeBufferStore(
                     view: view,
-                    operation: operation);
+                    operation: operation,
+                    gpuResult: gpuResult);
             }
         }
 
@@ -768,8 +777,15 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void PublishNativeBufferStore(
         in CpuBufferView view,
         NativeBufferStoreBoundary operation,
-        bool mappedLease = false)
+        bool mappedLease = false,
+        GuestStoreReadback? gpuResult = null)
     {
+        if (gpuResult is not null)
+        {
+            PublishGuestStoreGpu(view, gpuResult);
+            return;
+        }
+
         var plan = operation.Plan;
         ReadOnlySpan<uint> words = [plan.First, plan.Second, plan.Third, plan.Fourth];
 

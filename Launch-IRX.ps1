@@ -32,6 +32,7 @@ param(
     [switch]$DisableNativePipelineCache,
     [switch]$NoStatusWindow,
     [switch]$EnableGuardedPublication,
+    [switch]$EnableGuestStoreGpu,
     [switch]$TraceMovieEndpoint,
     [switch]$PrepareOnly,
     [string[]]$PreviousPipelineInventory,
@@ -387,7 +388,7 @@ try {
     Publish-StartupStatus 'starting' 'IRX startup' 'Initializing preparation.'
     if (!$NoStatusWindow) {
         try {
-            $statusScript = Resolve-LocalFile 'scripts/IRX-PreparationStatus-R10.ps1' 'startup status workbench'
+            $statusScript = Resolve-LocalFile 'IRX-PreparationStatus-R11.ps1' 'startup status workbench'
             $statusArguments = '-NoLogo -NoProfile -STA -File "{0}" -SessionDirectory "{1}" -ParentPid {2}' -f $statusScript,$run,$PID
             $statusReady = Join-Path $run 'status.ready.json'
             $statusProcess = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList $statusArguments `
@@ -417,6 +418,8 @@ try {
     Set-LaunchVariable 'IRX_SHADER_WORK_CACHE_ROOT' $PipelineCacheRoot
     Set-LaunchVariable 'IRX_HOST_SHADER_CACHE_DIR' (Join-Path $PipelineCacheRoot 'host-shaders-v1')
     Set-LaunchVariable 'IRX_HOST_SHADER_DISK_CACHE' '1'
+    if ($EnableGuestStoreGpu -and $RequirePipelineWarmup) { throw '-EnableGuestStoreGpu is an exploratory CPU-coherent GPU bridge, not a strict readiness certificate.' }
+    Set-LaunchVariable 'IRX_GUEST_STORE_GPU' $(if ($EnableGuestStoreGpu) { '1' } else { '0' })
     Set-LaunchVariable 'IRX_NATIVE_PSO_CACHE' '1'
     Set-LaunchVariable 'IRX_SHADER_COMPILER_WORKERS' ([string]$PipelineWorkers)
     # Preparation progress is already emitted by batch counters. No per-parser scopes.
@@ -459,7 +462,9 @@ try {
             $shaderCode = Invoke-IRXPreparation 'corpus' 'Phase 2/3: Guest shader translation' $corpusArguments
             if ($shaderCode -eq 130) { throw 'Shader precompilation cancelled.' }
             if ($replayInventory) {
-                $linkCode = Invoke-IRXPreparation 'link' 'Guest pipeline dependency verification' @('guest-pipeline-link', $replayInventory, $report)
+                $linkArguments = @('guest-pipeline-link', $replayInventory, $report)
+                if ($EnableGuestStoreGpu) { $linkArguments += '--native-stores' }
+                $linkCode = Invoke-IRXPreparation 'link' 'Guest pipeline dependency and native store PSO preparation' $linkArguments
                 if ($linkCode -eq 130) { throw 'Guest pipeline dependency verification cancelled.' }
                 if ($linkCode -ne 0) {
                     Write-Warning "Captured pipeline dependencies incomplete: $linkCode. See $run."
@@ -477,7 +482,7 @@ try {
         Write-Host 'IRX phase 3/3: creating native compute, graphics and mesh PSOs.'
         $warmArguments = @('pipeline-warm')
         if ($RequiredPipelineManifest) { $warmArguments += $RequiredPipelineManifest }
-        $warmCode = Invoke-IRXPreparation 'pso' 'Phase 3/3: Native pipeline preparation' $warmArguments
+        $warmCode = Invoke-IRXPreparation 'pso' 'Phase 3/3: Known host recipe preparation' $warmArguments
         if ($warmCode -eq 130) { throw 'Pipeline warm-up cancelled.' }
         if ($warmCode -ne 0) {
             if ($RequirePipelineWarmup) { throw "Native pipeline warm-up failed or has no inventory: $warmCode" }

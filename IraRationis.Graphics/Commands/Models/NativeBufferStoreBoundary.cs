@@ -28,4 +28,6 @@ internal sealed record NativeBufferStoreBoundary(
     uint StoreCount = 0,
     uint StrideWords = 0,
     IndirectDispatchSource? Indirect = null,
-    uint InlineScalar = 0);
+    uint InlineScalar = 0,
+    uint GroupsX = 0,
+    bool GpuCandidate = false);

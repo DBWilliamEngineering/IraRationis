@@ -11,4 +11,5 @@ namespace IraRationis.Graphics.Shaders.Models;
 internal sealed record ComputePipelineState(
     nint Root,
     string Hash,
-    ComputeShaderContainer Shader);
+    ComputeShaderContainer Shader,
+    uint Extensions = 0);

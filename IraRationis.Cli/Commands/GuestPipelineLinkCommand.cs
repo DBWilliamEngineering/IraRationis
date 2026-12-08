@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using IraRationis.Graphics.Shaders.Models;
+using GraphicsDevice = IraRationis.Graphics.ConsoleGraphicsDevice.ConsoleGraphicsDevice;
 
 namespace IraRationis.Cli.Commands;
 
@@ -15,7 +16,8 @@ internal static class GuestPipelineLinkCommand
     internal static int Execute(
         string inventory,
         string preparationReport,
-        TextWriter report)
+        TextWriter report,
+        bool materializeStores = false)
     {
         inventory = Path.GetFullPath(path: inventory);
 
@@ -38,6 +40,8 @@ internal static class GuestPipelineLinkCommand
         var prepared = 0;
         var invalid = 0;
         var missing = 0;
+        var nativeReady = 0;
+        var nativeRefused = 0;
         report.WriteLine(value: "identity\tkind\tstages\tstatus");
 
         foreach (var path in Directory.EnumerateFiles(
@@ -99,6 +103,28 @@ internal static class GuestPipelineLinkCommand
                     {
                         prepared++;
                         state = "bytecode-dependencies-ready-host-link-not-validated";
+
+                        // No guest stream or extension state is silently discarded.
+                        // This materializer is only the compute store ABI supported by
+                        // the live dispatch path. Graphics and mesh remain pending.
+                        if (materializeStores && definition.Compute && !definition.Stream
+                            && definition.Extensions == 0 && definition.Stages is [{ Stage: 0 } compute]
+                            && definition.State.Length == 0 && definition.Input.Length == 0)
+                        {
+                            var result = GraphicsDevice.PrepareGuestStorePipeline(
+                                ReadDependency(compute.Container, ".cdxil"),
+                                ReadDependency(definition.Root, ".root.bin"), report);
+                            if (result == "native-ready")
+                            {
+                                nativeReady++;
+                                state = "native-store-pso-ready-live-binding-pending";
+                            }
+                            else if (result != "not-admitted")
+                            {
+                                nativeRefused++;
+                                state = "native-store-pso-refused:" + result;
+                            }
+                        }
                     }
                     else
                     {
@@ -126,7 +152,7 @@ internal static class GuestPipelineLinkCommand
             {
                 report.WriteLine(
                     value:
-                    $"[guest-pipeline-link] scanned={total}; guest-linked={linked}; bytecode-dependencies-ready={prepared}; missing={missing}; invalid={invalid}; native-PSOs=not-measured");
+                    $"[guest-pipeline-link] scanned={total}; guest-linked={linked}; bytecode-dependencies-ready={prepared}; missing={missing}; invalid={invalid}; native-PSOs={(materializeStores ? "partial-store-materialization" : "not-measured")}");
 
                 report.Flush();
             }
@@ -134,11 +160,35 @@ internal static class GuestPipelineLinkCommand
 
         report.WriteLine(
             value:
-            $"[guest-pipeline-link] observed={total}; guest-linked={linked}; bytecode-dependencies-ready={prepared}; missing={missing}; invalid={invalid}; native-PSOs=not-measured; title-coverage=unknown");
+            $"[guest-pipeline-link] observed={total}; guest-linked={linked}; bytecode-dependencies-ready={prepared}; missing={missing}; invalid={invalid}; native-PSOs={(materializeStores ? "partial-store-materialization" : "not-measured")}; title-coverage=unknown");
+
+        if (materializeStores)
+        {
+            report.WriteLine($"[guest-store-materialize] observed={total}; native-ready={nativeReady}; refused={nativeRefused}; other-pending={total - nativeReady - nativeRefused}; GPU-executed=not-measured");
+        }
 
         return total > 0 && prepared == total && invalid == 0 && missing == 0
             ? 0
             : 1;
+
+        byte[] ReadDependency(string identity, string extension)
+        {
+            // The first pass checks all references. Recheck the bytes actually handed
+            // to the compiler, so replacement between verification and read is refused.
+            var file = Path.Combine(inventory, identity + extension);
+            using var input = File.OpenRead(file);
+            if (input.Length is <= 0 or > MaximumBlobBytes)
+            {
+                throw new InvalidDataException("Guest dependency extent changed.");
+            }
+            var bytes = new byte[checked((int)input.Length)];
+            input.ReadExactly(bytes);
+            if (Convert.ToHexString(SHA256.HashData(bytes)) != identity)
+            {
+                throw new InvalidDataException("Guest dependency changed during materialization.");
+            }
+            return bytes;
+        }
 
         bool Verify(
             string identity,

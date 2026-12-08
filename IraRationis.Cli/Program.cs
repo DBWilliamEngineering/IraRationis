@@ -122,11 +122,16 @@ internal static class Program
                 return ConsoleGraphicsDevice.WriteNativePipelineInventory(output: Console.Out);
             }
 
-            if (args is ["guest-pipeline-link", var inventory, var preparationReport])
+            if (args is ["guest-pipeline-link", var inventory, var preparationReport, "--native-stores"])
+            {
+                return GuestPipelineLinkCommand.Execute(inventory, preparationReport, Console.Out, materializeStores: true);
+            }
+
+            if (args is ["guest-pipeline-link", var inventoryLegacy, var preparationReportLegacy])
             {
                 return GuestPipelineLinkCommand.Execute(
-                    inventory: inventory,
-                    preparationReport: preparationReport,
+                    inventory: inventoryLegacy,
+                    preparationReport: preparationReportLegacy,
                     report: Console.Out);
             }
 
@@ -447,7 +452,7 @@ internal static class Program
         writer.WriteLine(value: "       irx shader-warm <cache-directory> [trusted-host-request-directory]");
         writer.WriteLine(value: "       irx pipeline-warm [required-host-pipelines.tsv]");
         writer.WriteLine(value: "       irx pipeline-warm-diagnostics | irx pipeline-inventory");
-        writer.WriteLine(value: "       irx guest-pipeline-link <inventory-directory> <shader-precompile.tsv>");
+        writer.WriteLine(value: "       irx guest-pipeline-link <inventory-directory> <shader-precompile.tsv> [--native-stores]");
         writer.WriteLine(value: "       irx pipeline-corpus-merge <new-directory> <capture-directory> [...]");
         writer.WriteLine(value: "       irx pipeline-corpus-merge-test");
         writer.WriteLine(value: "       irx shader-replay <shaders.rpf> <programs.tsv> <report.tsv>");
