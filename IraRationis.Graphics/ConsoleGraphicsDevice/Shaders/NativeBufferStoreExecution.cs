@@ -81,35 +81,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         NativeBufferStorePlan plan,
         ReadOnlySpan<byte> root)
     {
-        if (plan.FixedIndexedGroupWidth != 0)
+        if (!plan.RecordStores.IsDefault || plan.FixedIndexedGroupWidth != 0 || plan.RelocatedScalarTable)
         {
-            // The captured table coordinate is in DWORDs; an ordinary guest CBV/SRV/UAV
-            // heap uses 32-byte descriptor tokens. Independently prove both coordinates.
             return plan.Output.TableDword % 8 == 0
-                && RootDescriptorResolver.TryResolve(
-                    blob: root,
-                    kind: 1,
-                    register: plan.Output.Register,
-                    space: 0,
-                    visibility: 0,
-                    binding: out var fixedBinding)
-                && fixedBinding.Parameter == plan.Output.Slot
-                && fixedBinding.DescriptorIndex == plan.Output.TableDword / 8;
-        }
-
-        if (plan.RelocatedScalarTable)
-        {
-            // Do not infer an ABI from the scalar register alone. The independently
-            // decoded native use and serialized root must agree on the selected slot.
-            return RootDescriptorResolver.TryResolve(
-                    blob: root,
-                    kind: 1,
-                    register: plan.Output.Register,
-                    space: 0,
-                    visibility: 0,
-                    binding: out var binding)
-                && binding.Parameter == plan.Output.Slot
-                && binding.DescriptorIndex == 0;
+                && RootDescriptorResolver.MatchesComputeTableCoordinate(root, kind: 1,
+                    register: plan.Output.Register, slot: plan.Output.Slot,
+                    index: plan.Output.TableDword / 8);
         }
 
         // RTS0 validates the argument slots. The native binding supplies the console table byte offset.
@@ -155,7 +132,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         if (state.Compute.Signature != pipeline.Root
-            || (!plan.RelocatedScalarTable && plan.FixedIndexedGroupWidth == 0
+            || (!plan.RelocatedScalarTable && plan.RecordStores.IsDefault && plan.FixedIndexedGroupWidth == 0
                 && (state.Compute.Views.Count != 0 || state.Compute.Tables.Count != 1))
             || state.MemoryBoundaries.Count >= MaximumMemoryOperations
             || !state.Compute.Tables.TryGetValue(
@@ -171,7 +148,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             count = plan.Output.ShapeOrStride;
         }
-        else if (!plan.RelocatedScalarTable
+        else if (plan.RecordStores.IsDefault && !plan.RelocatedScalarTable
             && !TryReadBufferStoreCount(
                 state: state.Compute,
                 indexed: plan.Indexed,
@@ -329,6 +306,11 @@ public static unsafe partial class ConsoleGraphicsDevice
         var firstRecordBytes = scalarRaw
             ? plan.ByteOffset + (uint)plan.WordsPerStore * sizeof(uint)
             : 0U;
+        if (!plan.RecordStores.IsDefault && scalarRaw && !plan.TryGetRecordExtent(out firstRecordBytes))
+        {
+            view = default;
+            return false;
+        }
 
         return TryResolveCpuBufferView(
                 handle: handle,
@@ -789,6 +771,12 @@ public static unsafe partial class ConsoleGraphicsDevice
         var plan = operation.Plan;
         ReadOnlySpan<uint> words = [plan.First, plan.Second, plan.Third, plan.Fourth];
 
+        if (!plan.RecordStores.IsDefault)
+        {
+            PublishStructuredRecordStores(view, operation, mappedLease);
+            return;
+        }
+
         if (!plan.ScalarStores.IsDefault)
         {
             Span<uint> scratch = stackalloc uint[4];
@@ -921,4 +909,34 @@ public static unsafe partial class ConsoleGraphicsDevice
             wordCount -= count;
         }
     }
+
+    private static void PublishStructuredRecordStores(in CpuBufferView view,
+        NativeBufferStoreBoundary operation, bool mappedLease)
+    {
+        var plan = operation.Plan;
+        var records = plan.Indexed ? operation.StoreCount : 1U;
+        var strideWords = plan.Output.ShapeOrStride / sizeof(uint);
+        Span<uint> scratch = stackalloc uint[4];
+        // Every field is disjoint across records. Use the existing guarded bulk
+        // writer once per field rather than once per record whenever authority permits.
+        foreach (var store in plan.RecordStores)
+        {
+            store.CopyWords(scratch);
+            var target = view with
+            {
+                Address = checked(view.Address + store.Offset),
+                Bytes = checked(operation.WordCount * sizeof(uint) - (int)store.Offset)
+            };
+            if (TryPublishBufferPattern(target, scratch[..store.Width], records, strideWords, mappedLease))
+            {
+                continue;
+            }
+            for (var record = 0U; record < records; record++)
+            {
+                WriteGuestBufferWords(target.Address + (ulong)record * plan.Output.ShapeOrStride,
+                    scratch[..store.Width]);
+            }
+        }
+    }
+
 }

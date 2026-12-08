@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using IraRationis.Graphics.Commands.Models;
 using IraRationis.Graphics.Resources.Models;
@@ -261,10 +262,37 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void PublishGuestStoreGpu(in CpuBufferView view, GuestStoreReadback result)
     {
+        var dispatch = result.Dispatch;
         var effect = 0;
-        while (result.Dispatch.TryNextRun(ref effect, out var first, out var count))
+        if (!dispatch.TryNextRun(ref effect, out var first, out var count))
         {
-            WriteGuestBufferWords(view.Address + (ulong)first * sizeof(uint), result.Words.AsSpan(first, count));
+            throw new InvalidOperationException("Verified GPU store has no publication effects.");
+        }
+        // Keep the contiguous fast path. Sparse output on an owned CPU backing
+        // can publish the actual GPU words with one guarded native masked copy.
+        var published = false;
+        if (effect < dispatch.EffectCount && CanUseBatchBufferPublication()
+            && HasStableOwnedBufferPublication(view))
+        {
+            var rented = ArrayPool<ulong>.Shared.Rent(dispatch.PublicationMaskWords);
+            try
+            {
+                var mask = rented.AsSpan(0, dispatch.PublicationMaskWords);
+                dispatch.FillPublicationMask(mask);
+                published = TryPublishOwnedBufferMask(view, result.Words.AsSpan(0, dispatch.WrittenExtent), mask);
+            }
+            finally
+            {
+                ArrayPool<ulong>.Shared.Return(rented);
+            }
+        }
+        if (!published)
+        {
+            do
+            {
+                WriteGuestBufferWords(view.Address + (ulong)first * sizeof(uint), result.Words.AsSpan(first, count));
+            }
+            while (dispatch.TryNextRun(ref effect, out first, out count));
         }
         var completed = Interlocked.Increment(ref _guestStoreGpuCompleted);
         if (completed <= 8 || (completed & (completed - 1)) == 0)

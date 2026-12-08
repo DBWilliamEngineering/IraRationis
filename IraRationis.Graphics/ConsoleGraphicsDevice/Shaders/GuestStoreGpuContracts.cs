@@ -42,6 +42,36 @@ public static unsafe partial class ConsoleGraphicsDevice
             expectedRuns[index * 2 + 1] = 2;
         }
         VerifyGuestStoreGpuFixture(queue, fixedPlan, 1, 16, 126, expectedRuns, "structured-wave32");
+        var records = fixedPlan with
+        {
+            Output = structured with { ShapeOrStride = 32 },
+            FixedIndexedGroupWidth = 128,
+            ByteOffset = 4,
+            RecordStores = [new NativeScalarStore(4, 2, 7, 9, 0, 0),
+                new NativeScalarStore(16, 1, 23, 0, 0, 0)]
+        };
+        var recordRuns = new int[128 * 4];
+        for (var index = 0; index < 128; index++)
+        {
+            recordRuns[index * 4] = index * 8 + 1;
+            recordRuns[index * 4 + 1] = 2;
+            recordRuns[index * 4 + 2] = index * 8 + 4;
+            recordRuns[index * 4 + 3] = 1;
+        }
+        VerifyGuestStoreGpuFixture(queue, records, 1, 32, 1024, recordRuns, "structured-multi-store-128");
+        var scalarRecords = records with
+        {
+            Indexed = false,
+            Strided = false,
+            FixedIndexedGroupWidth = 0
+        };
+        VerifyGuestStoreGpuFixture(queue, scalarRecords, 1, 0, 8, [1, 2, 4, 1], "structured-scalar-multi-store");
+        if (NativeStoreDispatch.TryCreate(records, 1, 32, 1020, out var _)
+            || NativeStoreDispatch.TryCreate(records with { RecordStores = [records.RecordStores[0],
+                new NativeScalarStore(8, 1, 23, 0, 0, 0)] }, 1, 32, 1024, out var _))
+        {
+            throw new InvalidOperationException("Overlapping or out-of-range record admitted.");
+        }
         if (NativeStoreDispatch.TryCreate(fixedPlan, 1, 16, 125, out var _)
             || NativeStoreDispatch.TryCreate(fixedPlan, 0, 16, 128, out var _)
             || NativeStoreDispatch.TryCreate(fixedPlan, 1, 12, 128, out var _)
@@ -49,7 +79,7 @@ public static unsafe partial class ConsoleGraphicsDevice
         {
             throw new InvalidOperationException("Guest store GPU invalid extent admitted.");
         }
-        Console.WriteLine("[graphics-probe] Guest store PSO acquisition, six real dispatches, exact readback and sparse publication geometry passed (authored inputs).");
+        Console.WriteLine("[graphics-probe] Guest store PSO acquisition, eight real dispatches, exact readback and sparse publication geometry passed (authored inputs).");
     }
 
     private static void VerifyGuestStoreGpuFixture(nint queue, NativeBufferStorePlan plan, uint groups, uint argument,
@@ -77,6 +107,21 @@ public static unsafe partial class ConsoleGraphicsDevice
         if (cursor != expectedRuns.Length)
         {
             throw new InvalidOperationException($"Guest store publication range missing: {name}.");
+        }
+        var mask = new ulong[dispatch.PublicationMaskWords];
+        dispatch.FillPublicationMask(mask);
+        var expectedMask = new bool[dispatch.WrittenExtent];
+        for (var run = 0; run < expectedRuns.Length; run += 2)
+        {
+            expectedMask.AsSpan(expectedRuns[run], expectedRuns[run + 1]).Fill(true);
+        }
+        for (var bit = 0; bit < mask.Length * 64; bit++)
+        {
+            var expected = bit < expectedMask.Length && expectedMask[bit];
+            if (((mask[bit / 64] >> (bit & 63)) & 1UL) != (expected ? 1UL : 0UL))
+            {
+                throw new InvalidOperationException($"GPU store publication mask mismatch: {name}; bit={bit}.");
+            }
         }
         lock (HostResourceGate)
         {

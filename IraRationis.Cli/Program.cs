@@ -122,17 +122,27 @@ internal static class Program
                 return ConsoleGraphicsDevice.WriteNativePipelineInventory(output: Console.Out);
             }
 
-            if (args is ["guest-pipeline-link", var inventory, var preparationReport, "--native-stores"])
+            if (args.Length >= 3 && args[0] == "guest-pipeline-link")
             {
-                return GuestPipelineLinkCommand.Execute(inventory, preparationReport, Console.Out, materializeStores: true);
-            }
-
-            if (args is ["guest-pipeline-link", var inventoryLegacy, var preparationReportLegacy])
-            {
-                return GuestPipelineLinkCommand.Execute(
-                    inventory: inventoryLegacy,
-                    preparationReport: preparationReportLegacy,
-                    report: Console.Out);
+                var materializeStores = false;
+                var materializeRaster = false;
+                foreach (var option in args.AsSpan(3))
+                {
+                    if (option == "--native-stores" && !materializeStores)
+                    {
+                        materializeStores = true;
+                    }
+                    else if (option == "--native-raster" && !materializeRaster)
+                    {
+                        materializeRaster = true;
+                    }
+                    else
+                    {
+                        throw new ArgumentException($"Unknown or duplicate guest pipeline option: {option}.");
+                    }
+                }
+                return GuestPipelineLinkCommand.Execute(args[1], args[2], Console.Out,
+                    materializeStores, materializeRaster);
             }
 
             if (args.Length > 0 && args[0] == "shader-warm")
@@ -452,7 +462,7 @@ internal static class Program
         writer.WriteLine(value: "       irx shader-warm <cache-directory> [trusted-host-request-directory]");
         writer.WriteLine(value: "       irx pipeline-warm [required-host-pipelines.tsv]");
         writer.WriteLine(value: "       irx pipeline-warm-diagnostics | irx pipeline-inventory");
-        writer.WriteLine(value: "       irx guest-pipeline-link <inventory-directory> <shader-precompile.tsv> [--native-stores]");
+        writer.WriteLine(value: "       irx guest-pipeline-link <inventory-directory> <shader-precompile.tsv> [--native-stores] [--native-raster]");
         writer.WriteLine(value: "       irx pipeline-corpus-merge <new-directory> <capture-directory> [...]");
         writer.WriteLine(value: "       irx pipeline-corpus-merge-test");
         writer.WriteLine(value: "       irx shader-replay <shaders.rpf> <programs.tsv> <report.tsv>");

@@ -474,6 +474,19 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException(message: "Scalar wave-width store contract failed.");
         }
 
+        // R07 introduced a second semantic decoder for the same scalar body.
+        // Full invocation metadata must not change a validated direct-table ABI.
+        var metadata = new byte[0x34];
+        BinaryPrimitives.WriteUInt32LittleEndian(metadata.AsSpan(0x24), 0xA);
+        BinaryPrimitives.WriteUInt32LittleEndian(metadata.AsSpan(0x28), 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(metadata.AsSpan(0x2C), 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(metadata.AsSpan(0x30), 1);
+        if (!NativeBufferStoreCompiler.TryDecode(program with { StageMetadata = metadata }, out var direct)
+            || direct != plan || direct.RelocatedScalarTable || !direct.RecordStores.IsDefault)
+        {
+            throw new InvalidOperationException("Invocation metadata changed the validated scalar store binding ABI.");
+        }
+
         // Same native binding and store contract, but the data is computed by VALU.
         // v_mov_b32 v0,7; v_add_nc_u32 v0,3,v0; store v0.
         uint[] arithmetic =

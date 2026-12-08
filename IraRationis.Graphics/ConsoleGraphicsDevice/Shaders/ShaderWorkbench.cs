@@ -15,6 +15,7 @@ using IraRationis.Shaders.Compute;
 using IraRationis.Shaders.Diagnostics;
 using IraRationis.Shaders.Native;
 using IraRationis.Shaders.Raster;
+using IraRationis.Shaders.VertexFetch;
 using TerraFX.Interop.DirectX;
 
 namespace IraRationis.Graphics.ConsoleGraphicsDevice;
@@ -347,6 +348,12 @@ public static unsafe partial class ConsoleGraphicsDevice
                 && NativeStoreKernelCompiler.TryLower(storePlan, out var storeKernel))
             {
                 return CompileGuestStoreBytecode(storeKernel, report, requirePersistence: true) is not null
+                    ? "bytecode-ready" : "compile-or-persistence-refused";
+            }
+
+            if (Rdna2VertexFetchCompiler.TryPreparePixelStage(bytes) is { } fetchPixel)
+            {
+                return CompilePersistentShader(fetchPixel, "ps_5_1", report, requirePersistence: true) is not null
                     ? "bytecode-ready" : "compile-or-persistence-refused";
             }
 

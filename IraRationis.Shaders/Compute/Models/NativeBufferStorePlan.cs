@@ -75,6 +75,37 @@ public readonly record struct NativeBufferStorePlan(
         init;
     }
 
+    // Per-record effects proven from the structured MUBUF instruction sequence.
+    // A scalar invocation addresses record zero; indexed invocations use the fixed ABI.
+    public ImmutableArray<NativeScalarStore> RecordStores
+    {
+        get;
+        init;
+    }
+
+    public bool TryGetRecordExtent(out uint end)
+    {
+        end = 0;
+        if (RecordStores.IsDefaultOrEmpty || RecordStores.Length > NativeScalarStore.MaximumStores
+            || Typed || RelocatedScalarTable || !ScalarStores.IsDefaultOrEmpty || !ScalarStoreOffsets.IsDefaultOrEmpty
+            || Output.ShapeOrStride is < sizeof(uint) or > 2048 || Output.ShapeOrStride % sizeof(uint) != 0
+            || Indexed != Strided || Indexed != (FixedIndexedGroupWidth != 0)
+            || (Indexed && (FixedIndexedGroupWidth is 0 or > 1024
+                || !System.Numerics.BitOperations.IsPow2(FixedIndexedGroupWidth)))
+            || RecordStores[0] != new NativeScalarStore(ByteOffset, WordsPerStore, First, Second, Third, Fourth))
+        {
+            return false;
+        }
+        foreach (var store in RecordStores)
+        {
+            if (store.Offset < end || !store.TryGetEnd(out end) || end > Output.ShapeOrStride)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public uint StoreGroupWidth
     {
         get
@@ -110,9 +141,30 @@ public readonly record struct NativeBufferStorePlan(
             || viewWords < WordsPerStore
             || ByteOffset > 4092
             || (ByteOffset & (sizeof(uint) - 1)) != 0
-            || (ByteOffset != 0 && (Indexed || Typed || Strided)))
+            || (RecordStores.IsDefault && ByteOffset != 0 && (Indexed || Typed || Strided)))
         {
             return false;
+        }
+
+        if (!RecordStores.IsDefault)
+        {
+            if (!TryGetRecordExtent(out var recordEnd)
+                || elementCount != (Indexed ? Output.ShapeOrStride : 0U))
+            {
+                return false;
+            }
+            if (groupsX == 0)
+            {
+                return true;
+            }
+            var records = Indexed ? (ulong)groupsX * StoreGroupWidth : 1UL;
+            var extent = (records - 1) * Output.ShapeOrStride + recordEnd;
+            if (extent > uint.MaxValue || extent > (ulong)viewWords * sizeof(uint))
+            {
+                return false;
+            }
+            writeWords = (int)(extent / sizeof(uint));
+            return true;
         }
 
         if (FixedIndexedGroupWidth != 0)

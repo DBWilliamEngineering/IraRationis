@@ -163,7 +163,23 @@ public static class TrustedDxcCompiler
                 using (var process = Process.Start(startInfo: start)
                        ?? throw new InvalidOperationException(message: "DXC failed to start."))
                 {
-                    process.WaitForExit();
+                    if (!process.WaitForExit(milliseconds: 180000))
+                    {
+                        Console.Error.WriteLine($"[shader-dxc] timeout; profile={profile}; key={identity}; limitMs=180000.");
+                        try
+                        {
+                            process.Kill(entireProcessTree: true);
+                        }
+                        catch (InvalidOperationException) when (process.HasExited)
+                        {
+                            // The child exited between the timeout and the kill request.
+                        }
+                        if (!process.WaitForExit(milliseconds: 10000))
+                        {
+                            throw new IOException("DXC did not terminate after timeout.");
+                        }
+                        return 1;
+                    }
 
                     if (process.ExitCode != 0)
                     {

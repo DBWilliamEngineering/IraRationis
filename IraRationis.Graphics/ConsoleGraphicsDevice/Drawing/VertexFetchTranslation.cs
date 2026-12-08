@@ -428,14 +428,18 @@ public static unsafe partial class ConsoleGraphicsDevice
 
         colorFormat = BinaryPrimitives.ReadUInt32LittleEndian(source: targets.Bytes.AsSpan(start: 4));
 
-        if (depthBound)
+        if (!VertexFetchColorPolicy.MatchesTarget(targets.Bytes, colorFormat)
+            || !VertexFetchColorPolicy.Supports(colorFormat, depthBound))
         {
-            return colorFormat == HostTextureViewFormats.Rgba8Unorm
-                && BinaryPrimitives.ReadUInt32LittleEndian(source: depthFormat.Bytes.AsSpan(start: 4)) == 20;
+            return false;
         }
 
-        return colorFormat is HostTextureViewFormats.Rgba8Unorm or HostTextureViewFormats.A8Unorm
-            && DepthTargetPolicy.TryGetHostState(
+        if (depthBound)
+        {
+            return BinaryPrimitives.ReadUInt32LittleEndian(depthFormat.Bytes.AsSpan(4)) == 20;
+        }
+
+        return DepthTargetPolicy.TryGetHostState(
                 guest: guest,
                 depthBound: false,
                 host: out host);
@@ -507,7 +511,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 pipeline: hostState,
                 report: report,
                 allowDepthless: !depthBound,
-                colorFormat: colorFormat);
+                colorFormat: colorFormat,
+                vertexFetch: true);
 
             if (candidate == 0)
             {
@@ -675,7 +680,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         uint inputCount = 0,
         bool allowDepthless = false,
         uint colorFormat = HostTextureViewFormats.Rgba8Unorm,
-        bool depthOnly = false)
+        bool depthOnly = false,
+        bool vertexFetch = false)
     {
         var rectangle = geometryShader != null;
         var hasInput = inputElements != null && inputCount != 0;
@@ -741,7 +747,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                     rectangle: rectangle,
                     allowDepthless: allowDepthless,
                     colorFormat: colorFormat,
-                    depthOnly: depthOnly))
+                    depthOnly: depthOnly,
+                    vertexFetch: vertexFetch))
             {
                 report.WriteLine(
                     value: $"[graphics] R10 native PSO validation refused: unsupported state {record.Kind}.");
@@ -979,7 +986,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         bool rectangle,
         bool allowDepthless,
         uint colorFormat,
-        bool depthOnly = false)
+        bool depthOnly = false,
+        bool vertexFetch = false)
     {
         var bytes = record.Bytes.AsSpan();
 
@@ -991,6 +999,9 @@ public static unsafe partial class ConsoleGraphicsDevice
                 == (rectangle
                     ? 19U
                     : 3U),
+            15 when vertexFetch && !rectangle =>
+                VertexFetchColorPolicy.Supports(colorFormat, !allowDepthless)
+                && VertexFetchColorPolicy.MatchesTarget(bytes, colorFormat),
             15 when depthOnly => bytes.Length == 40
                 && !bytes[4..40]
                     .ContainsAnyExcept(value: (byte)0),

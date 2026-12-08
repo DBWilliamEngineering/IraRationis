@@ -17,7 +17,8 @@ internal static class GuestPipelineLinkCommand
         string inventory,
         string preparationReport,
         TextWriter report,
-        bool materializeStores = false)
+        bool materializeStores = false,
+        bool materializeRaster = false)
     {
         inventory = Path.GetFullPath(path: inventory);
 
@@ -33,6 +34,7 @@ internal static class GuestPipelineLinkCommand
             return 3;
         }
 
+        var materializeNative = materializeStores || materializeRaster;
         var status = ReadStatuses(report: preparationReport);
         var verified = new Dictionary<(string Hash, string Extension), bool>();
         var total = 0;
@@ -41,6 +43,10 @@ internal static class GuestPipelineLinkCommand
         var invalid = 0;
         var missing = 0;
         var nativeReady = 0;
+        var rasterReady = 0;
+        var rasterRefused = 0;
+        var vertexCandidates = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var pixelCandidates = new Dictionary<string, bool>(StringComparer.Ordinal);
         var nativeRefused = 0;
         report.WriteLine(value: "identity\tkind\tstages\tstatus");
 
@@ -130,6 +136,35 @@ internal static class GuestPipelineLinkCommand
                     {
                         state = "guest-linked-translation-pending";
                     }
+
+                    // Root-dependent vertex bytecode can only be compiled from the
+                    // complete pair. Do not require the rootless corpus report to
+                    // claim it ready before we attempt a real materialization.
+                    if (materializeRaster && !definition.Compute && definition.Stream
+                        && definition.Extensions == 0 && definition.Input.Length == 0
+                        && definition.Stages is [{ Stage: 1 } vertex, { Stage: 2 } pixel]
+                        && IsRasterCandidate(vertex.Container, vertexCandidates, true)
+                        && IsRasterCandidate(pixel.Container, pixelCandidates, false))
+                    {
+                        var result = GraphicsDevice.PrepareGuestRasterPipeline(definition,
+                            ReadDependency(vertex.Container, ".cdxil"),
+                            ReadDependency(pixel.Container, ".cdxil"),
+                            ReadDependency(definition.Root, ".root.bin"), report);
+                        if (result == "native-ready")
+                        {
+                            rasterReady++;
+                            if (!ready)
+                            {
+                                prepared++;
+                            }
+                            state = "native-raster-pso-ready-live-binding-pending";
+                        }
+                        else
+                        {
+                            rasterRefused++;
+                            state = "native-raster-pso-refused:" + result;
+                        }
+                    }
                 }
 
                 report.WriteLine(
@@ -152,7 +187,7 @@ internal static class GuestPipelineLinkCommand
             {
                 report.WriteLine(
                     value:
-                    $"[guest-pipeline-link] scanned={total}; guest-linked={linked}; bytecode-dependencies-ready={prepared}; missing={missing}; invalid={invalid}; native-PSOs={(materializeStores ? "partial-store-materialization" : "not-measured")}");
+                    $"[guest-pipeline-link] scanned={total}; guest-linked={linked}; bytecode-dependencies-ready={prepared}; missing={missing}; invalid={invalid}; native-PSOs={(materializeNative ? "partial-store-and-raster-materialization" : "not-measured")}");
 
                 report.Flush();
             }
@@ -160,16 +195,35 @@ internal static class GuestPipelineLinkCommand
 
         report.WriteLine(
             value:
-            $"[guest-pipeline-link] observed={total}; guest-linked={linked}; bytecode-dependencies-ready={prepared}; missing={missing}; invalid={invalid}; native-PSOs={(materializeStores ? "partial-store-materialization" : "not-measured")}; title-coverage=unknown");
+            $"[guest-pipeline-link] observed={total}; guest-linked={linked}; bytecode-dependencies-ready={prepared}; missing={missing}; invalid={invalid}; native-PSOs={(materializeNative ? "partial-store-and-raster-materialization" : "not-measured")}; title-coverage=unknown");
 
         if (materializeStores)
         {
             report.WriteLine($"[guest-store-materialize] observed={total}; native-ready={nativeReady}; refused={nativeRefused}; other-pending={total - nativeReady - nativeRefused}; GPU-executed=not-measured");
         }
 
+        if (materializeNative)
+        {
+            report.WriteLine($"[guest-raster-materialize] native-ready={rasterReady}; refused={rasterRefused}; GPU-executed=not-measured");
+            report.WriteLine($"[guest-native-materialize] observed={total}; native-ready={nativeReady + rasterReady}; refused={nativeRefused + rasterRefused}; other-pending={total - nativeReady - rasterReady - nativeRefused - rasterRefused}; compute-ready={nativeReady}; raster-ready={rasterReady}; GPU-executed=not-measured");
+        }
         return total > 0 && prepared == total && invalid == 0 && missing == 0
+            && (!materializeNative || nativeReady + rasterReady == total)
             ? 0
             : 1;
+
+        bool IsRasterCandidate(string identity, Dictionary<string, bool> candidates, bool vertex)
+        {
+            if (candidates.TryGetValue(identity, out var candidate))
+            {
+                return candidate;
+            }
+            var bytes = ReadDependency(identity, ".cdxil");
+            candidate = vertex ? GraphicsDevice.IsGuestRasterVertexCandidate(bytes)
+                : GraphicsDevice.IsGuestRasterPixelCandidate(bytes);
+            candidates.Add(identity, candidate);
+            return candidate;
+        }
 
         byte[] ReadDependency(string identity, string extension)
         {

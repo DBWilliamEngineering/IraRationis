@@ -11,6 +11,7 @@ using System.Runtime.InteropServices;
 using IraRationis.Graphics.Commands.Models;
 using IraRationis.Graphics.Descriptors.Models;
 using IraRationis.Graphics.Device.Models;
+using IraRationis.Graphics.Drawing;
 using IraRationis.Graphics.Resources;
 using IraRationis.Graphics.Resources.Models;
 using IraRationis.Graphics.Shaders.Models;
@@ -44,100 +45,50 @@ public static unsafe partial class ConsoleGraphicsDevice
         var pair = Rdna2VertexFetchCompiler.VerifySyntheticRecognition();
         var report = Console.Out;
 
-        var vertex = CompileHostShader(
-            source: pair.VertexSource,
-            profile: "vs_5_1",
-            report: report);
-
-        var pixel = CompileHostShader(
-            source: pair.PixelSource,
-            profile: "ps_5_1",
-            report: report);
-
-        var rootBlob = SerializeHostRoot(
-            pair: pair,
-            report: report);
-
-        if (vertex == null || pixel == null || rootBlob == null)
-        {
-            throw new InvalidOperationException(
-                message: "Authored A8 vertex-fetch shaders or root could not be created.");
-        }
-
+        VerifyVertexFetchColorFormats(pair, report);
         var guest = CreateAlphaVertexFetchProbeState();
-
-        if (!TryPrepareVertexFetchHostState(
-                guest: guest,
-                depthBound: false,
-                host: out var hostState,
-                colorFormat: out var colorFormat)
-            || colorFormat != HostTextureViewFormats.A8Unorm
-            || ReferenceEquals(
-                objA: guest,
-                objB: hostState))
+        var digest = new string('A', 64);
+        var definition = new GuestPipelineDefinition(false, true, true, 0, digest,
+            [new GuestStageReference(1, digest), new GuestStageReference(2, digest)],
+            guest.State.Select(record => new GuestFixedState(record.Kind, record.Bytes)).ToArray(), []);
+        if (!TryGetCapturedVertexFetchState(definition, out var hostState, out var colorFormat,
+            out var depthBound, out var depthBoundsEnabled) || hostState is null
+            || colorFormat != HostTextureViewFormats.A8Unorm || depthBound || depthBoundsEnabled)
         {
-            throw new InvalidOperationException(message: "Authored A8 target and no-DSV state failed normalization.");
+            throw new InvalidOperationException("Captured A8 vertex-fetch state failed normalization.");
         }
-
-        void* root = null;
-        nint pipeline = 0;
-
+        foreach (var invalid in new[]
+        {
+            definition with { Complete = false },
+            definition with { Extensions = 1 },
+            definition with { Stages = [new GuestStageReference(1, digest), new GuestStageReference(1, digest)] },
+            definition with { State = definition.State[..7] },
+            definition with { State = [.. definition.State[..7], definition.State[0]] },
+            definition with { Input = [new GuestVertexElement("POSITION", 0, 2, 0, 0, 0, 0)] }
+        })
+        {
+            if (TryGetCapturedVertexFetchState(invalid, out _, out _, out _, out _))
+            {
+                throw new InvalidOperationException("Incomplete or incompatible captured raster state admitted.");
+            }
+        }
+        var pipeline = MaterializeVertexFetchPipeline(pair, hostState, colorFormat, depthBound,
+            depthBoundsEnabled, report, requirePersistence: false)
+            ?? throw new InvalidOperationException("Shared guest raster materializer failed authored A8 creation.");
         try
         {
-            var iid = RootSignatureId;
-
-            fixed (byte* bytes = rootBlob)
-            {
-                CheckHostResult(
-                    resultCode: CreateWorkbenchRootSignature(
-                        nodes: 0,
-                        data: bytes,
-                        size: (nuint)rootBlob.Length,
-                        iid: &iid,
-                        root: &root),
-                    operation: "authored A8 vertex-fetch root");
-            }
-
-            RequireHostObject(
-                value: (nint)root,
-                name: "authored A8 vertex-fetch root");
-
-            pipeline = CreatePipelineCandidate(
-                root: root,
-                vertexShader: vertex,
-                pixelShader: pixel,
-                pipeline: hostState,
-                report: report,
-                allowDepthless: true,
-                colorFormat: colorFormat);
-
-            RequireHostObject(
-                value: pipeline,
-                name: "authored A8 vertex-fetch pipeline");
-
-            ExecuteTranslatedDraw(
-                pair: pair,
-                root: (nint)root,
-                pipeline: pipeline,
-                colorFormat: colorFormat,
-                depthBound: false,
-                report: report);
+            ExecuteTranslatedDraw(pair, pipeline.Root, pipeline.Pipeline, colorFormat, depthBound, report);
+            report.WriteLine("[graphics-probe] Captured raster state and shared native PSO materialization passed (authored inputs).");
         }
         finally
         {
-            if (pipeline != 0)
-            {
-                _ = HostRelease(value: pipeline);
-            }
-
-            if (root != null)
-            {
-                _ = HostRelease(value: (nint)root);
-            }
+            ReleaseHostObject(pipeline.Pipeline);
+            ReleaseHostObject(pipeline.Root);
         }
     }
 
-    private static GraphicsPipelineMetadata CreateAlphaVertexFetchProbeState()
+    private static GraphicsPipelineMetadata CreateAlphaVertexFetchProbeState(uint format = HostTextureViewFormats.A8Unorm,
+        bool depthBound = false)
     {
         var blend = new D3D12_BLEND_DESC();
 
@@ -165,7 +116,7 @@ public static unsafe partial class ConsoleGraphicsDevice
             NumRenderTargets = 1
         };
 
-        targets.RTFormats[0] = DXGI_FORMAT.DXGI_FORMAT_A8_UNORM;
+        targets.RTFormats[0] = (DXGI_FORMAT)format;
 
         var depth = new D3D12_DEPTH_STENCIL_DESC1
         {
@@ -196,7 +147,7 @@ public static unsafe partial class ConsoleGraphicsDevice
                     payload: targets),
                 CreateVertexFetchProbeRecord(
                     kind: 16,
-                    payload: DXGI_FORMAT.DXGI_FORMAT_UNKNOWN),
+                    payload: depthBound ? DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT_S8X24_UINT : DXGI_FORMAT.DXGI_FORMAT_UNKNOWN),
                 CreateVertexFetchProbeRecord(
                     kind: 17,
                     payload: new DXGI_SAMPLE_DESC { Count = 1 }),
@@ -600,7 +551,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             VerifyVertexFetchProbeReadback(
                 readback: readback,
-                alphaOnly: alphaOnly,
+                colorFormat: colorFormat,
                 report: report);
         }
         finally
@@ -761,7 +712,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
     private static void VerifyVertexFetchProbeReadback(
         nint readback,
-        bool alphaOnly,
+        uint colorFormat,
         TextWriter report)
     {
         var range = new HostRange { End = VertexFetchProbePitch * VertexFetchProbeHeight };
@@ -787,7 +738,7 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             var pixels = (byte*)mapped;
 
-            if (alphaOnly)
+            if (colorFormat == HostTextureViewFormats.A8Unorm)
             {
                 VerifyAlphaVertexFetchReadback(
                     pixels: pixels,
@@ -806,11 +757,11 @@ public static unsafe partial class ConsoleGraphicsDevice
                 {
                     var pixel = pixels + coordinateY * VertexFetchProbePitch + coordinateX * 4;
 
-                    if (VertexFetchProbeExpectedColor(pixel: pixel))
+                    if (VertexFetchColorPolicy.MatchesProbePixel(colorFormat, ReadProbePixel(pixel), true))
                     {
                         colored++;
                     }
-                    else if (pixel[0] != 0 || pixel[1] != 0 || pixel[2] != 0 || pixel[3] != 255)
+                    else if (!VertexFetchColorPolicy.MatchesProbePixel(colorFormat, ReadProbePixel(pixel), false))
                     {
                         unexpected++;
                     }
@@ -821,11 +772,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 value: $"[graphics] R11 readback center=({center[0]},{center[1]},{center[2]},{center[3]}) "
                 + $"corner=({pixels[0]},{pixels[1]},{pixels[2]},{pixels[3]}) matchingPixels={colored} unexpectedPixels={unexpected}.");
 
-            if (!VertexFetchProbeExpectedColor(pixel: center)
-                || pixels[0] != 0
-                || pixels[1] != 0
-                || pixels[2] != 0
-                || pixels[3] != 255
+            if (!VertexFetchColorPolicy.MatchesProbePixel(colorFormat, ReadProbePixel(center), true)
+                || !VertexFetchColorPolicy.MatchesProbePixel(colorFormat, ReadProbePixel(pixels), false)
                 || colored is < 32 or > 128
                 || unexpected != 0)
             {
@@ -850,13 +798,9 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
     }
 
-    private static bool VertexFetchProbeExpectedColor(
-        byte* pixel)
+    private static uint ReadProbePixel(byte* pixel)
     {
-        return Math.Abs(value: pixel[0] - 64) <= 1
-            && Math.Abs(value: pixel[1] - 128) <= 1
-            && Math.Abs(value: pixel[2] - 191) <= 1
-            && pixel[3] == 255;
+        return BinaryPrimitives.ReadUInt32LittleEndian(new ReadOnlySpan<byte>(pixel, sizeof(uint)));
     }
 
     private static void VerifyAlphaVertexFetchReadback(

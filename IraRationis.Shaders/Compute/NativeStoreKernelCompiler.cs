@@ -38,7 +38,7 @@ public static class NativeStoreKernelCompiler
 
         if (plan.WordsPerStore is < 1 or > 4
             || plan.Output is not { Kind: 3, RootKind: 3, DescriptorDwords: 4 }
-            || (plan.FixedIndexedGroupWidth == 0 && plan.Output.TableDword != 0))
+            || (plan.RecordStores.IsDefault && !plan.RelocatedScalarTable && plan.FixedIndexedGroupWidth == 0 && plan.Output.TableDword != 0))
         {
             return false;
         }
@@ -143,7 +143,8 @@ public static class NativeStoreKernelCompiler
         if (stride is < sizeof(uint) or > 2048 || stride % sizeof(uint) != 0
             || plan.Typed || plan.RelocatedScalarTable || !plan.ScalarStores.IsDefaultOrEmpty
             || !plan.ScalarStoreOffsets.IsDefaultOrEmpty || plan.Indexed != indexed || plan.Strided != indexed
-            || (ulong)plan.ByteOffset + (uint)plan.WordsPerStore * sizeof(uint) > stride)
+            || (ulong)plan.ByteOffset + (uint)plan.WordsPerStore * sizeof(uint) > stride
+            || (!plan.RecordStores.IsDefault && !plan.TryGetRecordExtent(out var _)))
         {
             return false;
         }
@@ -165,19 +166,33 @@ public static class NativeStoreKernelCompiler
 
         var effect = new NativeScalarStore(plan.ByteOffset, plan.WordsPerStore, plan.First,
             plan.Second, plan.Third, plan.Fourth);
-        Span<uint> values = stackalloc uint[4];
-        effect.CopyWords(values);
-
-        for (var i = 0; i < effect.Width; i++)
+        if (plan.RecordStores.IsDefault)
         {
-            source.Append("  Output[id.x].Words[").Append((effect.Offset / sizeof(uint) + (uint)i).ToString(CultureInfo.InvariantCulture))
-                .Append("] = 0x").Append(values[i].ToString("X8", CultureInfo.InvariantCulture)).AppendLine("u;");
+            EmitStructuredStore(source, effect);
+        }
+        else
+        {
+            foreach (var store in plan.RecordStores)
+            {
+                EmitStructuredStore(source, store);
+            }
         }
 
         source.AppendLine("}");
         kernel = new NativeStoreKernel(indexed ? NativeStoreKernelLayout.StructuredIndexed : NativeStoreKernelLayout.StructuredScalar,
             source.ToString());
         return true;
+    }
+
+    private static void EmitStructuredStore(StringBuilder source, NativeScalarStore effect)
+    {
+        Span<uint> values = stackalloc uint[4];
+        effect.CopyWords(values);
+        for (var i = 0; i < effect.Width; i++)
+        {
+            source.Append("  Output[id.x].Words[").Append((effect.Offset / sizeof(uint) + (uint)i).ToString(CultureInfo.InvariantCulture))
+                .Append("] = 0x").Append(values[i].ToString("X8", CultureInfo.InvariantCulture)).AppendLine("u;");
+        }
     }
 
     private static void EmitStrided(StringBuilder source, NativeBufferStorePlan plan)

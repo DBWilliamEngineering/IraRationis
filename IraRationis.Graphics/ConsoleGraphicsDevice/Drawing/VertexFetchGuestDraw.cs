@@ -280,9 +280,8 @@ public static unsafe partial class ConsoleGraphicsDevice
                 AlphaOnlyTarget = colorFormat == HostTextureViewFormats.A8Unorm,
                 TracksRecyclableSlice = tracksRecyclableSlice,
                 Target = guestTarget,
-                DepthTarget = translated.WritesDepth
-                    ? guestDepth
-                    : 0
+                DepthTarget = translated.DepthStencilPlanes != 0 ? guestDepth : 0,
+                DepthStencilPlanes = translated.DepthStencilPlanes
             };
 
             if (!tracksRecyclableSlice)
@@ -484,124 +483,40 @@ public static unsafe partial class ConsoleGraphicsDevice
             return shared;
         }
 
-        var root = (void*)null;
-
-        nint nativePipeline = 0;
-
         try
         {
-            var pair = Rdna2VertexFetchCompiler.Translate(
-                vertex: vertex.Container.Bytes,
-                pixel: pixel.Container.Bytes,
-                root: RootSignatureBlob(value: pipeline.Root)
-                    .ToArray());
-
-            var report = Console.Error;
-
-            var vertexShader = CompileHostShader(
-                source: pair.VertexSource,
-                profile: "vs_5_1",
-                report: report);
-
-            var pixelShader = CompileHostShader(
-                source: pair.PixelSource,
-                profile: "ps_5_1",
-                report: report);
-
-            var rootBlob = SerializeHostRoot(
-                pair: pair,
-                report: report);
-
-            if (vertexShader == null || pixelShader == null || rootBlob == null)
+            var pair = Rdna2VertexFetchCompiler.Translate(vertex.Container.Bytes, pixel.Container.Bytes,
+                RootSignatureBlob(value: pipeline.Root).ToArray());
+            var result = MaterializeVertexFetchPipeline(pair, hostState, colorFormat, depthBound,
+                depthBoundsEnabled, Console.Error, requirePersistence: false);
+            if (result is null)
             {
                 return null;
             }
-
-            var iid = RootSignatureId;
-
-            fixed (byte* bytes = rootBlob)
+            var ownedRoot = result.Root;
+            var ownedPipeline = result.Pipeline;
+            try
             {
-                var resultCode = CreateWorkbenchRootSignature(
-                    nodes: 0,
-                    data: bytes,
-                    size: (nuint)rootBlob.Length,
-                    iid: &iid,
-                    root: &root);
-
-                if (resultCode < 0 || root == null)
-                {
-                    _ = RejectVertexFetchDraw(reason: $"native root creation failed: 0x{resultCode:X8}");
-
-                    return null;
-                }
+                state.HostViews.Add(ownedRoot);
+                ownedRoot = 0;
+                state.HostViews.Add(ownedPipeline);
+                ownedPipeline = 0;
             }
-
-            nativePipeline = CreatePipelineCandidate(
-                root: root,
-                vertexShader: vertexShader,
-                pixelShader: pixelShader,
-                pipeline: hostState,
-                report: report,
-                allowDepthless: !depthBound,
-                colorFormat: colorFormat);
-
-            if (nativePipeline == 0)
+            finally
             {
-                return null;
+                ReleaseHostObject(ownedPipeline);
+                ReleaseHostObject(ownedRoot);
             }
-
-            var result = new VertexFetchPipeline(
-                Pair: pair,
-                Root: (nint)root,
-                Pipeline: nativePipeline,
-                ColorFormat: colorFormat,
-                DepthBound: depthBound,
-                WritesDepth: DepthTargetPolicy.WritesDepth(pipeline: hostState),
-                DepthBoundsEnabled: depthBoundsEnabled);
-
-            state.HostViews.Add(item: (nint)root);
-
-            root = null;
-
-            state.HostViews.Add(item: nativePipeline);
-
-            nativePipeline = 0;
-
-            cache.Add(
-                key: state.Pipeline,
-                value: result);
-
-            SharedVertexFetchPipelines.Publish(
-                metadata: pipeline,
-                value: result);
-
-            report.WriteLine(
-                value: "[graphics] IRX-GFX-DRAW-R13: retained translated root and PSO for command-list lifetime.");
-
+            cache.Add(state.Pipeline, result);
+            SharedVertexFetchPipelines.Publish(metadata: pipeline, value: result);
+            Console.Error.WriteLine("[graphics] IRX-GFX-DRAW-R13: retained translated root and PSO for command-list lifetime.");
             return result;
         }
-        catch (Exception exception) when (exception is InvalidDataException
-                                              or ArgumentException
-                                              or NotSupportedException
-                                              or OverflowException
-                                              or DllNotFoundException
-                                              or EntryPointNotFoundException)
+        catch (Exception exception) when (exception is InvalidDataException or ArgumentException
+            or NotSupportedException or OverflowException or DllNotFoundException or EntryPointNotFoundException)
         {
             _ = RejectVertexFetchDraw(reason: $"pipeline translation: {exception.Message}");
-
             return null;
-        }
-        finally
-        {
-            if (nativePipeline != 0)
-            {
-                _ = HostRelease(value: nativePipeline);
-            }
-
-            if (root != null)
-            {
-                _ = HostRelease(value: (nint)root);
-            }
         }
     }
 
@@ -786,9 +701,8 @@ public static unsafe partial class ConsoleGraphicsDevice
 
             if (upload.DepthTarget != 0)
             {
-                MarkGpuWrite(
-                    resource: upload.DepthTarget,
-                    queue: queue);
+                PublishDepthStencilPlanes(target: upload.DepthTarget, queue: queue,
+                    planes: upload.DepthStencilPlanes, completeCoverage: false);
             }
 
             Interlocked.Increment(location: ref _draws);

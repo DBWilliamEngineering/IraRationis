@@ -40,6 +40,8 @@ internal sealed class VertexFetchVertexUpload(
         init;
     }
 
+    public uint DepthStencilPlanes { get; init; }
+
     public nint DepthTarget
     {
         get;

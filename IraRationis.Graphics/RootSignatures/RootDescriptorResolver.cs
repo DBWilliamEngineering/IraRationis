@@ -233,15 +233,29 @@ internal static class RootDescriptorResolver
             binding: out binding);
     }
 
+    // Native table metadata has no HLSL register-space field. Require the exact
+    // independently decoded slot, descriptor index, kind and register instead of
+    // assuming space zero. Ordinary shader register resolution stays unchanged.
+    internal static bool MatchesComputeTableCoordinate(ReadOnlySpan<byte> blob, uint kind,
+        uint register, uint slot, uint index)
+    {
+        return kind <= 2 && slot < MaximumParameters
+            && TryGetRoot(blob, out var root) && AllowsStage(root, AllShaderVisibility)
+            && TryResolveTable(root, kind, register, register, register, null,
+                AllShaderVisibility, out _, slot, index);
+    }
+
     private static bool TryResolveTable(
         ReadOnlySpan<byte> root,
         uint kind,
         uint register,
         uint declarationFirst,
         uint declarationLast,
-        uint space,
+        uint? space,
         uint visibility,
-        out RootTableBinding binding)
+        out RootTableBinding binding,
+        uint? requiredSlot = null,
+        uint? requiredIndex = null)
     {
         binding = default(RootTableBinding);
 
@@ -391,7 +405,8 @@ internal static class RootDescriptorResolver
 
                 if ((stage != 0 && stage != visibility)
                     || rangeKind != kind
-                    || rangeSpace != space
+                    || (space.HasValue && rangeSpace != space.Value)
+                    || (requiredSlot.HasValue && parameter != requiredSlot.Value)
                     || register < firstRegister)
                 {
                     continue;
@@ -399,7 +414,7 @@ internal static class RootDescriptorResolver
 
                 var delta = (ulong)register - firstRegister;
 
-                if (delta >= length)
+                if (delta >= length || (requiredIndex.HasValue && start + delta != requiredIndex.Value))
                 {
                     continue;
                 }
@@ -1033,6 +1048,38 @@ internal static class RootDescriptorResolver
             {
                 throw new InvalidOperationException(message: "Root descriptor resolution regression failed.");
             }
+
+            // Authored compute UAV in space 1. A native descriptor location is
+            // admissible only when the independently serialized range agrees.
+            Write(at: 28, value: 0);
+            Write(at: second, value: 1);
+            var compute = Wrap();
+            if (!MatchesComputeTableCoordinate(compute, 1, 255, 0, 7)
+                || MatchesComputeTableCoordinate(compute, 1, 255, 0, 6)
+                || MatchesComputeTableCoordinate(compute, 1, 255, 1, 7)
+                || MatchesComputeTableCoordinate(compute, 0, 255, 0, 7)
+                || MatchesComputeTableCoordinate(compute, 1, 254, 0, 7)
+                || MatchesComputeTableCoordinate(compute.AsSpan(0, compute.Length - 1), 1, 255, 0, 7)
+                || TryResolve(compute, 1, 255, 0, 0, out _)
+                || !TryResolve(compute, 1, 255, 1, 0, out var exact)
+                || exact.DescriptorIndex != 7)
+            {
+                throw new InvalidOperationException("Compute native table coordinate contract failed.");
+            }
+            Write(at: second + 12, value: 2);
+            if (!MatchesComputeTableCoordinate(Wrap(), 1, 255, 0, 7))
+            {
+                throw new InvalidOperationException("Nonzero register space incorrectly rejected.");
+            }
+            Write(at: second + rangeBytes - 4, value: 3);
+            if (MatchesComputeTableCoordinate(Wrap(), 1, 255, 0, 6))
+            {
+                throw new InvalidOperationException("Overlapping native table coordinates accepted.");
+            }
+            Write(at: second + rangeBytes - 4, value: uint.MaxValue);
+            Write(at: second + 12, value: 1);
+            Write(at: second, value: 0);
+            Write(at: 28, value: 5);
 
             Write(
                 at: 40,

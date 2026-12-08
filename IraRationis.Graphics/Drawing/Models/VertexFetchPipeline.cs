@@ -16,5 +16,5 @@ internal sealed record VertexFetchPipeline(
     nint Pipeline,
     uint ColorFormat,
     bool DepthBound,
-    bool WritesDepth,
+    uint DepthStencilPlanes,
     bool DepthBoundsEnabled);

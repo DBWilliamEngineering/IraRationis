@@ -254,6 +254,31 @@ try {
     if ($TestRuntimeAbi9681 -and $env:IRX_RUNTIME_LOCAL_SERVICES -ne '1') {
         throw '-TestRuntimeAbi9681 requires local account services.'
     }
+    # Check the runtime fingerprint before any expensive compiler work. The host
+    # still independently validates the private export addresses at bind time.
+    if ($env:IRX_RUNTIME_LOCAL_SERVICES -eq '1') {
+        $runtimeDll = Join-Path ([Environment]::SystemDirectory) 'xgameruntime.dll'
+        if (!(Test-Path -LiteralPath $runtimeDll -PathType Leaf)) {
+            throw "Local runtime services unavailable: $runtimeDll"
+        }
+        $runtimeInfo = Get-Item -LiteralPath $runtimeDll
+        if ($runtimeInfo.Length -gt 16MB) {
+            throw 'Local runtime DLL exceeds the ABI policy diagnostic size limit.'
+        }
+        $runtimeFingerprint = (Get-FileHash -LiteralPath $runtimeDll -Algorithm SHA256).Hash
+        $verifiedRuntime = '38D212D8FC4F2723E2D0CAD88A0A78144D0E0CED9BCCE4A83468E7E90C6E88DF'
+        $candidateRuntime = '71D759205FB7991FE43B6C128D603DE2023DEF33C9399EDF3BEF5426F0010359'
+        if ($runtimeFingerprint -eq $candidateRuntime) {
+            if ($env:IRX_RUNTIME_TEST_ABI_9681 -ne '1') {
+                throw 'Known experimental runtime 9681: explicit test configuration required before preparation.'
+            }
+            Write-Warning 'Runtime 9681 private ABI remains unverified; host validation still required.'
+        }
+        elseif ($runtimeFingerprint -ne $verifiedRuntime) {
+            throw "Unsupported local runtime fingerprint: $runtimeFingerprint"
+        }
+        Write-Host "[IRX-RUNTIME-PREFLIGHT] fingerprint=$runtimeFingerprint"
+    }
     if (($EnableClzeroBatching -and $DisableClzeroBatching) -or
         ($EnableResidentPageQueries -and $DisableResidentPageQueries)) {
         throw 'Conflicting guest instruction optimization switches.'
@@ -462,9 +487,9 @@ try {
             $shaderCode = Invoke-IRXPreparation 'corpus' 'Phase 2/3: Guest shader translation' $corpusArguments
             if ($shaderCode -eq 130) { throw 'Shader precompilation cancelled.' }
             if ($replayInventory) {
-                $linkArguments = @('guest-pipeline-link', $replayInventory, $report)
+                $linkArguments = @('guest-pipeline-link', $replayInventory, $report, '--native-raster')
                 if ($EnableGuestStoreGpu) { $linkArguments += '--native-stores' }
-                $linkCode = Invoke-IRXPreparation 'link' 'Guest pipeline dependency and native store PSO preparation' $linkArguments
+                $linkCode = Invoke-IRXPreparation 'link' 'Guest pipeline dependency and native compute/raster PSO preparation' $linkArguments
                 if ($linkCode -eq 130) { throw 'Guest pipeline dependency verification cancelled.' }
                 if ($linkCode -ne 0) {
                     Write-Warning "Captured pipeline dependencies incomplete: $linkCode. See $run."

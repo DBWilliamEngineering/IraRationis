@@ -49,7 +49,9 @@ public sealed class NativeStoreDispatch
         {
             return false;
         }
-        var effects = plan.Strided ? checked((int)(groups * plan.StoreGroupWidth))
+        var effects = !plan.RecordStores.IsDefault
+            ? checked((int)((plan.Indexed ? (ulong)groups * plan.StoreGroupWidth : 1UL) * (uint)plan.RecordStores.Length))
+            : plan.Strided ? checked((int)(groups * plan.StoreGroupWidth))
             : plan.Indexed ? extent
             : !plan.ScalarStores.IsDefault ? plan.ScalarStores.Length
             : plan.RelocatedScalarTable ? plan.ScalarStoreOffsets.Length : 1;
@@ -68,6 +70,14 @@ public sealed class NativeStoreDispatch
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, EffectCount);
+        if (!_plan.RecordStores.IsDefault)
+        {
+            var record = index / _plan.RecordStores.Length;
+            var store = _plan.RecordStores[index % _plan.RecordStores.Length];
+            var recordOffset = checked((uint)record * _plan.Output.ShapeOrStride);
+            return new NativeStoreDispatchEffect(recordOffset + store.Offset, store.Width,
+                store.First, store.Second, store.Third, store.Fourth);
+        }
         if (!_plan.ScalarStores.IsDefault)
         {
             var store = _plan.ScalarStores[index];
@@ -149,6 +159,35 @@ public sealed class NativeStoreDispatch
             }
         }
         return true;
+    }
+
+    public int PublicationMaskWords
+    {
+        get { return (WrittenExtent + 63) / 64; }
+    }
+
+    public void FillPublicationMask(Span<ulong> mask)
+    {
+        if (mask.Length != PublicationMaskWords)
+        {
+            throw new ArgumentException("Publication mask extent mismatch.", nameof(mask));
+        }
+        mask.Clear();
+        var effect = 0;
+        while (TryNextRun(ref effect, out var first, out var count))
+        {
+            // Mark exactly the coalesced written range, never the structured
+            // padding or staging suffix. Full words avoid shifts by 64.
+            var last = first + count;
+            while (first < last)
+            {
+                var shift = first & 63;
+                var width = Math.Min(64 - shift, last - first);
+                var bits = width == 64 ? ulong.MaxValue : (1UL << width) - 1;
+                mask[first / 64] |= bits << shift;
+                first += width;
+            }
+        }
     }
 
     // Enumerate coalesced contiguous runs without allocating per-effect records.

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using IraRationis.Shaders.Compute.Models;
 using IraRationis.Shaders.Native;
@@ -25,7 +26,8 @@ public static partial class NativeBufferStoreCompiler
 
         if (program.Stage != NativeShaderStage.Compute
             || program.LocalBytes != 0
-            || program.Threads is not [32 or 64, 1, 1]
+            || program.Threads is not [var groupWidth, 1, 1]
+            || groupWidth is 0 or > 1024 || !BitOperations.IsPow2(groupWidth)
             || program.StageMetadata.Length < 0x34
             || program.VectorRegisters is 0 or > MaximumVectorRegisters
             || program.ScalarRegisters is 0 or > 101
@@ -36,8 +38,9 @@ public static partial class NativeBufferStoreCompiler
         }
 
         // Shared hardware invocation ABI; do not guess SGPR locations from dispatch width.
+        var indexed = groupWidth != 1;
         if (!NativeComputeInvocation.TryRead(program, out var invocation)
-            || invocation.GroupX < 0 || invocation.ThreadIdComponents != 1 || invocation.LocalBytes != 0)
+            || (indexed && invocation.GroupX < 0) || invocation.ThreadIdComponents != 1 || invocation.LocalBytes != 0)
         {
             return false;
         }
@@ -49,12 +52,14 @@ public static partial class NativeBufferStoreCompiler
 
         if (resources is not [var output]
             || output is not { Kind: UnorderedAccessKind, RootKind: BufferTableKind, DescriptorDwords: 4 }
-            || output.UserData >= groupRegister
+            || output.UserData >= invocation.UserScalarCount
+            || output.UserData >= program.ScalarRegisters
             || output.Slot > 63
             || output.TableDword % 8 != 0
             || output.TableDword > ScalarByteOffsetMask / sizeof(uint)
-            || output.ShapeOrStride is < sizeof(uint) or > MaximumStructureStride
-            || output.ShapeOrStride % sizeof(uint) != 0
+            || (output.ShapeOrStride == 1 ? indexed :
+                output.ShapeOrStride is < sizeof(uint) or > MaximumStructureStride
+                || output.ShapeOrStride % sizeof(uint) != 0)
             || !HasUniqueStoreRoot(output, roots))
         {
             return false;
@@ -77,17 +82,21 @@ public static partial class NativeBufferStoreCompiler
         kinds.Clear();
         scalarKnown.Clear();
         kinds[output.UserData] = FixedStoreScalarKind.Table;
-        kinds[(int)groupRegister] = FixedStoreScalarKind.GroupX;
+        if (groupRegister >= 0)
+        {
+            kinds[groupRegister] = FixedStoreScalarKind.GroupX;
+        }
         var vectorKnown = 0U;
         var localThreadIdLive = true;
         var indexRegister = -1;
         var descriptorRegister = -1;
         var descriptorReady = false;
-        var groupWidth = program.Threads[0];
+        var stores = ImmutableArray.CreateBuilder<NativeScalarStore>();
+        var end = 0U;
 
-        // Interpret a closed, straight-line instruction family. All address provenance and
-        // data operands must be proved before accepting the single final memory effect.
-        foreach (var instruction in instructions[..^2])
+        // Prove every memory effect in instruction order. The record stride and all
+        // writes are immutable, and no read, barrier, branch or overlapping effect is admitted.
+        foreach (var instruction in instructions.AsSpan()[..^1])
         {
             if (instruction.Flow != Gfx10Flow.Next)
             {
@@ -164,7 +173,7 @@ public static partial class NativeBufferStoreCompiler
                 continue;
             }
 
-            if (instruction is { Encoding: Gfx10Encoding.Vop3, Opcode: ShiftAddU32, Bytes: 8 })
+            if (indexed && instruction is { Encoding: Gfx10Encoding.Vop3, Opcode: ShiftAddU32, Bytes: 8 })
             {
                 var destination = (int)(instruction.Word0 & VectorRegisterMask);
                 var groupSource = (int)(instruction.Word1 & VectorSourceMask);
@@ -184,6 +193,20 @@ public static partial class NativeBufferStoreCompiler
                 continue;
             }
 
+            if (instruction.Encoding == Gfx10Encoding.Mubuf)
+            {
+                if (!descriptorReady || (indexed && indexRegister < 0)
+                    || stores.Count >= NativeScalarStore.MaximumStores
+                    || !TryReadStructuredStoreEffect(instruction, output.ShapeOrStride == 1 ? NativeScalarStore.MaximumOffset + 4U * sizeof(uint) : output.ShapeOrStride,
+                        indexed, indexRegister, descriptorRegister, vector, vectorKnown,
+                        end, out var effect, out end))
+                {
+                    return false;
+                }
+                stores.Add(effect);
+                continue;
+            }
+
             if (!VectorIntegerInstruction.TryDecode(instruction, vector.Length, out var operation)
                 || operation.Destination == indexRegister
                 || !operation.TryFold(vector, vectorKnown, scalar, scalarKnown, out var value))
@@ -196,7 +219,46 @@ public static partial class NativeBufferStoreCompiler
             localThreadIdLive &= operation.Destination != 0;
         }
 
-        var store = instructions[^2];
+        if (stores.Count == 0)
+        {
+            return false;
+        }
+
+        var first = stores[0];
+        if (output.ShapeOrStride == 1)
+        {
+            var offsets = ImmutableArray.CreateBuilder<uint>(stores.Count);
+            foreach (var store in stores)
+            {
+                offsets.Add(store.Offset);
+            }
+            plan = new NativeBufferStorePlan(output, false, false, first.Width,
+                first.First, first.Second, first.Third, first.Fourth)
+            {
+                RelocatedScalarTable = true,
+                ByteOffset = first.Offset,
+                ScalarStores = stores.ToImmutable(),
+                ScalarStoreOffsets = offsets.MoveToImmutable()
+            };
+            return true;
+        }
+        plan = new NativeBufferStorePlan(output, indexed, false, first.Width,
+            first.First, first.Second, first.Third, first.Fourth)
+        {
+            Strided = indexed,
+            FixedIndexedGroupWidth = indexed ? groupWidth : 0,
+            ByteOffset = first.Offset,
+            RecordStores = stores.ToImmutable()
+        };
+        return true;
+    }
+
+    private static bool TryReadStructuredStoreEffect(Gfx10Instruction store, uint stride,
+        bool indexed, int indexRegister, int descriptorRegister, ReadOnlySpan<uint> vector,
+        uint vectorKnown, uint previousEnd, out NativeScalarStore effect, out uint end)
+    {
+        effect = default;
+        end = 0;
         var width = store.Opcode switch
         {
             StoreDword => 1,
@@ -206,32 +268,25 @@ public static partial class NativeBufferStoreCompiler
             _ => 0
         };
         var first = (int)((store.Word1 >> 8) & VectorRegisterMask);
-
-        if (!descriptorReady || indexRegister < 0 || width == 0
-            || store is not { Encoding: Gfx10Encoding.Mubuf, Bytes: 8, Flow: Gfx10Flow.Next }
-            || store.Word0 != (BufferInstruction | ((uint)store.Opcode << BufferOpcodeShift) | BufferIndexEnabled)
-            || (store.Word1 & VectorRegisterMask) != (uint)indexRegister
+        var offset = store.Word0 & BufferImmediateOffsetMask;
+        var expectedAddress = indexed ? BufferIndexEnabled : 0U;
+        if (width == 0 || store is not { Encoding: Gfx10Encoding.Mubuf, Bytes: 8, Flow: Gfx10Flow.Next }
+            || (store.Word0 & ~BufferImmediateOffsetMask) !=
+                (BufferInstruction | ((uint)store.Opcode << BufferOpcodeShift) | expectedAddress)
+            || (store.Word1 & VectorRegisterMask) != (indexed ? (uint)indexRegister : 0U)
             || store.Word1 >> 24 != InlineZero
             || ((store.Word1 >> 16) & VectorRegisterMask) * DescriptorRegisterWords != descriptorRegister
-            || first + width > vector.Length
-            || output.ShapeOrStride < (uint)width * sizeof(uint))
+            || first + width > vector.Length || offset < previousEnd || offset % sizeof(uint) != 0
+            || (ulong)offset + (uint)width * sizeof(uint) > stride)
         {
             return false;
         }
-
         var required = ((1U << width) - 1U) << first;
-
         if ((vectorKnown & required) != required)
         {
             return false;
         }
-
-        var effect = NativeScalarStore.FromWords(0, vector.Slice(first, width));
-        plan = new NativeBufferStorePlan(output, true, false, width, effect.First, effect.Second, effect.Third, effect.Fourth)
-        {
-            Strided = true,
-            FixedIndexedGroupWidth = groupWidth
-        };
-        return true;
+        effect = NativeScalarStore.FromWords(offset, vector.Slice(first, width));
+        return effect.TryGetEnd(out end);
     }
 }

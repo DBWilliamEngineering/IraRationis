@@ -8,7 +8,6 @@
 
 using System.Buffers.Binary;
 using System.Globalization;
-using System.Text;
 using IraRationis.Shaders.Containers;
 using IraRationis.Shaders.Native;
 using IraRationis.Shaders.Native.Models;
@@ -65,39 +64,9 @@ public static class Rdna2VertexFetchCompiler
         var vertexShader = ShaderContainer.Parse(memory: vertex);
         var pixelShader = ShaderContainer.Parse(memory: pixel);
 
-        ValidateSignature(
-            container: vertexShader,
-            tag: "ISG1",
-            expected: [("SV_VertexID", 0U, 6U, 1U, 0U, 1U)]);
-
-        ValidateSignature(
-            container: vertexShader,
-            tag: "OSG1",
-            expected: [("SV_Position", 0U, 1U, 3U, 0U, 15U), ("TEXCOORD", 0U, 0U, 3U, 1U, 15U)]);
-
-        ValidateSignature(
-            container: pixelShader,
-            tag: "ISG1",
-            expected: [("SV_Position", 0U, 1U, 3U, 0U, 15U), ("TEXCOORD", 0U, 0U, 3U, 1U, 15U)]);
-
-        ValidateSignature(
-            container: pixelShader,
-            tag: "OSG1",
-            expected: [("SV_Target", 0U, 64U, 3U, 0U, 15U)]);
-
+        var fields = RecognizeVertexStage(vertexShader);
+        RecognizePixelStage(pixelShader);
         (var register, var space) = ReadRoot(root: root);
-
-        var vertexProgram = Single(
-            container: vertexShader,
-            stage: NativeShaderStage.Vertex);
-
-        var pixelProgram = Single(
-            container: pixelShader,
-            stage: NativeShaderStage.Pixel);
-
-        var fields = RecognizeVertex(program: vertexProgram);
-
-        RecognizePixel(program: pixelProgram);
 
         return new VertexFetchShaderPair(
             VertexSource: EmitVertex(
@@ -126,75 +95,94 @@ public static class Rdna2VertexFetchCompiler
         return programs[index: 0];
     }
 
-    private static void ValidateSignature(
-        ShaderContainer container,
-        string tag,
+    public static bool IsVertexStageCandidate(ReadOnlyMemory<byte> bytes)
+    {
+        try
+        {
+            var container = ShaderContainer.Parse(bytes);
+            if (!HasCandidateShape(container, ShaderKind.Vertex, 1, 2))
+            {
+                return false;
+            }
+            _ = RecognizeVertexStage(container);
+            return true;
+        }
+        catch (Exception exception) when (IsStageRefusal(exception))
+        {
+            return false;
+        }
+    }
+
+    public static string? TryPreparePixelStage(ReadOnlyMemory<byte> bytes)
+    {
+        try
+        {
+            var container = ShaderContainer.Parse(bytes);
+            if (!HasCandidateShape(container, ShaderKind.Pixel, 2, 1))
+            {
+                return null;
+            }
+            RecognizePixelStage(container);
+            return PixelSource;
+        }
+        catch (Exception exception) when (IsStageRefusal(exception))
+        {
+            return null;
+        }
+    }
+
+    private static bool HasCandidateShape(ShaderContainer container, ShaderKind stage, uint inputs, uint outputs)
+    {
+        var dxil = container.Part("DXIL");
+        var input = container.Part("ISG1");
+        var output = container.Part("OSG1");
+        return dxil is not null && dxil.Data.Length >= 24
+            && (Word(dxil.Data.Span, 0) >> 16) == (uint)stage
+            && dxil.Data.Span.Slice(8, 4).SequenceEqual("DXIL"u8)
+            && input is not null && input.Data.Length >= 8 && Word(input.Data.Span, 0) == inputs
+            && output is not null && output.Data.Length >= 8 && Word(output.Data.Span, 0) == outputs;
+    }
+
+    private static bool IsStageRefusal(Exception exception)
+    {
+        return exception is InvalidDataException or NotSupportedException or ArgumentException
+            or OverflowException or IOException;
+    }
+
+    private static (VertexFetchField Position, VertexFetchField Attribute) RecognizeVertexStage(ShaderContainer container)
+    {
+        RequireStageKind(container, ShaderKind.Vertex);
+        ValidateSignature(container, "ISG1", [("SV_VertexID", 0U, 6U, 1U, 0U, 1U)]);
+        ValidateSignature(container, "OSG1", [("SV_Position", 0U, 1U, 3U, 0U, 15U), ("TEXCOORD", 0U, 0U, 3U, 1U, 15U)]);
+        return RecognizeVertex(Single(container, NativeShaderStage.Vertex));
+    }
+
+    private static void RecognizePixelStage(ShaderContainer container)
+    {
+        RequireStageKind(container, ShaderKind.Pixel);
+        ValidateSignature(container, "ISG1", [("SV_Position", 0U, 1U, 3U, 0U, 15U), ("TEXCOORD", 0U, 0U, 3U, 1U, 15U)]);
+        ValidateSignature(container, "OSG1", [("SV_Target", 0U, 64U, 3U, 0U, 15U)]);
+        RecognizePixel(Single(container, NativeShaderStage.Pixel));
+    }
+
+    private static void RequireStageKind(ShaderContainer container, ShaderKind expected)
+    {
+        var program = container.Part("DXIL");
+        if (program is null || program.Data.Length < 24 || (Word(program.Data.Span, 0) >> 16) != (uint)expected)
+        {
+            throw new NotSupportedException("Unexpected shader stage kind.");
+        }
+    }
+
+    private static void ValidateSignature(ShaderContainer container, string tag,
         ReadOnlySpan<(string Name, uint Index, uint System, uint Component, uint Register, uint Mask)> expected)
     {
-        var part = container.Part(fourCc: tag) ?? throw new NotSupportedException(message: $"Missing {tag} signature.");
-        var data = part.Data.Span;
-
-        if (Word(
-                data: data,
-                offset: 0)
-            != (uint)expected.Length
-            || Word(
-                data: data,
-                offset: 4)
-            != 8
-            || data.Length < 8 + 32 * expected.Length)
+        var part = container.Part(tag) ?? throw new NotSupportedException($"Missing {tag} signature.");
+        // Fast rejection prevents allocation and decompression of unrelated stages.
+        if (part.Data.Length < 8 || Word(part.Data.Span, 0) != (uint)expected.Length
+            || !ShaderSignature.Matches(ShaderSignature.Read(part.Data.Span), expected))
         {
-            throw new NotSupportedException(message: $"Unsupported {tag} shape.");
-        }
-
-        for (var index = 0; index < expected.Length; index++)
-        {
-            var byteOffset = 8 + 32 * index;
-            var expectedElement = expected[index: index];
-
-            var nameOffset = Word(
-                data: data,
-                offset: byteOffset + 4);
-
-            if (nameOffset < 8 + 32 * expected.Length || nameOffset >= data.Length)
-            {
-                throw new InvalidDataException(message: $"Invalid {tag} semantic offset.");
-            }
-
-            var name = data[(int)nameOffset..];
-            var end = name.IndexOf(value: (byte)0);
-
-            if (end < 0
-                || !name[..end]
-                    .SequenceEqual(other: Encoding.ASCII.GetBytes(s: expectedElement.Name))
-                || Word(
-                    data: data,
-                    offset: byteOffset)
-                != 0
-                || Word(
-                    data: data,
-                    offset: byteOffset + 8)
-                != expectedElement.Index
-                || Word(
-                    data: data,
-                    offset: byteOffset + 12)
-                != expectedElement.System
-                || Word(
-                    data: data,
-                    offset: byteOffset + 16)
-                != expectedElement.Component
-                || Word(
-                    data: data,
-                    offset: byteOffset + 20)
-                != expectedElement.Register
-                || data[index: byteOffset + 24] != expectedElement.Mask
-                || Word(
-                    data: data,
-                    offset: byteOffset + 28)
-                != 0)
-            {
-                throw new NotSupportedException(message: $"Unsupported {tag} semantic at index {index}.");
-            }
+            throw new NotSupportedException($"Unsupported {tag} semantic layout.");
         }
     }
 
@@ -601,6 +589,7 @@ public static class Rdna2VertexFetchCompiler
     // independently constructed root layout. No title container is embedded.
     public static VertexFetchShaderPair VerifySyntheticRecognition()
     {
+        ShaderSignatureContracts.Verify();
         var layout = Words(words: [1, 0, 2, 0, 8]);
         var used = Words(words: [0x100, 0, 0, 1, 0x804]);
 

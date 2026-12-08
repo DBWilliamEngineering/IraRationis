@@ -119,7 +119,90 @@ public static unsafe partial class ConsoleGraphicsDevice
             throw new InvalidOperationException("Structured scalar-store host ABI contract failed.");
         }
 
+        VerifyStructuredRecordLowering(program);
+
         Console.Error.WriteLine("[graphics-probe] Fixed-index wave32/wave64 address provenance, descriptor offsets, structured extents and host HLSL contracts passed (no GPU dispatch).");
+    }
+
+    private static void VerifyStructuredRecordLowering(NativeProgram template)
+    {
+        // A 128-thread workgroup, two disjoint stores per 32-byte record.
+        // Later VALU changes v0 without modifying the first captured store.
+        uint[] code =
+        [
+            0xBE820305, 0xBE850380, 0xD7460002, 0x04010E02,
+            0xF4080102, 0xFA000020, 0x7E000287, 0x7E020289,
+            0xBF8CC07F, 0xE0742004, 0x80010002,
+            0x7E000297, 0xE0702010, 0x80010002, 0xBF810000
+        ];
+        var metadata = (byte[])template.StageMetadata.Clone();
+        BinaryPrimitives.WriteUInt32LittleEndian(metadata.AsSpan(0x28), 128);
+        var resources = (byte[])template.UsedResources.Clone();
+        BinaryPrimitives.WriteUInt32LittleEndian(resources.AsSpan(12), 32);
+        var program = template with
+        {
+            Code = MemoryMarshal.AsBytes(code.AsSpan()).ToArray(),
+            StageMetadata = metadata,
+            UsedResources = resources,
+            Threads = [128, 1, 1]
+        };
+        if (!NativeBufferStoreCompiler.TryDecode(program, out var plan)
+            || plan.RecordStores.Length != 2 || plan.FixedIndexedGroupWidth != 128
+            || plan.RecordStores[0] != new NativeScalarStore(4, 2, 7, 9, 0, 0)
+            || plan.RecordStores[1] != new NativeScalarStore(16, 1, 23, 0, 0, 0)
+            || !plan.TryGetWriteWords(2, 1, 1, 32, 2048, out var extent) || extent != 2045
+            || plan.TryGetWriteWords(2, 1, 1, 32, 2044, out var _)
+            || !NativeStoreKernelCompiler.TryLower(plan, out var kernel)
+            || !kernel.Source.Contains("[numthreads(128,1,1)]", StringComparison.Ordinal)
+            || !kernel.Source.Contains("Output[id.x].Words[4] = 0x00000017u;", StringComparison.Ordinal)
+            || CompileShaderUncached(kernel.Source, "cs_5_1", Console.Error) is not { Length: > 0 })
+        {
+            throw new InvalidOperationException("Structured multi-store compiler contract failed.");
+        }
+        code[12] = 0xE0702008;
+        RejectFixedStoreMutation(program, code, "overlapping record effects");
+        code[12] = 0xE0702020;
+        RejectFixedStoreMutation(program, code, "store outside structured record");
+        code[12] = 0xE0702010;
+        code[13] = 0x80010000;
+        RejectFixedStoreMutation(program, code, "lost invocation index");
+
+        // One-lane program with a relocated descriptor table at DWORD 8.
+        // The original scalar decoder required an exact prologue and table zero.
+        uint[] scalarCode =
+        [
+            0xBE820304, 0xBE830380, 0xF4080001, 0xFA000020,
+            0x7E000287, 0xBF8CC07F, 0xE070000C, 0x80000000,
+            0x7E000289, 0xE0700018, 0x80000000, 0xBF810000
+        ];
+        var scalarMetadata = (byte[])template.StageMetadata.Clone();
+        BinaryPrimitives.WriteUInt32LittleEndian(scalarMetadata.AsSpan(0x28), 1);
+        var scalar = program with
+        {
+            Code = MemoryMarshal.AsBytes(scalarCode.AsSpan()).ToArray(),
+            StageMetadata = scalarMetadata,
+            Threads = [1, 1, 1]
+        };
+        if (!NativeBufferStoreCompiler.TryDecode(scalar, out var scalarPlan)
+            || scalarPlan.Indexed || scalarPlan.RecordStores.Length != 2
+            || scalarPlan.RecordStores[0].Offset != 12 || scalarPlan.RecordStores[1].Offset != 24
+            || !scalarPlan.TryGetWriteWords(1, 1, 1, 0, 8, out var scalarExtent) || scalarExtent != 7
+            || scalarPlan.TryGetWriteWords(2, 1, 1, 0, 16, out var _)
+            || !NativeStoreKernelCompiler.TryLower(scalarPlan, out var scalarKernel)
+            || scalarKernel.Layout != NativeStoreKernelLayout.StructuredScalar)
+        {
+            throw new InvalidOperationException("Structured scalar table relocation failed.");
+        }
+        var rawResources = (byte[])resources.Clone();
+        BinaryPrimitives.WriteUInt32LittleEndian(rawResources.AsSpan(12), 1);
+        if (!NativeBufferStoreCompiler.TryDecode(scalar with { UsedResources = rawResources }, out var raw)
+            || !raw.RelocatedScalarTable || raw.Output.TableDword != 8 || raw.ScalarStores.Length != 2
+            || !NativeStoreKernelCompiler.TryLower(raw, out var rawKernel)
+            || rawKernel.Layout != NativeStoreKernelLayout.RawScalar)
+        {
+            throw new InvalidOperationException("Raw scalar table relocation failed.");
+        }
+        Console.Error.WriteLine("[graphics-probe] Structured multi-store lowering, record bounds, group128 and scalar table relocation passed.");
     }
 
     private static void RejectFixedStoreMutation(NativeProgram program, uint[] code, string reason)

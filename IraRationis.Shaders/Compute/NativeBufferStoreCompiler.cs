@@ -127,7 +127,17 @@ public static partial class NativeBufferStoreCompiler
 
         try
         {
-            var programs = NativeProgramReader.Read(container: ShaderContainer.Parse(memory: container));
+            var parsed = ShaderContainer.Parse(memory: container);
+            var part = parsed.Part("DXIL");
+            // Do not inflate non-compute native blobs during a corpus pass. The
+            // native stage is independently checked after extraction.
+            if (part is null || part.Data.Length < 24
+                || (BinaryPrimitives.ReadUInt32LittleEndian(part.Data.Span) >> 16) != 5U
+                || !part.Data.Span.Slice(8, 4).SequenceEqual("DXIL"u8))
+            {
+                return null;
+            }
+            var programs = NativeProgramReader.ReadPart(part.Data.Span);
 
             return programs is [var program]
                 && TryDecode(
@@ -152,9 +162,19 @@ public static partial class NativeBufferStoreCompiler
     {
         plan = default(NativeBufferStorePlan);
 
-        // Try the stage-metadata-driven structured indexed family before the older
-        // fixed-register, count-guarded and inline-stride admission paths.
-        if (program.Stage == NativeShaderStage.Compute && program.Threads is [32 or 64, 1, 1])
+        // Preserve the validated single-lane binding ABI when both semantic
+        // decoders can represent the same instruction stream. In particular,
+        // a direct descriptor-table program must not be reclassified as a
+        // relocated table just because invocation metadata became available.
+        var scalar = program.Threads is [1, 1, 1];
+        if (scalar && TryDecodeLegacy(program, out plan))
+        {
+            return true;
+        }
+
+        // New invocation-aware lowering handles additional scalar and indexed
+        // programs. It retains its own stricter relocated binding contract.
+        if (program.Stage == NativeShaderStage.Compute && program.Threads is [> 0 and <= 1024, 1, 1])
         {
             try
             {
@@ -172,6 +192,12 @@ public static partial class NativeBufferStoreCompiler
             }
         }
 
+        return !scalar && TryDecodeLegacy(program, out plan);
+    }
+
+    private static bool TryDecodeLegacy(NativeProgram program, out NativeBufferStorePlan plan)
+    {
+        plan = default;
         if (program.Stage != NativeShaderStage.Compute
             || program.LocalBytes != 0
             || program.Threads is not [1 or NativeBufferStorePlan.IndexedGroupWidth, 1, 1]

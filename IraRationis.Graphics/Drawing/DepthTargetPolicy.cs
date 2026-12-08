@@ -49,6 +49,33 @@ internal static class DepthTargetPolicy
             == (uint)D3D12_DEPTH_WRITE_MASK.D3D12_DEPTH_WRITE_MASK_ALL;
     }
 
+    // Conservative write set: a partial draw cannot establish full-plane coverage.
+    internal static uint PotentialWritePlanes(GraphicsPipelineMetadata pipeline)
+    {
+        var depth = pipeline.State.SingleOrDefault(static record => record.Kind == DepthStencilStateKind);
+        if (depth is not { Bytes.Length: DepthStencilRecordBytes })
+        {
+            return 0;
+        }
+        var bytes = depth.Bytes.AsSpan();
+        var planes = WritesDepth(pipeline) ? 1u : 0u;
+        // D3D12_DEPTH_STENCIL_DESC1: enable, packed read/write masks and two
+        // D3D12_DEPTH_STENCILOP_DESC records. KEEP is 1; any other op may write.
+        if (BinaryPrimitives.ReadUInt32LittleEndian(bytes[16..]) != 0 && bytes[21] != 0)
+        {
+            ReadOnlySpan<int> operations = [24, 28, 32, 40, 44, 48];
+            foreach (var offset in operations)
+            {
+                if (BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]) != 1)
+                {
+                    planes |= 2;
+                    break;
+                }
+            }
+        }
+        return planes;
+    }
+
     internal static bool TryGetHostState(
         GraphicsPipelineMetadata guest,
         bool depthBound,
