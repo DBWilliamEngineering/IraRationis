@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Numerics;
 using IraRationis.Shaders.Compute.Models;
 using IraRationis.Shaders.Native;
@@ -9,12 +8,6 @@ namespace IraRationis.Shaders.Compute;
 
 public static partial class NativeBufferStoreCompiler
 {
-    private const int ComputeResourceControlOffset = 0x24;
-    private const uint ComputeGroupXEnabled = 1U << 7;
-    private const uint ComputeUserRegisterMask = 31;
-    private const uint ComputeThreadIdMask = 3U << 11;
-    private const uint ComputeLdsMask = 0x1FFU << 15;
-
     private enum FixedStoreScalarKind : byte
     {
         Unknown,
@@ -42,20 +35,14 @@ public static partial class NativeBufferStoreCompiler
             return false;
         }
 
-        var control = BinaryPrimitives.ReadUInt32LittleEndian(program.StageMetadata.AsSpan(ComputeResourceControlOffset));
-        var groupRegister = (control >> 1) & ComputeUserRegisterMask;
-
-        // The supported stage uses exactly one hardware thread-id component. Group X is
-        // initialized immediately after user SGPRs, not at a guessed universal register.
-        if ((control & ComputeGroupXEnabled) == 0
-            || (control & (ComputeThreadIdMask | ComputeLdsMask)) != 0
-            || groupRegister >= program.ScalarRegisters
-            || BinaryPrimitives.ReadUInt32LittleEndian(program.StageMetadata.AsSpan(0x28)) != program.Threads[0]
-            || BinaryPrimitives.ReadUInt32LittleEndian(program.StageMetadata.AsSpan(0x2C)) != 1
-            || BinaryPrimitives.ReadUInt32LittleEndian(program.StageMetadata.AsSpan(0x30)) != 1)
+        // Shared hardware invocation ABI; do not guess SGPR locations from dispatch width.
+        if (!NativeComputeInvocation.TryRead(program, out var invocation)
+            || invocation.GroupX < 0 || invocation.ThreadIdComponents != 1 || invocation.LocalBytes != 0)
         {
             return false;
         }
+
+        var groupRegister = invocation.GroupX;
 
         var resources = NativeBindingMetadata.ReadArchiveResources(program.UsedResources);
         var roots = NativeBindingMetadata.ReadArchiveRoots(program.RootLayout);

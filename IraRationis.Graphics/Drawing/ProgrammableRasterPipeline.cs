@@ -41,7 +41,19 @@ public sealed unsafe class ProgrammableRasterPipeline : IDisposable
     {
         ArgumentNullException.ThrowIfNull(argument: context);
         ArgumentNullException.ThrowIfNull(argument: program);
+        Initialize(context, program, null, null);
+    }
 
+    internal ProgrammableRasterPipeline(MediaGpuContext context, byte[] vertex, byte[] pixel)
+    {
+        ArgumentNullException.ThrowIfNull(argument: context);
+        ArgumentNullException.ThrowIfNull(argument: vertex);
+        ArgumentNullException.ThrowIfNull(argument: pixel);
+        Initialize(context, null, vertex, pixel);
+    }
+
+    private void Initialize(MediaGpuContext context, ProgrammableRasterProgram? program, byte[]? vertex, byte[]? pixel)
+    {
         context.AcquireDeviceQueue(
             device: out _device,
             queue: out _queue);
@@ -54,10 +66,18 @@ public sealed unsafe class ProgrammableRasterPipeline : IDisposable
                     message: "Raster pipeline requires the runtime D3D12 device and a valid vertex ABI.");
             }
 
-            GraphicsDevice.CreateRasterPipeline(
-                program: program,
-                root: out _root,
-                pipeline: out _pipeline);
+            if (program is not null)
+            {
+                GraphicsDevice.CreateRasterPipeline(program: program, root: out _root, pipeline: out _pipeline);
+            }
+            else if (vertex is not null && pixel is not null)
+            {
+                GraphicsDevice.CreateRasterPipeline(vertex, pixel, out _root, out _pipeline);
+            }
+            else
+            {
+                throw new ArgumentException("A complete graphics stage pair is required.");
+            }
         }
         catch
         {

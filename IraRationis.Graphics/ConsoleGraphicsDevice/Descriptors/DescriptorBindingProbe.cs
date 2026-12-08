@@ -250,6 +250,8 @@ public static unsafe partial class ConsoleGraphicsDevice
         }
 
         VerifyLogicalVccGpu(queue: queue);
+        VerifyNativeIntegerLaneGpu(queue: queue);
+        VerifyNativeRasterLaneGpu();
     }
 
     private static byte[] CreateDescriptorProbeUploadData()
@@ -528,12 +530,18 @@ public static unsafe partial class ConsoleGraphicsDevice
     private static void CreateDescriptorComputePipeline(
         out nint root,
         out nint pipeline,
-        string? source = null)
+        string? source = null,
+        byte[]? compiledBytecode = null)
     {
         root = 0;
         pipeline = 0;
 
-        var shader = CompileHostShader(
+        if (source != null && compiledBytecode != null)
+        {
+            throw new ArgumentException("Specify source or validated bytecode, not both.");
+        }
+
+        var shader = compiledBytecode ?? CompileHostShader(
                 source: source ?? DescriptorProbeShader,
                 profile: "cs_5_1",
                 report: Console.Error)

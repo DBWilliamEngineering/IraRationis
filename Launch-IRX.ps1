@@ -291,13 +291,18 @@ try {
     }
     Set-LaunchVariable 'IRX_BCPACK_EXACT_TABLES' $BcPackTables
 
+    if ($DxcPath) {
+        $DxcPath = Resolve-LocalFile $DxcPath 'trusted DXC executable'
+        if ([IO.Path]::GetFileName($DxcPath) -ine 'dxc.exe') { throw '-DxcPath must name dxc.exe.' }
+    }
+    Set-LaunchVariable 'IRX_TRUSTED_DXC_PATH' $DxcPath
+
     if ($mesh) {
         $meshDirectory = Join-Path $root 'artifacts/shaders/mesh'
         if (!$MeshStencilDxil) { $MeshStencilDxil = Join-Path $meshDirectory 'MeshStencilProjection.dxil' }
         if (!$MeshColorDxil) { $MeshColorDxil = Join-Path $meshDirectory 'MeshDecorationColorProbe.dxil' }
         if ($DxcPath) {
-            $compiler = Resolve-LocalFile $DxcPath 'trusted DXC executable'
-            if ([IO.Path]::GetFileName($compiler) -ine 'dxc.exe') { throw '-DxcPath must name dxc.exe.' }
+            $compiler = $DxcPath
             New-Item -ItemType Directory -Path $meshDirectory -Force | Out-Null
             $MeshStencilDxil = Join-Path $meshDirectory 'MeshStencilProjection.dxil'
             $MeshColorDxil = Join-Path $meshDirectory 'MeshDecorationColorProbe.dxil'

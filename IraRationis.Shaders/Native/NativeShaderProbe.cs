@@ -30,6 +30,7 @@ public static class NativeShaderProbe
     {
         VerifyControlFlow();
         ShaderNextContracts.Verify();
+        Lowering.NativeIntegerLaneContracts.Verify();
         NativeBufferWorkgroupContracts.Verify();
         WorkgroupFloatContracts.Verify();
         WorkgroupImageDecoderContracts.Verify();

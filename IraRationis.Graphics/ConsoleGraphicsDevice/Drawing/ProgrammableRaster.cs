@@ -114,6 +114,18 @@ public static unsafe partial class ConsoleGraphicsDevice
                 report: Console.Error)
             ?? throw new InvalidOperationException(message: "R67 pixel compilation failed.");
 
+        CreateRasterPipeline(vertexShader, pixelShader, out root, out pipeline);
+    }
+
+    // Common PSO materialization for authored HLSL and translated stage bytecode.
+    internal static void CreateRasterPipeline(byte[] vertexShader, byte[] pixelShader, out nint root, out nint pipeline)
+    {
+        root = 0;
+        pipeline = 0;
+        if (vertexShader.Length == 0 || pixelShader.Length == 0)
+        {
+            throw new ArgumentException("Both graphics stage bytecodes are required.");
+        }
         var range = new D3D12_DESCRIPTOR_RANGE1 { RangeType = 0, NumDescriptors = 1 };
         var parameter = new D3D12_ROOT_PARAMETER1 { ParameterType = 0, ShaderVisibility = (D3D12_SHADER_VISIBILITY)5 };
 
